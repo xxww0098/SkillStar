@@ -125,7 +125,7 @@ mod tests {
     /// placeholder version.
     #[test]
     fn root_version_came_from_the_repository_root() {
-        assert_eq!(ROOT_VERSION, "0.0.1");
+        assert_eq!(ROOT_VERSION, "0.0.2");
     }
 
     /// Compile-level proof that the pre-registered deck-slice dependency

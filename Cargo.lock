@@ -4787,7 +4787,7 @@ dependencies = [
 
 [[package]]
 name = "ss-bin"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ss-app",
  "ss-git",
