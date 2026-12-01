@@ -1,4 +1,7 @@
-use super::{McpBackupsCommand, McpCliCommand};
+use super::mcp_args::{
+    McpAddArgs, McpBackupsCommand, McpCliCommand, McpImportArgs, McpPasteArgs, McpRenameArgs,
+    McpSnippetsArgs, McpStoreArgs, McpStoreInstallArgs, McpToolsArgs,
+};
 use anyhow::{Context, Result, bail};
 use ss_mcp_hub::library::{
     get_server, get_snapshot, import_found_server, remove_server, save_server, sync_all,
@@ -26,16 +29,16 @@ pub fn dispatch(command: McpCliCommand) -> Result<()> {
         McpCliCommand::Approve { .. } => Ok(()),
         McpCliCommand::List { json } => cmd_mcp_list(json),
         McpCliCommand::Agents { installed, json } => cmd_mcp_agents(installed, json),
-        McpCliCommand::Store {
+        McpCliCommand::Store(McpStoreArgs {
             query,
             online,
             limit,
             json,
-        } => tokio::runtime::Builder::new_current_thread()
+        }) => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
             .block_on(cmd_mcp_store(query.as_deref(), online, limit, json)),
-        McpCliCommand::Add {
+        McpCliCommand::Add(McpAddArgs {
             name,
             transport,
             command,
@@ -46,7 +49,7 @@ pub fn dispatch(command: McpCliCommand) -> Result<()> {
             agent,
             replace,
             json,
-        } => cmd_mcp_add(
+        }) => cmd_mcp_add(
             &name,
             &transport,
             command.as_deref(),
@@ -58,27 +61,27 @@ pub fn dispatch(command: McpCliCommand) -> Result<()> {
             replace,
             json,
         ),
-        McpCliCommand::Import {
+        McpCliCommand::Import(McpImportArgs {
             agent,
             name,
             all,
             replace,
             json,
-        } => cmd_mcp_import(agent.as_deref(), name.as_deref(), all, replace, json),
+        }) => cmd_mcp_import(agent.as_deref(), name.as_deref(), all, replace, json),
         McpCliCommand::Remove { name, json } => cmd_mcp_remove(&name, json),
         McpCliCommand::Sync { json } => cmd_mcp_sync(json),
         McpCliCommand::Check { name, json } => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
             .block_on(cmd_mcp_check(&name, json)),
-        McpCliCommand::StoreInstall {
+        McpCliCommand::StoreInstall(McpStoreInstallArgs {
             item,
             name,
             inputs,
             agent,
             online,
             json,
-        } => tokio::runtime::Builder::new_current_thread()
+        }) => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
             .block_on(cmd_mcp_store_install(
@@ -94,30 +97,30 @@ pub fn dispatch(command: McpCliCommand) -> Result<()> {
         McpCliCommand::RemoveFound { agent, name, json } => {
             cmd_mcp_remove_found(&agent, &name, json)
         }
-        McpCliCommand::Paste {
+        McpCliCommand::Paste(McpPasteArgs {
             raw,
             agent,
             replace,
             json,
-        } => cmd_mcp_paste(&raw, &agent, replace, json),
-        McpCliCommand::Snippets {
+        }) => cmd_mcp_paste(&raw, &agent, replace, json),
+        McpCliCommand::Snippets(McpSnippetsArgs {
             project_root,
             agent,
             json,
-        } => cmd_mcp_snippets(project_root.as_deref(), &agent, json),
-        McpCliCommand::Tools {
+        }) => cmd_mcp_snippets(project_root.as_deref(), &agent, json),
+        McpCliCommand::Tools(McpToolsArgs {
             name,
             disable,
             enable,
             enable_all,
             json,
-        } => cmd_mcp_tools(&name, &disable, &enable, enable_all, json),
-        McpCliCommand::Rename {
+        }) => cmd_mcp_tools(&name, &disable, &enable, enable_all, json),
+        McpCliCommand::Rename(McpRenameArgs {
             old_name,
             new_name,
             replace,
             json,
-        } => cmd_mcp_rename(&old_name, &new_name, replace, json),
+        }) => cmd_mcp_rename(&old_name, &new_name, replace, json),
         McpCliCommand::Backups { command } => match command {
             McpBackupsCommand::List { limit, json } => cmd_mcp_backups_list(limit, json),
             McpBackupsCommand::Restore {
@@ -402,7 +405,11 @@ pub async fn cmd_mcp_check(name: &str, json: bool) -> Result<()> {
 mod tests {
     use clap::Parser;
 
-    use crate::cli::{Cli, Commands, McpBackupsCommand, McpCliCommand};
+    use crate::cli::mcp_args::{
+        McpBackupsCommand, McpCliCommand, McpPasteArgs, McpRenameArgs, McpSnippetsArgs,
+        McpStoreInstallArgs, McpToolsArgs,
+    };
+    use crate::cli::{Cli, Commands};
 
     #[test]
     fn parses_all_new_mcp_hub_subcommands() {
@@ -483,14 +490,14 @@ mod tests {
                 .unwrap_or_else(|err| panic!("failed to parse {:?}: {err}", argv));
             match cli.command {
                 Commands::Mcp { command } => match command {
-                    McpCliCommand::StoreInstall {
+                    McpCliCommand::StoreInstall(McpStoreInstallArgs {
                         item,
                         name,
                         inputs,
                         agent,
                         online,
                         json,
-                    } => {
+                    }) => {
                         assert_eq!(item, "github");
                         assert_eq!(name.as_deref(), Some("gh"));
                         assert_eq!(inputs, vec!["TOKEN=abc"]);
@@ -510,21 +517,21 @@ mod tests {
                         assert_eq!(name, "legacy");
                         assert!(json);
                     }
-                    McpCliCommand::Paste {
+                    McpCliCommand::Paste(McpPasteArgs {
                         raw,
                         agent,
                         replace,
                         json,
-                    } => {
+                    }) => {
                         assert_eq!(raw, "-");
                         assert_eq!(agent, vec!["codex"]);
                         assert!(replace && json);
                     }
-                    McpCliCommand::Snippets {
+                    McpCliCommand::Snippets(McpSnippetsArgs {
                         project_root,
                         agent,
                         json,
-                    } => {
+                    }) => {
                         assert_eq!(
                             project_root.as_deref(),
                             Some(std::path::Path::new("/tmp/repo"))
@@ -532,24 +539,24 @@ mod tests {
                         assert_eq!(agent, vec!["claude"]);
                         assert!(json);
                     }
-                    McpCliCommand::Tools {
+                    McpCliCommand::Tools(McpToolsArgs {
                         name,
                         disable,
                         enable,
                         enable_all,
                         json,
-                    } => {
+                    }) => {
                         assert_eq!(name, "gh");
                         assert_eq!(disable, vec!["a", "b"]);
                         assert_eq!(enable, vec!["c"]);
                         assert!(enable_all && json);
                     }
-                    McpCliCommand::Rename {
+                    McpCliCommand::Rename(McpRenameArgs {
                         old_name,
                         new_name,
                         replace,
                         json,
-                    } => {
+                    }) => {
                         assert_eq!(old_name, "old");
                         assert_eq!(new_name, "new");
                         assert!(replace && json);

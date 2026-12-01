@@ -133,20 +133,27 @@ export function MarketPublisherPage(props: MarketPublisherPageProps): JSX.Elemen
       side.resumeWatch?.();
     }
   });
-  return <PublisherBody />;
+  return <PublisherBody side={side} active={pageActive} />;
 }
 
-function PublisherBody(): JSX.Element {
-  const gated = createPageGate(pageActive);
+export interface PublisherBodyProps {
+  side: PublisherSide;
+  active?: () => boolean;
+}
 
-  const gName = gated(() => side.publisherName(), null);
-  const gActiveRepo = gated(() => side.activeRepo(), null);
-  const gQuery = gated(() => side.query(), "");
-  const gRefreshing = gated(() => side.refreshing(), false);
-  const gRepos = gated(() => side.repos(), [], sameElements);
-  const gSelected = gated(() => side.selected(), null);
-  const gBusy = gated(() => side.busy(), NO_BUSY);
-  const gSelectedSkill = gated(() => findSkill(side.skills(), side.selected()), null);
+/** 发布者详情页主体视图（页面单例与离线测试装置共用）。 */
+export function PublisherBody(props: PublisherBodyProps): JSX.Element {
+  const isActive = (): boolean => (props.active ? props.active() : true);
+  const gated = createPageGate(isActive);
+
+  const gName = gated(() => props.side.publisherName(), null);
+  const gActiveRepo = gated(() => props.side.activeRepo(), null);
+  const gQuery = gated(() => props.side.query(), "");
+  const gRefreshing = gated(() => props.side.refreshing(), false);
+  const gRepos = gated(() => props.side.repos(), [], sameElements);
+  const gSelected = gated(() => props.side.selected(), null);
+  const gBusy = gated(() => props.side.busy(), NO_BUSY);
+  const gSelectedSkill = gated(() => findSkill(props.side.skills(), props.side.selected()), null);
   // 详情列只跟自己这一个技能的安装走：别的技能在飞不钉住这一列。
   const selectedBusy = (): boolean => {
     const identity = gSelected();
@@ -157,7 +164,7 @@ function PublisherBody(): JSX.Element {
     <View
       testID="pd-page"
       style={{
-        display: pageActive() ? "flex" : "none",
+        display: isActive() ? "flex" : "none",
         flexDirection: "column",
         flex: 1,
         minHeight: 0,
@@ -168,8 +175,12 @@ function PublisherBody(): JSX.Element {
         title={mt("sidebar.market")}
         dragId="publisher-toolbar-drag"
         titleExtras={[
-          <PublisherBackButton />,
-          <PublisherCrumb name={gName() ?? ""} inRepo={gActiveRepo() !== null} />,
+          <PublisherBackButton onPress={() => props.side.goUp()} />,
+          <PublisherCrumb
+            name={gName() ?? ""}
+            inRepo={gActiveRepo() !== null}
+            onPress={() => props.side.goUp()}
+          />,
           <If when={gActiveRepo() !== null}>
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
               <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>/</Text>
@@ -195,7 +206,7 @@ function PublisherBody(): JSX.Element {
             placeholder={mtf("publisherDetail.searchPlaceholder", {
               name: gName() ?? "",
             })}
-            onChange={(value) => side.onSearchInput(value)}
+            onChange={(value) => props.side.onSearchInput(value)}
           />
         }
         actions={[
@@ -204,7 +215,7 @@ function PublisherBody(): JSX.Element {
               glyph="refresh"
               loading={gRefreshing()}
               tip={mt("common.refresh")}
-              onPress={() => side.syncSnapshot()}
+              onPress={() => props.side.syncSnapshot()}
             />
           </View>,
         ]}
@@ -237,7 +248,7 @@ function PublisherBody(): JSX.Element {
             <View style={{ paddingHorizontal: PAGE_PAD, paddingTop: SKILL_SCROLL_PT, paddingBottom: 12 }}>
               <PublisherHero name={gName() ?? ""} repos={gRepos()} />
             </View>
-            <PublisherBoardPane side={side} active={pageActive} />
+            <PublisherBoardPane side={props.side} active={isActive} />
           </If>
         </View>
         <If when={gSelected() !== null}>
@@ -246,8 +257,8 @@ function PublisherBody(): JSX.Element {
               skill={gSelectedSkill()}
               identity={gSelected() ?? { source: null, name: "" }}
               busy={selectedBusy()}
-              onClose={() => side.clearSelection()}
-              onToggleInstall={(skill) => side.toggleInstalled(skill)}
+              onClose={() => props.side.clearSelection()}
+              onToggleInstall={(skill) => props.side.toggleInstalled(skill)}
             />
           </View>
         </If>
@@ -266,7 +277,7 @@ function findSkill(
 
 /** 返回按钮（mod.rs pd-back-btn）：go_up——仓库内退回仓库清单，仓库清单
  * 退回市场。 */
-function PublisherBackButton(): JSX.Element {
+function PublisherBackButton(props: { onPress: () => void }): JSX.Element {
   return (
     <View
       testID="pd-back-btn"
@@ -282,7 +293,7 @@ function PublisherBackButton(): JSX.Element {
         flexShrink: 0,
       }}
       hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
-      onPress={() => side.goUp()}
+      onPress={() => props.onPress()}
     >
       <Icon name="arrowLeft" size={16} color={paletteToken("fg_muted")} />
       <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
@@ -294,7 +305,7 @@ function PublisherBackButton(): JSX.Element {
 
 /** 标题里的发布者名（mod.rs publisher_crumb）：可点，与返回同一动作；仓
  * 库内弱化、列表态常规。当前仓库名是纯文本（上面的 mono 行）。 */
-function PublisherCrumb(props: { name: string; inRepo: boolean }): JSX.Element {
+function PublisherCrumb(props: { name: string; inRepo: boolean; onPress: () => void }): JSX.Element {
   return (
     <View
       testID="pd-crumb-publisher"
@@ -310,7 +321,7 @@ function PublisherCrumb(props: { name: string; inRepo: boolean }): JSX.Element {
         minWidth: 0,
       }}
       hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
-      onPress={() => side.goUp()}
+      onPress={() => props.onPress()}
     >
       <Text
         style={{

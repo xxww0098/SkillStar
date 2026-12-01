@@ -1,7 +1,9 @@
 //! Subscriber CLI handlers for shared channels: review, subscribe,
 //! check, apply, rollback, resume-follow, and removed/revoked skill cleanup.
 
-use super::{ChannelCommand, fail, print_json};
+use clap::{Args, Subcommand};
+
+use super::{fail, print_json};
 use crate::channel_ops::{
     ApplyChannelUpdateRequest, ChannelSkillUpdateResolution, ChannelSubscriptionRemoteStatus,
     ChannelSubscriptionReview, ChannelUpdateItemState, ChannelUpdateSnapshot,
@@ -10,10 +12,117 @@ use crate::channel_ops::{
     suggested_local_name,
 };
 
-pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelError> {
+/// Subscription subcommands of `skillstar channel`.
+#[derive(Subcommand)]
+pub enum ChannelSubscriptionCommand {
+    /// Review the latest verified release of an active channel before subscribing
+    Review {
+        repository_id: u64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Subscribe to an active channel's latest verified release
+    Subscribe(ChannelSubscribeArgs),
+    /// Check subscribed channels for a newer release (all when omitted)
+    Check {
+        repository_id: Option<u64>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check a channel and apply its latest release
+    Apply(ChannelApplyArgs),
+    /// Roll one Skill back to an earlier release and pin it there
+    /// (lists the releases when --revision is omitted)
+    Rollback(ChannelRollbackArgs),
+    /// Unpin a rolled-back Skill so channel updates follow the latest release again
+    ResumeFollow {
+        repository_id: u64,
+        skill: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Uninstall a Skill marked removed_from_channel (or from a revoked channel)
+    RemovedUninstall(ChannelRemovedUninstallArgs),
+    /// Convert a removed/revoked channel Skill into an independent local copy
+    RemovedToLocal(ChannelRemovedToLocalArgs),
+}
+
+/// Arguments for `skillstar channel subscribe`.
+#[derive(Args)]
+pub struct ChannelSubscribeArgs {
+    pub repository_id: u64,
+    /// Specific skill id(s) to subscribe (defaults to all non-removed skills unless --empty)
+    #[arg(long = "skill", short = 's', value_delimiter = ',', conflicts_with = "empty")]
+    pub skills: Vec<String>,
+    /// Subscribe to 0 skills initially while tracking future releases
+    #[arg(long)]
+    pub empty: bool,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `skillstar channel apply`.
+#[derive(Args)]
+pub struct ChannelApplyArgs {
+    pub repository_id: u64,
+    /// Blocked Skill(s) whose local edits are kept as a `.local` copy before upgrading
+    #[arg(long = "keep-local", value_delimiter = ',')]
+    pub keep_local: Vec<String>,
+    /// Blocked Skill(s) whose local edits are discarded by the upgrade
+    #[arg(long = "discard-local", value_delimiter = ',')]
+    pub discard_local: Vec<String>,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `skillstar channel rollback`.
+#[derive(Args)]
+pub struct ChannelRollbackArgs {
+    pub repository_id: u64,
+    pub skill: String,
+    #[arg(long)]
+    pub revision: Option<u64>,
+    /// Keep local edits as a `.local` copy before rolling back
+    #[arg(long, conflicts_with = "discard_local")]
+    pub keep_local: bool,
+    /// Discard local edits
+    #[arg(long)]
+    pub discard_local: bool,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `skillstar channel removed-uninstall`.
+#[derive(Args)]
+pub struct ChannelRemovedUninstallArgs {
+    pub repository_id: u64,
+    pub skill: String,
+    /// Force revoked-channel handling (auto-detected from local subscription when omitted)
+    #[arg(long)]
+    pub revoked: bool,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `skillstar channel removed-to-local`.
+#[derive(Args)]
+pub struct ChannelRemovedToLocalArgs {
+    pub repository_id: u64,
+    pub skill: String,
+    /// Destination local skill name (defaults to `<skill>.local`)
+    #[arg(long = "local-name")]
+    pub local_name: Option<String>,
+    /// Force revoked-channel handling (auto-detected from local subscription when omitted)
+    #[arg(long)]
+    pub revoked: bool,
+    #[arg(long)]
+    pub json: bool,
+}
+
+pub(super) async fn run(command: ChannelSubscriptionCommand) -> Result<(), SharedChannelError> {
     let facade = subscription_facade()?;
     match command {
-        ChannelCommand::Review {
+        ChannelSubscriptionCommand::Review {
             repository_id,
             json,
         } => {
@@ -24,12 +133,12 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 print_review(&review);
             }
         }
-        ChannelCommand::Subscribe {
+        ChannelSubscriptionCommand::Subscribe(ChannelSubscribeArgs {
             repository_id,
             skills,
             empty,
             json,
-        } => {
+        }) => {
             let review = facade.review(repository_id).await?;
             let selected_skill_ids = resolve_subscribe_selection(&review, &skills, empty)?;
             let subscription = facade
@@ -50,7 +159,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::Check {
+        ChannelSubscriptionCommand::Check {
             repository_id,
             json,
         } => {
@@ -67,12 +176,12 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 print_snapshot(id, &snapshot, json);
             }
         }
-        ChannelCommand::Apply {
+        ChannelSubscriptionCommand::Apply(ChannelApplyArgs {
             repository_id,
             keep_local,
             discard_local,
             json,
-        } => {
+        }) => {
             let checked = facade.check_update(repository_id).await?;
             let resolutions = resolutions(&checked, &keep_local, &discard_local);
             let result = facade
@@ -93,14 +202,14 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 }
             }
         }
-        ChannelCommand::Rollback {
+        ChannelSubscriptionCommand::Rollback(ChannelRollbackArgs {
             repository_id,
             skill,
             revision,
             keep_local,
             discard_local,
             json,
-        } => {
+        }) => {
             let targets = facade
                 .list_skill_rollback_targets(repository_id, &skill)
                 .await?;
@@ -157,7 +266,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::ResumeFollow {
+        ChannelSubscriptionCommand::ResumeFollow {
             repository_id,
             skill,
             json,
@@ -170,12 +279,12 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 print_snapshot(repository_id, &snapshot, false);
             }
         }
-        ChannelCommand::RemovedUninstall {
+        ChannelSubscriptionCommand::RemovedUninstall(ChannelRemovedUninstallArgs {
             repository_id,
             skill,
             revoked,
             json,
-        } => {
+        }) => {
             if is_revoked_channel(repository_id, revoked)? {
                 let res = facade.uninstall_revoked_skill(repository_id, &skill).await?;
                 if json {
@@ -192,13 +301,13 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 }
             }
         }
-        ChannelCommand::RemovedToLocal {
+        ChannelSubscriptionCommand::RemovedToLocal(ChannelRemovedToLocalArgs {
             repository_id,
             skill,
             local_name,
             revoked,
             json,
-        } => {
+        }) => {
             let target_name = local_name.unwrap_or_else(|| suggested_local_name(&skill));
             let request = ConvertRemovedChannelSkillRequest {
                 repository_id,
@@ -229,7 +338,6 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 }
             }
         }
-        _ => unreachable!("non-subscription channel command routed to subscription"),
     }
     Ok(())
 }

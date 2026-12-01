@@ -4,6 +4,7 @@
 mod admin;
 mod subscription;
 
+use std::future::Future;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
@@ -24,137 +25,10 @@ pub enum ChannelCommand {
         #[arg(long)]
         json: bool,
     },
-    /// List GitHub organizations for the signed-in identity
-    Orgs {
-        #[arg(long)]
-        json: bool,
-    },
-    /// Create a new organization-private shared channel repository
-    Create {
-        organization: String,
-        name: String,
-        #[arg(long, default_value = "")]
-        description: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Resume activating a pending created shared channel after App installation
-    ResumeCreate {
-        repository_id: u64,
-        #[arg(long)]
-        json: bool,
-    },
-    /// List candidate org repositories or scan an existing repository before registration
-    RegisterScan {
-        organization_id: u64,
-        repository_id: Option<u64>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Confirm registering an existing organization-private repository as a shared channel
-    RegisterConfirm {
-        organization_id: u64,
-        repository_id: u64,
-        #[arg(long, short = 'y')]
-        yes: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Preview changes on the default branch for the next immutable channel release
-    PublishPreview {
-        repository_id: u64,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Publish an immutable release from the default branch
-    Publish {
-        repository_id: u64,
-        #[arg(long)]
-        title: String,
-        #[arg(long, default_value = "")]
-        notes: String,
-        /// Optional expected HEAD commit SHA from `publish-preview` to guard against concurrent pushes
-        #[arg(long)]
-        commit: Option<String>,
-        #[arg(long, short = 'y')]
-        yes: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// List effective members and pending repository invitations
-    Members {
-        repository_id: u64,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Invite a GitHub user to a shared channel as subscriber or publisher
-    Invite {
-        repository_id: u64,
-        username: String,
-        #[arg(long, default_value = "subscriber", value_parser = ["subscriber", "publisher"])]
-        role: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Cancel a pending channel repository invitation
-    CancelInvite {
-        repository_id: u64,
-        invitation_id: u64,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Cancel and recreate a pending non-admin channel invitation
-    Reinvite {
-        repository_id: u64,
-        invitation_id: u64,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Remove a user's direct collaborator grant and verify remaining GitHub access
-    Revoke {
-        repository_id: u64,
-        username: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// List pending GitHub repository invitations in your inbox
-    Inbox {
-        #[arg(long)]
-        json: bool,
-    },
-    /// Accept a repository invitation (or resume an accepted import by --resume-repo)
-    AcceptInvite {
-        #[arg(required_unless_present = "resume_repo")]
-        invitation_id: Option<u64>,
-        #[arg(long = "resume-repo", conflicts_with = "invitation_id")]
-        resume_repo: Option<u64>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Decline a pending repository invitation
-    DeclineInvite {
-        invitation_id: u64,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Review the latest verified release of an active channel before subscribing
-    Review {
-        repository_id: u64,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Subscribe to an active channel's latest verified release
-    Subscribe {
-        repository_id: u64,
-        /// Specific skill id(s) to subscribe (defaults to all non-removed skills unless --empty)
-        #[arg(long = "skill", short = 's', value_delimiter = ',', conflicts_with = "empty")]
-        skills: Vec<String>,
-        /// Subscribe to 0 skills initially while tracking future releases
-        #[arg(long)]
-        empty: bool,
-        #[arg(long)]
-        json: bool,
-    },
+    #[command(flatten)]
+    Admin(admin::ChannelAdminCommand),
+    #[command(flatten)]
+    Subscription(subscription::ChannelSubscriptionCommand),
     /// Inspect or toggle per-channel protected automatic updates (local-only)
     AutoUpdate {
         repository_id: u64,
@@ -162,70 +36,6 @@ pub enum ChannelCommand {
         enable: bool,
         #[arg(long)]
         disable: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Check subscribed channels for a newer release (all when omitted)
-    Check {
-        repository_id: Option<u64>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Check a channel and apply its latest release
-    Apply {
-        repository_id: u64,
-        /// Blocked Skill(s) whose local edits are kept as a `.local` copy before upgrading
-        #[arg(long = "keep-local", value_delimiter = ',')]
-        keep_local: Vec<String>,
-        /// Blocked Skill(s) whose local edits are discarded by the upgrade
-        #[arg(long = "discard-local", value_delimiter = ',')]
-        discard_local: Vec<String>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Roll one Skill back to an earlier release and pin it there
-    /// (lists the releases when --revision is omitted)
-    Rollback {
-        repository_id: u64,
-        skill: String,
-        #[arg(long)]
-        revision: Option<u64>,
-        /// Keep local edits as a `.local` copy before rolling back
-        #[arg(long, conflicts_with = "discard_local")]
-        keep_local: bool,
-        /// Discard local edits
-        #[arg(long)]
-        discard_local: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Unpin a rolled-back Skill so channel updates follow the latest release again
-    ResumeFollow {
-        repository_id: u64,
-        skill: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Uninstall a Skill marked removed_from_channel (or from a revoked channel)
-    RemovedUninstall {
-        repository_id: u64,
-        skill: String,
-        /// Force revoked-channel handling (auto-detected from local subscription when omitted)
-        #[arg(long)]
-        revoked: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Convert a removed/revoked channel Skill into an independent local copy
-    RemovedToLocal {
-        repository_id: u64,
-        skill: String,
-        /// Destination local skill name (defaults to `<skill>.local`)
-        #[arg(long = "local-name")]
-        local_name: Option<String>,
-        /// Force revoked-channel handling (auto-detected from local subscription when omitted)
-        #[arg(long)]
-        revoked: bool,
         #[arg(long)]
         json: bool,
     },
@@ -263,46 +73,18 @@ pub fn cmd_channel(command: ChannelCommand) {
             out,
             json,
         } => export_marketplace(repository_id, &out, json),
-        remote => {
-            let runtime = build_runtime();
-            let outcome = runtime.block_on(dispatch_remote(remote));
-            if let Err(error) = outcome {
-                fail_channel(&error);
-            }
-        }
+        ChannelCommand::Admin(admin_command) => run_remote(admin::run(admin_command)),
+        ChannelCommand::Subscription(sub_command) => run_remote(subscription::run(sub_command)),
     }
 }
 
-async fn dispatch_remote(command: ChannelCommand) -> Result<(), SharedChannelError> {
-    match command {
-        ChannelCommand::Orgs { .. }
-        | ChannelCommand::Create { .. }
-        | ChannelCommand::ResumeCreate { .. }
-        | ChannelCommand::RegisterScan { .. }
-        | ChannelCommand::RegisterConfirm { .. }
-        | ChannelCommand::PublishPreview { .. }
-        | ChannelCommand::Publish { .. }
-        | ChannelCommand::Members { .. }
-        | ChannelCommand::Invite { .. }
-        | ChannelCommand::CancelInvite { .. }
-        | ChannelCommand::Reinvite { .. }
-        | ChannelCommand::Revoke { .. }
-        | ChannelCommand::Inbox { .. }
-        | ChannelCommand::AcceptInvite { .. }
-        | ChannelCommand::DeclineInvite { .. } => admin::run(command).await,
-        ChannelCommand::Review { .. }
-        | ChannelCommand::Subscribe { .. }
-        | ChannelCommand::Check { .. }
-        | ChannelCommand::Apply { .. }
-        | ChannelCommand::Rollback { .. }
-        | ChannelCommand::ResumeFollow { .. }
-        | ChannelCommand::RemovedUninstall { .. }
-        | ChannelCommand::RemovedToLocal { .. } => subscription::run(command).await,
-        ChannelCommand::List { .. }
-        | ChannelCommand::AutoUpdate { .. }
-        | ChannelCommand::ExportMarketplace { .. } => {
-            unreachable!("local-only channel commands are dispatched before runtime")
-        }
+fn run_remote<F>(fut: F)
+where
+    F: Future<Output = Result<(), SharedChannelError>>,
+{
+    let runtime = build_runtime();
+    if let Err(error) = runtime.block_on(fut) {
+        fail_channel(&error);
     }
 }
 

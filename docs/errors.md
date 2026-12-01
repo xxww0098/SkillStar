@@ -6,15 +6,15 @@
 
 ## 2026-12-01 - Windows 调试版 skillstar 启动即栈溢出，以及空库下发布者页测试竞态
 
-- Symptom: Windows CI 上 `ss-bin --test cli_startup` 全部 3 条用例在子进程主线程崩溃（`thread 'main' has overflowed its stack`）；macOS CI 空 `$HOME` 上 `publisher.test.tsx` 的「两级返回」用例在点开仓库行后等待 20 秒超时，屏幕已绘出 21 张技能卡（`#1 nemo-automodel-recipe-development` 等）。
+- Symptom: Windows CI 上 `ss-bin --test cli_startup` 全部 3 条用例在子进程主线程崩溃（`thread 'main' has overflowed its stack`）；macOS CI 空 `$HOME` 上 `publisher.test.tsx` 的「两级返回」用例在点开仓库行后等待 20 秒超时（屏幕已绘出 21 张技能卡），且并发跑真实库读写时可能出现 `error database is locked`。
 - Root cause:
-  1. **Windows 默认主线程栈 1 MiB 不够**：调试版 `skillstar` 调用 Clap derive 生成的 `<Commands as Subcommand>::augment_subcommands`（约 376 KiB）及子命令 `<ChannelCommand as Subcommand>::augment_subcommands`（约 634 KiB），单条调用链叠加上层栈帧即超过 Windows 默认 1 MiB 栈上限；`cargo test -p ss-app` 的测试线程由 libtest 分配 2 MiB 栈而掩盖了该问题。
-  2. **空库预读抓到 `firstRepoSkill = null`**：CI 全新 `$HOME` 下 `marketplace.db` 初始为空，`openFirstPublisher()` 调用 `MarketplacePublisher.repoSkills` 时返回空表（同时触发后台补种），等到测试用例随后点开该仓库行时，后台补种已完成并绘出真实技能卡片，但等待条件只认先前抓到的 `firstRepoSkill` 或 `pd-empty`，两者均不成立。
+  1. **Windows 默认主线程栈 1 MiB 不够**：调试版 `skillstar` 调用 Clap derive 生成的 `<Commands as Subcommand>::augment_subcommands`（约 376 KiB）及子命令 `<ChannelCommand as Subcommand>::augment_subcommands`（约 634 KiB），单条调用链（约 1,010+ KiB）叠加上层栈帧即超过 Windows 默认 1 MiB 栈上限；`cargo test -p ss-app` 的测试线程由 libtest 分配 2 MiB 栈而掩盖了该问题。
+  2. **UI 测试直接驱动真实 `App.tsx` + 空库竞态**：旧版 `publisher.test.tsx` 通过 `MarketplacePublisher` 读写真实 `$HOME/.skillstar/marketplace.db` 并触发线上 `skills.sh` 同步；首次预读抓到 `firstRepoSkill = null`，随后点开仓库行时后台补种才刚写完技能卡片，既会引发 `database is locked`，又因仅匹配 `firstRepoSkill` 或 `pd-empty` 而超时。
 - Fix:
-  1. 在根 `build.rs` 为 `skillstar` 二进制在 Windows 下设置 8 MiB 栈保留（MSVC `/STACK:8388608`，GNU `-Wl,--stack,8388608`），并在 `tests/cli_startup.rs` 用可读文本打印 stderr。
-  2. `gui/src/pages/marketplace/publisher/publisher.test.tsx` 在等待仓库技能网格就绪时增加 `app.shows("id:pd-skill-list-row-0")` 判定。
-- Files: `build.rs`、`tests/cli_startup.rs`、`gui/src/pages/marketplace/publisher/publisher.test.tsx`。
-- Self-check: `cargo test -p ss-bin --test cli_startup --locked`、`CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" HOME="$(mktemp -d)" nsh test gui/src/pages/marketplace/publisher/publisher.test.tsx`。
+  1. **永久瘦身 Clap debug 栈帧并加 1 MiB 栈回归门禁**：将 `ChannelCommand` 通过 `#[command(flatten)]` 拆成 `ChannelAdminCommand`（15 项）与 `ChannelSubscriptionCommand`（8 项），将 `McpCliCommand` / `McpBackupsCommand` 迁入独立模块 `crates/ss-app/src/cli/mcp_args.rs`，并将多参数子命令抽取为 `#[derive(Args)]` 结构体，把调试版最长 `augment_subcommands` 调用链总栈帧压降至约 475 KiB（最大单函数约 210.4 KiB）；同时在 `crates/ss-app/src/cli/mod.rs` 新增 1 MiB 线程栈回归测试 `cli_command_tree_fits_within_windows_1mib_stack`，并保留根 `build.rs` 为 Windows 保留 8 MiB 栈（MSVC `/STACK:8388608`，GNU `-Wl,--stack,8388608`）作纵深防御、在 `tests/cli_startup.rs` 打印可读 stderr。
+  2. **离线隔离发布者页 UI 测试**：从 `gui/src/pages/marketplace/publisher/index.tsx` 导出可注入的 `PublisherBody`，新建离线内存装置 `publisher.test.host.tsx`（使用 `acme.test` 内存夹具跳过头像拉取与 SQLite 读写，含 `stale -> syncer -> fresh` 延迟补种场景），改写 `publisher.test.tsx` 的 UI 测试直接驱动 `./publisher.test.host.tsx`（含补种转换回归断言，不再静默跳过）。
+- Files: `crates/ss-app/src/cli/mod.rs`、`crates/ss-app/src/cli/mcp_args.rs`、`crates/ss-app/src/cli/mcp_hub.rs`、`crates/ss-app/src/cli/channel/`、`build.rs`、`tests/cli_startup.rs`、`gui/src/pages/marketplace/publisher/index.tsx`、`gui/src/pages/marketplace/publisher/publisher.test.host.tsx`、`gui/src/pages/marketplace/publisher/publisher.test.tsx`。
+- Self-check: `cargo test -p ss-app --locked cli_command_tree_fits_within_windows_1mib_stack`、`cargo test -p ss-bin --test cli_startup --locked`、`COLD_HOME="$(mktemp -d)" && CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" HOME="$COLD_HOME" nsh test gui/src/pages/marketplace/publisher/publisher.test.tsx`（确认 `$COLD_HOME` 不产生 `.skillstar/marketplace.db`）。
 
 ## 2026-11-27 - 左侧菜单收缩/展开卡顿掉帧：`ViewRef.animateLayout` 传染主面板整棵子树与隐藏保活层重复重排
 

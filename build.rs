@@ -5,10 +5,13 @@
 //!    unwind encoding. The cure is `-Wl,-no_compact_unwind`, scoped to the
 //!    product binary so test binaries keep working stack unwinding (docs/errors.md,
 //!    2026-10-09 and 2026-11-15).
-//! 2. Windows: Clap derive's debug `augment_subcommands` frames (`Commands` +
-//!    `ChannelCommand` ≈ 1,010 KiB) exceed Windows' default 1 MiB main-thread
-//!    stack and overflow on startup (`ss-bin --test cli_startup`). Reserve 8 MiB
-//!    for `skillstar` to match macOS/Linux (docs/errors.md, 2026-12-01).
+//! 2. Windows: Clap derive subcommands (`ChannelAdminCommand`,
+//!    `ChannelSubscriptionCommand`, `mcp_args.rs`, and `#[derive(Args)]`
+//!    structs) are split to keep the peak debug `augment_subcommands` chain
+//!    (~475 KiB) well inside Windows' default 1 MiB stack, guarded by
+//!    `ss_app::cli::mode_tests::cli_command_tree_fits_within_windows_1mib_stack`.
+//!    We still reserve 8 MiB on Windows as defense-in-depth parity with
+//!    macOS/Linux (docs/errors.md, 2026-12-01).
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");

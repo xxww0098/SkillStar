@@ -1,6 +1,6 @@
 //! SkillStar CLI types and dispatcher.
 
-use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 
 mod backups;
 mod channel;
@@ -12,6 +12,7 @@ mod install_preview;
 mod list_json;
 mod manage;
 mod mcp_approve;
+mod mcp_args;
 mod mcp_hub;
 mod package_skills;
 mod team;
@@ -22,6 +23,7 @@ pub use channel::{ChannelCommand, cmd_channel};
 pub use commands::*;
 pub use install::cmd_install;
 pub use manage::{cmd_publish, cmd_remove};
+pub use mcp_args::{McpBackupsCommand, McpCliCommand};
 pub use update::{UpdateOpts, cmd_update};
 
 mod helpers;
@@ -55,105 +57,20 @@ pub enum Commands {
     },
     /// Search skills in the marketplace
     #[command(alias = "search")]
-    Find {
-        /// Search query — fuzzy matches name, description, author
-        query: Option<String>,
-        /// Max number of results
-        #[arg(long, short = 'n', default_value_t = 20)]
-        limit: u32,
-        /// Output as JSON (non-interactive)
-        #[arg(long)]
-        json: bool,
-    },
+    Find(FindArgs),
     /// Install a skill from a Git URL, owner/repo, or local path
     #[command(alias = "add")]
-    Install {
-        /// Install to selected Agent user directories instead of a project
-        #[arg(long, short = 'g')]
-        global: bool,
-        /// Target project path for project-level install (defaults to current dir)
-        #[arg(long, conflicts_with = "global")]
-        project: Option<String>,
-        /// Target agent id(s), repeatable or comma-separated, e.g. --agent codex,opencode
-        #[arg(long = "agent", short = 'a', value_delimiter = ',')]
-        agent: Vec<String>,
-        /// Explicit skill name (useful when one repo contains multiple skills)
-        #[arg(long)]
-        name: Option<String>,
-        /// Skill name filter(s) for selective install from multi-skill repos (repeatable or comma-separated)
-        #[arg(long = "skill", short = 's', value_delimiter = ',')]
-        skill: Vec<String>,
-        /// List skills in the source without installing
-        #[arg(long, short = 'l', conflicts_with_all = ["all", "preview"])]
-        list: bool,
-        /// Install every discovered skill to every supported Agent without prompts
-        #[arg(long, conflicts_with_all = ["skill", "name"])]
-        all: bool,
-        /// Skip prompts (all skills; Settings-enabled Agents; Project scope)
-        #[arg(long, short = 'y')]
-        yes: bool,
-        /// Copy files instead of linking for project or global Agent targets
-        #[arg(long)]
-        copy: bool,
-        /// Preview/dry-run: show what would be installed without mutating hub, lockfile, or project links
-        #[arg(long)]
-        preview: bool,
-        /// Refresh the source cache from upstream before scanning
-        #[arg(long)]
-        refresh: bool,
-        /// Print one JSON result per skill. Requires --yes or --all and never prompts.
-        #[arg(long)]
-        json: bool,
-        /// Git URL of the skill repository
-        url: String,
-    },
+    Install(InstallArgs),
     /// Print a prompt for one skill without installing it
-    Use {
-        /// Git URL, owner/repo, well-known host, or local skill directory
-        source: String,
-        /// Skill name when the source contains more than one
-        #[arg(long)]
-        skill: Option<String>,
-        /// Launch one local agent with the prompt instead of printing it
-        #[arg(long)]
-        agent: Option<String>,
-        /// Search nested skill directories instead of stopping at the first container
-        #[arg(long)]
-        full_depth: bool,
-    },
+    Use(UseArgs),
     /// Update installed skills
     ///
     /// Without a name: check upstream first and update only the Skills that
     /// changed. With a name: update that Skill from upstream now.
-    Update {
-        /// Name of a specific skill to update (updates all changed ones if omitted)
-        name: Option<String>,
-        /// Only check upstream and report; change nothing
-        #[arg(long, conflicts_with = "dry_run")]
-        check: bool,
-        /// Show what would be updated; change nothing
-        #[arg(long)]
-        dry_run: bool,
-    },
+    Update(UpdateArgs),
     /// Report skill storage health. `--fix` repairs only what SkillStar can prove it owns.
     /// `--adopt` previews taking Agent-installed skills under management; `--apply` does it.
-    Doctor {
-        /// Print the report, and the repair outcome when `--fix` or `--adopt` is set, as JSON
-        #[arg(long)]
-        json: bool,
-        /// Apply the ownership repair plan. Does not adopt Agent directories.
-        #[arg(long)]
-        fix: bool,
-        /// With `--fix`, show what would change and write nothing
-        #[arg(long, requires = "fix")]
-        dry_run: bool,
-        /// Preview Agent-skill intake. Writes nothing unless `--apply` is also set.
-        #[arg(long)]
-        adopt: bool,
-        /// With `--adopt`, carry out the previewed intake.
-        #[arg(long, requires = "adopt")]
-        apply: bool,
-    },
+    Doctor(DoctorArgs),
     /// Shared channels: check, apply and roll back channel releases
     Channel {
         #[command(subcommand)]
@@ -161,17 +78,7 @@ pub enum Commands {
     },
     /// Remove one or more installed skills
     #[command(alias = "rm", alias = "uninstall")]
-    Remove {
-        /// Skill name(s) or source(s) to remove — space- or comma-separated (e.g. `rm a b` or `rm a,b`); a name that is not an installed skill matches a lock source and removes every skill from it
-        #[arg(required_unless_present = "all", value_delimiter = ',')]
-        names: Vec<String>,
-        /// Remove every installed skill
-        #[arg(long)]
-        all: bool,
-        /// Skip confirmation prompt
-        #[arg(long, short = 'y')]
-        yes: bool,
-    },
+    Remove(RemoveArgs),
     /// Create a new skill template in the current directory
     #[command(alias = "create")]
     Init {
@@ -209,6 +116,125 @@ pub enum Commands {
     },
 }
 
+/// Arguments for `skillstar find` / `search`.
+#[derive(Args)]
+pub struct FindArgs {
+    /// Search query — fuzzy matches name, description, author
+    pub query: Option<String>,
+    /// Max number of results
+    #[arg(long, short = 'n', default_value_t = 20)]
+    pub limit: u32,
+    /// Output as JSON (non-interactive)
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `skillstar install` / `add`.
+#[derive(Args)]
+pub struct InstallArgs {
+    /// Install to selected Agent user directories instead of a project
+    #[arg(long, short = 'g')]
+    pub global: bool,
+    /// Target project path for project-level install (defaults to current dir)
+    #[arg(long, conflicts_with = "global")]
+    pub project: Option<String>,
+    /// Target agent id(s), repeatable or comma-separated, e.g. --agent codex,opencode
+    #[arg(long = "agent", short = 'a', value_delimiter = ',')]
+    pub agent: Vec<String>,
+    /// Explicit skill name (useful when one repo contains multiple skills)
+    #[arg(long)]
+    pub name: Option<String>,
+    /// Skill name filter(s) for selective install from multi-skill repos (repeatable or comma-separated)
+    #[arg(long = "skill", short = 's', value_delimiter = ',')]
+    pub skill: Vec<String>,
+    /// List skills in the source without installing
+    #[arg(long, short = 'l', conflicts_with_all = ["all", "preview"])]
+    pub list: bool,
+    /// Install every discovered skill to every supported Agent without prompts
+    #[arg(long, conflicts_with_all = ["skill", "name"])]
+    pub all: bool,
+    /// Skip prompts (all skills; Settings-enabled Agents; Project scope)
+    #[arg(long, short = 'y')]
+    pub yes: bool,
+    /// Copy files instead of linking for project or global Agent targets
+    #[arg(long)]
+    pub copy: bool,
+    /// Preview/dry-run: show what would be installed without mutating hub, lockfile, or project links
+    #[arg(long)]
+    pub preview: bool,
+    /// Refresh the source cache from upstream before scanning
+    #[arg(long)]
+    pub refresh: bool,
+    /// Print one JSON result per skill. Requires --yes or --all and never prompts.
+    #[arg(long)]
+    pub json: bool,
+    /// Git URL of the skill repository
+    pub url: String,
+}
+
+/// Arguments for `skillstar use`.
+#[derive(Args)]
+pub struct UseArgs {
+    /// Git URL, owner/repo, well-known host, or local skill directory
+    pub source: String,
+    /// Skill name when the source contains more than one
+    #[arg(long)]
+    pub skill: Option<String>,
+    /// Launch one local agent with the prompt instead of printing it
+    #[arg(long)]
+    pub agent: Option<String>,
+    /// Search nested skill directories instead of stopping at the first container
+    #[arg(long)]
+    pub full_depth: bool,
+}
+
+/// Arguments for `skillstar update`.
+#[derive(Args)]
+pub struct UpdateArgs {
+    /// Name of a specific skill to update (updates all changed ones if omitted)
+    pub name: Option<String>,
+    /// Only check upstream and report; change nothing
+    #[arg(long, conflicts_with = "dry_run")]
+    pub check: bool,
+    /// Show what would be updated; change nothing
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+/// Arguments for `skillstar doctor`.
+#[derive(Args)]
+pub struct DoctorArgs {
+    /// Print the report, and the repair outcome when `--fix` or `--adopt` is set, as JSON
+    #[arg(long)]
+    pub json: bool,
+    /// Apply the ownership repair plan. Does not adopt Agent directories.
+    #[arg(long)]
+    pub fix: bool,
+    /// With `--fix`, show what would change and write nothing
+    #[arg(long, requires = "fix")]
+    pub dry_run: bool,
+    /// Preview Agent-skill intake. Writes nothing unless `--apply` is also set.
+    #[arg(long)]
+    pub adopt: bool,
+    /// With `--adopt`, carry out the previewed intake.
+    #[arg(long, requires = "adopt")]
+    pub apply: bool,
+}
+
+/// Arguments for `skillstar remove` / `rm` / `uninstall`.
+#[derive(Args)]
+pub struct RemoveArgs {
+    /// Skill name(s) or source(s) to remove — space- or comma-separated (e.g. `rm a b` or `rm a,b`); a name that is not an installed skill matches a lock source and removes every skill from it
+    #[arg(required_unless_present = "all", value_delimiter = ',')]
+    pub names: Vec<String>,
+    /// Remove every installed skill
+    #[arg(long)]
+    pub all: bool,
+    /// Skip confirmation prompt
+    #[arg(long, short = 'y')]
+    pub yes: bool,
+}
+
 /// Subcommands of `skillstar team`.
 #[derive(Subcommand)]
 pub enum TeamCommand {
@@ -234,41 +260,14 @@ pub enum TeamCommand {
         json: bool,
     },
     /// Save a friction-triggered note (local; not a tutorial)
-    Share {
-        #[arg(long)]
-        title: String,
-        #[arg(long)]
-        body: String,
-        /// Optional related installed skill
-        #[arg(long)]
-        skill: Option<String>,
-        #[arg(long, value_delimiter = ',')]
-        tags: Vec<String>,
-        #[arg(long, default_value_t = 0.7)]
-        confidence: f32,
-        #[arg(long)]
-        json: bool,
-    },
+    Share(TeamShareArgs),
     /// List saved team notes
     Notes {
         #[arg(long)]
         json: bool,
     },
     /// Record session friction (interrupts, rejects, retries, corrections)
-    Friction {
-        #[arg(long, default_value_t = 0)]
-        interrupts: u32,
-        #[arg(long, default_value_t = 0)]
-        rejects: u32,
-        #[arg(long, default_value_t = 0)]
-        retries: u32,
-        #[arg(long, default_value_t = 0)]
-        corrections: u32,
-        #[arg(long)]
-        task: Option<String>,
-        #[arg(long)]
-        json: bool,
-    },
+    Friction(TeamFrictionArgs),
     /// Record that an installed skill was used
     Used {
         /// Installed skill name
@@ -276,187 +275,39 @@ pub enum TeamCommand {
     },
 }
 
-/// Subcommands of `skillstar mcp` that a person runs in a terminal.
-/// `mcp serve` is dispatched before Clap.
-#[derive(Subcommand)]
-pub enum McpCliCommand {
-    /// Show a plan diff and record a SkillStar approval
-    Approve {
-        /// Plan id from `recommend_project_skills`
-        plan_id: String,
-    },
-    /// List managed external MCP servers and discovered unmanaged entries
-    List {
-        #[arg(long)]
-        json: bool,
-    },
-    /// List the 35 supported external MCP agents and detection status
-    Agents {
-        #[arg(long)]
-        installed: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Search the built-in MCP store (featured, offline snapshot, and optional online Registry)
-    Store {
-        query: Option<String>,
-        #[arg(long)]
-        online: bool,
-        #[arg(long, default_value_t = 30)]
-        limit: usize,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Add or update an external MCP server in the library and sync selected agents
-    Add {
-        name: String,
-        #[arg(long, default_value = "stdio")]
-        transport: String,
-        #[arg(long)]
-        command: Option<String>,
-        #[arg(long = "arg")]
-        args: Vec<String>,
-        #[arg(long)]
-        url: Option<String>,
-        #[arg(long = "env")]
-        envs: Vec<String>,
-        #[arg(long = "header")]
-        headers: Vec<String>,
-        #[arg(long, value_delimiter = ',')]
-        agent: Vec<String>,
-        #[arg(long)]
-        replace: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Losslessly adopt discovered unmanaged MCP server(s) into SkillStar management
-    Import {
-        agent: Option<String>,
-        #[arg(long)]
-        name: Option<String>,
-        #[arg(long)]
-        all: bool,
-        #[arg(long)]
-        replace: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Remove a managed MCP server and withdraw ledger-owned entries from agents
-    Remove {
-        name: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Reconcile all managed external MCP servers across configured agent files
-    Sync {
-        #[arg(long)]
-        json: bool,
-    },
-    /// Probe live connectivity and list tools exposed by a managed MCP server
-    Check {
-        name: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Search and install an MCP server from the built-in store
-    StoreInstall {
-        /// Store item id or search query
-        item: String,
-        #[arg(long)]
-        name: Option<String>,
-        #[arg(long = "input")]
-        inputs: Vec<String>,
-        #[arg(long, value_delimiter = ',')]
-        agent: Vec<String>,
-        #[arg(long)]
-        online: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Pause a managed MCP server without removing it from the library
-    Pause {
-        name: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Resume a paused MCP server and re-sync configured agents
-    Resume {
-        name: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Remove an unmanaged discovered MCP server directly from an agent config
-    RemoveFound {
-        agent: String,
-        name: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Import MCP servers from pasted JSON/TOML/YAML/CLI text (`-` reads stdin)
-    Paste {
-        raw: String,
-        #[arg(long, value_delimiter = ',')]
-        agent: Vec<String>,
-        #[arg(long)]
-        replace: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Generate project-level MCP configuration snippets for active servers
-    Snippets {
-        #[arg(long = "project")]
-        project_root: Option<std::path::PathBuf>,
-        #[arg(long, value_delimiter = ',')]
-        agent: Vec<String>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// View or update disabled tools on a managed MCP server
-    Tools {
-        name: String,
-        #[arg(long, value_delimiter = ',')]
-        disable: Vec<String>,
-        #[arg(long, value_delimiter = ',')]
-        enable: Vec<String>,
-        #[arg(long)]
-        enable_all: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Rename a managed MCP server and re-sync configured agents
-    Rename {
-        old_name: String,
-        new_name: String,
-        #[arg(long)]
-        replace: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Inspect or restore rolling MCP config backups
-    Backups {
-        #[command(subcommand)]
-        command: McpBackupsCommand,
-    },
+/// Arguments for `skillstar team share`.
+#[derive(Args)]
+pub struct TeamShareArgs {
+    #[arg(long)]
+    pub title: String,
+    #[arg(long)]
+    pub body: String,
+    /// Optional related installed skill
+    #[arg(long)]
+    pub skill: Option<String>,
+    #[arg(long, value_delimiter = ',')]
+    pub tags: Vec<String>,
+    #[arg(long, default_value_t = 0.7)]
+    pub confidence: f32,
+    #[arg(long)]
+    pub json: bool,
 }
 
-/// Subcommands of `skillstar mcp backups`.
-#[derive(Subcommand)]
-pub enum McpBackupsCommand {
-    /// List rolling MCP config backups newest first
-    List {
-        #[arg(long)]
-        limit: Option<usize>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Restore a rolling MCP config backup by id
-    Restore {
-        backup_id: String,
-        #[arg(long = "target")]
-        target_path: Option<std::path::PathBuf>,
-        #[arg(long)]
-        json: bool,
-    },
+/// Arguments for `skillstar team friction`.
+#[derive(Args)]
+pub struct TeamFrictionArgs {
+    #[arg(long, default_value_t = 0)]
+    pub interrupts: u32,
+    #[arg(long, default_value_t = 0)]
+    pub rejects: u32,
+    #[arg(long, default_value_t = 0)]
+    pub retries: u32,
+    #[arg(long, default_value_t = 0)]
+    pub corrections: u32,
+    #[arg(long)]
+    pub task: Option<String>,
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Options passed to the install handler.
@@ -496,8 +347,10 @@ pub fn run(args: Vec<String>, product_version: &'static str) {
 
     match cli.command {
         Commands::List { local, hub, json } => cmd_list(cmd_list_filter(local, hub), json),
-        Commands::Find { query, limit, json } => cmd_find(query.as_deref(), limit, json),
-        Commands::Install {
+        Commands::Find(FindArgs { query, limit, json }) => {
+            cmd_find(query.as_deref(), limit, json)
+        }
+        Commands::Install(InstallArgs {
             url,
             global,
             project,
@@ -511,7 +364,7 @@ pub fn run(args: Vec<String>, product_version: &'static str) {
             preview,
             refresh,
             json,
-        } => cmd_install(InstallOpts {
+        }) => cmd_install(InstallOpts {
             url: &url,
             name: name.as_deref(),
             skill: &skill,
@@ -526,30 +379,30 @@ pub fn run(args: Vec<String>, product_version: &'static str) {
             refresh,
             json,
         }),
-        Commands::Use {
+        Commands::Use(UseArgs {
             source,
             skill,
             agent,
             full_depth,
-        } => use_skill::cmd_use(&source, skill.as_deref(), agent.as_deref(), full_depth),
-        Commands::Update {
+        }) => use_skill::cmd_use(&source, skill.as_deref(), agent.as_deref(), full_depth),
+        Commands::Update(UpdateArgs {
             name,
             check,
             dry_run,
-        } => cmd_update(UpdateOpts {
+        }) => cmd_update(UpdateOpts {
             name: name.as_deref(),
             check,
             dry_run,
         }),
-        Commands::Doctor {
+        Commands::Doctor(DoctorArgs {
             json,
             fix,
             dry_run,
             adopt,
             apply,
-        } => doctor::cmd_doctor(json, fix, dry_run, adopt, apply),
+        }) => doctor::cmd_doctor(json, fix, dry_run, adopt, apply),
         Commands::Channel { command } => cmd_channel(command),
-        Commands::Remove { names, all, yes } => cmd_remove(RemoveOpts {
+        Commands::Remove(RemoveArgs { names, all, yes }) => cmd_remove(RemoveOpts {
             names: &names,
             all,
             yes,
@@ -568,23 +421,23 @@ pub fn run(args: Vec<String>, product_version: &'static str) {
             TeamCommand::Recall { query, limit, json } => team::cmd_recall(&query, limit, json),
             TeamCommand::Health { json } => team::cmd_health(json),
             TeamCommand::Digest { json } => team::cmd_digest(json),
-            TeamCommand::Share {
+            TeamCommand::Share(TeamShareArgs {
                 title,
                 body,
                 skill,
                 tags,
                 confidence,
                 json,
-            } => team::cmd_share(&title, &body, skill.as_deref(), &tags, confidence, json),
+            }) => team::cmd_share(&title, &body, skill.as_deref(), &tags, confidence, json),
             TeamCommand::Notes { json } => team::cmd_notes(json),
-            TeamCommand::Friction {
+            TeamCommand::Friction(TeamFrictionArgs {
                 interrupts,
                 rejects,
                 retries,
                 corrections,
                 task,
                 json,
-            } => team::cmd_friction(
+            }) => team::cmd_friction(
                 interrupts,
                 rejects,
                 retries,
@@ -708,5 +561,46 @@ mod mode_tests {
         for arg in ["gui", "totally-unknown", "--some-os-flag", ""] {
             assert!(!is_cli_subcommand(arg), "{arg} should reach the host");
         }
+    }
+
+    #[test]
+    fn cli_command_tree_fits_within_windows_1mib_stack() {
+        const WINDOWS_DEFAULT_STACK: usize = 1024 * 1024;
+        std::thread::Builder::new()
+            .name("cli-1mib-stack".into())
+            .stack_size(WINDOWS_DEFAULT_STACK)
+            .spawn(|| {
+                assert!(is_cli_subcommand("channel"));
+                assert!(is_cli_subcommand("mcp"));
+                assert!(!is_cli_subcommand("gui"));
+
+                Cli::command().debug_assert();
+
+                let help_err =
+                    super::parse_args(vec!["skillstar".into(), "--help".into()], "0.0.2")
+                        .err()
+                        .expect("--help triggers DisplayHelp");
+                assert_eq!(help_err.kind(), clap::error::ErrorKind::DisplayHelp);
+
+                let version_err =
+                    super::parse_args(vec!["skillstar".into(), "--version".into()], "0.0.2")
+                        .err()
+                        .expect("--version triggers DisplayVersion");
+                assert_eq!(version_err.kind(), clap::error::ErrorKind::DisplayVersion);
+
+                for argv in [
+                    &["skillstar", "install", "--all", "--yes", "https://example.com/repo"][..],
+                    &["skillstar", "channel", "publish", "42", "--title", "v1", "--yes"][..],
+                    &["skillstar", "channel", "subscribe", "42", "--skill", "a,b"][..],
+                    &["skillstar", "mcp", "add", "srv", "--command", "npx", "--json"][..],
+                    &["skillstar", "team", "share", "--title", "t", "--body", "b"][..],
+                ] {
+                    super::parse_args(argv.iter().map(|s| (*s).to_string()).collect(), "0.0.2")
+                        .unwrap_or_else(|err| panic!("failed to parse {:?}: {err}", argv));
+                }
+            })
+            .expect("spawn 1 MiB stack check thread")
+            .join()
+            .expect("CLI command construction/parsing overflowed a 1 MiB stack");
     }
 }

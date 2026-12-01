@@ -1,16 +1,156 @@
 //! Administrative CLI handlers for shared channels: orgs, channel creation,
 //! existing-repo registration, immutable publication and membership/inbox.
 
-use super::{ChannelCommand, confirm_or_yes, fail, print_json};
+use clap::{Args, Subcommand};
+
+use super::{confirm_or_yes, fail, print_json};
 use crate::channel_ops::{
     ChannelInviteRole, CreateChannelInvitationRequest, CreateSharedChannelRequest,
     ExistingChannelScanRequest, SharedChannelError, membership_facade, publication_facade,
     registration_facade, shared_channel_facade,
 };
 
-pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelError> {
+/// Administrative subcommands of `skillstar channel`.
+#[derive(Subcommand)]
+pub enum ChannelAdminCommand {
+    /// List GitHub organizations for the signed-in identity
+    Orgs {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create a new organization-private shared channel repository
+    Create(ChannelCreateArgs),
+    /// Resume activating a pending created shared channel after App installation
+    ResumeCreate {
+        repository_id: u64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List candidate org repositories or scan an existing repository before registration
+    RegisterScan {
+        organization_id: u64,
+        repository_id: Option<u64>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Confirm registering an existing organization-private repository as a shared channel
+    RegisterConfirm(ChannelRegisterConfirmArgs),
+    /// Preview changes on the default branch for the next immutable channel release
+    PublishPreview {
+        repository_id: u64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Publish an immutable release from the default branch
+    Publish(ChannelPublishArgs),
+    /// List effective members and pending repository invitations
+    Members {
+        repository_id: u64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Invite a GitHub user to a shared channel as subscriber or publisher
+    Invite(ChannelInviteArgs),
+    /// Cancel a pending channel repository invitation
+    CancelInvite {
+        repository_id: u64,
+        invitation_id: u64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Cancel and recreate a pending non-admin channel invitation
+    Reinvite {
+        repository_id: u64,
+        invitation_id: u64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a user's direct collaborator grant and verify remaining GitHub access
+    Revoke {
+        repository_id: u64,
+        username: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List pending GitHub repository invitations in your inbox
+    Inbox {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Accept a repository invitation (or resume an accepted import by --resume-repo)
+    AcceptInvite(ChannelAcceptInviteArgs),
+    /// Decline a pending repository invitation
+    DeclineInvite {
+        invitation_id: u64,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Arguments for `skillstar channel create`.
+#[derive(Args)]
+pub struct ChannelCreateArgs {
+    pub organization: String,
+    pub name: String,
+    #[arg(long, default_value = "")]
+    pub description: String,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `skillstar channel register-confirm`.
+#[derive(Args)]
+pub struct ChannelRegisterConfirmArgs {
+    pub organization_id: u64,
+    pub repository_id: u64,
+    #[arg(long, short = 'y')]
+    pub yes: bool,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `skillstar channel publish`.
+#[derive(Args)]
+pub struct ChannelPublishArgs {
+    pub repository_id: u64,
+    #[arg(long)]
+    pub title: String,
+    #[arg(long, default_value = "")]
+    pub notes: String,
+    /// Optional expected HEAD commit SHA from `publish-preview` to guard against concurrent pushes
+    #[arg(long)]
+    pub commit: Option<String>,
+    #[arg(long, short = 'y')]
+    pub yes: bool,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `skillstar channel invite`.
+#[derive(Args)]
+pub struct ChannelInviteArgs {
+    pub repository_id: u64,
+    pub username: String,
+    #[arg(long, default_value = "subscriber", value_parser = ["subscriber", "publisher"])]
+    pub role: String,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `skillstar channel accept-invite`.
+#[derive(Args)]
+pub struct ChannelAcceptInviteArgs {
+    #[arg(required_unless_present = "resume_repo")]
+    pub invitation_id: Option<u64>,
+    #[arg(long = "resume-repo", conflicts_with = "invitation_id")]
+    pub resume_repo: Option<u64>,
+    #[arg(long)]
+    pub json: bool,
+}
+
+pub(super) async fn run(command: ChannelAdminCommand) -> Result<(), SharedChannelError> {
     match command {
-        ChannelCommand::Orgs { json } => {
+        ChannelAdminCommand::Orgs { json } => {
             let orgs = shared_channel_facade()?.list_organizations().await?;
             if json {
                 print_json(&orgs);
@@ -25,12 +165,12 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 }
             }
         }
-        ChannelCommand::Create {
+        ChannelAdminCommand::Create(ChannelCreateArgs {
             organization,
             name,
             description,
             json,
-        } => {
+        }) => {
             let descriptor = shared_channel_facade()?
                 .create_channel(CreateSharedChannelRequest {
                     organization,
@@ -47,7 +187,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::ResumeCreate {
+        ChannelAdminCommand::ResumeCreate {
             repository_id,
             json,
         } => {
@@ -63,7 +203,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::RegisterScan {
+        ChannelAdminCommand::RegisterScan {
             organization_id,
             repository_id,
             json,
@@ -105,12 +245,12 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 }
             }
         }
-        ChannelCommand::RegisterConfirm {
+        ChannelAdminCommand::RegisterConfirm(ChannelRegisterConfirmArgs {
             organization_id,
             repository_id,
             yes,
             json,
-        } => {
+        }) => {
             let facade = registration_facade()?;
             let session_id = uuid::Uuid::new_v4().to_string();
             let preview = facade
@@ -139,7 +279,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::PublishPreview {
+        ChannelAdminCommand::PublishPreview {
             repository_id,
             json,
         } => {
@@ -153,14 +293,14 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 print_publish_preview(&preview);
             }
         }
-        ChannelCommand::Publish {
+        ChannelAdminCommand::Publish(ChannelPublishArgs {
             repository_id,
             title,
             notes,
             commit,
             yes,
             json,
-        } => {
+        }) => {
             let facade = publication_facade()?;
             let session_id = uuid::Uuid::new_v4().to_string();
             let preview = facade.preview(repository_id, session_id).await?;
@@ -195,7 +335,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::Members {
+        ChannelAdminCommand::Members {
             repository_id,
             json,
         } => {
@@ -224,12 +364,12 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 }
             }
         }
-        ChannelCommand::Invite {
+        ChannelAdminCommand::Invite(ChannelInviteArgs {
             repository_id,
             username,
             role,
             json,
-        } => {
+        }) => {
             let parsed_role = match role.as_str() {
                 "publisher" => ChannelInviteRole::Publisher,
                 _ => ChannelInviteRole::Subscriber,
@@ -250,7 +390,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::CancelInvite {
+        ChannelAdminCommand::CancelInvite {
             repository_id,
             invitation_id,
             json,
@@ -267,7 +407,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::Reinvite {
+        ChannelAdminCommand::Reinvite {
             repository_id,
             invitation_id,
             json,
@@ -284,7 +424,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::Revoke {
+        ChannelAdminCommand::Revoke {
             repository_id,
             username,
             json,
@@ -307,7 +447,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 }
             }
         }
-        ChannelCommand::Inbox { json } => {
+        ChannelAdminCommand::Inbox { json } => {
             let invitations = membership_facade()?.list_inbox().await?;
             if json {
                 print_json(&invitations);
@@ -332,11 +472,11 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 }
             }
         }
-        ChannelCommand::AcceptInvite {
+        ChannelAdminCommand::AcceptInvite(ChannelAcceptInviteArgs {
             invitation_id,
             resume_repo,
             json,
-        } => {
+        }) => {
             let facade = membership_facade()?;
             let descriptor = if let Some(repo_id) = resume_repo {
                 facade.resume_accepted_channel(repo_id).await?
@@ -354,7 +494,7 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 );
             }
         }
-        ChannelCommand::DeclineInvite {
+        ChannelAdminCommand::DeclineInvite {
             invitation_id,
             json,
         } => {
@@ -365,7 +505,6 @@ pub(super) async fn run(command: ChannelCommand) -> Result<(), SharedChannelErro
                 println!("✓ Declined invitation {invitation_id}");
             }
         }
-        _ => unreachable!("non-admin channel command routed to admin"),
     }
     Ok(())
 }

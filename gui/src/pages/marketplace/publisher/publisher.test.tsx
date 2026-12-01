@@ -3,12 +3,13 @@
 // 应（快速换发布者/换仓库/返回不出现旧数据）、go_up 两级返回、同步 scope
 // 文法、描述回填 watch（水位推进才重读、只填空白行）、安装/卸载确认与通
 // 知——用可控 Promise + 手动时钟确定性断言（marketplace.test.tsx 同款约
-// 定）。UI 部分走 open()+press 断言结构行为（选中框留市场项是验收红线，
-// railPage 的映射已由 marketplace.test.tsx 锁死，这里锁 UI 同屏）。
+// 约定的状态机与离线组件测试：UI 部分走 `./publisher.test.host.tsx` 离线
+// 内存装置，不读取 `$HOME/.skillstar`、不访问线上 `skills.sh`、也无条件跳过。
 import { expect, open, test } from "nsh/test";
 import { WINDOW_H, WINDOW_W } from "../../../layout";
 import { railPage } from "../../../shell/nav";
-import { Marketplace, MarketplacePublisher } from "skillstar-gui/native";
+
+const HOST = "./publisher.test.host.tsx";
 import { parseSkill, type MarketSkill } from "../types";
 import type { MarketNotice } from "../readSide";
 import {
@@ -551,94 +552,64 @@ test("轮询间隔常量与 GPUI 的 100ms 对齐", () => {
   expect(DESCRIPTION_POLL_MS).toBe(100);
 });
 
-// ---- UI（app realm；桥侧同库数据驱动，双分支容错）---------------------------
+// ---- UI（app realm；publisher.test.host.tsx 离线内存装置，零真实 DB/网络）----
 
-interface PublisherFixture {
-  name: string;
-  firstRepo: string | null;
-  firstRepoSkill: string | null;
-}
-
-/** 打开应用并从市场官方 tab 进入第一个发布者（空库/离线返回 null 跳过）。 */
-async function openFirstPublisher(): Promise<{ app: Awaited<ReturnType<typeof open>>; fixture: PublisherFixture | null }> {
-  const app = await open("../../../../App.tsx", { width: WINDOW_W, height: WINDOW_H });
-  await app.press("id:nav-market");
-  await app.press("id:mk-tab-official");
-  await app.waitUntil(
-    () => app.shows("id:mk-publishers-count") || app.shows("id:mk-empty") || app.shows("id:mk-snapshot-banner"),
-    { timeout: 15000 }
-  );
-  if (!app.shows("id:mk-publishers-count")) return { app, fixture: null };
-  try {
-    const payload = (await Marketplace.publishers()) as { data?: { name?: string }[] };
-    const rows = Array.isArray(payload.data) ? payload.data : [];
-    const first = rows.find((row) => typeof row?.name === "string");
-    if (!first?.name) return { app, fixture: null };
-    await app.waitUntil(() => app.shows(`id:pub-card-${first.name}`), { timeout: 15000 });
-    await app.press(`id:pub-card-${first.name}`);
-    await app.waitUntil(() => app.shows("id:page-publisher_detail"), { timeout: 5000 });
-    // 桥侧同库预读：第一个仓库行与（若点开）第一个技能名，用于确定性 testID。
-    let firstRepo: string | null = null;
-    let firstRepoSkill: string | null = null;
-    try {
-      const repos = (await MarketplacePublisher.publisherRepos(first.name)) as {
-        data?: { repo?: string; source?: string }[];
-      };
-      const repoRows = Array.isArray(repos.data) ? repos.data : [];
-      const repo = repoRows.find((row) => typeof row?.repo === "string" && typeof row?.source === "string");
-      if (repo?.repo && repo.source) {
-        firstRepo = repo.repo;
-        const skills = (await MarketplacePublisher.repoSkills(repo.source)) as {
-          data?: { name?: string }[];
-        };
-        const skillRows = Array.isArray(skills.data) ? skills.data : [];
-        const skill = skillRows.find((row) => typeof row?.name === "string");
-        firstRepoSkill = skill?.name ?? null;
-      }
-    } catch {
-      firstRepo = null;
-    }
-    return {
-      app,
-      fixture: { name: first.name, firstRepo, firstRepoSkill },
-    };
-  } catch {
-    return { app, fixture: null };
-  }
-}
-
-test("发布者页顶栏齐备；侧栏市场行同屏（选中框留市场的红线）", async () => {
-  const { app, fixture } = await openFirstPublisher();
-  if (fixture === null) return; // 空库/离线分支：跳过
-  await app.waitUntil(() => app.shows("id:pd-page"), { timeout: 5000 });
+test("发布者页顶栏与 Hero 信息齐备；railPage 映射回市场（无外部 DB/网络依赖）", async () => {
+  const app = await open(HOST, { width: WINDOW_W, height: WINDOW_H });
+  await app.waitUntil(() => app.shows("id:pd-page") && app.shows("id:pd-hero"), { timeout: 5000 });
   expect(app.shows("id:pd-back-btn")).toBe(true);
   expect(app.shows("id:pd-search")).toBe(true);
   expect(app.shows("id:pd-sync-btn")).toBe(true);
-  await app.waitUntil(() => app.shows("id:pd-hero"), { timeout: 15000 });
-  // 侧栏市场行仍在（railPage 映射的市场下钻语义在 UI 上成立）。
-  expect(app.shows("id:nav-market")).toBe(true);
+  await app.waitUntil(() => app.shows("id:pub-repo-row-repo-a"), { timeout: 5000 });
+  expect(app.shows("id:pub-repo-row-repo-b")).toBe(true);
+  // 侧栏选中框留在市场项（railPage 映射的市场下钻语义）。
   expect(railPage("publisher_detail")).toBe("marketplace");
 });
 
 test("发布者页：仓库行 → 技能网格 → 两级返回（先回仓库清单，再回市场）", async () => {
-  const { app, fixture } = await openFirstPublisher();
-  if (fixture === null || fixture.firstRepo === null) return;
-  const repoRow = `id:pub-repo-row-${fixture.firstRepo}`;
-  await app.waitUntil(() => app.shows(repoRow), { timeout: 15000 });
+  const app = await open(HOST, { width: WINDOW_W, height: WINDOW_H });
+  const repoRow = "id:pub-repo-row-repo-a";
+  await app.waitUntil(() => app.shows(repoRow), { timeout: 5000 });
 
-  // 点开仓库：技能网格（或空态）替换仓库清单，标题出现仓库名。
+  // 点开仓库：技能网格替换仓库清单，标题出现仓库名。
   await app.press(repoRow);
   await app.waitUntil(
-    () =>
-      app.shows("id:pd-empty") ||
-      app.shows("id:pd-skill-list-row-0") ||
-      (fixture.firstRepoSkill !== null && app.shows(`id:mk-card-${fixture.firstRepoSkill}`)),
-    { timeout: 20000 }
+    () => app.shows("id:pd-skill-list-row-0") && app.shows("id:mk-card-alpha-skill"),
+    { timeout: 5000 }
   );
   // 返回一级：回仓库清单（仓库行重现，技能网格让位）。
   await app.press("id:pd-back-btn");
-  await app.waitUntil(() => app.shows(repoRow), { timeout: 15000 });
+  await app.waitUntil(() => app.shows(repoRow) && !app.shows("id:pd-skill-list-row-0"), {
+    timeout: 5000,
+  });
   // 返回二级：离开发布者回市场页。
   await app.press("id:pd-back-btn");
-  await app.waitUntil(() => app.shows("id:mk-tabs") && !app.shows("id:pd-hero"), { timeout: 5000 });
+  await app.waitUntil(() => app.shows("id:host-market-view") && !app.shows("id:pd-hero"), {
+    timeout: 5000,
+  });
+  expect(app.texts()).toContain("left:1");
+});
+
+test("发布者页：首次空库后后台补种完成时，技能网格自动从空态切到真实技能卡", async () => {
+  const app = await open(HOST, { width: WINDOW_W, height: WINDOW_H });
+  const delayedRepoRow = "id:pub-repo-row-repo-b";
+  await app.waitUntil(() => app.shows(delayedRepoRow), { timeout: 5000 });
+
+  // 点开延迟补种仓库：首读空表进入 `pd-empty` 并触发 1 笔在飞 syncer。
+  await app.press(delayedRepoRow);
+  await app.waitUntil(
+    () => app.shows("id:pd-empty") && app.texts().includes("pending:1"),
+    { timeout: 5000 }
+  );
+
+  // 放行后台补种：readSide 自动重读当前仓库并以真实技能卡片替换空态。
+  await app.press("id:host-complete-seed");
+  await app.waitUntil(
+    () =>
+      !app.shows("id:pd-empty") &&
+      app.shows("id:pd-skill-list-row-0") &&
+      app.shows("id:mk-card-delayed-skill"),
+    { timeout: 5000 }
+  );
+  expect(app.texts()).toContain("pending:0");
 });
