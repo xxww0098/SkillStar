@@ -1,9 +1,9 @@
-import { Overlay, Scroll, Text, View, type JSX } from "nsh";
+import { Overlay, Scroll, Text, View, cleanup, type JSX } from "nsh";
 import { paletteToken } from "../../../services/themeMode";
 import { Icon } from "../../../chrome/icons";
 import { Tip } from "../../../chrome/tooltip";
 import { SHEET_SHADOW, promptVeil } from "../../../chrome/dialog";
-import { fadeTransition } from "../../../chrome/motion";
+import { createModalMotion, createVeilMotion } from "../../../chrome/motion";
 import { mt } from "../marketStrings";
 
 // 「查看 SKILL.md…」悬浮窗 — my_skills/skill_reader 的市场侧最小对位
@@ -19,6 +19,12 @@ import { mt } from "../marketStrings";
 const MD_MAX_HEIGHT = "78%";
 
 export function SkillMdOverlay(props: { title: string; markdown: string; onClose(): void }): JSX.Element {
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
   return (
     <Overlay
       style={{
@@ -42,6 +48,7 @@ export function SkillMdOverlay(props: { title: string; markdown: string; onClose
           right: 0,
           bottom: 0,
           backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
         }}
         onPress={props.onClose}
       />
@@ -59,8 +66,7 @@ export function SkillMdOverlay(props: { title: string; markdown: string; onClose
           borderColor: paletteToken("border"),
           backgroundColor: paletteToken("panel"),
           boxShadow: SHEET_SHADOW,
-          transform: "translateY(0)",
-          ...fadeTransition(true),
+          ...cardMotion.style,
         }}
         onPress={() => {
           // 吞掉按压，veil 不关窗。
@@ -105,7 +111,7 @@ export function SkillMdOverlay(props: { title: string; markdown: string; onClose
             <Icon name="x" size={14} color={paletteToken("fg_muted")} />
           </View>
         </View>
-        <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 16 }}>
+        <Scroll smoothWheel style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 16 }}>
           <MdLines markdown={props.markdown} />
         </Scroll>
       </View>

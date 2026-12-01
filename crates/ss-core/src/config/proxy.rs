@@ -91,19 +91,26 @@ fn config_path() -> PathBuf {
 }
 
 pub fn load_config() -> Result<ProxyConfig> {
-    let path = config_path();
+    load_config_at(&config_path())
+}
+
+pub fn load_config_at(path: &std::path::Path) -> Result<ProxyConfig> {
     if !path.exists() {
         return Ok(ProxyConfig::default());
     }
-    let content = std::fs::read_to_string(&path)?;
+    let content = std::fs::read_to_string(path)?;
     let config: ProxyConfig = serde_json::from_str(&content).unwrap_or_default();
     Ok(config)
 }
 
 pub fn save_config(config: &ProxyConfig) -> Result<()> {
-    let path = config_path();
+    write_config_at(&config_path(), config)
+}
+
+/// Persist to the destination captured when the caller accepted an edit.
+pub fn write_config_at(path: &std::path::Path, config: &ProxyConfig) -> Result<()> {
     let content = serde_json::to_string_pretty(config)?;
-    crate::infra::fs_ops::atomic_write(&path, content.as_bytes())?;
+    crate::infra::fs_ops::atomic_write(path, content.as_bytes())?;
     Ok(())
 }
 

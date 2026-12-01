@@ -1,185 +1,24 @@
-//! Settings network facade — the GitHub-mirror / network-doctor slice owns
-//! this file (`SettingsNetwork` in TSX; GPUI sources
-//! `crates/ss-gpui/src/settings/gh_mirror.rs` and `settings/network_doctor.rs`,
-//! TSX slots `src/pages/settings/sections/ghMirror.tsx` and
-//! `sections/networkDoctor.tsx`). Pre-registered empty by the settings-base
-//! wave so the slice never touches a shared registry — it only adds methods
-//! inside this file. Do not edit `settings.rs` (the base seam) or the
-//! `lib.rs` / `facades/mod.rs` registration.
-//!
-//! Domain seams this slice wires (already dependencies of this crate):
-//! - `ss_core::config::github_mirror::{load_config, save_config,
-//!   builtin_presets, CUSTOM_ENTRY_ID}` — the ordered fallback chain, the
-//!   enable switch and the custom-URL field (gh_mirror.rs save_gh_mirror
-//!   parity; a fuzzy find renders `GitHubMirrorConfig::order`).
-//! - `ss_core::config::network_doctor::{diagnose_network, NetworkDiagnosis,
-//!   NetworkHostCheck}` — the run button's async diagnosis (network_doctor.rs
-//!   run_diagnosis parity; `diagnose_network` is a future, so the facade
-//!   method is `async` and the TSX side rides the bridge-task wave's
-//!   cancel/progress primitives if it needs them).
-//!
-//! Boundary notes:
-//! - `save_mirror_config` is a thin domain passthrough: the domain
-//!   normalizes `order`/`preset_id` on every write (missing ids appended,
-//!   unknown ids dropped). The GPUI UI trims the custom URL before saving
-//!   (gh_mirror.rs `save_gh_mirror`); the nsh TSX state does the same trim,
-//!   so the facade keeps whatever it is handed verbatim.
-//! - `test_mirror` and `diagnose_network` touch the real network
-//!   (`probe_http_client`, TCP probes). Unit tests must not call them for
-//!   real — the wire shape is asserted over the stub below.
-//!
-//! Test discipline (wave-1 lesson): any test touching the
-//! `SKILLSTAR_DATA_DIR` sandbox borrows the shared `TEST_ENV_LOCK` from
-//! `facades/mod.rs` for the whole sandbox lifetime — never a module-private
-//! lock, never `--test-threads=1`. `diagnose_network` touches the network —
-//! unit tests must not call it for real; assert the wire shape over a stub.
+//! GitHub mirror preferences and network diagnostics for Settings. The mirror
+//! domain owns fallback order and the associated health store.
 
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::SystemTime;
+use super::settings_file::SettingsFile;
 
 use nsh_core::prelude::*;
 use nsh_core::JsonValue;
 
-use ss_core::config::github_mirror::{self, GitHubMirrorConfig};
+use ss_core::config::github_mirror::{self, GitHubMirrorConfig, MirrorFiles};
 use ss_core::config::network_doctor::{self, NetworkDiagnosis};
 
-type FileStamp = Option<(u64, Option<SystemTime>)>;
+static MIRROR: SettingsFile<GitHubMirrorConfig, MirrorFiles> = SettingsFile::new(
+    "ss-gui-mirror-writer",
+    |path| github_mirror::load_config_at(path).unwrap_or_default(),
+    |files, value| files.save(value).map_err(|err| format!("{err:#}")),
+);
 
-struct CachedMirror {
-    path: PathBuf,
-    stamp: FileStamp,
-    config: GitHubMirrorConfig,
-    pending_writes: u64,
-}
-
-static MIRROR_CACHE: OnceLock<Mutex<Option<CachedMirror>>> = OnceLock::new();
-
-fn mirror_cache() -> &'static Mutex<Option<CachedMirror>> {
-    MIRROR_CACHE.get_or_init(|| Mutex::new(None))
-}
-
-fn file_stamp(path: &Path) -> FileStamp {
-    std::fs::metadata(path)
-        .ok()
-        .map(|meta| (meta.len(), meta.modified().ok()))
-}
-
-fn read_mirror_cached() -> GitHubMirrorConfig {
-    let path = ss_core::infra::paths::github_mirror_config_path();
-    let mut guard = mirror_cache().lock().expect("mirror cache lock poisoned");
-    if let Some(cached) = guard.as_ref()
-        && cached.path == path
-        && (cached.pending_writes > 0 || file_stamp(&path) == cached.stamp)
-    {
-        return cached.config.clone();
-    }
-    let stamp = file_stamp(&path);
-    let config = github_mirror::load_config().unwrap_or_default();
-    *guard = Some(CachedMirror {
-        path,
-        stamp,
-        config: config.clone(),
-        pending_writes: 0,
-    });
-    config
-}
-
-#[cfg(not(test))]
-fn mirror_writer_tx() -> &'static std::sync::mpsc::Sender<(PathBuf, GitHubMirrorConfig)> {
-    static TX: OnceLock<std::sync::mpsc::Sender<(PathBuf, GitHubMirrorConfig)>> = OnceLock::new();
-    TX.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, GitHubMirrorConfig)>();
-        let _ = std::thread::Builder::new()
-            .name("ss-gui-mirror-writer".to_string())
-            .spawn(move || {
-                while let Ok((mut path, mut config)) = rx.recv() {
-                    let mut flushed_count: u64 = 1;
-                    while let Ok((next_path, next_config)) = rx.try_recv() {
-                        if next_path == path {
-                            config = next_config;
-                            flushed_count += 1;
-                        } else {
-                            flush_one_mirror_write(&path, &config, flushed_count);
-                            path = next_path;
-                            config = next_config;
-                            flushed_count = 1;
-                        }
-                    }
-                    flush_one_mirror_write(&path, &config, flushed_count);
-                }
-            });
-        tx
-    })
-}
-
-#[cfg(not(test))]
-fn flush_one_mirror_write(path: &Path, config: &GitHubMirrorConfig, flushed_count: u64) {
-    if let Err(err) = github_mirror::save_config(config) {
-        eprintln!("settings_network: failed to persist {}: {err:#}", path.display());
-    }
-    let stamp = file_stamp(path);
-    let mut guard = mirror_cache().lock().expect("mirror cache lock poisoned");
-    if let Some(cached) = guard.as_mut()
-        && cached.path == path
-    {
-        cached.pending_writes = cached.pending_writes.saturating_sub(flushed_count);
-        if cached.pending_writes == 0 {
-            cached.stamp = stamp;
-        }
-    }
-}
-
-fn save_mirror_cached(parsed: GitHubMirrorConfig) -> Result<(), String> {
-    let path = ss_core::infra::paths::github_mirror_config_path();
-    let mut guard = mirror_cache().lock().expect("mirror cache lock poisoned");
-    let entry = guard.get_or_insert_with(|| CachedMirror {
-        path: path.clone(),
-        stamp: None,
-        config: parsed.clone(),
-        pending_writes: 0,
-    });
-    entry.path = path.clone();
-    entry.config = parsed.clone();
-
-    #[cfg(test)]
-    {
-        drop(guard);
-        github_mirror::save_config(&parsed).map_err(|err| format!("{err:#}"))?;
-        let stamp = file_stamp(&path);
-        let loaded = github_mirror::load_config().unwrap_or(parsed);
-        let mut guard = mirror_cache().lock().expect("mirror cache lock poisoned");
-        if let Some(cached) = guard.as_mut()
-            && cached.path == path
-        {
-            cached.stamp = stamp;
-            cached.config = loaded;
-        }
-        Ok(())
-    }
-
-    #[cfg(not(test))]
-    {
-        entry.pending_writes += 1;
-        let send_res = mirror_writer_tx().send((path.clone(), parsed.clone()));
-        drop(guard);
-        ss_core::config::github_health::reset();
-        if send_res.is_err() {
-            let result = github_mirror::save_config(&parsed).map_err(|err| format!("{err:#}"));
-            let stamp = file_stamp(&path);
-            let mut guard = mirror_cache().lock().expect("mirror cache lock poisoned");
-            if let Some(cached) = guard.as_mut()
-                && cached.path == path
-            {
-                cached.pending_writes = cached.pending_writes.saturating_sub(1);
-                if cached.pending_writes == 0 {
-                    cached.stamp = stamp;
-                }
-            }
-            return result;
-        }
-        Ok(())
-    }
+fn mirror_edit(config: JsonValue) -> Result<GitHubMirrorConfig, String> {
+    serde_json::from_value(config)
+        .map(github_mirror::normalized)
+        .map_err(|err| format!("{err:#}"))
 }
 
 /// The GitHub-mirror + network-doctor settings seam (`SettingsNetwork` in TSX).
@@ -197,14 +36,10 @@ fn diagnosis_wire(diagnosis: &NetworkDiagnosis) -> JsonValue {
 
 #[module]
 impl SettingsNetwork {
-    /// Read the GitHub-mirror config (`github_mirror::load_config` parity —
-    /// the identical domain call the GPUI page makes at construction).
-    /// Missing file → defaults (disabled, `ghproxy_vip` leading a complete
-    /// order); a stored order is normalized complete on read. Never errors:
-    /// a failed read degrades to the defaults so the page always opens.
-    /// Read-only.
+    /// A missing file returns the domain defaults, including a null order that the UI
+    /// fills from its preset list. Existing configurations use the normalized order.
     pub fn load_mirror_config() -> JsonValue {
-        let config = read_mirror_cached();
+        let config = MIRROR.read(&ss_core::infra::paths::github_mirror_config_path());
         serde_json::to_value(&config).unwrap_or(JsonValue::Null)
     }
 
@@ -224,9 +59,11 @@ impl SettingsNetwork {
     /// Accepts the same JSON shape `load_mirror_config` returns; the domain
     /// re-derives `preset_id` from `order[0]` and appends missing entries.
     pub fn save_mirror_config(config: JsonValue) -> Result<(), String> {
-        let parsed: GitHubMirrorConfig =
-            serde_json::from_value(config).map_err(|err| format!("{err:#}"))?;
-        save_mirror_cached(parsed)
+        let parsed = mirror_edit(config)?;
+        let files = MirrorFiles::current();
+        MIRROR.replace(files.clone(), parsed)?;
+        files.reset_health();
+        Ok(())
     }
 
     /// Probe one mirror through a tiny public raw file
@@ -261,47 +98,7 @@ mod tests {
     use nsh_core::JsonValue;
     use ss_core::config::network_doctor::{NetworkDiagnosis, NetworkHostCheck};
 
-    /// The GPUI suites' IsolatedDataDir pattern (facades/mod.rs): re-root
-    /// `SKILLSTAR_DATA_DIR` for the duration, borrowing the shared
-    /// TEST_ENV_LOCK so every facade suite that flips the variable
-    /// serializes against each other (racing threads abort the binary).
-    struct IsolatedDataDir {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Option<std::ffi::OsString>,
-        root: std::path::PathBuf,
-    }
-
-    impl IsolatedDataDir {
-        fn new() -> Self {
-            let lock = crate::facades::TEST_ENV_LOCK
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-settings-network-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            std::fs::create_dir_all(&root).unwrap();
-            let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
-            unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", &root) };
-            Self { _lock: lock, previous, root }
-        }
-    }
-
-    impl Drop for IsolatedDataDir {
-        fn drop(&mut self) {
-            unsafe {
-                match self.previous.take() {
-                    Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
-                    None => std::env::remove_var("SKILLSTAR_DATA_DIR"),
-                }
-            }
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
+    use crate::test_support::IsolatedDataDir;
 
     fn str_field<'a>(value: &'a JsonValue, key: &str) -> Option<&'a str> {
         value.get(key).and_then(|item| item.as_str())
@@ -369,6 +166,54 @@ mod tests {
             "the user's relative order is authoritative"
         );
         assert_eq!(order.len(), 5, "omitted presets are appended");
+    }
+
+    #[test]
+    fn queued_mirror_order_and_health_stay_with_the_accepted_edit() {
+        use super::{GitHubMirrorConfig, MirrorFiles, SettingsFile, github_mirror, mirror_edit};
+        use ss_core::{config::github_health, infra::paths};
+        use std::sync::{Barrier, LazyLock};
+
+        static RELEASE: LazyLock<Barrier> = LazyLock::new(|| Barrier::new(2));
+        static SAVED: LazyLock<Barrier> = LazyLock::new(|| Barrier::new(2));
+        static QUEUE: SettingsFile<GitHubMirrorConfig, MirrorFiles> = SettingsFile::new(
+            "test-mirror-writer",
+            |path| github_mirror::load_config_at(path).unwrap_or_default(),
+            |files, config| {
+                RELEASE.wait();
+                let result = files.save(config).map_err(|e| e.to_string());
+                SAVED.wait();
+                result
+            },
+        );
+        let _iso = IsolatedDataDir::new();
+        let first = MirrorFiles::current();
+        let first_health = paths::github_mirror_health_path();
+        let edit = mirror_edit(serde_json::json!({
+            "enabled": true, "preset_id": null, "custom_url": null,
+            "order": ["gh_llkk", "unknown", "gh_llkk"]
+        })).unwrap();
+        QUEUE.enqueue(first.clone(), edit).unwrap();
+        let pending = QUEUE.read(first.as_ref());
+        assert_eq!(pending.preset_id.as_deref(), Some("gh_llkk"));
+        assert_eq!(pending.order.as_ref().unwrap().len(), github_mirror::builtin_presets().len() + 1);
+
+        // A probe finished after acceptance and before the queued config reached disk.
+        github_health::record_failure("https://mirror.example/");
+        assert!(!github_health::load().mirrors.is_empty());
+        let second = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", second.path()); }
+        github_health::record_failure("https://second.example/");
+        RELEASE.wait();
+        SAVED.wait();
+        let disk = github_mirror::load_config_at(first.as_ref()).unwrap();
+        assert_eq!(disk.order, pending.order);
+        assert_eq!(disk.preset_id, pending.preset_id);
+        let health: github_health::MirrorHealthStore =
+            serde_json::from_slice(&std::fs::read(first_health).unwrap()).unwrap();
+        assert!(health.mirrors.is_empty());
+        assert!(github_health::load().mirrors.contains_key("https://second.example/"));
+        assert!(!paths::github_mirror_config_path().exists());
     }
 
     /// A non-object payload is rejected instead of silently writing garbage.

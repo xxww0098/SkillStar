@@ -284,19 +284,14 @@ impl McpHub {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::TempDir;
+    use crate::test_support::IsolatedDataDir;
 
     #[tokio::test]
     async fn snapshot_save_toggle_pause_and_store_roundtrip_in_sandbox() {
-        let _lock = crate::facades::TEST_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        let data_dir = TempDir::new().unwrap();
-        let home_dir = TempDir::new().unwrap();
-        unsafe {
-            std::env::set_var("SKILLSTAR_DATA_DIR", data_dir.path());
-            std::env::set_var("SKILLSTAR_TOOL_SYNC_HOME", home_dir.path());
-        }
+        let sandbox = IsolatedDataDir::with_paths(&[
+            ("SKILLSTAR_DATA_DIR", Some("data")),
+            ("SKILLSTAR_TOOL_SYNC_HOME", Some("tool-home")),
+        ]);
 
         let snap = McpHub::snapshot().await.unwrap();
         assert_eq!(snap["agents"].as_array().unwrap().len(), 35);
@@ -316,7 +311,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(saved["servers"].as_array().unwrap().len(), 1);
-        assert!(home_dir.path().join(".claude.json").exists());
+        assert!(sandbox.root().join("tool-home/.claude.json").exists());
 
         let paused = McpHub::set_server_paused("demo-mem".into(), true)
             .await
@@ -334,10 +329,5 @@ mod tests {
         let first_id = entries[0]["id"].as_str().unwrap().to_string();
         let restored = McpHub::restore_backup(first_id, None).await.unwrap();
         assert!(restored["targetPath"].as_str().is_some());
-
-        unsafe {
-            std::env::remove_var("SKILLSTAR_DATA_DIR");
-            std::env::remove_var("SKILLSTAR_TOOL_SYNC_HOME");
-        }
     }
 }

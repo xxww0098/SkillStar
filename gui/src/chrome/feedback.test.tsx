@@ -37,3 +37,71 @@ test("reduced motion drops the spinner as soon as spin is off", async () => {
   await app.press("id:host-toggle-spin");
   await app.waitUntil(() => !app.shows("id:spin-frame"));
 });
+
+test("IconSpin resetKey clears mid-coast spinner immediately when recycled to another entity", async () => {
+  const app = await open(HOST, { width: 640, height: 320 });
+  await app.waitUntil(() => app.shows("id:host-recycled-spin-on"));
+  expect(app.shows("id:recycled-spin-frame")).toBe(false);
+
+  // Start spinning on alpha, then stop so the gate enters its 500–800ms coast.
+  await app.press("id:host-recycled-spin-on");
+  await app.waitFor("id:recycled-spin-frame");
+  await app.press("id:host-recycled-spin-off");
+  expect(app.shows("id:recycled-spin-frame")).toBe(true);
+
+  // Switching entity identity immediately drops the coasting spinner without waiting.
+  await app.press("id:host-recycled-switch-only");
+  expect(app.shows("id:recycled-spin-frame")).toBe(false);
+});
+
+test("IconSpin resetKey drops spinner immediately on simultaneous busy-to-idle recycle", async () => {
+  const app = await open(HOST, { width: 640, height: 320 });
+  await app.waitUntil(() => app.shows("id:host-recycled-spin-on"));
+
+  await app.press("id:host-recycled-spin-on");
+  await app.waitFor("id:recycled-spin-frame");
+
+  await app.press("id:host-recycled-switch-idle");
+  expect(app.shows("id:recycled-spin-frame")).toBe(false);
+});
+
+test("IconSpin resetKey keeps immediate spinner mounted across busy-to-busy entity recycle", async () => {
+  const app = await open(HOST, { width: 640, height: 320 });
+  await app.waitUntil(() => app.shows("id:host-recycled-spin-on"));
+
+  await app.press("id:host-recycled-spin-on");
+  await app.waitFor("id:recycled-spin-frame");
+
+  // Swapping entity while the new entity is also immediately busy keeps the frame
+  // visible continuously without dropping out, then coasts cleanly once turned off.
+  await app.press("id:host-recycled-switch-only");
+  expect(app.shows("id:recycled-spin-frame")).toBe(true);
+
+  await app.press("id:host-recycled-spin-off");
+  expect(app.shows("id:recycled-spin-frame")).toBe(true);
+  await app.waitUntil(() => !app.shows("id:recycled-spin-frame"), { timeout: 2000 });
+});
+
+test("bindSlow resetKey clears slow-phase state and restarts timer on entity swap", async () => {
+  const app = await open(HOST, { width: 640, height: 320, clock: {} });
+  await app.waitUntil(() => app.shows("id:host-recycled-spin-on"));
+  expect(app.texts()).toContain("slow:false|key:alpha");
+
+  await app.press("id:host-recycled-spin-on");
+  await app.clock!.runFor(130);
+  expect(app.texts()).toContain("slow:true|key:alpha");
+
+  // Swapping to another busy entity clears slow immediately and requires a full fresh window.
+  await app.press("id:host-recycled-switch-only");
+  expect(app.texts()).toContain("slow:false|key:beta");
+  await app.clock!.runFor(60);
+  expect(app.texts()).toContain("slow:false|key:beta");
+  await app.clock!.runFor(70);
+  expect(app.texts()).toContain("slow:true|key:beta");
+
+  // Swapping to an idle entity clears slow and does not fire later.
+  await app.press("id:host-recycled-switch-idle");
+  expect(app.texts()).toContain("slow:false|key:alpha");
+  await app.clock!.runFor(200);
+  expect(app.texts()).toContain("slow:false|key:alpha");
+});

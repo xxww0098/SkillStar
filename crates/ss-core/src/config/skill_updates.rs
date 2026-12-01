@@ -62,20 +62,27 @@ fn config_path() -> PathBuf {
 }
 
 pub fn load_config() -> Result<SkillUpdateConfig> {
-    let path = config_path();
+    load_config_at(&config_path())
+}
+
+pub fn load_config_at(path: &std::path::Path) -> Result<SkillUpdateConfig> {
     if !path.exists() {
         return Ok(SkillUpdateConfig::default());
     }
-    let content = std::fs::read_to_string(&path)?;
+    let content = std::fs::read_to_string(path)?;
     let mut config: SkillUpdateConfig = serde_json::from_str(&content).unwrap_or_default();
     config.interval_minutes = resolve_interval_minutes(config.interval_minutes);
     Ok(config)
 }
 
 pub fn save_config(config: &SkillUpdateConfig) -> Result<()> {
-    let path = config_path();
+    write_config_at(&config_path(), config)
+}
+
+/// Persist to the destination captured when the caller accepted an edit.
+pub fn write_config_at(path: &std::path::Path, config: &SkillUpdateConfig) -> Result<()> {
     let content = serde_json::to_string_pretty(config)?;
-    crate::infra::fs_ops::atomic_write(&path, content.as_bytes())?;
+    crate::infra::fs_ops::atomic_write(path, content.as_bytes())?;
     Ok(())
 }
 

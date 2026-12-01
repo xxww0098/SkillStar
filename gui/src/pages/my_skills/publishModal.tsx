@@ -3,6 +3,7 @@ import {
   Overlay,
   Text,
   View,
+  cleanup,
   computed,
   effect,
   openUrl,
@@ -16,7 +17,7 @@ import { MySkillsGitHub } from "skillstar-gui/native";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
 import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
-import { fadeTransition, settleTransition } from "../../chrome/motion";
+import { createModalMotion, createVeilMotion, settleTransition } from "../../chrome/motion";
 import { isLight, paletteToken } from "../../services/themeMode";
 import { openGitHubSignIn } from "./githubSignInSlot";
 import { github } from "./state";
@@ -183,6 +184,12 @@ export function PublishModalHost(props: { bridge?: PublishBridge }): JSX.Element
 }
 
 function PublishDialog(): JSX.Element {
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
   return (
     <Overlay
       style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }}
@@ -197,6 +204,7 @@ function PublishDialog(): JSX.Element {
           right: 0,
           bottom: 0,
           backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
         }}
         onPress={() => closePublishSkill()}
       />
@@ -223,7 +231,7 @@ function PublishDialog(): JSX.Element {
             borderColor: paletteToken("border"),
             backgroundColor: isLight() ? paletteToken("card") : paletteToken("panel"),
             boxShadow: SHEET_SHADOW,
-            ...fadeTransition(true),
+            ...cardMotion.style,
           }}
           onPress={() => {
             // 卡片吞掉按压，避免误触发 veil 关闭。

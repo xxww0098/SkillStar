@@ -308,62 +308,7 @@ fn toggle_listed(skill: &str, agent_ids: &[String], enable: bool) -> Result<Json
 mod tests {
     use super::MySkillsDrawer;
 
-    /// The shared sandbox guard (facades/mod.rs TEST_ENV_LOCK): every facade
-    /// suite that flips SKILLSTAR_DATA_DIR borrows it so the cargo threads
-    /// serialize — module-local locks cannot (wave-1 lesson).
-    struct IsolatedDataDir {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
-        root: std::path::PathBuf,
-    }
-
-    impl IsolatedDataDir {
-        fn new() -> Self {
-            let lock = crate::facades::TEST_ENV_LOCK
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-my-skills-drawer-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            let previous = [
-                ("HOME", "home"),
-                ("USERPROFILE", "home"),
-                ("SKILLSTAR_TOOL_SYNC_HOME", "home"),
-                ("SKILLSTAR_DATA_DIR", "data"),
-            ]
-            .into_iter()
-            .map(|(key, sub)| {
-                let saved = std::env::var_os(key);
-                let dir = root.join(sub);
-                std::fs::create_dir_all(&dir).unwrap();
-                unsafe { std::env::set_var(key, dir) };
-                (key, saved)
-            })
-            .collect();
-            ss_skills::deployment::invalidate_profile_cache();
-            Self { _lock: lock, previous, root }
-        }
-    }
-
-    impl Drop for IsolatedDataDir {
-        fn drop(&mut self) {
-            unsafe {
-                for (key, saved) in self.previous.drain(..) {
-                    match saved {
-                        Some(value) => std::env::set_var(key, value),
-                        None => std::env::remove_var(key),
-                    }
-                }
-            }
-            ss_skills::deployment::invalidate_profile_cache();
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
+    use crate::test_support::IsolatedDataDir;
 
     #[test]
     fn an_empty_master_batch_reports_zeros() {
@@ -456,7 +401,7 @@ mod tests {
             }],
         );
 
-        let agent_dir = iso.root.join("custom-agent-skills");
+        let agent_dir = iso.root().join("custom-agent-skills");
         ss_skills::agents::add_custom_profile(ss_skills::agents::CustomProfileDef {
             id: "custom_copy_drawer".into(),
             display_name: "Custom Copy".into(),
@@ -531,7 +476,7 @@ mod tests {
 
         ss_skills::agents::toggle_profile("antigravity").unwrap();
         let antigravity_dir = iso
-            .root
+            .root()
             .join("home/.gemini/antigravity/skills/ego-browser");
         std::fs::create_dir_all(&antigravity_dir).unwrap();
         std::fs::write(

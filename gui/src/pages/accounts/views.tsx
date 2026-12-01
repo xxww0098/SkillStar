@@ -173,8 +173,9 @@ function VirtualizedCardGrid(opts: {
         ref={(node) => listRef.set(node)}
         testID="acct-scroll"
         each={packedRows()}
-        keyExtractor={(row) => `${opts.rowKeyPrefix}${row.map((acct) => acct.id).join("\u001e")}`}
+        keyExtractor={(_row, index) => `${opts.rowKeyPrefix}${index}`}
         estimatedItemSize={opts.estimatedItemSize}
+        smoothWheel
         scrollEventThrottle={32}
         style={{ width: "100%", height: "100%" }}
         contentStyle={{ paddingBottom: PAGE_PAD - CARD_GAP }}
@@ -621,6 +622,7 @@ export function AccountListView(props: AccountsViewProps): JSX.Element {
         each={props.accounts}
         keyExtractor={(acct) => acct.id}
         estimatedItemSize={64}
+        smoothWheel
         scrollEventThrottle={32}
         style={{ width: "100%", flex: 1, minHeight: 0 }}
       >

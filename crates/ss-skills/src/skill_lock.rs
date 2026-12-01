@@ -418,9 +418,11 @@ impl SkillLock {
         for key in self.keys_for_folder(name) {
             self.skills.remove(&key);
             self.unparsed.remove(&key);
+            self.raw_entries.remove(&key);
         }
         self.skills.remove(name);
         self.unparsed.remove(name);
+        self.raw_entries.remove(name);
     }
 
     /// Entries grouped by `(source_url, git_ref)` — the update-check unit:

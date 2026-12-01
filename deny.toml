@@ -63,6 +63,11 @@
 # Five `unmaintained` notices have no fixed version and are allowlisted in
 # the UNMAINTAINED group below.
 #
+# Updated 2026-11-25 (nsh 0.7.0): resvg 0.48 drops rustybuzz, so
+# RUSTSEC-2026-0206 no longer matches and its ignore is gone. zip 9.0.0 ->
+# 9.0.5 (RUSTSEC-2026-0548) also moved libc 0.2.185 -> 0.2.191: zip 9.0.5's
+# nix wants libc ^0.2.186. nsh-updater opens archives with ZipArchive.
+#
 # Updated 2026-11-25: cargo-deny 0.22.1 reports `unmaintained` notices for the
 # workspace's direct dependencies only. Four of the five UNMAINTAINED entries
 # matched nothing on CI (advisory-not-detected) while a 0.20.2 on a developer
@@ -72,6 +77,13 @@
 # `cargo update -p rsa`: rsa 0.10.0 dropped the `sha2` feature that
 # quickjs-jit-stdlib 0.14.2 enables, so `cargo update -p rsa --precise 0.10.0`
 # does not resolve and the entry stays until nsh-js moves.
+#
+# Updated 2026-12-01 (nsh 0.7.2, v0.0.2 release): upgraded
+# `curve25519-dalek` 5.0.0 -> 5.1.0 to clear the `nsh-js` /
+# `quickjs-jit-stdlib` copy of RUSTSEC-2026-0620. The remaining four
+# vulnerability entries below (RUSTSEC-2026-0620 on 4.1.3 via nsh 0.7.2, and
+# RUSTSEC-2026-0457/0461/0462 on pinned rmcp 3.4.0) were explicitly approved
+# by the owner with bounded exposure assessments and re-evaluation triggers.
 
 [advisories]
 version = 2
@@ -86,8 +98,8 @@ unmaintained = "all"
 # maintenance-risk note, a live vulnerability is a security decision.
 ignore = [
   # ---------------------------------------------------------------------
-  # VULNERABILITY — one entry, and it is the only one. Read it before you
-  # add anything to this group.
+  # VULNERABILITY — requires documented exposure bounds and explicit owner
+  # sign-off. Read every entry before adding to this group.
   # ---------------------------------------------------------------------
   { id = "RUSTSEC-2023-0071", reason = """
 rsa 0.10.0-rc.19 — "Marvin Attack": RSA key recovery through a timing
@@ -113,6 +125,56 @@ version. This entry is a stopgap for an unfixable upstream, not an
 acceptance of the risk in perpetuity — it deserves an explicit owner
 sign-off it has not yet had.
 """ },
+  { id = "RUSTSEC-2026-0620", reason = """
+curve25519-dalek 4.1.3 — AVX-512 backend scalar multiplication bug. Reached
+via nsh-package 0.7.2 / nsh-updater 0.7.2 -> ed25519-dalek 2.2.0 (the
+separate 5.0.0 copy under nsh-js -> quickjs-jit-stdlib 0.14.2 was upgraded
+to 5.1.0). No fixed 4.x release exists upstream (`>=5.1.0` only).
+
+Exposure: advisory limits 4.0.0–4.1.3 impact to builds compiled on nightly
+Rust with runtime AVX-512 selection. SkillStar builds with the pinned stable
+Rust 1.99.0 toolchain (`rust-toolchain.toml`), so the AVX-512 backend is not
+compiled. Owner approved for v0.0.2.
+
+RE-EVALUATE: whenever nsh upgrades nsh-package / nsh-updater to
+ed25519-dalek 3.x (which resolves to curve25519-dalek >=5.1.0), or if the
+pinned build toolchain ever moves to nightly.
+""" },
+  { id = "RUSTSEC-2026-0457", reason = """
+rmcp 3.4.0 — OAuth client SSRF filter checks host strings instead of
+resolved addresses. Reached via ss-mcp, which hard-pins `rmcp = "=3.4.0"`
+until protocol 2026-07-28 elicitation approval flow is redesigned
+(docs/errors.md, 2026-10-12 / 2026-11-25).
+
+Exposure: unreachable. `crates/ss-mcp/Cargo.toml` sets
+`default-features = false` with stdio-only features (`server`, `macros`,
+`schemars`, `transport-io`, `elicitation`, `transport-async-rw`) and does
+not enable OAuth client support. Owner approved for v0.0.2.
+
+RE-EVALUATE: when lifting the `rmcp = "=3.4.0"` pin after redesigning the
+project-skills MCP approval flow.
+""" },
+  { id = "RUSTSEC-2026-0461", reason = """
+rmcp 3.4.0 — unbounded tool schema cache in Streamable HTTP server
+transport (`StreamableHttpService`). Reached via ss-mcp (`rmcp = "=3.4.0"`).
+
+Exposure: unreachable. `crates/ss-mcp/Cargo.toml` disables default features
+and exposes stdio transport only; Streamable HTTP server transport is not
+enabled or served. Owner approved for v0.0.2.
+
+RE-EVALUATE: when lifting the `rmcp = "=3.4.0"` pin.
+""" },
+  { id = "RUSTSEC-2026-0462", reason = """
+rmcp 3.4.0 — unbounded response body buffering in Streamable HTTP clients
+(`transport-streamable-http-client-reqwest` / `unix-socket`). Reached via
+ss-mcp (`rmcp = "=3.4.0"`).
+
+Exposure: unreachable. `crates/ss-mcp/Cargo.toml` disables default features
+and enables neither Streamable HTTP client feature. Owner approved for
+v0.0.2.
+
+RE-EVALUATE: when lifting the `rmcp = "=3.4.0"` pin.
+""" },
 
   # ---------------------------------------------------------------------
   # UNMAINTAINED — maintenance-risk notes, not vulnerabilities. Each one is
@@ -122,7 +184,7 @@ sign-off it has not yet had.
   { id = "RUSTSEC-2026-0543", reason = """
 chrono 0.4.45 — unmaintained. A direct workspace dependency of ss-accounts,
 ss-app, ss-channels, ss-core, ss-git, ss-marketplace, ss-mcp, ss-mcp-hub and
-ss-skills, and also reached through every nsh 0.6.1 crate, rmcp and schemars.
+ss-skills, and also reached through every nsh 0.7.2 crate, rmcp and schemars.
 The advisory names no fixed version.
 
 Exposure: none today — this is a maintenance notice. The debt is real and it
@@ -134,10 +196,10 @@ RE-EVALUATE: at the next dependency review, schedule the migration; at once
 if a vulnerability is filed against chrono.
 """ },
   { id = "RUSTSEC-2025-0141", reason = """
-bincode 1.3.3 — unmaintained. Reached only through nsh 0.6.1's syntax
+bincode 1.3.3 — unmaintained. Reached only through nsh 0.7.2's syntax
 highlighter: syntect 5.3.0, via nsh-base and two-face 0.4.5. No SkillStar
 crate calls bincode, and nothing here can be upgraded — syntect 5.x is the
-line that uses bincode 1, and the nsh crates are pinned to =0.6.1.
+line that uses bincode 1, and the nsh crates are pinned to =0.7.2.
 
 Exposure: maintenance notice only. It sits inside syntax highlighting of the
 text the app renders, behind the pinned framework version.
@@ -145,22 +207,12 @@ text the app renders, behind the pinned framework version.
 RE-EVALUATE: whenever the nsh pins move, or when the advisory-db withdraws
 the entry (an ignore that matches nothing fails the check).
 """ },
-  { id = "RUSTSEC-2026-0206", reason = """
-rustybuzz 0.20.1 — unmaintained. Reached only through the nsh SVG renderer:
-resvg 0.46.0 -> usvg 0.46.0. No fixed version without a newer resvg, and nsh
-pins 0.46. No SkillStar crate calls rustybuzz.
-
-Exposure: maintenance notice only — text shaping inside SVG rendering of the
-icons the app ships.
-
-RE-EVALUATE: whenever the nsh pins move, or when the advisory-db withdraws
-the entry.
-""" },
   { id = "RUSTSEC-2026-0192", reason = """
-ttf-parser 0.25.1 — unmaintained. Reached through nsh 0.6.1 only: nsh-core,
-nsh-macros, and resvg 0.46.0 (usvg, fontdb, rustybuzz). Same situation as
-rustybuzz above — no fixed version, pinned by the framework, and no
-SkillStar crate calls it.
+ttf-parser 0.25.1 — unmaintained. Reached through nsh 0.7.2 only:
+nsh-core and nsh-macros. resvg 0.48.1 no longer pulls it, and that same
+bump replaced rustybuzz with harfrust, which dropped RUSTSEC-2026-0206.
+No fixed ttf-parser version ships in these nsh crates, they are pinned to
+=0.7.2, and no SkillStar crate calls ttf-parser.
 
 Exposure: maintenance notice only — font parsing in nsh's text and SVG
 rendering, over the system font set and the app's own assets.

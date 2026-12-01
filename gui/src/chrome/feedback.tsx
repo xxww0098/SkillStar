@@ -1,7 +1,16 @@
-import { Easing, View, createAnimatedValue, effect, signal, type JSX, type ViewStyle } from "nsh";
+import {
+  Easing,
+  View,
+  createAnimatedValue,
+  effect,
+  signal,
+  untracked,
+  type JSX,
+  type ViewStyle,
+} from "nsh";
 import { hexAlpha, paletteToken } from "../services/themeMode";
 import { createSpinnerGate, realTimer } from "./delayedFlag";
-import { EASE_IN_OUT, motionEnabled } from "./motion";
+import { EASE_IN_OUT, motionEnabled, motionTransition } from "./motion";
 import { Icon, type IconName } from "./icons";
 
 // Loading feedback — chrome::Pulse / icon_spin / icon_sweep parity
@@ -48,6 +57,12 @@ export function IconSpin(props: {
    * from the first frame (the corner job card already waited).
    */
   defer?: boolean;
+  /**
+   * Recycled-slot entity identity. Changing this key disposes the in-flight
+   * SpinnerGate and drops the spinning frame immediately without coasting so a
+   * newly bound card never inherits the old card's spinner.
+   */
+  resetKey?: string;
   /** Test id on the turning frame (the spinning half only). */
   testID?: string;
 }): JSX.Element {
@@ -57,12 +72,31 @@ export function IconSpin(props: {
   // 卸载也不排 setTimeout(..., 0) 清理，避免大列表滚动回收时堆积空转开销。
   let gate: ReturnType<typeof createSpinnerGate> | null = null;
   let kill: ReturnType<typeof setTimeout> | null = null;
+  let lastResetKey = untracked(() => props.resetKey);
   effect(() => {
     if (kill) {
       clearTimeout(kill);
       kill = null;
     }
+    const nextKey = props.resetKey;
     const want = props.spin;
+    if (nextKey !== lastResetKey) {
+      lastResetKey = nextKey;
+      gate?.dispose();
+      gate = null;
+      // Drop the spinning frame immediately whenever the newly bound entity
+      // will not synchronously reveal on this same tick (`!want`, or a
+      // deferred loader waiting `APPEAR_MS` under normal motion). When an
+      // immediate action icon recycles busy -> busy, the fresh gate reveals
+      // synchronously below so we avoid an unmount/remount churn; idle slots
+      // still avoid subscribing to `reduceMotion` before first spin.
+      if (untracked(frame)) {
+        const defer = props.defer ?? props.name === "loader";
+        if (!want || (defer && motionEnabled())) {
+          frame.set(false);
+        }
+      }
+    }
     if (!want && gate === null) {
       return;
     }
@@ -237,5 +271,43 @@ function pulseStyle(): ViewStyle {
     animationDuration: 2000,
     animationIterationCount: "infinite",
     animationTimingFunction: EASE_IN_OUT,
+    animationFrameRate: 20,
   };
+}
+
+/**
+ * Shared GPU-rotated disclosure chevron:
+ * - `base="right"` (default): rotates `0deg → 90deg` when open.
+ * - `base="down"`: rotates `0deg → 180deg` when open.
+ * Runs strictly on `transform` (`motionTransition()`) and snaps under Reduce Motion.
+ */
+export function RotatingChevron(props: {
+  open: boolean;
+  base?: "right" | "down";
+  size?: number;
+  color?: string;
+}): JSX.Element {
+  const size = () => props.size ?? 14;
+  const base = () => props.base ?? "right";
+  const angle = () => (props.open ? (base() === "right" ? "90deg" : "180deg") : "0deg");
+  return (
+    <View
+      style={{
+        width: size(),
+        height: size(),
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        transform: `rotate(${angle()})`,
+        ...motionTransition(),
+      }}
+    >
+      <Icon
+        name={base() === "right" ? "chevronRight" : "chevronDown"}
+        size={size()}
+        color={props.color ?? paletteToken("fg_muted")}
+      />
+    </View>
+  );
 }

@@ -53,7 +53,7 @@
 
 SkillStar 的桌面操作台是 **Operate + Read**。动效只说明一件东西从哪来、到哪去。全产品一个角色一条曲线，不按组件单独调。
 
-规范的字面量在 [`gui/src/chrome/motion.ts`](../../../gui/src/chrome/motion.ts)，由 [`gui/src/chrome/motion.test.ts`](../../../gui/src/chrome/motion.test.ts) 锁住。nsh 自己解析时间函数，不解析 `var()`；`theme.json` 会丢弃非颜色、非字体、非长度的值。所以这些 token 是同名常量，不是 CSS 变量。调用走该文件的助手（`phaseTransition`、`fadeTransition`、`motionTransition`、`stretchTransition`、`springTransition`、`settleTransition`、`pressTransition`），不在调用点写曲线。
+规范的字面量在 [`gui/src/chrome/motion.ts`](../../../gui/src/chrome/motion.ts)，由 [`gui/src/chrome/motion.test.ts`](../../../gui/src/chrome/motion.test.ts) 锁住。nsh 自己解析时间函数，不解析 `var()`；`theme.json` 会丢弃非颜色、非字体、非长度的值。所以这些 token 是同名常量，不是 CSS 变量。调用走该文件的助手（`phaseTransition`、`fadeTransition`、`motionTransition`、`stretchTransition`、`springTransition`、`settleTransition`、`pressTransition`、`crossfadeTransition`、`navBoxTransition`、`progressBarTransition`、`pressScaleStyle`、`layoutGlideConfig`、`glideLayout`，以及原生 UI 线程入场驱动 `createVeilMotion`、`createModalMotion`、`createPopoverMotion`、`createFloatMotion`、`createSheetMotion`），不在调用点写曲线。
 
 ### 曲线
 
@@ -64,7 +64,7 @@ SkillStar 的桌面操作台是 **Operate + Read**。动效只说明一件东西
 | `--ease-out` | `cubic-bezier(0, 0, .58, 1)` | 进入：通知、菜单、popover、对话框、抽屉 |
 | `--ease-out-strong` | `cubic-bezier(.22, 1, .36, 1)` | 点击之后才落定的小零件：图标、标签、选中胶囊。手感最跟手 |
 | `--ease-in` | `cubic-bezier(.42, 0, 1, 1)` | 只用于离开：通知到时、对话框或抽屉关闭、菜单收起、列表项被划掉。先慢后满速；用在进入上会显得晚，再猛地停住 |
-| `--ease-in-out` | `cubic-bezier(.42, 0, .58, 1)` | 留在画面上，只改位置或尺寸：页签或分段指示、轮播翻页、重排让位、侧栏改宽、滚到锚点。不用于进入，慢启动会像迟滞 |
+| `--ease-in-out` | `cubic-bezier(.42, 0, .58, 1)` | 留在画面上，只改位置或尺寸：页签或分段指示、轮播翻页、重排让位、局部容器滑行、滚到锚点。不用于进入，慢启动会像迟滞 |
 | `--ease-overshoot` | `cubic-bezier(.34, 1.56, .64, 1)` | 越过大约 10% 再回来。64px 以下小确认（勾选、喜欢、计数弹出等；开关滑块已改用 `--ease-spring`）。不用在对话框、抽屉，以及大约 64px 以上的物体上，也不用在一天会反复做的动作上 |
 | `--ease-spring` | `spring(1480, 46)` | `nsh` 0.6+ 原生物理弹簧（`ζ ≈ 0.598`，约 9.6% 过冲，约 300ms 自动落稳并忽略 `transitionDuration`）。用于开关滑块（`settleTransition()`）与 64px 以下小确认及松手落定；CSS `linear()` 仍不受支持 |
 | `linear` | `linear` | 只用于运转：旋转、进度、跑马。不用于位移 |
@@ -101,12 +101,12 @@ SkillStar 的桌面操作台是 **Operate + Read**。动效只说明一件东西
 
 新动画按上面的角色接入。下面是已经接上的落点，避免把「还没有的位移」补进旧界面。
 
-- **通道一 · 即时状态（0ms）**：Hover 与 Active 用 `hoverStyle` / `activeStyle` 瞬间换色，不用颜色弹簧，避免扫过卡片网格时连续重绘。详情抽屉与主面板同帧退让，抽屉表面（`chrome/sheet.tsx`）出现时不滑入。唯一的颜色过渡是详情「卸载」按钮（`pressTransition()`，背景与边框）。
-- **通道二 · 留在画面上的位移**：侧栏选中框与分段滑块用 `motionTransition()`（只 `transform`，`--ease-in-out`，`--duration-sm`）。分段拉伸用 `stretchTransition()`，仍只朝目标延伸 12%，比位移多 50ms，位移结束时开始收回。开关滑块用 `settleTransition()`（经 `springTransition("transform", EASE_SPRING)` 走原生 `spring(1480, 46)`，约 300ms 自动落稳；减少动态效果时返回空样式直接落位）。
-- **通道三 · 出现、离开与运转**：通知条的进入、离开、原位换行和扫光见[通知](#通知)。对话框与浮层的进入声明走 `fadeTransition()`（`--ease-out`，`--duration-md`）。其中卡组分享会从 -8px 淡入；其余浮层的 `translateY` 停在 0，关闭仍是直接卸下。阅读器正文在浮层打开后再等 320ms 挂上（`ENTRANCE_MS`），减少动态效果时首帧就挂。转圈、脉冲、扫光何时出现、停多久，以及任务卡片怎么放，见[等待](#等待)。
-- **切换不重建页体**：两态分段控件（我的技能页的 本地 / 频道）两侧页体都常驻，切换只换 `opacity`、命中与 `zIndex`（[`ScopePane`](../../../gui/src/pages/my_skills/canvas.tsx)），和 `Shell` 保活页面同一条纪律。回到本地时重建卡板要一次挂上 3600 多个 view：实测一次提交 59.7ms，其后还有三次约 9ms 的行批，合计约 88ms，正好压在滑块 200ms 的滑行上，用户看到的就是掉帧；保活后同一动作一次提交 5.7ms（`nsh test --trace` 的 `nsh::perf commit`）。会重建大列表的开关都按这条办，不用「动画结束后再换内容」绕。
-- **引擎滚动**：回到顶部和智能体底栏翻页走 nsh `scrollTo({ animated: true })`。引擎内部是 300ms 的三次缓出，调用处不能换成 `--ease-in-out`。
-- **尚未使用的 token**：`--ease-overshoot`（开关滑块已改用 `--ease-spring`）。`--ease-out-strong` 用于通知原位换行和图标落入；`--duration-lg` 用于通知进入。没有拖拽松手弹簧，也没有整屏过渡。
+- **通道一 · 即时状态（0ms）**：Hover 与 Active 用 `hoverStyle` / `activeStyle` 瞬间换色，不用颜色弹簧，避免扫过卡片网格时连续重绘；按钮与智能体底栏开关在 `activeStyle` 中叠加纯 `transform` 的轻微按压缩放（`pressScaleStyle()`，减少动态效果时自动省去）。唯一的颜色过渡是详情「卸载」按钮（`pressTransition()`，背景与边框）。
+- **通道二 · 留在画面上的位移与布局滑行**：侧栏选中框（`SkillsNav`、`AccountsProviderMenu`、`SettingsNav` 含左缘强调条）与工具栏视图切换滑块（`BarViewToggle`、`ViewModeSwitch`）、折叠箭头（共享 `RotatingChevron` 与 `CollapseChevron`）及任务进度条（`JobCard` 的 `scaleX`）只动 `transform`（与无选中路由时的 `opacity`，`motionTransition()` / `navBoxTransition()` / `progressBarTransition()`；`AccountsProviderMenu` 首次数据落位仅淡入不飞入、清选原地淡出不回弹）。分段拉伸用 `stretchTransition()`，仍只朝目标延伸 12%，比位移多 50ms，位移结束时开始收回。开关滑块用 `settleTransition()`（经 `springTransition("transform", EASE_SPRING)` 走原生 `spring(1480, 46)`，约 300ms 自动落稳；减少动态效果时返回空样式直接落位）。`glideLayout`（封装 `ViewRef.animateLayout(layoutGlideConfig())`）仅用于节点数极少的局部轻量容器滑行；主侧栏折叠/展开直接单帧同步落位，禁止对其挂载 `ViewRef.animateLayout`（否则原生层会把主面板内数百个卡片与文本视图拉入逐帧 `setFrame` / 图层重建风暴），同时通过冻结非激活保活页、隐藏侧栏轨道与隐藏 `ScopePane` 宽度及延后系统菜单同步保证折叠零掉帧。
+- **通道三 · 原生 UI 线程入场、运转与节流**：通知条的进入、离开、原位换行和扫光见[通知](#通知)。全部模态对话框（确认框、导入、发布、阅读器、GitHub 登录、频道弹窗、卡组新建/导入/分享、MCP 弹窗、添加账号）改由极简原生 `AnimatedValue` 通道的 `createVeilMotion()` + `createModalMotion()` 在原生 UI 线程直接驱动遮罩淡入与卡片微幅上升缩放落位（`+10px → 0`、`0.97 → 1`、`--duration-md`、`--ease-out-strong`，透明度经 `--duration-sm` / `--ease-out` 略早完成，卸载时立即释放原生动画节点）；工具栏/选择栏/样式/翻译模型/代理协议下拉菜单用 `createPopoverMotion()`；底部选择胶囊、回顶按钮（入场层与按压缩放层分离避免原生绑定冲突）与右上角任务卡用 `createFloatMotion()`；详情抽屉（`chrome/sheet.tsx`）外层轨道首帧占位 `DETAIL_COLUMN_W` 不做宽度动画，内层浮卡用 `createSheetMotion()` 水平 12px 柔和落位。减少动态效果时上述全部降级为单节点 150ms 纯透明度淡入（零 transform 节点）。阅读器正文仍等 320ms 挂上（`ENTRANCE_MS`），减少动态效果时首帧直挂。`Pulse` 骨架通过 `animationFrameRate: 20` 降低高刷屏空转开销。转圈、脉冲、扫光何时出现、停多久，以及任务卡片怎么放，见[等待](#等待)。
+- **切换不重建页体与高帧率虚拟化**：`Shell` 保活页面、侧栏双模式菜单与页面双态分段（[`ScopePane`](../../../gui/src/pages/my_skills/canvas.tsx)、`McpScopePane`）常驻挂载并叠加纯 GPU `crossfadeTransition()`，切回不重建大列表。打包多列网格（我的技能、市场、发布者、卡组、账号、MCP 商店）统一按行索引与卡槽索引复用单元格（`keyExtractor` 按行序、`<Each key="index">`），窗宽变化或抽屉开合切列时原地复用现有卡片节点而非整表销毁重建；回收卡槽及保活详情抽屉内的 `IconSpin` 与 `InstallAction`（`bindSlow`）绑定实体 `resetKey`，换卡或切换详情目标时立即清理惯性转圈与阶段计时器防止跨实体状态串味；卡片描述缓存命中经微任务与 `batch()` 合并回填且排队 `effect` 对缓存表使用 `untracked` 读取避免批量扇出重算，后台翻译缓存由启动线程预热并合并落盘，避免首帧与滚动阻塞。
+- **引擎滚动**：主列表、抽屉与阅读器垂直容器统一启用 `nsh` 桌面原生 `smoothWheel`（减少动态效果时由引擎自动回退）；回到顶部（含 `CLICK_POP` 箭头微跳）和智能体底栏翻页走 nsh `scrollTo` / `scrollToOffset({ animated: motionEnabled() })`。
+- **尚未使用的 token**：`--ease-overshoot`（开关滑块已改用 `--ease-spring`）。`--duration-lg` 用于通知进入。没有拖拽松手弹簧，也没有整屏过渡。
 
 ## 等待
 
@@ -172,9 +172,9 @@ SkillStar 的桌面操作台是 **Operate + Read**。动效只说明一件东西
 ## 技能卡
 
 - **统一卡片骨架（`chrome/cardShell.tsx`）**：`SkillCard`、`MarketCard`、`DeckCard` 共用最小列宽 `SKILL_CARD_W`（336px）、固定高度 `SKILL_CARD_H`（160px）与 `borderRadius: 16`。网格模式通过 [`gui/src/pages/my_skills/grid.ts`](../../../gui/src/pages/my_skills/grid.ts) 的 `cardTrackWidth` 按 `repeat(auto-fill, minmax(336px, 1fr))` 均分剩余宽，默认窗口宽 `WINDOW_W` 下关抽屉为三列（1040px），打开 `DETAIL_COLUMN_W`（352px）详情轨道时同帧收为两列（688px）；列表模式铺满 100% 宽度。描述限 `numberOfLines: 2`。
-- **仓库头像与来源链接（`chrome/repoAvatar.tsx` + `native/src/repo_avatars.rs`）**：卡片左上角展示 `32×32` 圆角 `9` GitHub 拥有者头像（并发限流 `4` 路拉取至 `cache/avatars/{owner}.png`，离线回退 `gitBranch`；`local` 技能显示 `hardDrive`），兼作悬停勾选框热区。副标题优先解析可点击 GitHub/HTTP 页面，不可解析或本地技能保留纯文本，点击不再冒泡打开抽屉。
+- **仓库头像与来源链接（`chrome/repoAvatar.tsx` + `native/src/repo_avatars.rs`）**：卡片左上角展示 `32×32` 圆角 `9` GitHub 拥有者头像（并发限流 `4` 路拉取至 `cache/avatars/{owner}.png`，离线回退 `gitBranch`；`local` 技能显示 `hardDrive`），兼作悬停勾选框热区。副标题优先解析可点击 GitHub/HTTP 页面；本地技能及无远端来源的本机技能（含离线包导入）展示带文件夹图标的本机路径标识（压缩中间段、悬停提示完整路径），点击经 `MySkills.openSkillFolder` 在系统文件管理器中打开对应目录；不可解析的远端来源保留纯文本；点击副标题均不再冒泡打开抽屉。
 - **智能体底栏开关（`chrome/agentRail.tsx` + `native/src/agent_icons.rs`）**：`SkillCard` 与 `DeckCard` 底部为 `38px` 内缩发丝线底栏，`28×28` 开关内嵌 `16×16` 由 `ss-gui-bridge` 编译期打包的 83 枚智能体品牌 SVG（单色线稿 `#e8eef8` 在 `paper` 模式自动重着色为 `#18181b`，多色与 `data:image/` 图标透传）。视口默认显示 7 槽（`RAIL_MAX_VISIBLE = 7`，`232px`）；超出 7 槽自动挂载左右步进箭头与横向 `<Scroll>`。`MarketCard` 底栏展示来源元数据与星标/安装量，不渲染 Hot/Popular 营销徽标。底栏开关按下即翻转链接态；**技能卡（`SkillCard`）与卡组卡（`DeckCard`）卡面都不写保存状态行**——保存中、已保存、失败都不占卡身的一行，失败由钉住的通知带说明，再点同一个图标就是重试。
-- **行虚拟滚动与节点稳定复用**：`my_skills`、`marketplace`、`marketplace/publisher`、`skill_cards` 统一采用 `nsh` `<List>` 按行虚拟化（`scrollEventThrottle={32}`），滚动偏移超出阈值显示 [`BackToTopButton`](../../../gui/src/chrome/scrollTop.tsx)。卡片可变区域使用 `<If>` 稳定占位，避免滚动复用单元格时重建 SVG 节点；超过阈值的弹出列表框（如最近仓库名单、来源筛选、卡组成员选择）必须在定高视口外包裹 `<Scroll>` 以免被 `overflow: "hidden"` 静默裁切。
+- **行虚拟滚动与节点稳定复用**：`my_skills`、`marketplace`、`marketplace/publisher`、`skill_cards` 统一采用 `nsh` `<List>` 按行虚拟化（`scrollEventThrottle={64}`），滚动偏移超出阈值显示 [`BackToTopButton`](../../../gui/src/chrome/scrollTop.tsx)。卡片可变区域使用 `<If>` 稳定占位，避免滚动复用单元格时重建 SVG 节点；超过阈值的弹出列表框（如最近仓库名单、来源筛选、卡组成员选择）必须在定高视口外包裹 `<Scroll>` 以免被 `overflow: "hidden"` 静默裁切。
 
 ## 交互
 

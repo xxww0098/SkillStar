@@ -3,6 +3,7 @@ import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { paletteToken } from "../../services/themeMode";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
+import { pressScaleStyle } from "../../chrome/motion";
 import { Tip } from "../../chrome/tooltip";
 import { skillCardFrameStyle, skillCardHoverStyle } from "../../chrome/cardShell";
 import { openConfirm } from "../../chrome/dialog";
@@ -10,10 +11,9 @@ import { SKILL_CARD_W } from "../../layout";
 import { dt, dtf } from "./deckStrings";
 import {
   deckAgentLinkState,
-  type AgentRailProfile,
   type DeckRecord,
 } from "./deckQuery";
-import { AgentFooterBar, AgentRail, DeckCountBadge, type AgentRailSlot } from "./agentRail";
+import { AgentFooterBar, AgentRail, type AgentRailProfile, type AgentRailSlot } from "../../chrome/agentRail";
 import { deckGlyph } from "./detailDrawerActions";
 
 // One card per skill group — group_card.rs parity. The deck card shares the
@@ -77,7 +77,6 @@ function railSlots(
           : "skillCards.linkAllTo";
     return {
       profile,
-      linked: state === "linked",
       state,
       pending: pending[`${deck.id}:${profile.id}`] === true,
       label: dtf(labelKey, {
@@ -234,7 +233,7 @@ export function DeckCard(props: DeckCardProps): JSX.Element {
               paddingVertical: 2,
             }}
           >
-            <Each of={chips()} key={(skill) => skill}>
+            <Each of={chips()} key="index">
               {(skill: () => string) => {
                 const isInstalled = computed(() => props.installedSkills.has(skill()));
                 return (
@@ -307,12 +306,15 @@ function GhostIconButton(props: {
   label: string;
   disabled?: boolean;
   spin?: boolean;
+  resetKey?: string;
   onPress: () => void;
 }): JSX.Element {
   return (
     <View
       testID={props.testID}
+      role="button"
       accessibilityLabel={props.label}
+      accessibilityState={{ disabled: props.disabled === true, busy: props.spin === true }}
       tooltip={<Tip text={props.label} />}
       disabled={props.disabled}
       style={{
@@ -326,6 +328,16 @@ function GhostIconButton(props: {
         opacity: 1,
       }}
       hoverStyle={props.disabled ? undefined : { backgroundColor: paletteToken("panel_hover") }}
+      activeStyle={
+        props.disabled
+          ? undefined
+          : { backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.94) }
+      }
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
+      }}
       onPress={props.disabled ? undefined : props.onPress}
     >
       <If
@@ -337,6 +349,7 @@ function GhostIconButton(props: {
           size={14}
           color={paletteToken("fg_muted")}
           spin={true}
+          resetKey={props.resetKey}
         />
       </If>
     </View>
@@ -382,6 +395,7 @@ function DeckActionsMenu(props: {
           testID={`deck-more-${props.deck.id}`}
           glyph={props.rowBusy ? "loader" : "ellipsis"}
           spin={props.rowBusy}
+          resetKey={props.deck.id}
           label={dt("common.moreActions")}
           disabled={props.rowBusy}
           onPress={() => {}}
@@ -432,6 +446,31 @@ function MenuRow(props: {
     >
       <Icon name={props.glyph} size={14} color={color} />
       <Text style={{ fontSize: 12, color }}>{props.label}</Text>
+    </View>
+  );
+}
+
+function DeckCountBadge(props: { count: number }): JSX.Element {
+  return (
+    <View
+      testID="deck-count-badge"
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 3,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 999,
+        backgroundColor: paletteToken("info_bg"),
+        borderWidth: 1,
+        borderColor: paletteToken("info_border"),
+      }}
+    >
+      <Icon name="layers" size={11} color={paletteToken("info")} />
+      <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("info") }}>
+        {String(props.count)}
+      </Text>
     </View>
   );
 }

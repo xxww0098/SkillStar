@@ -1,7 +1,8 @@
-import { Text, View, computed, effect, signal, type JSX, type Signal } from "nsh";
+import { Text, View, cleanup, computed, effect, signal, type JSX, type Signal } from "nsh";
 import { Icon } from "../chrome/icons";
 import { IconSpin } from "../chrome/feedback";
 import { SLOW_MS } from "../chrome/delayedFlag";
+import { createFloatMotion, progressBarTransition } from "../chrome/motion";
 import { TOOLBAR_H } from "../layout";
 import { paletteToken } from "../services/themeMode";
 import { t } from "../services/translation";
@@ -47,6 +48,9 @@ export function JobBand(): JSX.Element {
 }
 
 function JobCard(props: { job: () => Job; now: Signal<number> }): JSX.Element {
+  const enterMotion = createFloatMotion("right");
+  cleanup(() => enterMotion.stop());
+  const progressScale = () => Math.max(0, Math.min(1, props.job().fraction ?? 0));
   return (
     <View
       testID={`job-card-${props.job().id}`}
@@ -61,6 +65,7 @@ function JobCard(props: { job: () => Job; now: Signal<number> }): JSX.Element {
         display: "flex",
         flexDirection: "column",
         gap: 8,
+        ...enterMotion.style,
       }}
     >
       <View style={{ display: "flex", flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -112,8 +117,11 @@ function JobCard(props: { job: () => Job; now: Signal<number> }): JSX.Element {
           <View
             style={{
               height: 4,
-              width: `${Math.max(0, Math.min(100, Math.round((props.job().fraction ?? 0) * 100)))}%`,
+              width: "100%",
               backgroundColor: paletteToken("accent"),
+              transformOrigin: "0% 50%",
+              transform: `scaleX(${progressScale()})`,
+              ...progressBarTransition(),
             }}
           />
         </View>

@@ -1,15 +1,17 @@
 [package]
 name = "ss-gui-bridge"
 version = "0.1.0"
-edition = "2024"
+edition.workspace = true
+rust-version.workspace = true
 publish = false
 license.workspace = true
+
+[lints]
+workspace = true
 
 # Bridge crate for `gui/` (folded into the repository root
 # workspace; exports `#[native_module("skillstar-gui/native")]` for TSX).
 [dependencies]
-# Keep the nsh-* crates unified via `[workspace.dependencies]` at the latest
-# crates.io stable release (`=0.6.1`); bump together with the `nsh` CLI.
 nsh-core = { workspace = true }
 
 # SkillStar domain crates, by path: one entry per page domain the bridge
@@ -21,22 +23,16 @@ ss-skills = { path = "../../crates/ss-skills" }
 # switch writers, OAuth login, and quota/usage snapshots).
 ss-accounts = { path = "../../crates/ss-accounts" }
 ss-mcp-hub = { path = "../../crates/ss-mcp-hub" }
-# Wave 7 (settings sections 2): the storage / skill-repair / about slice —
-# `ss_app::storage_maintenance` (overview, two-step force deletes, cache
-# clean, repair preview/apply, agent intake) is that section's domain seam.
-ss-app = { version = "0.0.1", path = "../../crates/ss-app" }
-# Whole-DTO serialization for the accounts facade. nsh-core re-exports only
-# its Value/Map types; serde_json joins here for DTO conversion (the same
-# version the tree already unifies on).
-serde_json = "1"
+# Cross-domain storage maintenance and channel operations.
+ss-app = { path = "../../crates/ss-app" }
+# The bridge serializes domain DTOs over the nsh JSON boundary.
+serde_json.workspace = true
 # Bounded semaphore concurrency for background GitHub avatar downloads.
-tokio = { version = "1", features = ["sync"] }
-# Test-only: the storage facade's domain futures (storage_maintenance's
-# async entry points) need a runtime to drive; version tracks what the
-# tree already unifies on (the ss-app edge pulls tokio 1.x anyway).
+tokio = { workspace = true, features = ["sync"] }
+
 [dev-dependencies]
 tempfile = { workspace = true }
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"

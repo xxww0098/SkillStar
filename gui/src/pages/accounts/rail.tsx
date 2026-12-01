@@ -7,10 +7,41 @@
 // （AccountsProviderMenu，Sidebar.tsx 的 accounts 模式）复用同一批信号读同
 // 一份清单——两处永远同源，不各存一份。
 
-import { Text, View, signal, type JSX } from "nsh";
+import { Text, View, computed, signal, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
+import { crossfadeTransition, navBoxTransition } from "../../chrome/motion";
 import { paletteToken } from "../../services/themeMode";
 import type { AgentRow } from "./types";
+
+const RAIL_ROW_H = 32;
+const RAIL_ROW_GAP = 4;
+export const RAIL_ROW_STRIDE = RAIL_ROW_H + RAIL_ROW_GAP;
+
+export interface RailIndicatorState {
+  visible: boolean;
+  slot: number;
+  slide: boolean;
+}
+
+/**
+ * Pure state machine for the accounts rail selection box:
+ * - `-1 -> N` (first mount or re-selection): jumps to row N and fades in (no fly-in).
+ * - `N -> M` (`N >= 0 && M >= 0`): glides on `transform` (`navBoxTransition`).
+ * - `N -> -1`: retains `lastSlot = N` while opacity fades out in place (no teleport to row 0).
+ */
+export function nextRailIndicator(
+  prevIndex: number,
+  lastSlot: number,
+  nextIndex: number,
+): { state: RailIndicatorState; prevIndex: number; lastSlot: number } {
+  const slide = prevIndex >= 0 && nextIndex >= 0;
+  const slot = nextIndex >= 0 ? nextIndex : lastSlot;
+  return {
+    state: { visible: nextIndex >= 0, slot, slide },
+    prevIndex: nextIndex,
+    lastSlot: slot,
+  };
+}
 
 /** 桥给的受管 agent 行（state.start 写入）。 */
 export const railAgents = signal<AgentRow[]>([]);
@@ -24,11 +55,44 @@ export const railCounts = signal<Record<string, number>>({});
  * 使用按 id 键控的 <Each> + <If> 保活每行及其 <AgentIcon>，折叠切换不再销毁重建 SVG 纹理。
  */
 export function AccountsProviderMenu(props: { collapsed: boolean }): JSX.Element {
+  const activeIndex = computed(() => {
+    const selected = railSelected();
+    if (!selected) return -1;
+    return railAgents().findIndex((agent) => agent.id === selected);
+  });
+  let prevIndex = -1;
+  let lastSlot = 0;
+  const indicator = computed(() => {
+    const step = nextRailIndicator(prevIndex, lastSlot, activeIndex());
+    prevIndex = step.prevIndex;
+    lastSlot = step.lastSlot;
+    return step.state;
+  });
   return (
-    <View style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%" }}>
-      <Each of={railAgents()} key={(agent) => agent.id}>
-        {(agent) => <RailAgentRow agent={agent} collapsed={() => props.collapsed} />}
-      </Each>
+    <View style={{ position: "relative", width: "100%" }}>
+      <View
+        testID="accounts-rail-box"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: "100%",
+          height: RAIL_ROW_H,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: paletteToken("accent"),
+          backgroundColor: paletteToken("panel_active"),
+          pointerEvents: "none",
+          opacity: indicator().visible ? 1 : 0,
+          transform: `translateY(${indicator().slot * RAIL_ROW_STRIDE}px)`,
+          ...(indicator().slide ? navBoxTransition() : crossfadeTransition()),
+        }}
+      />
+      <View style={{ display: "flex", flexDirection: "column", gap: RAIL_ROW_GAP, width: "100%" }}>
+        <Each of={railAgents()} key={(agent) => agent.id}>
+          {(agent) => <RailAgentRow agent={agent} collapsed={() => props.collapsed} />}
+        </Each>
+      </View>
     </View>
   );
 }
@@ -43,25 +107,29 @@ function RailAgentRow(props: {
       testID={`rail-${props.agent().id}`}
       role="button"
       accessibilityLabel={props.agent().displayName}
+      accessibilityState={{ selected: active() }}
       style={{
+        position: "relative",
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
         justifyContent: props.collapsed() ? "center" : "flex-start",
         gap: props.collapsed() ? 0 : 10,
         width: "100%",
-        height: props.collapsed() ? 32 : undefined,
-        minHeight: 32,
+        height: RAIL_ROW_H,
         paddingHorizontal: props.collapsed() ? 0 : 10,
         borderRadius: 8,
-        borderWidth: 1,
-        borderColor: active() ? paletteToken("accent") : "transparent",
-        backgroundColor: active() ? paletteToken("panel_active") : "transparent",
+        backgroundColor: "transparent",
         cursor: "pointer",
       }}
       hoverStyle={
         active() ? undefined : { backgroundColor: paletteToken("panel_hover") }
       }
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
+      }}
       onPress={() => railSelected.set(props.agent().id)}
     >
       <AgentIcon

@@ -1,21 +1,8 @@
-//! Settings base facade — the settings page's own seam (`Settings` in TSX),
-//! registered by the settings-base wave. Covers the base sections the base
-//! worker owns: `gui_prefs.json` (language / background style / background
-//! run / the accounts page's auto-refresh cycle) and `proxy.json`. The four
-//! parallel section slices never edit this file — they land in their own
-//! pre-registered slots (`settings_updates.rs`, `settings_network.rs`).
-//!
-//! `gui_prefs.json` is owned here; the GPUI shell that used to co-own it is
-//! gone (D-110). It is read and written through
-//! `ss_core::infra::paths::config_dir()` so `SKILLSTAR_DATA_DIR` overrides
-//! keep working, with the defaults `zh-CN` / `current` / `false` / no
-//! cycle. Two pages write the same file, so every writer reads the map first
-//! and replaces only its own keys. Proxy reads and writes are direct calls
-//! into `ss_core::config::proxy::{load_config, save_config}`.
+//! GUI preferences and proxy settings. Accounts and Settings update different keys
+//! in the same preferences map. The settings file cache serializes those edits.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::SystemTime;
+use super::settings_file::SettingsFile;
 
 use nsh_core::prelude::*;
 use nsh_core::JsonValue;
@@ -59,26 +46,16 @@ fn prefs_path() -> PathBuf {
     ss_core::infra::paths::config_dir().join("gui_prefs.json")
 }
 
-type FileStamp = Option<(u64, Option<SystemTime>)>;
-
-struct CachedPrefs {
-    path: PathBuf,
-    stamp: FileStamp,
-    map: JsonMap<String, JsonValue>,
-    pending_writes: u64,
-}
-
-static PREFS_CACHE: OnceLock<Mutex<Option<CachedPrefs>>> = OnceLock::new();
-
-fn prefs_cache() -> &'static Mutex<Option<CachedPrefs>> {
-    PREFS_CACHE.get_or_init(|| Mutex::new(None))
-}
-
-fn file_stamp(path: &Path) -> FileStamp {
-    std::fs::metadata(path)
-        .ok()
-        .map(|meta| (meta.len(), meta.modified().ok()))
-}
+type PrefsMap = JsonMap<String, JsonValue>;
+static PREFS: SettingsFile<PrefsMap> = SettingsFile::new(
+    "ss-gui-prefs-writer",
+    read_map_from_disk,
+    |path, map| {
+        let mut bytes = serde_json::to_vec_pretty(map).map_err(|err| err.to_string())?;
+        bytes.push(b'\n');
+        ss_core::infra::fs_ops::atomic_write(path, &bytes).map_err(|err| err.to_string())
+    },
+);
 
 fn read_map_from_disk(path: &Path) -> JsonMap<String, JsonValue> {
     std::fs::read_to_string(path)
@@ -91,163 +68,14 @@ fn read_map_from_disk(path: &Path) -> JsonMap<String, JsonValue> {
         .unwrap_or_default()
 }
 
-fn ensure_cached_map(guard: &mut Option<CachedPrefs>, path: &Path) -> JsonMap<String, JsonValue> {
-    if let Some(cached) = guard.as_ref()
-        && cached.path == path
-    {
-        if cached.pending_writes > 0 {
-            return cached.map.clone();
-        }
-        let stamp = file_stamp(path);
-        if stamp == cached.stamp {
-            return cached.map.clone();
-        }
-    }
-    let stamp = file_stamp(path);
-    let map = read_map_from_disk(path);
-    *guard = Some(CachedPrefs {
-        path: path.to_path_buf(),
-        stamp,
-        map: map.clone(),
-        pending_writes: 0,
-    });
-    map
+fn read_raw() -> PrefsMap {
+    PREFS.read(&prefs_path())
 }
 
-/// The file's top level as a map. A missing file, malformed JSON and a
-/// non-object root all read as an empty map, so each reader falls back to its
-/// own default: neither the settings page nor the accounts page may fail to
-/// open because of a broken prefs file.
-fn read_raw() -> JsonMap<String, JsonValue> {
-    let path = prefs_path();
-    let mut guard = prefs_cache()
-        .lock()
-        .expect("gui_prefs cache lock poisoned");
-    ensure_cached_map(&mut guard, &path)
+fn mutate_raw(edit: impl FnOnce(&mut PrefsMap)) -> Result<(), String> {
+    PREFS.edit(prefs_path(), edit)
 }
 
-fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| format!("{err:#}"))?;
-    }
-    ss_core::infra::fs_ops::atomic_write(path, bytes).map_err(|err| format!("{err:#}"))
-}
-
-#[cfg(not(test))]
-fn prefs_writer_tx() -> &'static std::sync::mpsc::Sender<(PathBuf, Vec<u8>)> {
-    static TX: OnceLock<std::sync::mpsc::Sender<(PathBuf, Vec<u8>)>> = OnceLock::new();
-    TX.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, Vec<u8>)>();
-        let _ = std::thread::Builder::new()
-            .name("ss-gui-prefs-writer".to_string())
-            .spawn(move || {
-                while let Ok((mut path, mut bytes)) = rx.recv() {
-                    let mut flushed_count: u64 = 1;
-                    // Coalesce burst saves to the latest snapshot before touching disk.
-                    while let Ok((next_path, next_bytes)) = rx.try_recv() {
-                        if next_path == path {
-                            bytes = next_bytes;
-                            flushed_count += 1;
-                        } else {
-                            flush_one_prefs_write(&path, &bytes, flushed_count);
-                            path = next_path;
-                            bytes = next_bytes;
-                            flushed_count = 1;
-                        }
-                    }
-                    flush_one_prefs_write(&path, &bytes, flushed_count);
-                }
-            });
-        tx
-    })
-}
-
-#[cfg(not(test))]
-fn flush_one_prefs_write(path: &Path, bytes: &[u8], flushed_count: u64) {
-    if let Err(err) = write_file_atomic(path, bytes) {
-        eprintln!("settings: failed to persist {}: {err}", path.display());
-    }
-    let stamp = file_stamp(path);
-    let mut guard = prefs_cache()
-        .lock()
-        .expect("gui_prefs cache lock poisoned");
-    if let Some(cached) = guard.as_mut()
-        && cached.path == path
-    {
-        cached.pending_writes = cached.pending_writes.saturating_sub(flushed_count);
-        if cached.pending_writes == 0 {
-            cached.stamp = stamp;
-        }
-    }
-}
-
-/// Update one slice of `gui_prefs.json` atomically while keeping sibling keys intact.
-fn mutate_raw(mutate: impl FnOnce(&mut JsonMap<String, JsonValue>)) -> Result<(), String> {
-    let path = prefs_path();
-    let mut guard = prefs_cache()
-        .lock()
-        .expect("gui_prefs cache lock poisoned");
-    let mut raw = ensure_cached_map(&mut guard, &path);
-    mutate(&mut raw);
-    let mut text = serde_json::to_string_pretty(&JsonValue::Object(raw.clone()))
-        .map_err(|err| format!("{err:#}"))?;
-    text.push('\n');
-    let bytes = text.into_bytes();
-    let entry = guard.get_or_insert_with(|| CachedPrefs {
-        path: path.clone(),
-        stamp: None,
-        map: JsonMap::new(),
-        pending_writes: 0,
-    });
-    entry.path = path.clone();
-    entry.map = raw;
-
-    #[cfg(test)]
-    {
-        drop(guard);
-        write_file_atomic(&path, &bytes)?;
-        let stamp = file_stamp(&path);
-        let mut guard = prefs_cache()
-            .lock()
-            .expect("gui_prefs cache lock poisoned");
-        if let Some(cached) = guard.as_mut()
-            && cached.path == path
-        {
-            cached.stamp = stamp;
-        }
-        Ok(())
-    }
-
-    #[cfg(not(test))]
-    {
-        entry.pending_writes += 1;
-        // Send inside the cache mutex so mpsc FIFO order matches in-memory mutation
-        // order and concurrent callers cannot overwrite newer bytes with older ones;
-        // the unbounded channel send itself never blocks.
-        let send_res = prefs_writer_tx().send((path.clone(), bytes.clone()));
-        drop(guard);
-        if send_res.is_err() {
-            let result = write_file_atomic(&path, &bytes);
-            let stamp = file_stamp(&path);
-            let mut guard = prefs_cache()
-                .lock()
-                .expect("gui_prefs cache lock poisoned");
-            if let Some(cached) = guard.as_mut()
-                && cached.path == path
-            {
-                cached.pending_writes = cached.pending_writes.saturating_sub(1);
-                if cached.pending_writes == 0 {
-                    cached.stamp = stamp;
-                }
-            }
-            return result;
-        }
-        Ok(())
-    }
-}
-
-/// The parsed prefs, defaults filled in (so `Default` stays the one place the
-/// fallbacks are written down).
 fn read_prefs() -> GuiPrefs {
     let raw = read_raw();
     let fallback = GuiPrefs::default();
@@ -289,135 +117,11 @@ fn prefs_value(prefs: &GuiPrefs) -> JsonValue {
     JsonValue::Object(map)
 }
 
-struct CachedProxy {
-    path: PathBuf,
-    stamp: FileStamp,
-    config: ss_core::config::proxy::ProxyConfig,
-    pending_writes: u64,
-}
-
-static PROXY_CACHE: OnceLock<Mutex<Option<CachedProxy>>> = OnceLock::new();
-
-fn proxy_cache() -> &'static Mutex<Option<CachedProxy>> {
-    PROXY_CACHE.get_or_init(|| Mutex::new(None))
-}
-
-fn read_proxy_cached() -> ss_core::config::proxy::ProxyConfig {
-    let path = ss_core::infra::paths::proxy_config_path();
-    let mut guard = proxy_cache().lock().expect("proxy cache lock poisoned");
-    if let Some(cached) = guard.as_ref()
-        && cached.path == path
-        && (cached.pending_writes > 0 || file_stamp(&path) == cached.stamp)
-    {
-        return cached.config.clone();
-    }
-    let stamp = file_stamp(&path);
-    let config = ss_core::config::proxy::load_config().unwrap_or_default();
-    *guard = Some(CachedProxy {
-        path,
-        stamp,
-        config: config.clone(),
-        pending_writes: 0,
-    });
-    config
-}
-
-#[cfg(not(test))]
-fn proxy_writer_tx() -> &'static std::sync::mpsc::Sender<(PathBuf, Vec<u8>)> {
-    static TX: OnceLock<std::sync::mpsc::Sender<(PathBuf, Vec<u8>)>> = OnceLock::new();
-    TX.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, Vec<u8>)>();
-        let _ = std::thread::Builder::new()
-            .name("ss-gui-proxy-writer".to_string())
-            .spawn(move || {
-                while let Ok((mut path, mut bytes)) = rx.recv() {
-                    let mut flushed_count: u64 = 1;
-                    while let Ok((next_path, next_bytes)) = rx.try_recv() {
-                        if next_path == path {
-                            bytes = next_bytes;
-                            flushed_count += 1;
-                        } else {
-                            flush_one_proxy_write(&path, &bytes, flushed_count);
-                            path = next_path;
-                            bytes = next_bytes;
-                            flushed_count = 1;
-                        }
-                    }
-                    flush_one_proxy_write(&path, &bytes, flushed_count);
-                }
-            });
-        tx
-    })
-}
-
-#[cfg(not(test))]
-fn flush_one_proxy_write(path: &Path, bytes: &[u8], flushed_count: u64) {
-    if let Err(err) = write_file_atomic(path, bytes) {
-        eprintln!("settings: failed to persist {}: {err}", path.display());
-    }
-    let stamp = file_stamp(path);
-    let mut guard = proxy_cache().lock().expect("proxy cache lock poisoned");
-    if let Some(cached) = guard.as_mut()
-        && cached.path == path
-    {
-        cached.pending_writes = cached.pending_writes.saturating_sub(flushed_count);
-        if cached.pending_writes == 0 {
-            cached.stamp = stamp;
-        }
-    }
-}
-
-fn save_proxy_cached(parsed: ss_core::config::proxy::ProxyConfig) -> Result<(), String> {
-    let path = ss_core::infra::paths::proxy_config_path();
-    let bytes = serde_json::to_string_pretty(&parsed)
-        .map_err(|err| format!("{err:#}"))?
-        .into_bytes();
-    let mut guard = proxy_cache().lock().expect("proxy cache lock poisoned");
-    let entry = guard.get_or_insert_with(|| CachedProxy {
-        path: path.clone(),
-        stamp: None,
-        config: parsed.clone(),
-        pending_writes: 0,
-    });
-    entry.path = path.clone();
-    entry.config = parsed;
-
-    #[cfg(test)]
-    {
-        drop(guard);
-        write_file_atomic(&path, &bytes)?;
-        let stamp = file_stamp(&path);
-        let mut guard = proxy_cache().lock().expect("proxy cache lock poisoned");
-        if let Some(cached) = guard.as_mut()
-            && cached.path == path
-        {
-            cached.stamp = stamp;
-        }
-        Ok(())
-    }
-
-    #[cfg(not(test))]
-    {
-        entry.pending_writes += 1;
-        let send_res = proxy_writer_tx().send((path.clone(), bytes.clone()));
-        drop(guard);
-        if send_res.is_err() {
-            let result = write_file_atomic(&path, &bytes);
-            let stamp = file_stamp(&path);
-            let mut guard = proxy_cache().lock().expect("proxy cache lock poisoned");
-            if let Some(cached) = guard.as_mut()
-                && cached.path == path
-            {
-                cached.pending_writes = cached.pending_writes.saturating_sub(1);
-                if cached.pending_writes == 0 {
-                    cached.stamp = stamp;
-                }
-            }
-            return result;
-        }
-        Ok(())
-    }
-}
+static PROXY: SettingsFile<ss_core::config::proxy::ProxyConfig> = SettingsFile::new(
+    "ss-gui-proxy-writer",
+    |path| ss_core::config::proxy::load_config_at(path).unwrap_or_default(),
+    |path, value| ss_core::config::proxy::write_config_at(path, value).map_err(|err| format!("{err:#}")),
+);
 
 #[cfg(test)]
 fn field_str(value: &JsonValue, key: &str) -> Option<String> {
@@ -550,7 +254,7 @@ impl Settings {
     /// call the GPUI page makes). A missing file returns the defaults,
     /// including the default `NO_PROXY` bypass list. Backed by in-memory cache.
     pub fn load_proxy() -> JsonValue {
-        let config = read_proxy_cached();
+        let config = PROXY.read(&ss_core::infra::paths::proxy_config_path());
         serde_json::to_value(&config).unwrap_or(JsonValue::Null)
     }
 
@@ -561,7 +265,7 @@ impl Settings {
     pub fn save_proxy(config: JsonValue) -> Result<(), String> {
         let parsed: ss_core::config::proxy::ProxyConfig =
             serde_json::from_value(config).map_err(|err| format!("{err:#}"))?;
-        save_proxy_cached(parsed)
+        PROXY.replace(ss_core::infra::paths::proxy_config_path(), parsed)
     }
 }
 
@@ -572,47 +276,7 @@ mod tests {
         field_str,
     };
 
-    /// The GPUI suites' IsolatedDataDir pattern (facades/mod.rs): re-root
-    /// `SKILLSTAR_DATA_DIR` for the duration, borrowing the shared
-    /// TEST_ENV_LOCK so every facade suite that flips the variable
-    /// serializes against each other (racing threads abort the binary).
-    struct IsolatedDataDir {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Option<std::ffi::OsString>,
-        root: std::path::PathBuf,
-    }
-
-    impl IsolatedDataDir {
-        fn new() -> Self {
-            let lock = crate::facades::TEST_ENV_LOCK
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-settings-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            std::fs::create_dir_all(&root).unwrap();
-            let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
-            unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", &root) };
-            Self { _lock: lock, previous, root }
-        }
-    }
-
-    impl Drop for IsolatedDataDir {
-        fn drop(&mut self) {
-            unsafe {
-                match self.previous.take() {
-                    Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
-                    None => std::env::remove_var("SKILLSTAR_DATA_DIR"),
-                }
-            }
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
+    use crate::test_support::IsolatedDataDir;
 
     /// prefs.rs load parity: no file means the three defaults, and a
     /// malformed file degrades the same way instead of failing the page.

@@ -1,4 +1,4 @@
-import { Text, View, effect, type JSX } from "nsh";
+import { Text, View, cleanup, effect, type JSX } from "nsh";
 import {
   seedTrayQuotaPrefs,
   setTrayQuotaEnabled,
@@ -8,6 +8,7 @@ import { Input } from "nsh/base";
 import { isLight, paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { Icon } from "../../chrome/icons";
+import { createPopoverMotion, pressScaleStyle } from "../../chrome/motion";
 import { TextSlider } from "../../chrome/segmented";
 import {
   CollapseChevron,
@@ -155,6 +156,7 @@ function ProxyBlock(props: { state: SettingsState }): JSX.Element {
         <View
           testID="proxy-collapse"
           role="button"
+          accessibilityState={{ expanded: state.proxyExpanded() }}
           style={{
             flex: 1,
             minWidth: 0,
@@ -169,6 +171,11 @@ function ProxyBlock(props: { state: SettingsState }): JSX.Element {
             cursor: "pointer",
           }}
           hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+          focusVisibleStyle={{
+            outlineWidth: 2,
+            outlineColor: paletteToken("accent"),
+            outlineOffset: -2,
+          }}
           onPress={() => state.setProxyExpanded(!state.proxyExpanded())}
         >
           <View
@@ -418,6 +425,7 @@ function ProxyTypeMenu(props: { state: SettingsState }): JSX.Element {
       <View
         testID="proxy-type-button"
         role="button"
+        accessibilityState={{ expanded: state.proxyTypeOpen() }}
         style={{
           height: 36,
           paddingHorizontal: 12,
@@ -433,6 +441,12 @@ function ProxyTypeMenu(props: { state: SettingsState }): JSX.Element {
           cursor: "pointer",
         }}
         hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+        activeStyle={{ backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.98) }}
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineColor: paletteToken("accent"),
+          outlineOffset: 1,
+        }}
         onPress={() => state.setProxyTypeOpen(!state.proxyTypeOpen())}
       >
         <Text
@@ -448,67 +462,83 @@ function ProxyTypeMenu(props: { state: SettingsState }): JSX.Element {
         <CollapseChevron open={state.proxyTypeOpen()} />
       </View>
       <If when={state.proxyTypeOpen()}>
-        {() => (
-          <View
+        {() => <ProxyTypeDropdown state={state} />}
+      </If>
+    </View>
+  );
+}
+
+function ProxyTypeDropdown(props: { state: SettingsState }): JSX.Element {
+  const state = props.state;
+  const menuMotion = createPopoverMotion("down");
+  cleanup(() => menuMotion.stop());
+  return (
+    <View
+      testID="proxy-type-dropdown"
+      style={{
+        marginTop: 4,
+        width: "100%",
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: paletteToken("border"),
+        backgroundColor: paletteToken("card"),
+        overflow: "hidden",
+        ...menuMotion.style,
+      }}
+    >
+      {PROXY_SCHEMES.map((scheme) => (
+        <View
+          testID={`proxy-type-${scheme}`}
+          role="menuitem"
+          accessibilityState={{ selected: state.proxy().proxy_type === scheme }}
+          style={{
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            width: "100%",
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            backgroundColor:
+              state.proxy().proxy_type === scheme
+                ? paletteToken("accent_soft")
+                : "transparent",
+            cursor: "pointer",
+          }}
+          hoverStyle={
+            state.proxy().proxy_type === scheme
+              ? undefined
+              : { backgroundColor: paletteToken("panel_hover") }
+          }
+          activeStyle={{ backgroundColor: paletteToken("panel_active") }}
+          focusVisibleStyle={{
+            outlineWidth: 2,
+            outlineColor: paletteToken("accent"),
+            outlineOffset: -2,
+          }}
+          onPress={() => {
+            state.setProxyTypeOpen(false);
+            state.commitProxy({ proxyType: scheme });
+          }}
+        >
+          <Text
             style={{
-              marginTop: 4,
-              width: "100%",
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: paletteToken("border"),
-              backgroundColor: paletteToken("card"),
-              overflow: "hidden",
+              fontSize: 13,
+              fontFamily: MONO_FONT,
+              fontWeight: state.proxy().proxy_type === scheme ? "600" : "400",
+              color:
+                state.proxy().proxy_type === scheme
+                  ? paletteToken("accent_fg")
+                  : paletteToken("fg"),
             }}
           >
-            {PROXY_SCHEMES.map((scheme) => (
-              <View
-                testID={`proxy-type-${scheme}`}
-                role="menuitem"
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  width: "100%",
-                  display: "flex",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  backgroundColor:
-                    state.proxy().proxy_type === scheme
-                      ? paletteToken("accent_soft")
-                      : "transparent",
-                  cursor: "pointer",
-                }}
-                hoverStyle={
-                  state.proxy().proxy_type === scheme
-                    ? undefined
-                    : { backgroundColor: paletteToken("panel_hover") }
-                }
-                onPress={() => {
-                  state.setProxyTypeOpen(false);
-                  state.commitProxy({ proxyType: scheme });
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontFamily: MONO_FONT,
-                    fontWeight: state.proxy().proxy_type === scheme ? "600" : "400",
-                    color:
-                      state.proxy().proxy_type === scheme
-                        ? paletteToken("accent_fg")
-                        : paletteToken("fg"),
-                  }}
-                >
-                  {scheme.toUpperCase()}
-                </Text>
-                <If when={state.proxy().proxy_type === scheme}>
-                  {() => <Icon name="check" size={13} color={paletteToken("accent_fg")} />}
-                </If>
-              </View>
-            ))}
-          </View>
-        )}
-      </If>
+            {scheme.toUpperCase()}
+          </Text>
+          <If when={state.proxy().proxy_type === scheme}>
+            {() => <Icon name="check" size={13} color={paletteToken("accent_fg")} />}
+          </If>
+        </View>
+      ))}
     </View>
   );
 }

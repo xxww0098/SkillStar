@@ -1,7 +1,10 @@
+import type { AgentRailProfile } from "../../chrome/agentRail";
+import { createPageGate, sameElements, setsEqual, stringArraysEqual } from "../../shell/pageSignals";
 import {
   List,
   Text,
   View,
+  batch,
   computed,
   effect,
   signal,
@@ -39,7 +42,6 @@ import {
 import { currentPage, createPaneWidth } from "../../shell/nav";
 import { toast, publishToast, groupsChanged, agentsChanged } from "../../shell/events";
 import {
-  type AgentRailProfile,
   type DeckRecord,
   deckAgentLinkState,
   linkReportNotice,
@@ -92,33 +94,11 @@ const linkPending = signal<Record<string, true>>({});
 
 const pageActive = () => currentPage() === "skill_cards";
 
-function sameElements<T>(a: readonly T[], b: readonly T[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
+const readWhenActive = createPageGate(pageActive);
 
+// Deck projections keep their current signal value when first mounted off screen.
 function gated<T>(source: Accessor<T>, equals?: (a: T, b: T) => boolean): Accessor<T> {
-  let last = untracked(source);
-  return computed(
-    () => {
-      if (!pageActive()) return last;
-      last = source();
-      return last;
-    },
-    equals ? { equals } : undefined,
-  );
-}
-
-function stringArraysEqual(a: readonly string[] | null, b: readonly string[] | null): boolean {
-  if (a === b) return true;
-  if (a === null || b === null || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
+  return readWhenActive(source, untracked(source), equals);
 }
 
 function stringRecordsEqual(
@@ -203,15 +183,6 @@ function mergeAgents(
   return changed ? merged : (prev as AgentRailProfile[]);
 }
 
-function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
-  if (a === b) return true;
-  if (a.size !== b.size) return false;
-  for (const item of a) {
-    if (!b.has(item)) return false;
-  }
-  return true;
-}
-
 function shallowPendingEqual(
   a: Readonly<Record<string, true>>,
   b: Readonly<Record<string, true>>,
@@ -251,22 +222,24 @@ async function refresh(): Promise<void> {
   try {
     const snapshot = parseSnapshot(await SkillCards.snapshot());
     const mergedDecks = mergeDecks(untracked(decks), snapshot.decks);
-    if (mergedDecks !== untracked(decks)) decks.set(mergedDecks);
     const nextInstalled = new Set(snapshot.installedSkills);
-    if (!setsEqual(untracked(installedSkills), nextInstalled)) {
-      installedSkills.set(nextInstalled);
-    }
     const mergedAgents = mergeAgents(untracked(railAgents), snapshot.agents);
-    if (mergedAgents !== untracked(railAgents)) railAgents.set(mergedAgents);
-    const id = selectedDeckId();
-    if (id !== null && !snapshot.decks.some((deck) => deck.id === id)) {
-      selectedDeckId.set(null);
-    }
+    batch(() => {
+      if (mergedDecks !== untracked(decks)) decks.set(mergedDecks);
+      if (!setsEqual(untracked(installedSkills), nextInstalled)) {
+        installedSkills.set(nextInstalled);
+      }
+      if (mergedAgents !== untracked(railAgents)) railAgents.set(mergedAgents);
+      const id = untracked(selectedDeckId);
+      if (id !== null && !snapshot.decks.some((deck) => deck.id === id)) {
+        selectedDeckId.set(null);
+      }
+      loaded.set(true);
+    });
   } catch (err) {
     // A read failure is a notice, not a dead page: the stale list stays.
-    toast(err instanceof Error ? err.message : String(err), "error");
-  } finally {
     loaded.set(true);
+    toast(err instanceof Error ? err.message : String(err), "error");
   }
 }
 
@@ -308,14 +281,16 @@ function toggleAgentForDeck(deck: DeckRecord, agentId: string): void {
     : undefined;
   const prevLinks = current.agentLinks;
   const prevStates = current.agentLinkStates;
-  linkPending.set({ ...linkPending(), [key]: true });
-  decks.set(
-    decks().map((item) =>
-      item.id === current.id
-        ? { ...item, agentLinks: nextLinks, agentLinkStates: nextStates }
-        : item
-    )
-  );
+  batch(() => {
+    linkPending.set({ ...linkPending(), [key]: true });
+    decks.set(
+      decks().map((item) =>
+        item.id === current.id
+          ? { ...item, agentLinks: nextLinks, agentLinkStates: nextStates }
+          : item
+      )
+    );
+  });
   const rollback = () => {
     decks.set(
       decks().map((item) =>
@@ -647,8 +622,9 @@ function DeckGrid(): JSX.Element {
         ref={(node) => listRef.set(node)}
         testID="deck-grid"
         each={packedRows()}
-        keyExtractor={(row) => row.map((d) => d.id).join("\u001e")}
+        keyExtractor={(_row, index) => String(index)}
         estimatedItemSize={stride()}
+        smoothWheel
         style={{ width: "100%", height: "100%" }}
         contentStyle={{
           paddingTop: SKILL_SCROLL_PT,
@@ -656,7 +632,7 @@ function DeckGrid(): JSX.Element {
           paddingLeft: PAGE_PAD,
           paddingRight: PAGE_PAD,
         }}
-        scrollEventThrottle={32}
+        scrollEventThrottle={64}
         onScroll={(event) => {
           const past = event.offset.y > SHOW_AFTER_PX;
           if (past !== backTopShown()) backTopShown.set(past);
@@ -676,7 +652,7 @@ function DeckGrid(): JSX.Element {
               width: "100%",
             }}
           >
-            <Each of={row()} key={(deck) => deck.id}>
+            <Each of={row()} key="index">
               {(deck: () => DeckRecord) => (
                 <DeckCardSlot deck={deck} isList={gatedViewList} cardWidth={trackW} />
               )}

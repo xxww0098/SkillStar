@@ -262,7 +262,7 @@ pub fn backups_summary() -> (usize, u64) {
 
 fn allocate_restore_name(desired: &str) -> Result<String> {
     let occupied = |candidate: &str| -> bool {
-        paths::agents_skill_dir(candidate).symlink_metadata().is_ok()
+        crate::materialize::is_live_entry(&paths::agents_skill_dir(candidate))
             || skill_mutation::policy()
                 .managed_repository_for_skill(candidate)
                 .ok()
@@ -307,6 +307,9 @@ pub fn restore_backup(id: &str) -> Result<String> {
     let dest = paths::agents_skill_dir(&target_name);
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
+    }
+    if crate::materialize::is_dangling_link(&dest) {
+        crate::materialize::remove_entry(&dest)?;
     }
 
     runtime_ignore::copy_dir_all(&content_dir, &dest)

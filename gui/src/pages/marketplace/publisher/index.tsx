@@ -1,3 +1,4 @@
+import { createPageGate, sameElements } from "../../../shell/pageSignals";
 import { Text, View, computed, effect, type JSX } from "nsh";
 import { Marketplace, MarketplacePublisher } from "skillstar-gui/native";
 import { paletteToken } from "../../../services/themeMode";
@@ -63,15 +64,6 @@ function notifyToast(notice: MarketNotice): void {
 
 const pageActive = (): boolean => currentPage() === "publisher_detail";
 let lastOpenedPublisher: PublisherRef | null = null;
-
-function sameElements<T>(prev: readonly T[], next: readonly T[]): boolean {
-  if (prev === next) return true;
-  if (prev.length !== next.length) return false;
-  for (let i = 0; i < prev.length; i += 1) {
-    if (prev[i] !== next[i]) return false;
-  }
-  return true;
-}
 
 const side: PublisherSide = createPublisherSide({
   reposLoader: (name) => MarketplacePublisher.publisherRepos(name),
@@ -145,15 +137,7 @@ export function MarketPublisherPage(props: MarketPublisherPageProps): JSX.Elemen
 }
 
 function PublisherBody(): JSX.Element {
-  const gated = <T,>(
-    read: () => T,
-    fallback: T,
-    equals?: (prev: T, next: T) => boolean,
-  ) =>
-    computed<T>(
-      (prev) => (!pageActive() ? (prev !== undefined ? prev : fallback) : read()),
-      equals ? { equals } : undefined,
-    );
+  const gated = createPageGate(pageActive);
 
   const gName = gated(() => side.publisherName(), null);
   const gActiveRepo = gated(() => side.activeRepo(), null);

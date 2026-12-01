@@ -6,6 +6,7 @@ import {
   Text,
   View,
   batch,
+  cleanup,
   computed,
   effect,
   signal,
@@ -21,7 +22,12 @@ import { Tip } from "../../chrome/tooltip";
 import { IconSweep, Pulse } from "../../chrome/feedback";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
-import { fadeTransition, motionEnabled } from "../../chrome/motion";
+import {
+  createModalMotion,
+  createPopoverMotion,
+  createVeilMotion,
+  motionEnabled,
+} from "../../chrome/motion";
 import { dismissReplaceKey } from "../../shell/notify";
 import { publishToast, translationPrefsChanged } from "../../shell/events";
 import { MySkillsReader } from "skillstar-gui/native";
@@ -173,9 +179,6 @@ translationPrefsChanged.subscribe(() => {
 
 /** 详情抽屉「查看 SKILL.md…」的唯一入口（open_skill_reader :159）。 */
 export function openSkillReader(name: string): void {
-  phase.set({ kind: "loading" });
-  // arm_entrance :139：reduce-motion 首帧直挂，否则 320ms 滑停后挂。
-  revealed.set(!motionEnabled());
   if (revealTimer !== null) clearTimeout(revealTimer);
   revealTimer = motionEnabled()
     ? setTimeout(() => {
@@ -183,7 +186,11 @@ export function openSkillReader(name: string): void {
         revealed.set(true);
       }, ENTRANCE_MS)
     : null;
-  readerOpen.set(name);
+  batch(() => {
+    phase.set({ kind: "loading" });
+    revealed.set(!motionEnabled());
+    readerOpen.set(name);
+  });
 }
 
 /** veil 点外 / Escape：收起回到抽屉（selectedSkill 不动）。 */
@@ -193,10 +200,12 @@ function closeReader(): void {
     clearTimeout(revealTimer);
     revealTimer = null;
   }
-  readerOpen.set(null);
-  revealed.set(false);
-  styleMenuOpen.set(false);
-  phase.set({ kind: "loading" });
+  batch(() => {
+    readerOpen.set(null);
+    revealed.set(false);
+    styleMenuOpen.set(false);
+    phase.set({ kind: "loading" });
+  });
 }
 
 /** 失败卡的重试（Phase::Failed → Loading → start 重读）。 */
@@ -357,41 +366,18 @@ function cardWidth(): number {
 }
 
 function ReaderCard(props: { name: string }): JSX.Element {
+  const veil = createVeilMotion();
+  const card = createModalMotion();
+  cleanup(() => { veil.stop(); card.stop(); });
   return (
-    <Overlay
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 60,
-      }}
-      onCancel={closeReader}
-    >
+    <Overlay style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }} onCancel={closeReader}>
       {/* Veil（kit 对话框遮罩 prompt_veil）：点外收起。 */}
       <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-        }}
+        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: promptVeil(), opacity: veil.opacity }}
         onPress={closeReader}
       />
       <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
+        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "center" }}
       >
         <View
           testID="skill-md-card"
@@ -409,8 +395,7 @@ function ReaderCard(props: { name: string }): JSX.Element {
             borderRadius: 12,
             backgroundColor: paletteToken("panel"),
             boxShadow: SHEET_SHADOW,
-            transform: "translateY(0)",
-            ...fadeTransition(true),
+            ...card.style,
           }}
           onPress={() => {
             // 吞掉按压，veil 不关窗。
@@ -631,6 +616,8 @@ const activeLineTheme = computed(() => readerLineTheme(currentReaderTheme()));
 
 function StyleMenu(): JSX.Element {
   const themes = bridge.readerThemes();
+  const menu = createPopoverMotion("up");
+  cleanup(() => menu.stop());
   return (
     <View
       testID="skill-md-style-menu"
@@ -642,13 +629,14 @@ function StyleMenu(): JSX.Element {
         borderColor: paletteToken("border"),
         backgroundColor: paletteToken("card"),
         boxShadow: SHEET_SHADOW,
+        ...menu.style,
       }}
       onPress={() => {
         // 吞掉按压，透明幕不收菜单。
       }}
     >
       <View style={{ width: "100%", height: 8 * 44 }}>
-        <Scroll testID="skill-md-style-list" style={{ width: "100%", height: "100%" }}>
+        <Scroll testID="skill-md-style-list" smoothWheel style={{ width: "100%", height: "100%" }}>
           <View style={{ display: "flex", flexDirection: "column", gap: 4, padding: 4 }}>
             <Each of={themes} key={(theme) => theme.id}>
               {(theme: () => { id: string; labelKey: string }) => (
@@ -774,7 +762,7 @@ function ReaderBody(): JSX.Element {
           borderColor: paletteToken("border"),
         }}
       >
-        <Scroll testID="skill-md-reader" style={{ width: "100%", height: "100%" }}>
+        <Scroll testID="skill-md-reader" smoothWheel style={{ width: "100%", height: "100%" }}>
           <If when={revealed()}>
             <ReaderPhaseBody />
           </If>

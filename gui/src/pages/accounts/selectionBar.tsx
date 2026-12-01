@@ -4,6 +4,7 @@
 import { Text, View, computed, type JSX } from "nsh";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
+import { pressScaleStyle } from "../../chrome/motion";
 import { Tip } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
@@ -74,6 +75,16 @@ export function AccountSelectionBar(props: {
               ? undefined
               : { backgroundColor: paletteToken("panel_hover") }
           }
+          activeStyle={
+            props.visibleIds.length === 0
+              ? undefined
+              : { backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.97) }
+          }
+          focusVisibleStyle={{
+            outlineWidth: 2,
+            outlineColor: paletteToken("accent"),
+            outlineOffset: 1,
+          }}
           onPress={
             props.visibleIds.length === 0
               ? undefined
@@ -110,6 +121,12 @@ export function AccountSelectionBar(props: {
                 cursor: "pointer",
               }}
               hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+              activeStyle={{ backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.97) }}
+              focusVisibleStyle={{
+                outlineWidth: 2,
+                outlineColor: paletteToken("accent"),
+                outlineOffset: 1,
+              }}
               onPress={() => state.clearSelection()}
             >
               <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
@@ -162,6 +179,12 @@ export function AccountSelectionBar(props: {
               cursor: "pointer",
             }}
             hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+            activeStyle={{ backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.94) }}
+            focusVisibleStyle={{
+              outlineWidth: 2,
+              outlineColor: paletteToken("accent"),
+              outlineOffset: 1,
+            }}
             onPress={() => state.openAdd(props.agentId)}
           >
             <Icon name="plus" size={12} color={paletteToken("accent_fg")} />
@@ -197,6 +220,16 @@ export function AccountSelectionBar(props: {
               hoverStyle={
                 refreshBlocked() ? undefined : { backgroundColor: paletteToken("panel_hover") }
               }
+              activeStyle={
+                refreshBlocked()
+                  ? undefined
+                  : { backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.97) }
+              }
+              focusVisibleStyle={{
+                outlineWidth: 2,
+                outlineColor: paletteToken("accent"),
+                outlineOffset: 1,
+              }}
               onPress={refreshBlocked() ? undefined : () => state.refreshAll(selectedVisible())}
             >
               <IconSpin
@@ -239,6 +272,20 @@ export function AccountSelectionBar(props: {
                       borderColor: paletteToken("danger"),
                     }
               }
+              activeStyle={
+                deleteHeld() || singleHeld()
+                  ? undefined
+                  : {
+                      backgroundColor: paletteToken("danger_bg"),
+                      borderColor: paletteToken("danger"),
+                      ...pressScaleStyle(0.97),
+                    }
+              }
+              focusVisibleStyle={{
+                outlineWidth: 2,
+                outlineColor: paletteToken("accent"),
+                outlineOffset: 1,
+              }}
               onPress={
                 deleteHeld() || singleHeld()
                   ? undefined

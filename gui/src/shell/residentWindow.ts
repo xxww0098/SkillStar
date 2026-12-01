@@ -1,6 +1,6 @@
 // 常驻后台窗口与系统状态栏 / 托盘编排（纯 TS 状态与宿主桥接，不含 JSX；弹出窗视图在 trayQuotaWindow.tsx）：
 // 1. 主窗口关闭即隐藏（window.closeOnPress: false -> window.hide()），进程与后台唤醒继续（D-115）。
-// 2. 采用 nsh 0.6 原生 `platform.os` + `nsh/desktop` 的 `isAvailable` 统一驱动桌面托盘、菜单栏、
+// 2. 采用 nsh 原生 `platform.os` + `nsh/desktop` 的 `isAvailable` 统一驱动桌面托盘、菜单栏、
 //    全局快捷键与 Dock/任务栏进度（详细扩展在 ./desktopShell.ts）。
 // 3. 启用 trayQuotaEnabled 时，macOS 状态栏与 Windows 通知区托盘统一挂载 Tray：
 //    - macOS 使用单色系统模板图标 `assets/tray-icon.svg`（无底板、自动适配深浅菜单栏），仅展示图标、不显示百分比数值；
@@ -20,6 +20,7 @@ import {
   type Point,
 } from "nsh";
 import {
+  Application,
   Tray,
   currentWindow,
   displays,
@@ -194,7 +195,16 @@ export function closeTrayQuotaPopover(fromBlur = false): void {
 
 /** Brings the main window forward, a hidden one included. */
 export function showMainWindow(): void {
-  mainWindowRef?.focus();
+  handleApplicationReopen(mainWindowRef);
+}
+
+/**
+ * nsh 0.7 reports a Dock click and a later single-instance launch as
+ * `Application` `reopen`, and does not show a window itself. Focusing the
+ * main window brings a hidden one back.
+ */
+export function handleApplicationReopen(win: Pick<WindowRef, "focus"> | null): void {
+  win?.focus();
 }
 
 function findTargetDisplay(trayBounds: Bounds | null): Display | null {
@@ -276,6 +286,11 @@ export function installResidentWindow(): void {
   window.on("closePress", () => {
     handleMainWindowClosePress(window);
   });
+  if (isDesktopAvailable) {
+    Application.on("reopen", () => {
+      handleApplicationReopen(window);
+    });
+  }
 
   seedTrayQuotaPrefs();
 

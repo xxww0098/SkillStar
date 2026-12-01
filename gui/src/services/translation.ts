@@ -147,6 +147,7 @@ const messages: Record<Locale, Record<string, unknown>> = {
     },
     skillCard: {
       noDescription: "暂无描述",
+      localFolder: "本地目录",
       upstreamRemoved: "已下架",
       upstreamRenamed: "已改名",
       updateOverwritesLocal: "覆盖本地更新",
@@ -952,6 +953,7 @@ const messages: Record<Locale, Record<string, unknown>> = {
     },
     skillCard: {
       noDescription: "No description",
+      localFolder: "Local folder",
       upstreamRemoved: "Removed",
       upstreamRenamed: "Renamed",
       updateOverwritesLocal: "Overwrite local",

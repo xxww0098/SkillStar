@@ -36,6 +36,7 @@ export function ProjectDetail(props: { state: ProjectsState }): JSX.Element {
       {/* 滚动视口：列内滚轮不外泄由 Scroll 承担（overflow_y_scrollbar）。 */}
       <Scroll
         testID="projects-detail-scroll"
+        smoothWheel
         style={{ width: "100%", flex: 1, minHeight: 0 }}
         contentStyle={{
           display: "flex",
@@ -304,6 +305,7 @@ function CopyProbeMark(props: { state: ProjectsState }): JSX.Element {
           size={14}
           color={paletteToken("fg_muted")}
           spin={state.copyLoading()}
+          resetKey={state.selected()?.name ?? ""}
         />
         <If
           when={show() && state.copyError() === null}
@@ -642,6 +644,7 @@ function DetailFooter(props: { state: ProjectsState }): JSX.Element {
           size={14}
           color={state.canApply() ? paletteToken("on_accent") : paletteToken("fg_muted")}
           spin={state.busy()}
+          resetKey={state.selected()?.name ?? ""}
         />
         <Text
           style={{

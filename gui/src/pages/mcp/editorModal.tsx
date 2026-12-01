@@ -1,10 +1,10 @@
-import { Overlay, Scroll, Text, View, effect, signal, type JSX, type TextStyle } from "nsh";
+import { Overlay, Scroll, Text, View, cleanup, effect, signal, type JSX, type TextStyle } from "nsh";
 import { Input } from "nsh/base";
 import { AgentIcon } from "../../chrome/agentRail";
 import { Alert } from "../../chrome/alerts";
 import { SHEET_SHADOW, promptVeil } from "../../chrome/dialog";
 import { Icon } from "../../chrome/icons";
-import { fadeTransition } from "../../chrome/motion";
+import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { BackupsModalBody, ImportConflictModalBody } from "./backupsModal";
@@ -25,81 +25,93 @@ const MODAL_SCROLL_MAX_H = 420;
 export function McpModalHost(props: { state: McpState }): JSX.Element {
   return (
     <If when={props.state.modal() !== null}>
-      <Overlay
+      {() => <McpModalDialog state={props.state} />}
+    </If>
+  );
+}
+
+function McpModalDialog(props: { state: McpState }): JSX.Element {
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
+  return (
+    <Overlay
+      style={{
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 55,
+      }}
+      onCancel={() => props.state.modal.set(null)}
+      onPress={() => props.state.modal.set(null)}
+    >
+      <View
+        testID="mcp-modal-backdrop"
         style={{
-          position: "fixed",
+          position: "absolute",
           top: 0,
           left: 0,
           right: 0,
           bottom: 0,
-          zIndex: 55,
+          backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
         }}
-        onCancel={() => props.state.modal.set(null)}
-        onPress={() => props.state.modal.set(null)}
+      />
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+        }}
       >
         <View
-          testID="mcp-modal-backdrop"
           style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: promptVeil(),
-          }}
-        />
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
+            width: props.state.modal()?.kind === "backups" ? 640 : 560,
+            maxWidth: "100%",
+            maxHeight: "90%",
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: paletteToken("border"),
+            backgroundColor: paletteToken("panel"),
+            boxShadow: SHEET_SHADOW,
             display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 24,
+            flexDirection: "column",
+            overflow: "hidden",
+            ...cardMotion.style,
+          }}
+          onPress={() => {
+            // Swallow press inside card so backdrop click does not dismiss.
           }}
         >
-          <View
-            style={{
-              width: props.state.modal()?.kind === "backups" ? 640 : 560,
-              maxWidth: "100%",
-              maxHeight: "90%",
-              borderRadius: 16,
-              borderWidth: 1,
-              borderColor: paletteToken("border"),
-              backgroundColor: paletteToken("panel"),
-              boxShadow: SHEET_SHADOW,
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-              transform: "translateY(0)",
-              ...fadeTransition(true),
-            }}
-            onPress={() => {
-              // Swallow press inside card so backdrop click does not dismiss.
-            }}
-          >
-            <If when={props.state.modal()?.kind === "paste"}>
-              <PasteModalBody state={props.state} />
-            </If>
-            <If when={props.state.modal()?.kind === "editor"}>
-              <EditorModalBody state={props.state} />
-            </If>
-            <If when={props.state.modal()?.kind === "storeInstall"}>
-              <StoreInstallModalBody state={props.state} />
-            </If>
-            <If when={props.state.modal()?.kind === "importConflict"}>
-              <ImportConflictModalBody state={props.state} />
-            </If>
-            <If when={props.state.modal()?.kind === "backups"}>
-              <BackupsModalBody state={props.state} />
-            </If>
-          </View>
+          <If when={props.state.modal()?.kind === "paste"}>
+            <PasteModalBody state={props.state} />
+          </If>
+          <If when={props.state.modal()?.kind === "editor"}>
+            <EditorModalBody state={props.state} />
+          </If>
+          <If when={props.state.modal()?.kind === "storeInstall"}>
+            <StoreInstallModalBody state={props.state} />
+          </If>
+          <If when={props.state.modal()?.kind === "importConflict"}>
+            <ImportConflictModalBody state={props.state} />
+          </If>
+          <If when={props.state.modal()?.kind === "backups"}>
+            <BackupsModalBody state={props.state} />
+          </If>
         </View>
-      </Overlay>
-    </If>
+      </View>
+    </Overlay>
   );
 }
 
@@ -405,6 +417,7 @@ function EditorModalBody(props: { state: McpState }): JSX.Element {
       />
 
       <Scroll
+        smoothWheel
         style={{ maxHeight: MODAL_SCROLL_MAX_H }}
         contentStyle={{ display: "flex", flexDirection: "column", padding: 18, gap: 12 }}
       >
@@ -605,6 +618,7 @@ function StoreInstallModalBody(props: { state: McpState }): JSX.Element {
       />
 
       <Scroll
+        smoothWheel
         style={{ maxHeight: MODAL_SCROLL_MAX_H }}
         contentStyle={{ display: "flex", flexDirection: "column", padding: 18, gap: 12 }}
       >

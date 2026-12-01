@@ -126,19 +126,9 @@ fn an_attempt_alone_is_not_synced_and_stays_stale() {
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn failed_remote_fetch_records_last_error() {
-    let _guard = test_env_lock()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let temp = tempfile::tempdir().expect("create temp dir");
-    let temp_root = temp.path().to_path_buf();
-    configure_runtime(SnapshotRuntimeConfig::new(
-        temp_root.join("marketplace.db"),
-        temp_root.clone(),
-        HashSet::new,
-        || -> InstalledSkillsFuture { Box::pin(async { Ok(Vec::new()) }) },
-    ));
+    let sandbox = SnapshotSandbox::new();
     unsafe {
-        std::env::set_var("SKILLSTAR_DATA_DIR", &temp_root);
+        std::env::set_var("SKILLSTAR_DATA_DIR", sandbox.path());
     }
     ss_core::config::proxy::save_config(&ss_core::config::proxy::ProxyConfig {
         enabled: true,
@@ -167,10 +157,6 @@ async fn failed_remote_fetch_records_last_error() {
         "a failed sync must stay retryable"
     );
     drop(conn);
-
-    unsafe {
-        std::env::remove_var("SKILLSTAR_DATA_DIR");
-    }
 }
 
 /// Content addressing skipped the rewrite whenever upstream bytes matched the
@@ -406,17 +392,7 @@ fn a_persisted_degraded_marker_is_read_back_and_lets_the_next_refresh_through() 
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn search_reports_stale_while_the_shared_table_is_degraded() {
-    let _guard = test_env_lock()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let temp = tempfile::tempdir().expect("create temp dir");
-    let temp_root = temp.path().to_path_buf();
-    configure_runtime(SnapshotRuntimeConfig::new(
-        temp_root.join("marketplace.db"),
-        temp_root.clone(),
-        HashSet::new,
-        || -> InstalledSkillsFuture { Box::pin(async { Ok(Vec::new()) }) },
-    ));
+    let _sandbox = SnapshotSandbox::new();
 
     let scope = leaderboard_scope("all");
     seed_named_skills(&["demo", "demo-two", "demo-three"]);

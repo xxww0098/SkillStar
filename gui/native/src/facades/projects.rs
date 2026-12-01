@@ -482,46 +482,7 @@ mod tests {
     use ss_skills::projects::ProjectDeployMode;
     use std::collections::HashMap;
 
-    /// The shared sandbox guard (facades/mod.rs TEST_ENV_LOCK): every facade
-    /// suite that flips SKILLSTAR_DATA_DIR borrows it so the cargo threads
-    /// serialize — module-local locks cannot (wave-1 lesson).
-    struct IsolatedDataDir {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Option<std::ffi::OsString>,
-        root: std::path::PathBuf,
-    }
-
-    impl IsolatedDataDir {
-        fn new() -> Self {
-            let lock = crate::facades::TEST_ENV_LOCK
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-projects-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            std::fs::create_dir_all(&root).unwrap();
-            let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
-            unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", &root) };
-            Self { _lock: lock, previous, root }
-        }
-    }
-
-    impl Drop for IsolatedDataDir {
-        fn drop(&mut self) {
-            unsafe {
-                match self.previous.take() {
-                    Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
-                    None => std::env::remove_var("SKILLSTAR_DATA_DIR"),
-                }
-            }
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
+    use crate::test_support::IsolatedDataDir;
 
     /// One registered project with a copy-deployed hub skill — the GPUI
     /// `ProjectSandbox::project` fixture (test_support.rs:78-89) with the
@@ -530,7 +491,7 @@ mod tests {
         let hub = ss_core::infra::paths::hub_skills_dir().join("demo");
         std::fs::create_dir_all(&hub).unwrap();
         std::fs::write(hub.join("SKILL.md"), "v1").unwrap();
-        let root = iso.root.join(name);
+        let root = iso.root().join(name);
         std::fs::create_dir_all(&root).unwrap();
         let agents = JsonValue::Object({
             let mut map = JsonMap::new();
@@ -609,7 +570,7 @@ mod tests {
 
         let records = super::retry_copies_job(&name).expect("retry");
         assert_eq!(records[0]["state"].as_str(), Some("current"));
-        let target = iso.root.join("stale/.agents/skills/demo/SKILL.md");
+        let target = iso.root().join("stale/.agents/skills/demo/SKILL.md");
         assert_eq!(std::fs::read_to_string(target).unwrap(), "v2");
     }
 
@@ -648,7 +609,7 @@ mod tests {
             ss_core::infra::paths::hub_skills_dir().join("demo/SKILL.md").exists(),
             "the hub file is preserved"
         );
-        let project_copy = iso.root.join("lifecycle/.agents/skills/demo/SKILL.md");
+        let project_copy = iso.root().join("lifecycle/.agents/skills/demo/SKILL.md");
         assert!(project_copy.exists(), "the project file is preserved");
     }
 
@@ -658,7 +619,7 @@ mod tests {
         let name = sandbox_project(&iso, "moved");
         let entry = super::copy_status_job(&name).expect("status");
         let path = std::path::PathBuf::from(entry["project"]["path"].as_str().unwrap());
-        let moved = iso.root.join("moved-away");
+        let moved = iso.root().join("moved-away");
         std::fs::rename(&path, &moved).unwrap();
         let status = super::copy_status_job(&name).expect("status over the missing root");
         assert_eq!(status["copies"][0]["state"].as_str(), Some("project_missing"));
@@ -677,7 +638,7 @@ mod tests {
         let registry = super::registry_job().expect("registry");
         assert_eq!(registry["projects"].as_array().map(Vec::len), Some(0));
         assert!(
-            iso.root.join("bye/.agents/skills/demo/SKILL.md").exists(),
+            iso.root().join("bye/.agents/skills/demo/SKILL.md").exists(),
             "unregistering keeps the project directory"
         );
     }
@@ -686,8 +647,8 @@ mod tests {
     fn update_path_relinks_the_registry_entry() {
         let iso = IsolatedDataDir::new();
         let name = sandbox_project(&iso, "relink");
-        let moved = iso.root.join("relink-new");
-        std::fs::rename(iso.root.join("relink"), &moved).unwrap();
+        let moved = iso.root().join("relink-new");
+        std::fs::rename(iso.root().join("relink"), &moved).unwrap();
         super::update_path_job(&name, moved.to_str().unwrap()).expect("update path");
         let status = super::copy_status_job(&name).expect("status");
         assert_eq!(status["project"]["path"].as_str(), Some(moved.to_str().unwrap()));
@@ -727,7 +688,7 @@ mod tests {
     #[test]
     fn pending_plan_returns_null_when_absent_and_approve_rejects_unknown_plan() {
         let iso = IsolatedDataDir::new();
-        let project_dir = iso.root.join("clean-project");
+        let project_dir = iso.root().join("clean-project");
         std::fs::create_dir_all(&project_dir).unwrap();
         let pending =
             super::pending_project_skill_plan_job(project_dir.to_str().unwrap()).unwrap();

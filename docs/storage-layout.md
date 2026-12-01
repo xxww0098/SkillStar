@@ -82,7 +82,7 @@
 | `SKILLSTAR_HUB_DIR` | 测试沙箱专用：重植 legacy hub 与 canonical 技能根（生产不设置） |
 | `SKILLSTAR_TOOL_SYNC_HOME` | 外部工具配置路径沙箱（不改变数据根） |
 
-跨根迁移（如 `~/.agents/skills` → `data/skills/installed` 或 `data/skills/local` → `data/skills/installed`）在任一覆盖激活时按需约束，确保沙箱测试绝不触碰宿主真实 `$HOME`。
+技能旧目录迁移、清理与健康扫描共同调用 `ss_core::infra::paths::storage_roots_overridden`。数据根或 hub 根为有效非空覆盖时，跳过对生产旧目录的跨根操作。单独覆盖工具目录仍使用当前技能存储布局。
 
 ## 迁移语义与 v3 → v4 映射（已实施）
 
@@ -103,6 +103,8 @@
 | `hub/publish/` | `cache/skill-publish/` | cache |
 | `data/marketplace_description_cache.json` | `cache/marketplace/description_cache.json` | cache |
 | `state/skill_update_states.json` | `state/skill_updates.json` | state |
+
+CLI 与 GUI 先迁移旧布局，再清理旧 hub。若较早版本已写入清理标记，迁入的 v5 安装锁仍须按原规则转换为待重装记录；转换失败会保留锁，供下次启动重试。
 
 ## 所有权
 

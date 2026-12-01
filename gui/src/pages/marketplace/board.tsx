@@ -252,6 +252,7 @@ function OfficialBoard(props: {
       each={props.publishers}
       keyExtractor={(publisher) => publisher.name}
       estimatedItemSize={PUBLISHER_ROW_H + CARD_GAP}
+      smoothWheel
       style={{ width: "100%", height: "100%" }}
       contentStyle={{
         paddingTop: SKILL_SCROLL_PT,
@@ -259,7 +260,7 @@ function OfficialBoard(props: {
         paddingLeft: PAGE_PAD,
         paddingRight: PAGE_PAD,
       }}
-      scrollEventThrottle={32}
+      scrollEventThrottle={64}
       onScroll={(event) => props.onScroll(event.offset.y)}
       header={
         <View
@@ -451,8 +452,9 @@ function SkillBoard(props: {
       ref={(node) => props.onRef(node)}
       testID="mk-scroll"
       each={packedRows()}
-      keyExtractor={(row) => row.map((s) => `${s.source ?? s.gitUrl}\u001f${s.name}`).join("\u001e")}
+      keyExtractor={(_row, index) => String(index)}
       estimatedItemSize={stride()}
+      smoothWheel
       style={{ width: "100%", height: "100%" }}
       contentStyle={{
         paddingTop: SKILL_SCROLL_PT,
@@ -460,7 +462,7 @@ function SkillBoard(props: {
         paddingLeft: PAGE_PAD,
         paddingRight: PAGE_PAD,
       }}
-      scrollEventThrottle={32}
+      scrollEventThrottle={64}
       onScroll={(event) => props.onScroll(event.offset.y)}
     >
       {(row, index) => (

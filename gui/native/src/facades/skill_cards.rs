@@ -1,19 +1,5 @@
-//! Deck-page facade — the skill-cards vertical slice owns this file
-//! (`skill_cards/mod.rs` + `group_card.rs` + `query.rs` seam: deck
-//! listing, deck cards, and the keep-alive query/refresh model).
-//!
-//! Registered empty so parallel slice workers never touch a shared registry
-//! file: methods below surface in TSX as `SkillCards.*`. Every call is a
-//! thin pass-through to `ss_skills` (the same functions the GPUI page's
-//! `spawn_domain` jobs run, skill_cards/mod.rs:35-39 and :135-222), with the
-//! UI-thread courtesy the GPUI side keeps: the link job tries the update
-//! transaction lock with a zero wait instead of blocking on it.
-//!
-//! Async exports follow nsh's async form (a task of the core, Promise on the
-//! TS side). The domain calls themselves are small local-file reads/writes
-//! (groups.json, the agents registry, one skills dir listing), so the task
-//! runs them inline — no separate blocking pool, mirroring how cheap the
-//! GPUI page treats these jobs.
+//! Deck snapshots and commands shared by the list and drawer.
+//! File work runs on the blocking pool. Deployment takes the update lock with zero wait.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -27,11 +13,7 @@ use ss_skills::skill_group;
 use ss_skills::workflows::agent_links::AgentLinkReport;
 use ss_skills::workflows::skill_group_links;
 
-// The crate cannot depend on serde_json directly (its manifest is frozen
-// for the parallel waves), so the JSON builders here go through what
-// nsh-core exports: `JsonValue` (serde_json::Value) and the doc-hidden
-// `JsonMap` re-export its own generated code uses.
-use nsh_core::element::__private::JsonMap;
+use serde_json::Map as JsonMap;
 
 fn obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
     let mut map = JsonMap::new();
@@ -227,7 +209,7 @@ async fn run_group_job<T: Send + 'static, E: std::fmt::Display + Send + 'static>
 /// update transaction lock with a zero wait on the blocking pool (do not wait
 /// on a Skill transaction or block the JS/async thread), then run the link
 /// job and shape the report as JSON.
-async fn run_link_job<E: std::fmt::Display + Send + 'static>(
+pub(super) async fn run_link_job<E: std::fmt::Display + Send + 'static>(
     job: impl FnOnce() -> Result<AgentLinkReport, E> + Send + 'static,
 ) -> Result<JsonValue, String> {
     blocking(move || link_job_body(job))
@@ -241,38 +223,7 @@ fn link_job_body<E: std::fmt::Display>(
     let _guard = ss_skills::skill_update::try_acquire_update_transaction_lock(Duration::ZERO)
         .map_err(|err| format!("{err:#}"))?;
     let report = job().map_err(|err| format!("{err:#}"))?;
-    Ok(report_to_json(&report))
-}
-
-fn report_to_json(report: &AgentLinkReport) -> JsonValue {
-    let applied = report
-        .applied
-        .iter()
-        .map(|(agent, skill)| JsonValue::Array(vec![str(agent), str(skill)]))
-        .collect::<Vec<_>>();
-    let skipped = report
-        .skipped
-        .iter()
-        .map(|issue| link_issue_json(issue))
-        .collect::<Vec<_>>();
-    let failed = report
-        .failed
-        .iter()
-        .map(|issue| link_issue_json(issue))
-        .collect::<Vec<_>>();
-    obj(vec![
-        ("applied", JsonValue::Array(applied)),
-        ("skipped", JsonValue::Array(skipped)),
-        ("failed", JsonValue::Array(failed)),
-    ])
-}
-
-fn link_issue_json(issue: &ss_skills::workflows::agent_links::AgentLinkIssue) -> JsonValue {
-    obj(vec![
-        ("agentId", str(&issue.agent_id)),
-        ("skill", str(&issue.skill)),
-        ("reason", str(&issue.reason)),
-    ])
+    serde_json::to_value(report).map_err(|err| err.to_string())
 }
 
 /// One deck as the page's TS deck record: the SkillGroup fields the card
@@ -326,65 +277,7 @@ fn deck_json_with_members(
 mod tests {
     use ss_skills::skill_group;
 
-    /// The GPUI suites' IsolatedDataDir pattern (ss-gpui test_support.rs):
-    /// keep test writes off the real `~/.skillstar` by re-rooting
-    /// `SKILLSTAR_DATA_DIR` for the duration. The guard borrows the shared
-    /// TEST_ENV_LOCK (facades/mod.rs) so every facade suite that flips the
-    /// variable serializes against each other — module-local locks cannot,
-    /// and the racing threads abort the test binary.
-    struct IsolatedDataDir {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
-        root: std::path::PathBuf,
-    }
-
-    impl IsolatedDataDir {
-        fn new() -> Self {
-            let lock = crate::facades::TEST_ENV_LOCK
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            let previous = [
-                ("HOME", "home"),
-                ("USERPROFILE", "home"),
-                ("SKILLSTAR_TOOL_SYNC_HOME", "home"),
-                ("SKILLSTAR_DATA_DIR", "data"),
-            ]
-            .into_iter()
-            .map(|(key, sub)| {
-                let saved = std::env::var_os(key);
-                let dir = root.join(sub);
-                std::fs::create_dir_all(&dir).unwrap();
-                unsafe { std::env::set_var(key, dir) };
-                (key, saved)
-            })
-            .collect();
-            ss_skills::deployment::invalidate_profile_cache();
-            Self { _lock: lock, previous, root }
-        }
-    }
-
-    impl Drop for IsolatedDataDir {
-        fn drop(&mut self) {
-            unsafe {
-                for (key, saved) in self.previous.drain(..) {
-                    match saved {
-                        Some(value) => std::env::set_var(key, value),
-                        None => std::env::remove_var(key),
-                    }
-                }
-            }
-            ss_skills::deployment::invalidate_profile_cache();
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
+    use crate::test_support::IsolatedDataDir;
 
     #[test]
     fn snapshot_lists_decks_installed_and_targetable_agents() {
@@ -461,6 +354,26 @@ mod tests {
     }
 
     #[test]
+    fn link_report_keeps_pairs_and_camel_case_issue_fields() {
+        use ss_skills::workflows::agent_links::{AgentLinkIssue, AgentLinkReport};
+
+        let _iso = IsolatedDataDir::new();
+        let issue = AgentLinkIssue {
+            agent_id: "agent".into(), skill: "demo".into(), reason: "busy".into(),
+        };
+        let json = super::link_job_body(|| Ok::<_, String>(AgentLinkReport {
+            applied: vec![("agent".into(), "installed".into())],
+            skipped: vec![issue.clone()],
+            failed: vec![issue],
+        })).unwrap();
+        assert_eq!(json, serde_json::json!({
+            "applied": [["agent", "installed"]],
+            "skipped": [{"agentId": "agent", "skill": "demo", "reason": "busy"}],
+            "failed": [{"agentId": "agent", "skill": "demo", "reason": "busy"}],
+        }));
+    }
+
+    #[test]
     fn toggle_reports_structured_link_outcome() {
         let _iso = IsolatedDataDir::new();
         let group = skill_group::create_group(
@@ -491,6 +404,7 @@ mod tests {
 
     #[test]
     fn deck_agent_states_detect_mixed_linked_and_display_name_matches() {
+        let _iso = IsolatedDataDir::new();
         let profiles = ss_skills::agents::list_profiles();
         let claude = profiles
             .iter()

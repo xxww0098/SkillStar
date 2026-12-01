@@ -328,7 +328,7 @@
 
 - 日期：2026-11-15（结合 D-111 / D-116 最终形态）
 - 状态：accepted
-- 决策：全面统一为 `nsh`（当前锁定 `0.6.x`）桌面应用（TSX 信号层 + `ss-gui-bridge` + `ss-gui-host`），移除早期 WebView 方案、旧即时模式桌面壳以及与新运行时依赖冲突且缺少界面消费者的 SSH 远端同步模块；同时清理 `deny.toml` 冗余忽略项并将前端目录拍平至仓库顶层 `gui/`。
+- 决策：全面统一为 `nsh`桌面应用（TSX 信号层 + `ss-gui-bridge` + `ss-gui-host`），移除早期 WebView 方案、旧即时模式桌面壳以及与新运行时依赖冲突且缺少界面消费者的 SSH 远端同步模块；同时清理 `deny.toml` 冗余忽略项并将前端目录拍平至仓库顶层 `gui/`。
 - 后果：全仓库统一为单锁文件、单产品二进制与单一套 GUI 页面实现，日常检查与编译链路收敛为 `nsh check/test gui` 与 `cargo check/test --workspace`。
 - 证据：`Cargo.toml`、`gui/nsh.json`、`deny.toml`、`src/main.rs`。
 
@@ -338,6 +338,7 @@
 - 状态：accepted
 - 决策：将 workspace 收敛为职责正交、依赖单向无环的 11 个 `ss-*` 成员：将登录令牌、额度抓取与账号存储切号合入内聚的 `ss-accounts`；将组织私有频道远程编排拆入 `ss-channels` 并通过 `ss-skills::channel_registry` 保持变更守卫接缝；将本项目技能 stdio MCP 服务拆入 `ss-mcp` 以彻底隔离 `rmcp` 与 `schemars`；统一根二进制（`ss-bin`）、GUI 桥（`ss-gui-bridge`）与 GUI 宿主（`ss-gui-host`）命名并清理零调用死模块。
 - 后果：每个边界均有明确所有权，并受 CI 依赖检查脚本强制校验。
+- 2026-12-01 落实：市场快照依赖安装技能查询，二者在 `ss-app::bootstrap` 装配。桌面宿主和可独立启动的 nsh 桥都需要这个入口；初始化成功之前，同一路径的并发调用等待同一次装配。
 - 证据：`Cargo.toml`、`scripts/internal/check_workspace_deps.sh`、`scripts/internal/check_dep_graph_doc.sh`、[boundaries.md](./boundaries.md)。
 
 ## D-113：~/.skillstar v4 目录树收敛、统一技能管理树、部署协调与版本保护升级
@@ -423,6 +424,21 @@
 - 决策：从外部 MCP 管理域（`ss-mcp-hub`）、项目级 MCP 配置片段与 GUI MCP 页面移除 Gemini CLI 支持：删除 `McpFormat::Gemini` 编码格式、`builtin_targets` 中的 `gemini` 目标（`~/.gemini/settings.json`）、`canonical_agent_id` 中的 `gemini-cli -> gemini` 别名以及 `PROJECT_TARGET_LIST` 中的 `gemini`（`.gemini/settings.json`）项目片段目标；读取 `data/mcp/library.json` 时清理存量 `gemini` / `gemini-cli` 的期望或台账条目（不改写客户端自己的 `~/.gemini/settings.json`）。
 - 后果：内置外部 MCP Agent 收敛为 35 家（24 种 `McpFormat`，10 种项目级配置片段），`gemini` / `gemini-cli` 均视为未知 MCP 目标；`ss-skills` 中的 `gemini-cli` 技能分发 profile 与共享 `~/.gemini` 前缀下的 `antigravity`（`~/.gemini/config/mcp_config.json`）不受影响。
 - 证据：`crates/ss-mcp-hub/src/{model,targets/paths,targets/project_targets,formats/json_formats,library/mod}.rs`、[MCP 文档](./features/mcp/README.md)。
+
+## D-123：DSH 目标对齐 DeepSeek Harness 的 patch 分层，纳管按服务名接管
+
+- 日期：2026-11-25
+- 状态：accepted
+- 背景：DeepSeek Harness 0.2.x 把 patch 分层组合：bundle 层 → 每个 profile 自己的 `$DSH_HOME/profiles/<p>/cordis.patch.yml` → 家目录层 `$DSH_HOME/cordis.patch.yml`（对全部 profile 生效）→ 命令行 overlay。`insert` 只追加不去重，同一个 `serverName` 在两层各有一条就注册两次（DSH 日志 `registry conflict … rolled back`）。`~/.dsh/config.yaml` 在 DSH 0.2.2-rc.5 中没有任何引用。SkillStar 的 `dsh` 目标却把 `config.yaml` 当主路径、往每个 profile 各写一份，既看不到家目录层，纳管时也不接管别的工具写下的同名行（见 [errors.md](./errors.md) 当日条目）。
+- 决策：
+  1. `dsh` 目标的主路径改为家目录层 `$DSH_HOME/cordis.patch.yml`；`profiles/*/cordis.patch.yml` 与仍存在的 `config.yaml` 列为 `also_paths`，只读、只回收。
+  2. 同步只往主路径写一份（`McpFormat::is_layered`、`BuiltInTargetSpec::write_paths`）。主路径写成功后，其它层里同名的 MCP 行一律移除，不管是谁写的；旧版 SkillStar 写在 `config.yaml` 与 profile patch 里的行因此在下一次同步时迁移。
+  3. 发现任一层里的 MCP 行，按 `serverName` 去重，家目录层在前。
+  4. 接管保留 SkillStar 不建模的东西：行的 `id`（带 `id` 的定向 patch 继续命中）、`disabled` / `inject` / `intercept` / `isolate`、`config` 里七个受管键之外的字段。行由 SkillStar 重新渲染并追加在家目录层末尾，读成 `!!js` 表达式的值原样写回。渲染结果先与「原行换成受管字段」的语义树比对，不一致就拒绝写入。
+  5. 账本仍按 Agent 记：写入位置固定为家目录层，不需要按文件记账；撤回时从全部层回收带 `# skillstar` 标记的行，只有这些是 SkillStar 写的。
+  6. 已纳管的服务若仍被不是 SkillStar 写的行注册（例如 magpie 启动时写回），快照产出 `managed_row_shadowed` 告警，一次同步即可再次接管。SkillStar 不阻止别的工具写 DSH。
+- 后果：每个受管服务在 DSH 只有一行，且自动覆盖之后新建的 profile；不再写 DSH 不读的 `config.yaml`；纳管来自任意一层的行都只留下一条注册。代价与边界：假定 DSH 读取家目录层（依据 0.2.2-rc.5 的应用包），没有这一层的旧版 DSH 看不到受管服务；原先只住在某个 profile patch 里的服务被纳管后对全部 profile 生效；接管把用户原行的文本换成 SkillStar 的渲染，行内注释随之丢失，滚动备份保留原文件；两个工具同时管 DSH 时仍会互相写回，只能靠告警与「同步全部」收敛。
+- 证据：`crates/ss-mcp-hub/src/edit/{dsh_patch.rs,dsh_row.rs}`、`crates/ss-mcp-hub/src/{targets/paths_ext.rs,library/sync.rs,library/discover.rs,formats/toml_yaml_formats.rs}`、`crates/ss-mcp-hub/tests/dsh_layers.rs`、[MCP 文档](./features/mcp/README.md)。
 
 ## 新增记录格式
 

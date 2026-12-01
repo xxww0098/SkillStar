@@ -326,3 +326,22 @@ test("conflict dialog, batch delete confirmation, backups modal, unsupported too
   await app.press("dialog-confirm-cancel");
   expect(app.shows("id:mcp-card-filesystem")).toBe(true);
 });
+
+test("removing a found entry reports failure while it is still listed, success once it is gone", async () => {
+  const app = await open(HOST, { width: WINDOW_W, height: WINDOW_H });
+  await app.waitUntil(() => app.shows("id:mcp-card-filesystem"));
+  await app.waitUntil(() => app.shows("id:mcp-drop-found-codex-stuck-flow"));
+
+  // The native editor skipped this one: the row stays and the notice strip says why.
+  await app.press("mcp-drop-found-codex-stuck-flow");
+  await app.waitUntil(() => app.shows("id:mcp-warnings-banner"));
+  expect(app.shows("id:mcp-drop-found-codex-stuck-flow")).toBe(true);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("未能移出原配置")));
+  expect(app.texts().some((text) => text.includes("已从原配置移除"))).toBe(false);
+
+  // An entry the editor does take out gets the plain confirmation. It sits in the second row:
+  // the failure toast stays pinned over the first one.
+  await app.press("mcp-drop-found-codex-filesystem");
+  await app.waitUntil(() => !app.shows("id:mcp-drop-found-codex-filesystem"));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已从原配置移除")));
+});

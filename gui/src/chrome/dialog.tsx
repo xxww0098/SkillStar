@@ -1,7 +1,11 @@
-import { Overlay, Text, View, effect, signal, untracked, type JSX } from "nsh";
+import { Overlay, Text, View, cleanup, effect, signal, untracked, type JSX } from "nsh";
 import { isLight, paletteToken } from "../services/themeMode";
 import { t } from "../services/translation";
-import { fadeTransition } from "./motion";
+import {
+  createModalMotion,
+  createVeilMotion,
+  pressScaleStyle,
+} from "./motion";
 
 // Confirm dialogs — chrome::open_confirm / open_form_dialog parity
 // (chrome/dialog.rs). One shared surface: the card sits in the middle of the
@@ -113,6 +117,12 @@ export function DialogHost(): JSX.Element {
 }
 
 function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
   const runOk = () => {
     const entry = props.entry;
     // A false return keeps the dialog open (dialog.rs on_ok contract).
@@ -144,6 +154,7 @@ function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
           right: 0,
           bottom: 0,
           backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
         }}
       />
       <View
@@ -163,7 +174,7 @@ function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
           paddingHorizontal: 20,
         }}
       >
-        {/* FadeSlide entrance: opacity + settle from just above rest. */}
+        {/* Native UI-thread entrance: opacity + scale + short vertical settle. */}
         <View
           testID="dialog-confirm-card"
           style={{
@@ -178,8 +189,7 @@ function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
             borderColor: paletteToken("border"),
             backgroundColor: paletteToken("panel"),
             boxShadow: SHEET_SHADOW,
-            transform: "translateY(0)",
-            ...fadeTransition(true),
+            ...cardMotion.style,
           }}
           onPress={() => {
             // The card swallows the press so the veil does not close it: a
@@ -246,6 +256,7 @@ function DialogButton(props: {
         backgroundColor: props.fill ?? "transparent",
       }}
       hoverStyle={{ backgroundColor: props.hoverFill ?? paletteToken("panel_hover") }}
+      activeStyle={pressScaleStyle(0.97)}
       onPress={props.onPress}
     >
       <Text

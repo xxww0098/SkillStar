@@ -183,14 +183,24 @@ test("the proxy form expands, its type menu syncs in render, and picks save", as
   const app = await openSettings();
   await app.press("id:settings-network");
   await app.waitUntil(() => app.shows("id:proxy-collapse"));
+  expect(app.accessibility("id:settings-network")?.selected).toBe(true);
+  expect(app.accessibility("id:settings-general")?.selected).toBe(false);
   expect(app.shows("id:gh-mirror-collapse")).toBe(true);
   expect(app.shows("id:doctor-run")).toBe(true);
   await app.press("id:proxy-collapse");
   await app.waitUntil(() => app.shows("id:proxy-host"));
-  // 类型下拉（渲染期同步：开合分支与当前值都在 JSX 里）。
+  expect(app.accessibility("id:proxy-collapse")?.expanded).toBe(true);
+  // 类型下拉（渲染期同步：开合分支与当前值都在 JSX 里，弹出用 createPopoverMotion）。
+  expect(app.accessibility("id:proxy-type-button")?.expanded).toBe(false);
   await app.press("id:proxy-type-button");
-  await app.waitUntil(() => app.shows("id:proxy-type-socks5h"));
+  await app.waitUntil(() => app.shows("id:proxy-type-dropdown"));
+  expect(app.accessibility("id:proxy-type-button")?.expanded).toBe(true);
+  expect(app.accessibility("id:proxy-type-http")?.selected).toBe(true);
+  expect(app.accessibility("id:proxy-type-socks5h")?.selected).toBe(false);
+  expect(app.shows("id:proxy-type-socks5h")).toBe(true);
   await app.press("id:proxy-type-socks5h");
+  await app.waitUntil(() => !app.shows("id:proxy-type-dropdown"));
+  expect(app.accessibility("id:proxy-type-button")?.expanded).toBe(false);
   // 选择即写盘：HTTP://127.0.0.1:7897 落成 socks5h，表单值一并提交。
   await app.waitUntil(() =>
     app.texts().some((s) => s.includes("proxy:false|socks5h|127.0.0.1:7897"))

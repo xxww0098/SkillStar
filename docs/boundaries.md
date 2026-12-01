@@ -29,7 +29,7 @@ SkillStar/
                                   # 根 Cargo.toml 同时是 workspace 与 package ss-bin（二进制 skillstar）；唯一 lockfile、cargo-deny 配置
 ```
 
-GUI 栈是 nsh（`nsh` CLI 与 `nsh-core` / `nsh-base` 及各平台 AppView 宿主 crate，版本与 CLI 同步锁定）；仓库不携带任何 vendored crate。
+GUI 栈是 nsh（`nsh` CLI 与 `nsh-core` / `nsh-base` 及各平台 AppView 宿主 crate，版本与 CLI 同步锁定）；仓库不携带任何 vendored crate。CI 与发布经同一 [工具链安装动作](../.github/actions/setup-toolchain/action.yml) 从根 manifest 校验版本，按运行平台安装 CLI。
 
 ## Workspace crate 所有权
 
@@ -42,7 +42,7 @@ GUI 栈是 nsh（`nsh` CLI 与 `nsh-core` / `nsh-base` 及各平台 AppView 宿�
 | `ss-skills` | skills CLI 语义安装核心（[D-081](./decisions.md#d-081技能安装锁与更新整体同步-vercel-labsskills删除自研管线)：`skill_lock` 锁、`fetch` 临时浅克隆、`installer` canonical 复制、同名异源 `<name>-<owner>` 自动并存与同源折叠、`materialize` 名字换算（含非 ASCII 回退）/受限复制/暂存交换原语（[D-094](./decisions.md#d-094技能物化统一为校验暂存交换原语部署所有权由链接目标或部署标记证明)）、`update` 按来源分组拉取与自动迁移运行期依赖目录的覆盖式重装/后台自动更新用例、`update_check` 上游 tree SHA 检测与同仓新增技能扫描（`update_api` 支持 ETag 条件请求缓存、限流冷却、有界并发）、`library` 统一技能管理树（`data/skills/library.json`）、`backup` 滚动备份与恢复（`data/skills/backups/`）、`runtime_ignore` 统一运行期依赖产物排除与携带、`install_baseline` 安装内容基线、`repo_favorites` 本机仓库收藏、`installed_skill` 读侧）、bundle、本地创作、`GitSkillFacade`、GitHub 仓库管理（`git::gh_manager` 编排 + `git::gh_rest` 发布 REST）、项目 manifest 与副本维护（`projects`）、deployment（`deployment::ownership` 与 `deployment::shared_coord` 是部署所有权、全局/单 Agent Link/Copy 模式、`CopyModified` 回流/备份覆盖、`~/.agents/skills` 引用计数协调与 Windows junction 防护的唯一实现）；SKILL.md frontmatter 解析、name 回写与诊断（`validation`）、安装门禁、`update_api`；`skill_mutation` 变更门禁接缝与 `channel_registry`；Agent spec/registry/custom profile 与部署模式偏好存储（`agents`）；GitHub App 认证（`github_auth`）；本机团队智能（`team`）；单域部署/链接用例（`workflows`）；存储健康检查与修复（`health`） | Marketplace 搜索、Usage、共享频道远程编排（在 `ss-channels`） |
 | `ss-channels` | 组织私有共享频道全编排：GitHub 频道创建（`SharedChannelFacade`）与已有仓库注册（`ExistingChannelRegistrationFacade`）、不可变 Release 预览与发布（`ChannelPublicationFacade`）、成员与邀请（`ChannelMembershipFacade`）、订阅安装与受保护自动/手动升级（`ChannelSubscriptionFacade` / `ChannelSubscriptionUpdater`）、单 Skill 历史回滚、移除转本地副本（`ChannelRemovedSkillHandler`），以及纯本地只读 marketplace 导出（私有模块 `plugin_market_format`，[D-104](./decisions.md#d-104claude-code-插件市场格式收回-ss-skills-私有模块)）；通过 `ss-skills::channel_registry`（并重导出）与 `ss-skills::materialize` 操作本地存储 | 通用技能安装锁/变更策略默认实现（留在 `ss-skills::channel_registry`）、GUI 定时唤醒（`ss-app::channel_wake`）或独立用户 ACL |
 | `ss-mcp` | 本机项目技能 MCP stdio 服务（`serve` / `serve_with` / `is_mcp_serve` / `is_mcp_invocation`，独占 `rmcp`）、Grok `2025-11-25` 兼容网关、form elicitation 确认、计划生成/批准/回执（`plan` / `approval` / `apply` / `inspect` / `ranker` / `recommend`），以及 CLI `mcp approve` 执行入口（`run_approve`） | 市场快照初始化、跨域 CLI 分派（仅在 `ss-app` 提供 `mcp` 子命令壳）、外部 MCP 客户端管理与内置商店（在 `ss-mcp-hub`） |
-| `ss-mcp-hub` | 外部 MCP Server 全生命周期管理（`data/mcp/library.json`、`runtime/locks/mcp/library.lock`、`data/mcp/backups/`）、35 个内置 MCP Agent 目标探测与多格式编码（24 种 `McpFormat` + 10 种项目片段）、三层无损入侵编辑（JSON/JSONC span 保留与注释/尾逗号保护、TOML 表区间保留、YAML/DSH patch 区块保留、BOM/CRLF/symlink/hardlink/滚动备份、字段级所有权合并与 Zed 扩展条目守卫、仅改台账条目）、Agent 已有 MCP 发现/无损纳管/有备份移除、粘贴解析、`tools/list` 连通性探测与工具禁用，以及内置 MCP 商店（精选列表、离线 `market_servers.json` 快照与经 `probe_http_client` 访问的在线 Registry 搜索） | 本机项目技能 `rmcp` stdio 服务（在 `ss-mcp`）、Skill 部署/账号存储、GUI 布局 |
+| `ss-mcp-hub` | 外部 MCP Server 全生命周期管理（`data/mcp/library.json`、`runtime/locks/mcp/library.lock`、`data/mcp/backups/`）、35 个内置 MCP Agent 目标探测与多格式编码（24 种 `McpFormat` + 10 种项目片段）、三层无损入侵编辑（JSON/JSONC span 保留与注释/尾逗号保护、TOML 表区间保留、YAML/DSH patch 区块保留、BOM/CRLF/symlink/hardlink/滚动备份、字段级所有权合并与 Zed 扩展条目守卫、仅改台账条目；分层目标 DSH 按 [D-123](./decisions.md#d-123dsh-目标对齐-deepseek-harness-的-patch-分层纳管按服务名接管) 只写家目录层并接管其它层的同名行）、Agent 已有 MCP 发现/无损纳管/有备份移除、粘贴解析、`tools/list` 连通性探测与工具禁用，以及内置 MCP 商店（精选列表、离线 `market_servers.json` 快照与经 `probe_http_client` 访问的在线 Registry 搜索） | 本机项目技能 `rmcp` stdio 服务（在 `ss-mcp`）、Skill 部署/账号存储、GUI 布局 |
 | `ss-app` | 需要多个域协作的 use case（含 `channel_ops` 共享频道读写/发布/成员/订阅编排与 `project_skill_approval` 项目技能计划查询/批准桥接）、CLI 解析（含 `cli::update` 先检查后应用、`cli::backups` 历史快照管理、`cli::doctor` 存储健康与纳管、`cli::channel` 完整频道子命令、`cli::mcp_approve` 转发 `ss_mcp::run_approve` 与 `cli::mcp_hub` 外部 MCP 管理命令）、进程启动（迁移 + 旧 hub 链接修复 + 市场快照接线）和 GUI 存活期间的周期唤醒（`channel_wake` 频道自动升级、`skill_wake` 通用技能自动更新、`release_check_wake` 应用版本检查；生产频道 facade 由 `channel_facade` 统一构造） | 窗口对象、`rmcp` 与 MCP stdio 协议（在 `ss-mcp`）、单域账号/额度/登录（在 `ss-accounts`）、单域技能部署用例；不拥有健康计划或纳管计划，只调用 `ss-skills` 的对应 facade |
 | `ss-gui-bridge` | `gui/native` 的 `#[native_module("skillstar-gui/native")]` 原生桥接：把 `ss-core` / `ss-marketplace` / `ss-skills` / `ss-accounts` / `ss-mcp-hub` / `ss-app`（如 `my_skills_channels.rs` 调 `ss_app::channel_ops`、`projects.rs` 调 `ss_app::project_skill_approval`）的域 facade 封装为 TSX 可调用异步/同步接口、`DomainJob` 取消句柄、`popover_dismiss.rs`（macOS 额度弹出窗失焦监听）与多枚智能体品牌 SVG/头像资源 | 页面布局、响应式状态或绕过域 facade 的文件/网络业务读写 |
 | `ss-gui-host` | `gui/host` 的桌面 AppView 原生宿主（`run`，macOS AppKit / Windows Win32 各一份，D-115）：初始化日志、调用 `ss_app::bootstrap::{prepare_process, spawn_gui_background}`，嵌入 `nsh build` 产物 `bundle.js` 并注册 `ss-gui-bridge`；配合壳层 `background_run` 控制关窗隐藏保活或退出 | TSX 页面视图、窗口内交互逻辑（关窗与托盘/状态栏弹出窗语义在 `src/shell/residentWindow.ts` 与 `trayQuotaWindow.tsx`）或 CLI/MCP 进程分派 |
@@ -65,6 +65,10 @@ gui/
 ```
 
 页面之间不互相 import；跨页跳转走 `src/shell/events.ts` 的事件，由 `Shell` 改路由。
+技能卡与卡组卡共用 `src/chrome/agentRail.tsx` 的 Agent 操作栏。每页提供链接状态和点击行为，卡组的部分已连接状态由同一插槽绘制。
+
+保活页的派生信号共用 `src/shell/pageSignals.ts` 的可见性判断与集合比较；页面决定激活条件和初始值。
+桥测试的临时环境和恢复由 `gui/native/src/test_support.rs` 统一持锁。需要额外目录的测试声明自己的路径布局。
 桥 crate 只做「TSX 入参 -> 域 facade -> 可序列化结果」，页面状态与布局留在 TSX。
 视觉与交互契约见 [features/frontend/README.md](./features/frontend/README.md)
 与各功能文档；账号页的卡片契约在 [features/accounts/README.md](./features/accounts/README.md)。
@@ -73,7 +77,7 @@ gui/
 
 按数据所有权和事务内聚性划分，不按页面数量建 crate。Skills（`ss-skills`）拥有技能安装、更新、部署、项目 manifest、Agent 注册表与频道所有权注册表（`channel_registry`）；组织私有共享频道的远程编排、发布与订阅升级独立在 `ss-channels`（消费 `ss-skills::channel_registry` 接缝）。Accounts（`ss-accounts`）统一承载 OAuth 登录与刷新（`oauth`）、额度抓取（`usage`）、加密存储（`store`）与切号对账（`switch` / `reconcile`），内部按 `agents` 单表驱动维护受管清单（以 `ss_accounts::Agent::supported()` 为准），对外统一暴露 `AccountView` 与顶层 facade；仅管理账号而无技能同步目标的客户端可以不进入 Skills 注册表。本机项目技能 MCP 服务独立在 `ss-mcp`（隔离 `rmcp` 与早期 stdio 启动路径）；外部 MCP Server 的无损配置同步、35 个 Agent 适配与内置商店独立在 `ss-mcp-hub`（独占 TOML/JSONC/YAML/DSH span 级无损编辑器与 `data/mcp/` 账本，不介入项目技能 stdio 热路径）。
 
-Marketplace 保留独立 SQLite 快照/FTS 生命周期；Git 保留传输依赖与取消/认证边界。SKILL.md 解析留在技能域的私有模块，通过 `validation` 暴露统一接口（D-099）。`ss-app` 只组合真正跨域的流程、CLI 入口与后台唤醒，不为单域操作增加转发层。
+市场快照所需的安装状态回调与产品数据根由 `ss-app::bootstrap` 接线。桌面宿主与独立运行的桥共用该入口。Marketplace 保留独立 SQLite 快照/FTS 生命周期；Git 保留传输依赖与取消/认证边界。SKILL.md 解析留在技能域的私有模块，通过 `validation` 暴露统一接口（D-099）。`ss-app` 只组合真正跨域的流程、CLI 入口与后台唤醒，不为单域操作增加转发层。
 
 ## 允许的依赖方向
 
@@ -135,14 +139,14 @@ flowchart LR
 - leaf crate 用 default feature 隐式决定最终二进制的重 feature；由 `ss-bin` 显式选择。
 
 依赖方向由 `Cargo.toml` 和 `scripts/internal/check_workspace_deps.sh` 共同看门；本文件不维护依赖版本。
-Cargo 只使用仓库根 `Cargo.lock`；workspace member 下出现嵌套 lockfile 由同一 guard 拒绝。
+Cargo 的依赖锁归仓库根所有。门禁通过 metadata 找到 workspace 成员，检查域 crate、GUI bridge 和宿主下的嵌套锁文件。nsh 在 `gui/.nsh` 生成的临时工程有独立的锁。图中的箭头表示正常依赖，`ss-mcp` 另在测试中使用 `ss-git`。
 
 ## 壳与进程边界
 
-- 页面之间不互相 import；跨页跳转走 `src/shell/events.ts` 的事件，由 `Shell` 改路由。
+- 页面之间不互相 import；跨页跳转走 `src/shell/events.ts` 的事件，由 `Shell` 改路由。CI 和 pre-push 从 TypeScript 已解析的导入图检查页面边界，含类型导入、重导出和使用字符串字面量的动态导入。
 - 应用文案在 `gui/src/services/translation.ts`，`en` 与 `zh-CN` 两套字典必须同步维护。
 - `ss-skills::fetch` 的私有 `fetch/cache.rs` 管理普通导入的持久缓存与互斥，`fetch::clear_import_cache` 向存储维护暴露清理入口；完整快照仍用临时 checkout。
-- Settings 可以组合各域的公开设置入口，但不复制域逻辑。GitHub 设备授权、凭据和网络状态机仍由 `ss-skills::github_auth` 拥有。
+- 设置桥的 `settings_file.rs` 负责即时读取待写值和按目标文件排队，GUI 偏好、代理、GitHub 镜像及更新设置各自保留文件编解码和业务校验。连续写入同一路径可合并；切换根目录后各编辑写回接收时的位置。镜像域负责归一化待写值，并在写入成功后重置同一根目录的健康记录。Settings 可以组合各域的公开设置入口，但不复制域逻辑。GitHub 设备授权、凭据和网络状态机仍由 `ss-skills::github_auth` 拥有。
 - 本机 Agent 已装技能的纳管计划由 `ss-skills::local_skill` 的私有 `intake` 模块拥有；`repair` 只把 `repair_installations` 委托给该计划。`doctor --fix` 与设置里的修复按钮不调用它。`doctor --adopt` 与设置存储页的预览/纳管调用它。存储维护的显式 `repair_skills` 只跑这条纳管计划，断链清理留在 `clean_broken_skills`；GUI 只展示逐项结果。
 - `ss-skills::git_skill` 是扫描、安装、更新检查和升级的展示无关入口；`ss-git::transport` 独占远程 Git 子进程的认证、代理、取消、进度和脱敏策略，仓库内容获取统一走 `ss-skills::fetch`（行为见 [Skills](./features/skills/README.md#安装与更新)）。`ss-skills::git::gh_manager` 因耦合 content/共享频道安装器留在 skills，`skills::git` 对 `ss-git` 仅 re-export。发布链路的 GitHub REST 独占在 `skills::git::gh_rest`（App 凭据 + `probe_http_client`），`gh_manager` 只做编排；发布的 clone/pull/push 必须经 `ss-git::transport` 的 operation session，本地 init/add/commit 才允许裸子进程。CLI 与 GUI 不得另起带网络的 Git 命令。
 - `ss-channels` 独占共享频道 GitHub REST 编排、权限投影、版本化 descriptor、本地登记、成员/邀请 facade、已有仓库 registration session、不可变 release manifest/publish session，以及版本化 subscription store、精确发布安装、逐 Skill 频道升级事务、按频道自动升级到期/暂停策略和 marketplace 导出编排（格式 schema 与目录写出在 `ss-channels` 私有模块 `plugin_market_format`，[D-104](./decisions.md#d-104claude-code-插件市场格式收回-ss-skills-私有模块)）；仓库库存、发布快照和订阅内容扫描只能经注入的操作级 Git scanner/installer/updater 接缝，生产 REST gateway 必须使用 `probe_http_client`。成员与 invitation 不得另建持久 ACL，订阅选择、自动升级偏好和升级结果不得写入 GitHub。本地只读状态与偏好直接访问 `ss-skills::channel_registry`（由 `ss-channels` 重导出）的 subscription registry，不得被登录状态阻断。应用进程内的周期唤醒属于 `ss-app` 的 `channel_wake`，由 GUI 进程启动，不得复制成壳内计时器。完整共享频道管理操作同时覆盖 CLI（`skillstar channel`）与 GUI「我的技能 → 频道」工作区（经 `ss-app::channel_ops` 与 `MySkillsChannels` 原生桥暴露）。

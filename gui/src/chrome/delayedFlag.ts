@@ -1,4 +1,4 @@
-import { effect, signal, type Signal } from "nsh";
+import { effect, signal, untracked, type Signal } from "nsh";
 import { DURATION_MD } from "./motion";
 
 // One place for "wait long enough to show, then don't flicker off".
@@ -256,12 +256,19 @@ export function bindDelayedFlag(read: () => boolean): Signal<boolean> {
 
 /**
  * Turns true after `ms` of continuous `read()`, and false as soon as it drops.
- * No hold: this is the "taking longer" line, not a skeleton.
+ * No hold: this is the "taking longer" line, not a skeleton. Pass `resetKey`
+ * in recycled list slots so swapping entities drops any in-flight timer and
+ * clears the slow state immediately.
  */
-export function bindSlow(read: () => boolean, ms = SLOW_MS): Signal<boolean> {
+export function bindSlow(
+  read: () => boolean,
+  ms = SLOW_MS,
+  resetKey?: () => string | number | undefined,
+): Signal<boolean> {
   const slow = signal(false);
   let on = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastKey = resetKey ? untracked(resetKey) : undefined;
   const stop = () => {
     if (timer) {
       clearTimeout(timer);
@@ -270,14 +277,26 @@ export function bindSlow(read: () => boolean, ms = SLOW_MS): Signal<boolean> {
   };
   effectLifetime(
     () => {
-      stop();
-      if (!read()) {
+      const nextKey = resetKey ? resetKey() : undefined;
+      const keyChanged = nextKey !== lastKey;
+      lastKey = nextKey;
+      const active = read();
+      if (keyChanged) {
+        stop();
+        if (on) {
+          on = false;
+          slow.set(false);
+        }
+      }
+      if (!active) {
+        stop();
         if (on) {
           on = false;
           slow.set(false);
         }
         return;
       }
+      if (on || timer !== null) return;
       timer = setTimeout(() => {
         timer = null;
         on = true;

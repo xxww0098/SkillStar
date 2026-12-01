@@ -1,0 +1,50 @@
+name: Set up SkillStar build tools
+description: Install the workspace's Rust and nsh versions and restore the Cargo cache.
+inputs:
+  target:
+    description: Additional Rust compilation target for a release build.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Read pinned versions
+      id: pins
+      shell: bash
+      run: python "$GITHUB_ACTION_PATH/pins.py" >> "$GITHUB_OUTPUT"
+
+    - name: Install pinned Rust
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ steps.pins.outputs.channel }}
+        components: ${{ steps.pins.outputs.components }}
+        targets: ${{ inputs.target }}
+
+    - uses: Swatinem/rust-cache@v2
+
+    - name: Install nsh on Unix
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        NSH_VERSION: ${{ steps.pins.outputs.nsh }}
+      run: |
+        set -euo pipefail
+        curl -fsSL https://nsh.dev/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+
+    - name: Install nsh on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        NSH_VERSION: ${{ steps.pins.outputs.nsh }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        irm https://nsh.dev/install.ps1 | iex
+        Add-Content -Path $env:GITHUB_PATH -Value "$env:LOCALAPPDATA\nsh"
+        Add-Content -Path $env:GITHUB_PATH -Value "$env:LOCALAPPDATA\nsh\bin"
+        Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.nsh\bin"

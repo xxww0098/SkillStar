@@ -26,16 +26,6 @@ fn pending_path() -> PathBuf {
     paths::state_dir().join("legacy-reinstall.json")
 }
 
-fn overrides_active() -> bool {
-    ["SKILLSTAR_HUB_DIR", "SKILLSTAR_DATA_DIR"]
-        .iter()
-        .any(|key| {
-            std::env::var(key)
-                .map(|value| !value.trim().is_empty())
-                .unwrap_or(false)
-        })
-}
-
 /// A Skill the v5 lock recorded that the cleanup removed and that a repair can
 /// fetch again from its source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,15 +52,22 @@ struct LegacyLock {
 
 /// Skills still waiting for the reinstall the cleanup promised.
 pub fn pending_reinstalls() -> Vec<LegacyReinstall> {
-    std::fs::read_to_string(pending_path())
-        .ok()
-        .and_then(|content| serde_json::from_str(&content).ok())
-        .unwrap_or_default()
+    read_pending().unwrap_or_default()
+}
+
+fn read_pending() -> anyhow::Result<Vec<LegacyReinstall>> {
+    let path = pending_path();
+    match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .with_context(|| format!("Failed to parse {}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error).with_context(|| format!("Failed to read {}", path.display())),
+    }
 }
 
 /// Drop `name` from the pending list once it is installed again.
 pub(crate) fn forget_pending(name: &str) -> anyhow::Result<()> {
-    let mut pending = pending_reinstalls();
+    let mut pending = read_pending()?;
     let before = pending.len();
     pending.retain(|entry| entry.name != name);
     if pending.len() != before {
@@ -104,7 +101,7 @@ fn capture_pending(lock: &Path) -> anyhow::Result<()> {
     let legacy: LegacyLock =
         serde_json::from_str(&content).context("Failed to parse the legacy lock")?;
     let canonical = paths::hub_skills_dir();
-    let mut pending = pending_reinstalls();
+    let mut pending = read_pending()?;
     for entry in legacy.skills {
         let installed = crate::materialize::canonical_skill_name(&entry.name)
             .is_ok_and(|folder| canonical.join(folder).symlink_metadata().is_ok());
@@ -122,7 +119,10 @@ fn capture_pending(lock: &Path) -> anyhow::Result<()> {
 /// Run the cleanup until it completes once. Safe to call from every entry
 /// point (GUI setup, CLI main): the marker makes repeats no-ops.
 pub fn run_once() {
-    if overrides_active() || marker_path().exists() {
+    // Older CLI builds could mark completion before the v1 lock moved into hub/.
+    if paths::storage_roots_overridden()
+        || (marker_path().exists() && !paths::legacy_hub_root().join("lock.json").is_file())
+    {
         return;
     }
     match run_cleanup() {
@@ -141,7 +141,7 @@ pub fn run_once() {
 /// Run the cleanup again even when the marker says it finished (repair
 /// found its leftovers). Path overrides still make it a no-op.
 pub(crate) fn rerun() -> anyhow::Result<()> {
-    if overrides_active() {
+    if paths::storage_roots_overridden() {
         return Ok(());
     }
     run_cleanup()?;
@@ -172,6 +172,10 @@ fn run_cleanup() -> anyhow::Result<()> {
             failures.extend(failed);
         }
     }
+    // A retry resolves each link against its target, so keep the targets until unlink succeeds.
+    if !failures.is_empty() {
+        anyhow::bail!("Could not remove: {}", failures.join("; "));
+    }
     // 2. The legacy skills farm and repo cache.
     for dir in ["skills", "repos", "content"] {
         let path = legacy.join(dir);
@@ -179,14 +183,11 @@ fn run_cleanup() -> anyhow::Result<()> {
             failures.push(format!("{}: {error}", path.display()));
         }
     }
-    // 3. The v5 lockfile (and its cross-process lock residue).
-    for path in [lock, paths::data_root().join("state/lockfile.lock")] {
-        match std::fs::remove_file(&path) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                failures.push(format!("{}: {error}", path.display()));
-            }
-            _ => {}
-        }
+    let residue = paths::data_root().join("state/lockfile.lock");
+    if let Err(error) = std::fs::remove_file(&residue)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        failures.push(format!("{}: {error}", residue.display()));
     }
 
     if removed_links > 0 {
@@ -199,7 +200,13 @@ fn run_cleanup() -> anyhow::Result<()> {
     if !failures.is_empty() {
         anyhow::bail!("Could not remove: {}", failures.join("; "));
     }
-    Ok(())
+    // The legacy lock also signals unfinished cleanup on installations with an old marker.
+    match std::fs::remove_file(&lock) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("Could not remove {}", lock.display()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Remove link entries under `dir` whose resolved target sits inside `root`.
@@ -308,6 +315,21 @@ mod tests {
         let lock = paths::legacy_hub_root().join("lock.json");
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
         std::fs::write(lock, format!(r#"{{"version":5,"skills":[{entries}]}}"#)).unwrap();
+    }
+
+    #[test]
+    fn corrupt_pending_list_preserves_both_records_for_retry() {
+        let _sandbox = Sandbox::production();
+        write_legacy_lock(r#"{"name":"alpha","git_url":"https://example.invalid/o/r"}"#);
+        let lock = paths::legacy_hub_root().join("lock.json");
+        let original = std::fs::read(&lock).unwrap();
+        std::fs::create_dir_all(paths::state_dir()).unwrap();
+        std::fs::write(pending_path(), b"[damaged").unwrap();
+        run_once();
+        assert_eq!(std::fs::read(&lock).unwrap(), original);
+        assert_eq!(std::fs::read(pending_path()).unwrap(), b"[damaged");
+        assert!(forget_pending("alpha").is_err());
+        assert!(!marker_path().exists());
     }
 
     #[test]

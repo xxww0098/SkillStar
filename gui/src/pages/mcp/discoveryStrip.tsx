@@ -1,5 +1,6 @@
 import { List, Text, View, computed, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
+import { RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
 import { Tip } from "../../chrome/tooltip";
 import { PAGE_PAD } from "../../layout";
@@ -134,8 +135,9 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
           <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
             {props.state.foundOpen() ? ms().foundCollapse : ms().foundExpand}
           </Text>
-          <Icon
-            name={props.state.foundOpen() ? "chevronUp" : "chevronDown"}
+          <RotatingChevron
+            open={props.state.foundOpen()}
+            base="down"
             size={11}
             color={paletteToken("fg_muted")}
           />
@@ -172,6 +174,7 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
               each={items()}
               keyExtractor={(f: FoundServer) => `${f.agentId}::${f.server.name}`}
               estimatedItemSize={34}
+              smoothWheel
               scrollEventThrottle={32}
               style={{ width: "100%", height: "100%" }}
               contentStyle={{ padding: 4 }}

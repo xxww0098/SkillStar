@@ -1,277 +1,82 @@
-//! Marketplace-domain facade. The market page base (wave 2) owns this file:
-//! the local-first read-side state machine needs the four snapshot readers,
-//! the scope sync, and install/uninstall (mod.rs `refresh`/`sync_snapshot`/
-//! `set_installed` parity). The detail-drawer and publisher slices land in
-//! their own pre-registered facades (`marketplace_drawer.rs`,
-//! `marketplace_publisher.rs`); nothing here is theirs.
-//!
-//! Every read goes through `ss_marketplace::snapshot` over the same
-//! `~/.skillstar` store the GPUI shell opens (bootstrap.rs `runtime_config`
-//! parity — the bridge crate cannot depend on ss-app, so the three-line
-//! wiring is repeated here). Reads are read-only; the two writers
-//! (`install_skill` / `uninstall_skill`) mirror the GPUI `spawn_domain`
-//! jobs, including their `spawn_blocking` shape.
+//! Native marketplace queries and installation commands for the nsh market page.
 
 use nsh_core::prelude::*;
 use nsh_core::JsonValue;
 use ss_core::types::skill::{OfficialPublisher, Skill, SkillCategory, UpstreamChange};
 use ss_marketplace::snapshot::{
-    self as market_snapshot, InstalledSkillsFuture, LocalFirstResult, SnapshotStatus,
+    self as market_snapshot, LocalFirstResult,
     get_leaderboard_local, get_publishers_local, search_local, sync_marketplace_scope,
 };
-use ss_marketplace::SnapshotRuntimeConfig;
 
-// The crate cannot depend on serde_json directly, so the JSON builders go
-// through nsh-core's re-exports (same trick as the deck facades).
 use nsh_core::element::__private::JsonMap;
 
 /// The marketplace seam (`Marketplace` in TSX).
 #[module]
 pub struct Marketplace;
 
-/// `SnapshotStatus` as the page's string tag (Fresh/Stale/Seizing/Miss/
-/// ErrorFallback/RemoteError become the banner vocabulary).
-fn status_tag(status: SnapshotStatus) -> &'static str {
-    match status {
-        SnapshotStatus::Fresh => "fresh",
-        SnapshotStatus::Stale => "stale",
-        SnapshotStatus::Seeding => "seeding",
-        SnapshotStatus::Miss => "miss",
-        SnapshotStatus::ErrorFallback => "error_fallback",
-        SnapshotStatus::RemoteError => "remote_error",
-    }
+pub(super) enum SkillList {
+    Catalog,
+    Repository,
 }
 
-fn lookup_localized_description(
-    skill: &Skill,
-    config: Option<&ss_core::translation::TranslationConfig>,
-) -> Option<String> {
-    if let Some(text) = &skill.localized_description {
-        return Some(text.clone());
+impl SkillList {
+    pub(super) fn result(&self, scope: &str, result: LocalFirstResult<Vec<Skill>>) -> JsonValue {
+        let config = ss_core::translation::load_config().ok();
+        snapshot_list(scope, result, |skill| self.row(skill, config.as_ref()))
     }
-    let cfg = config?;
-    let enabled = cfg
-        .description_choices
-        .get(&skill.name)
-        .copied()
-        .unwrap_or(cfg.translate_descriptions);
-    if !enabled {
-        return None;
-    }
-    let target = ss_core::translation::canonical_target(&cfg.target_lang);
-    if !ss_core::translation::needs_translation(&skill.description, target) {
-        return None;
-    }
-    ss_core::translation::lookup(&skill.description, target)
-}
 
-#[cfg_attr(not(test), allow(dead_code))]
-fn skill_json(skill: &Skill) -> JsonValue {
-    let config = ss_core::translation::load_config().ok();
-    skill_json_with_config(skill, config.as_ref())
-}
-
-fn skill_json_with_config(
-    skill: &Skill,
-    config: Option<&ss_core::translation::TranslationConfig>,
-) -> JsonValue {
-    let mut map = JsonMap::new();
-    map.insert("name".to_owned(), JsonValue::String(skill.name.clone()));
-    map.insert(
-        "description".to_owned(),
-        JsonValue::String(skill.description.clone()),
-    );
-    if let Some(text) = lookup_localized_description(skill, config) {
-        map.insert("localizedDescription".to_owned(), JsonValue::String(text));
-    }
-    map.insert(
-        "skillType".to_owned(),
-        JsonValue::String(
-            match skill.skill_type {
-                ss_core::types::skill::SkillType::Hub => "hub",
-                ss_core::types::skill::SkillType::Local => "local",
-            }
-            .to_owned(),
-        ),
-    );
-    map.insert("stars".to_owned(), JsonValue::from(skill.stars as u64));
-    map.insert("installed".to_owned(), JsonValue::Bool(skill.installed));
-    map.insert(
-        "updateAvailable".to_owned(),
-        JsonValue::Bool(skill.update_available),
-    );
-    map.insert(
-        "lastUpdated".to_owned(),
-        JsonValue::String(skill.last_updated.clone()),
-    );
-    map.insert("gitUrl".to_owned(), JsonValue::String(skill.git_url.clone()));
-    map.insert(
-        "category".to_owned(),
-        JsonValue::String(
-            match skill.category {
-                SkillCategory::Hot => "hot",
-                SkillCategory::Popular => "popular",
-                SkillCategory::Rising => "rising",
-                SkillCategory::New => "new",
-                SkillCategory::None => "none",
-            }
-            .to_owned(),
-        ),
-    );
-    if let Some(author) = &skill.author {
-        map.insert("author".to_owned(), JsonValue::String(author.clone()));
-    }
-    if let Some(rank) = skill.rank {
-        map.insert("rank".to_owned(), JsonValue::from(rank as u64));
-    }
-    if let Some(source) = &skill.source {
-        map.insert("source".to_owned(), JsonValue::String(source.clone()));
-    }
-    if let Some(called) = &skill.called {
-        map.insert("called".to_owned(), JsonValue::String(called.clone()));
-    }
-    // The one upstream state the market card paints: 「已下架」.
-    let removed = matches!(skill.upstream_change, Some(UpstreamChange::Removed { .. }));
-    map.insert("upstreamRemoved".to_owned(), JsonValue::Bool(removed));
-    JsonValue::Object(map)
-}
-
-fn error_json(status: SnapshotStatus, scope: &str, error: Option<String>) -> JsonValue {
-    match error {
-        Some(detail) => {
-            let mut err = JsonMap::new();
-            err.insert(
-                "kind".to_owned(),
-                JsonValue::String(status_tag(status).to_owned()),
-            );
-            err.insert("scope".to_owned(), JsonValue::String(scope.to_owned()));
-            err.insert("detail".to_owned(), JsonValue::String(detail));
-            JsonValue::Object(err)
+    pub(super) fn row(&self, skill: &Skill, config: Option<&ss_core::translation::TranslationConfig>) -> JsonValue {
+        let mut fields = super::skill_row::fields(skill, config);
+        let category = match skill.category {
+            SkillCategory::Hot => "hot",
+            SkillCategory::Popular => "popular",
+            SkillCategory::Rising => "rising",
+            SkillCategory::New => "new",
+            SkillCategory::None => "none",
+        };
+        fields.insert("category".into(), category.into());
+        let removed = matches!(skill.upstream_change, Some(UpstreamChange::Removed { .. }));
+        fields.insert("upstreamRemoved".into(), removed.into());
+        if matches!(self, Self::Catalog) && let Some(name) = &skill.called {
+            fields.insert("called".into(), name.as_str().into());
         }
-        None => JsonValue::Null,
+        JsonValue::Object(fields)
     }
 }
 
-fn skills_result(scope: &str, result: LocalFirstResult<Vec<Skill>>) -> JsonValue {
-    let config = ss_core::translation::load_config().ok();
-    let mut map = JsonMap::new();
-    map.insert(
-        "data".to_owned(),
-        JsonValue::Array(
-            result
-                .data
-                .iter()
-                .map(|skill| skill_json_with_config(skill, config.as_ref()))
-                .collect(),
-        ),
-    );
-    map.insert(
-        "snapshotStatus".to_owned(),
-        JsonValue::String(status_tag(result.snapshot_status).to_owned()),
-    );
-    map.insert(
-        "snapshotUpdatedAt".to_owned(),
-        match result.snapshot_updated_at {
-            Some(text) => JsonValue::String(text),
-            None => JsonValue::Null,
-        },
-    );
-    map.insert(
-        "error".to_owned(),
-        error_json(result.snapshot_status, scope, result.error),
-    );
-    JsonValue::Object(map)
+pub(super) fn snapshot_list<T>(
+    scope: &str,
+    result: LocalFirstResult<Vec<T>>,
+    row: impl FnMut(&T) -> JsonValue,
+) -> JsonValue {
+    let error = result.error.map(|detail| serde_json::json!({
+        "kind": result.snapshot_status, "scope": scope, "detail": detail,
+    }));
+    let mut envelope = serde_json::json!({
+        "snapshotStatus": result.snapshot_status,
+        "snapshotUpdatedAt": result.snapshot_updated_at,
+        "error": error,
+    });
+    envelope["data"] = JsonValue::Array(result.data.iter().map(row).collect());
+    envelope
 }
 
 fn publishers_result(scope: &str, result: LocalFirstResult<Vec<OfficialPublisher>>) -> JsonValue {
-    let mut map = JsonMap::new();
-    map.insert(
-        "data".to_owned(),
-        JsonValue::Array(
-            result
-                .data
-                .iter()
-                .map(|pub_| {
-                    let mut entry = JsonMap::new();
-                    entry.insert("name".to_owned(), JsonValue::String(pub_.name.clone()));
-                    entry.insert("repo".to_owned(), JsonValue::String(pub_.repo.clone()));
-                    entry.insert(
-                        "repoCount".to_owned(),
-                        JsonValue::from(pub_.repo_count as u64),
-                    );
-                    entry.insert(
-                        "skillCount".to_owned(),
-                        JsonValue::from(pub_.skill_count as u64),
-                    );
-                    entry.insert("url".to_owned(), JsonValue::String(pub_.url.clone()));
-                    JsonValue::Object(entry)
-                })
-                .collect(),
-        ),
-    );
-    map.insert(
-        "snapshotStatus".to_owned(),
-        JsonValue::String(status_tag(result.snapshot_status).to_owned()),
-    );
-    map.insert(
-        "snapshotUpdatedAt".to_owned(),
-        match result.snapshot_updated_at {
-            Some(text) => JsonValue::String(text),
-            None => JsonValue::Null,
-        },
-    );
-    map.insert(
-        "error".to_owned(),
-        error_json(result.snapshot_status, scope, result.error),
-    );
-    JsonValue::Object(map)
+    snapshot_list(scope, result, |publisher| serde_json::json!({
+        "name": publisher.name,
+        "repo": publisher.repo,
+        "repoCount": publisher.repo_count,
+        "skillCount": publisher.skill_count,
+        "url": publisher.url,
+    }))
 }
 
-use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
-
-static RUNTIME_READY_PATHS: OnceLock<Mutex<Option<(PathBuf, PathBuf)>>> = OnceLock::new();
-
-/// The snapshot runtime wiring bootstrap.rs owns on the GPUI side, repeated
-/// because the bridge cannot depend on ss-app: the real data dir, the
-/// installed-skill markers, and the installed-skill loader. Cached per
-/// `(db_path, data_root)` and initialized on the blocking pool so reads do not
-/// re-run schema setup or touch SQLite on Tokio async worker threads.
-async fn ensure_runtime() -> Result<(), String> {
-    let db_path = ss_core::infra::paths::marketplace_db_path();
-    let data_root = ss_core::infra::paths::data_root();
-    {
-        let guard = RUNTIME_READY_PATHS
-            .get_or_init(|| Mutex::new(None))
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if guard.as_ref() == Some(&(db_path.clone(), data_root.clone())) {
-            return Ok(());
-        }
-    }
-    let db_for_init = db_path.clone();
-    let root_for_init = data_root.clone();
-    blocking(move || {
-        let config = SnapshotRuntimeConfig::new(
-            db_for_init,
-            root_for_init,
-            ss_skills::installed_skill::installed_snapshot_markers,
-            || -> InstalledSkillsFuture {
-                Box::pin(ss_skills::installed_skill::list_installed_skills())
-            },
-        );
-        market_snapshot::configure_runtime(config);
-        market_snapshot::initialize().map_err(|err| format!("{err:#}"))
-    })
-    .await
-    .map_err(|join| format!("runtime init task failed: {join}"))??;
-
-    let mut guard = RUNTIME_READY_PATHS
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    *guard = Some((db_path, data_root));
-    Ok(())
+/// Standalone nsh sessions can reach the bridge before the product host initializes it.
+pub(super) async fn ensure_runtime() -> Result<(), String> {
+    blocking(ss_app::bootstrap::init_marketplace_snapshot)
+        .await
+        .map_err(|join| format!("runtime init task failed: {join}"))?
+        .map_err(|err| format!("{err:#}"))
 }
 
 #[module]
@@ -292,7 +97,7 @@ impl Marketplace {
         );
         get_leaderboard_local(&category)
             .await
-            .map(|result| skills_result(&scope, result))
+            .map(|result| SkillList::Catalog.result(&scope, result))
             .map_err(|err| format!("{err:#}"))
     }
 
@@ -304,7 +109,7 @@ impl Marketplace {
         let scope = format!("search_seed:{}", query.trim().to_ascii_lowercase());
         search_local(&query, Some(50))
             .await
-            .map(|result| skills_result(&scope, result))
+            .map(|result| SkillList::Catalog.result(&scope, result))
             .map_err(|err| format!("{err:#}"))
     }
 
@@ -411,16 +216,18 @@ mod tests {
     use ss_marketplace::SnapshotStatus;
 
     #[test]
-    fn structured_error_carries_kind_scope_and_detail() {
-        let json = super::error_json(
-            SnapshotStatus::ErrorFallback,
+    fn snapshot_list_preserves_structured_errors_and_nullable_metadata() {
+        let render = |status, error| super::snapshot_list(
             "leaderboard_all",
-            Some("timeout reaching skills.sh".to_owned()),
+            super::LocalFirstResult { data: vec![7], snapshot_status: status, snapshot_updated_at: None, error },
+            |value| (*value).into(),
         );
-        assert_eq!(json["kind"].as_str(), Some("error_fallback"));
-        assert_eq!(json["scope"].as_str(), Some("leaderboard_all"));
-        assert_eq!(json["detail"].as_str(), Some("timeout reaching skills.sh"));
-        assert!(super::error_json(SnapshotStatus::Fresh, "leaderboard_all", None).is_null());
+        let failed = render(SnapshotStatus::ErrorFallback, Some("timeout".into()));
+        assert_eq!(failed, serde_json::json!({
+            "data": [7], "snapshotStatus": "error_fallback", "snapshotUpdatedAt": null,
+            "error": {"kind": "error_fallback", "scope": "leaderboard_all", "detail": "timeout"}
+        }));
+        assert!(render(SnapshotStatus::Fresh, None)["error"].is_null());
     }
 
     /// The wire shape every reader resolves with: the four keys and the six
@@ -438,7 +245,7 @@ mod tests {
         skill.rank = Some(3);
         skill.source = Some("acme/demo".into());
         skill.called = Some("原始名".into());
-        let json = super::skill_json(&skill);
+        let json = super::SkillList::Catalog.row(&skill, None);
         assert_eq!(json["name"].as_str(), Some("demo"));
         assert_eq!(json["stars"].as_u64(), Some(12));
         assert_eq!(json["installed"].as_bool(), Some(false));
@@ -468,16 +275,18 @@ mod tests {
 
     #[test]
     fn status_tags_cover_the_six_banner_states() {
-        use super::status_tag;
-        use ss_marketplace::SnapshotStatus;
-        let all = [
-            status_tag(SnapshotStatus::Fresh),
-            status_tag(SnapshotStatus::Stale),
-            status_tag(SnapshotStatus::Seeding),
-            status_tag(SnapshotStatus::Miss),
-            status_tag(SnapshotStatus::ErrorFallback),
-            status_tag(SnapshotStatus::RemoteError),
-        ];
-        assert_eq!(all, ["fresh", "stale", "seeding", "miss", "error_fallback", "remote_error"]);
+        use SnapshotStatus::*;
+        for (status, tag) in [
+            (Fresh, "fresh"), (Stale, "stale"), (Seeding, "seeding"), (Miss, "miss"),
+            (ErrorFallback, "error_fallback"), (RemoteError, "remote_error"),
+        ] {
+            let result = super::LocalFirstResult {
+                data: Vec::<String>::new(), snapshot_status: status,
+                snapshot_updated_at: Some("today".into()), error: None,
+            };
+            let json = super::snapshot_list("search", result, |s| s.as_str().into());
+            assert_eq!(json["snapshotStatus"], tag);
+            assert_eq!(json["snapshotUpdatedAt"], "today");
+        }
     }
 }

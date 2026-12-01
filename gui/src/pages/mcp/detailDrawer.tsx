@@ -207,6 +207,7 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
 
       {/* Single Scroll Body */}
       <Scroll
+        smoothWheel
         style={{ flex: 1, minHeight: 0, width: "100%" }}
         contentStyle={{ ...COL, padding: 12, gap: 12 }}
       >
@@ -391,7 +392,13 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
                 if (s && !isProbing()) void props.state.runCheck(s.name);
               }}
             >
-              <IconSpin name="refresh" size={11} color={paletteToken("fg_muted")} spin={isProbing()} />
+              <IconSpin
+                name="refresh"
+                size={11}
+                color={paletteToken("fg_muted")}
+                spin={isProbing()}
+                resetKey={srv()?.name ?? ""}
+              />
               <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
                 {isProbing() ? ms().probing : ms().btnProbe}
               </Text>
@@ -455,6 +462,7 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
                     each={tools()}
                     keyExtractor={(tool: DiscoveredTool) => tool.name}
                     estimatedItemSize={TOOL_ROW_H}
+                    smoothWheel
                     scrollEventThrottle={32}
                     style={{ width: "100%", height: "100%" }}
                     contentStyle={{ padding: 3 }}

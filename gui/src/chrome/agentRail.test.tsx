@@ -48,10 +48,13 @@ test("<= 7 slots render flat without carousel chrome; > 7 slots enable arrows wi
   expect(app.shows("id:skill-rail-card-1-next")).toBe(false);
   expect(app.shows("id:skill-rail-card-1-viewport")).toBe(false);
 
+  expect(app.shows("id:skill-slot-card-1-cursor-mixed")).toBe(true);
+
   // Clicking a slot toggles link state and must not bubble to parent-card.
   await app.press("id:skill-slot-card-1-cursor");
   await app.waitUntil(() => app.texts().includes("slots:cursor"));
   expect(app.texts()).toContain("linked:claude,cursor");
+  expect(app.shows("id:skill-slot-card-1-cursor-mixed")).toBe(false);
   expect(app.texts()).toContain("parent:0");
 
   // Switch to 9 slots: carousel viewport and prev/next arrows appear.

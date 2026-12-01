@@ -7,25 +7,18 @@
 // 【nsh 纪律】本组件只收 stable 的 state/profile；一切动态量在 JSX 表达
 // 式里经 state 信号读取（组件体只执行一次）。
 
+import { sameElements } from "../../shell/pageSignals";
 import { Text, View, computed, type Accessor, type JSX } from "nsh";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { AgentBadge } from "../../chrome/agentRail";
+import { RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
 import { settleTransition } from "../../chrome/motion";
 import type { AgentProfileRecord } from "./bridge";
 import type { ProjectsState } from "./state";
 
 const EMPTY_SKILLS: string[] = [];
-
-function sameElements(prev: readonly string[], next: readonly string[]): boolean {
-  if (prev === next) return true;
-  if (prev.length !== next.length) return false;
-  for (let i = 0; i < prev.length; i += 1) {
-    if (prev[i] !== next[i]) return false;
-  }
-  return true;
-}
 
 /** agent_item.rs render_switch：开启态显式 ok 绿；滑块只用 transform 回弹
  * 到另一端（motion.ts settleTransition），降低动态效果时直接落位。 */
@@ -145,8 +138,9 @@ export function AgentItem(props: {
             minWidth: 0,
           }}
         >
-          <Icon
-            name={expanded() ? "chevronDown" : "chevronRight"}
+          <RotatingChevron
+            open={expanded()}
+            base="right"
             size={14}
             color={paletteToken("fg_muted")}
           />

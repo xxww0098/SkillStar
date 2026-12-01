@@ -28,11 +28,6 @@
 //! the `blocking` pool (`nsh_core::prelude::blocking`). The cheap registry
 //! reads run inline. Unit tests drive the plain `_job` bodies — never a
 //! blocking-pool future (the facade-test precedent).
-//!
-//! Test discipline (wave-1 lesson): any test touching the
-//! `SKILLSTAR_DATA_DIR` sandbox borrows the shared `TEST_ENV_LOCK` from
-//! `facades/mod.rs` for the whole sandbox lifetime — never a module-private
-//! lock, never `--test-threads=1`.
 
 use nsh_core::prelude::*;
 use nsh_core::JsonValue;
@@ -280,57 +275,26 @@ mod tests {
     use ss_skills::deployment;
     use ss_skills::workflows::agent_managed_skills;
 
-    /// The GPUI suites' IsolatedDataDir pattern (facades/mod.rs), widened to
-    /// the ss-skills workflow-test sandbox shape: the builtin profiles
-    /// resolve their Global skills directories from `$HOME`, so the sandbox
-    /// re-roots HOME/USERPROFILE/SKILLSTAR_DATA_DIR/SKILLSTAR_HUB_DIR for
-    /// the duration, borrowing the shared TEST_ENV_LOCK so every facade
-    /// suite that flips these variables serializes against each other
-    /// (racing threads abort the binary). Never touches the real $HOME.
-    struct AgentSandbox {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
-        root: std::path::PathBuf,
-    }
+    use crate::test_support::IsolatedDataDir;
+
+    struct AgentSandbox(IsolatedDataDir);
 
     impl AgentSandbox {
         fn new() -> Self {
-            let lock = crate::facades::TEST_ENV_LOCK
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-settings-agents-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            let previous = [
-                ("HOME", "home"),
-                ("USERPROFILE", "home"),
-                ("SKILLSTAR_DATA_DIR", "data"),
-                ("SKILLSTAR_HUB_DIR", "hub"),
-            ]
-            .into_iter()
-            .map(|(key, suffix)| {
-                let saved = std::env::var_os(key);
-                let path = root.join(suffix);
-                std::fs::create_dir_all(&path).unwrap();
-                // SAFETY: the shared env lock outlives this sandbox.
-                unsafe { std::env::set_var(key, path) };
-                (key, saved)
-            })
-            .collect();
-            deployment::invalidate_profile_cache();
-            Self { _lock: lock, previous, root }
+            Self(IsolatedDataDir::with_paths(&[
+                ("HOME", Some("home")),
+                ("USERPROFILE", Some("home")),
+                ("SKILLSTAR_DATA_DIR", Some("data")),
+                ("SKILLSTAR_HUB_DIR", Some("hub")),
+                ("SKILLSTAR_TOOL_SYNC_HOME", Some("home")),
+            ]))
         }
 
         /// One custom agent whose Global skills directory is `agent/skills`
         /// under the sandbox — two ids sharing one physical directory when
         /// called twice (the workflow_tests.rs fixture shape).
         fn profile(&self, id: &str, enabled: bool) -> std::path::PathBuf {
-            let target = self.root.join("agent/skills");
+            let target = self.0.root().join("agent/skills");
             agents::add_custom_profile(agents::CustomProfileDef {
                 id: id.into(),
                 display_name: id.into(),
@@ -358,21 +322,6 @@ mod tests {
         }
     }
 
-    impl Drop for AgentSandbox {
-        fn drop(&mut self) {
-            for (key, previous) in self.previous.drain(..) {
-                // SAFETY: still holding the same shared lock.
-                unsafe {
-                    match previous {
-                        Some(value) => std::env::set_var(key, value),
-                        None => std::env::remove_var(key),
-                    }
-                }
-            }
-            deployment::invalidate_profile_cache();
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
 
     fn str_vec(value: &JsonValue, key: &str) -> Vec<String> {
         value
@@ -417,7 +366,7 @@ mod tests {
         assert!(custom.get("installed").and_then(|v| v.as_bool()).is_some());
         // The custom directory resolves inside the sandbox, never real $HOME.
         let dir = custom.get("global_skills_dir").and_then(|v| v.as_str()).unwrap();
-        assert!(dir.starts_with(sandbox.root.to_str().unwrap()));
+        assert!(dir.starts_with(sandbox.0.root().to_str().unwrap()));
     }
 
     /// `toggle_profile` parity: the wire resolves the persisted flag and a

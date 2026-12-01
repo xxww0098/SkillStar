@@ -9,6 +9,41 @@ use super::{
 use tempfile::TempDir;
 
 #[test]
+fn only_nonblank_storage_roots_disable_legacy_maintenance() {
+    let _lock = crate::config::test_env_lock().lock().unwrap_or_else(|p| p.into_inner());
+    let keys = [super::DATA_DIR_ENV, super::HUB_DIR_ENV];
+    let original = keys.map(std::env::var_os);
+    let mut outcomes = Vec::new();
+    for (data, hub) in [("", "  "), (" data ", ""), ("", "hub")] {
+        unsafe {
+            std::env::set_var(keys[0], data);
+            std::env::set_var(keys[1], hub);
+        }
+        outcomes.push(super::storage_roots_overridden());
+    }
+    #[cfg(unix)]
+    let non_unicode_active = {
+        use std::os::unix::ffi::OsStrExt;
+        unsafe {
+            std::env::remove_var(keys[0]);
+            std::env::set_var(keys[1], std::ffi::OsStr::from_bytes(&[0xff]));
+        }
+        super::storage_roots_overridden()
+    };
+    for (key, value) in keys.into_iter().zip(original) {
+        unsafe {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+    assert_eq!(outcomes, [false, true, true]);
+    #[cfg(unix)]
+    assert!(!non_unicode_active);
+}
+
+#[test]
 fn data_root_honors_override() {
     let _env_lock = crate::config::test_env_lock()
         .lock()

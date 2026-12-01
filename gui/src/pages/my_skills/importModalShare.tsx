@@ -179,6 +179,7 @@ export function SharePreviewPane(): JSX.Element {
               each={indexedSkills()}
               keyExtractor={(row) => `${row.index}:${row.skill.n}`}
               estimatedItemSize={40}
+              smoothWheel
               style={{ width: "100%", height: "100%" }}
             >
               {(row) => <ShareSkillRow item={row} existingSet={existingSet} />}

@@ -174,11 +174,11 @@ pub fn run(product_version: &'static str) -> anyhow::Result<()> {
 /// `window.closeOnPress: false` with `src/shell/residentWindow.ts`), so
 /// `run_app` keeps its event loop: the bridge, the domain runtime and
 /// `ss-app`'s background wakes (`channel_wake`, `skill_wake`,
-/// `release_check_wake`) all keep going, and the Dock icon shows the same
-/// window back (AppKit's `applicationShouldHandleReopen:`, which nsh's runner
-/// implements). `keep_alive_on_close` is the platform-side backstop: a close
-/// that ever gets past the app hides the window instead of ending the app.
-/// Quit still ends it.
+/// `release_check_wake`) all keep going. nsh 0.7 reports a Dock click as
+/// `Application` `reopen` and does not show a window; the app focuses the
+/// main one (`handleApplicationReopen`). `keep_alive_on_close` is the
+/// platform-side backstop: a close that ever gets past the app hides the
+/// window instead of ending the app. Quit still ends it.
 #[cfg(target_os = "macos")]
 fn app_options(title: String) -> AppOptions {
     AppOptions {
@@ -201,8 +201,9 @@ fn app_options(title: String) -> AppOptions {
 /// instance per user.
 ///
 /// The window's close button hides it (the same app-level behavior as on
-/// macOS); Windows has no Dock, so the tray entry `residentWindow.ts` sets,
-/// and a second launch forwarded to this instance, are the way back.
+/// macOS). Windows has no Dock, so the tray menu in `residentWindow.ts` is
+/// one way back. A second launch is forwarded to this instance and arrives
+/// as `reopen`; the same handler focuses the hidden window.
 #[cfg(target_os = "windows")]
 fn windows_app_options(title: String) -> AppOptions {
     AppOptions {
@@ -467,9 +468,9 @@ mod tests {
 
     /// Closing the window on macOS leaves the app running in the Dock: the
     /// close press hides the main window (the app's handler, with
-    /// `keep_alive_on_close` behind it), so the background wakes keep running
-    /// and the Dock icon shows the same window back. A regular activation
-    /// policy is what puts the app in the Dock at all.
+    /// `keep_alive_on_close` behind it), so the background wakes keep running.
+    /// A Dock click arrives as `reopen` and the app focuses that window. A
+    /// regular activation policy is what puts the app in the Dock at all.
     #[cfg(target_os = "macos")]
     #[test]
     fn the_app_keeps_running_in_the_dock_when_its_window_closes() {

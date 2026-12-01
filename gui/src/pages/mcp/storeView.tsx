@@ -4,12 +4,13 @@ import { cardTrackWidth, gridColumnsForPane, packCardRows } from "../../chrome/c
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { Pulse } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
-import { settleTransition } from "../../chrome/motion";
+import { pressScaleStyle, settleTransition } from "../../chrome/motion";
 import { resolveRepoAvatarUri, sanitizeGithubOwner } from "../../chrome/repoAvatar";
 import { BarSegmentSlot, BarSegmented } from "../../chrome/toolbar";
 import { Tip } from "../../chrome/tooltip";
 import { CARD_GAP, CARD_ROW_W, PAGE_PAD } from "../../layout";
 import { paletteToken } from "../../services/themeMode";
+import { createPaneWidth } from "../../shell/nav";
 import { ms } from "./mcpStrings";
 import type { McpState, StoreFilter } from "./state";
 import type { StoreItem } from "./types";
@@ -50,8 +51,12 @@ function storeAvatarSrc(item: StoreItem | undefined): string | null {
   return null;
 }
 
-export function McpStoreView(props: { state: McpState }): JSX.Element {
-  const paneWidth = signal(0);
+export function McpStoreView(props: { state: McpState; active?: () => boolean }): JSX.Element {
+  const pane = createPaneWidth({
+    active: props.active,
+    fromShell: (panelW) => panelW,
+  });
+  const paneWidth = pane.width;
   const columns = computed(() =>
     gridColumnsForPane(paneWidth(), false, PAGE_PAD, CARD_ROW_W),
   );
@@ -70,10 +75,7 @@ export function McpStoreView(props: { state: McpState }): JSX.Element {
   return (
     <View
       style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, width: "100%" }}
-      onLayout={(event) => {
-        const w = event.bounds.size.width;
-        if (w > 0 && w !== paneWidth()) paneWidth.set(w);
-      }}
+      onLayout={pane.onLayout}
     >
       <StoreFilterBar state={props.state} />
 
@@ -89,8 +91,9 @@ export function McpStoreView(props: { state: McpState }): JSX.Element {
         <If when={!showSkeleton() && props.state.filteredStoreItems().length > 0}>
           <List
             each={packedRows()}
-            keyExtractor={(row) => row.map((item) => item.id).join("\u001e")}
+            keyExtractor={(_row, index) => String(index)}
             estimatedItemSize={STORE_CARD_H + CARD_GAP}
+            smoothWheel
             scrollEventThrottle={32}
             style={{ width: "100%", height: "100%" }}
             contentStyle={{
@@ -632,6 +635,16 @@ function StoreItemCard(props: {
                 backgroundColor: paletteToken("panel_hover"),
                 borderColor: paletteToken("edge"),
               }}
+              activeStyle={{
+                backgroundColor: paletteToken("panel_hover"),
+                borderColor: paletteToken("edge"),
+                ...pressScaleStyle(0.94),
+              }}
+              focusVisibleStyle={{
+                outlineWidth: 2,
+                outlineColor: paletteToken("accent"),
+                outlineOffset: 1,
+              }}
               onPress={() => props.state.triggerInstallStoreItem(props.item(), true)}
             >
               <Icon name="copy" size={11} color={paletteToken("fg_muted")} />
@@ -658,6 +671,16 @@ function StoreItemCard(props: {
             hoverStyle={{
               backgroundColor: have() ? paletteToken("panel_hover") : paletteToken("accent_hover"),
               borderColor: have() ? paletteToken("edge") : "transparent",
+            }}
+            activeStyle={{
+              backgroundColor: have() ? paletteToken("panel_hover") : paletteToken("accent_hover"),
+              borderColor: have() ? paletteToken("edge") : "transparent",
+              ...pressScaleStyle(0.97),
+            }}
+            focusVisibleStyle={{
+              outlineWidth: 2,
+              outlineColor: paletteToken("accent"),
+              outlineOffset: 1,
             }}
             onPress={() => props.state.triggerInstallStoreItem(props.item())}
           >

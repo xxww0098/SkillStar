@@ -459,19 +459,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "hits skills.sh"]
     async fn backfill_round_fills_real_descriptions() {
-        use crate::snapshot::{InstalledSkillsFuture, SnapshotRuntimeConfig, configure_runtime};
-
-        let _guard = crate::snapshot::tests::test_env_lock()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let temp = tempfile::tempdir().expect("create temp dir");
-        let db_path = temp.path().join("marketplace.db");
-        configure_runtime(SnapshotRuntimeConfig::new(
-            db_path.clone(),
-            temp.path().to_path_buf(),
-            HashSet::new,
-            || -> InstalledSkillsFuture { Box::pin(async { Ok(Vec::new()) }) },
-        ));
+        let sandbox = crate::snapshot::tests::SnapshotSandbox::new();
+        let db_path = sandbox.path().join("marketplace.db");
 
         let conn = open_raw_conn(&db_path);
         migrate_schema(&conn).expect("migrate");

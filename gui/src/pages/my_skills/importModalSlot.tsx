@@ -1,7 +1,7 @@
-import { Overlay, Text, View, type JSX } from "nsh";
+import { Overlay, Text, View, cleanup, type JSX } from "nsh";
 import { Icon } from "../../chrome/icons";
 import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
-import { fadeTransition } from "../../chrome/motion";
+import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { isLight, paletteToken } from "../../services/themeMode";
 import {
   closeImportModal,
@@ -79,6 +79,12 @@ function cardSurface(): string {
 }
 
 function ImportModalCard(): JSX.Element {
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
   return (
     <Overlay
       style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }}
@@ -94,6 +100,7 @@ function ImportModalCard(): JSX.Element {
           right: 0,
           bottom: 0,
           backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
         }}
         onPress={closeImportModal}
       />
@@ -121,8 +128,7 @@ function ImportModalCard(): JSX.Element {
             backgroundColor: cardSurface(),
             boxShadow: SHEET_SHADOW,
             overflow: "hidden",
-            transform: "translateY(0)",
-            ...fadeTransition(true),
+            ...cardMotion.style,
           }}
           onPress={() => {
             // 吞掉按压，veil 不关窗。

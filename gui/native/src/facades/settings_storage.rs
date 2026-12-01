@@ -26,11 +26,6 @@
 //!   manual "check for updates" button. `run_check` hits the real network
 //!   (GitHub releases API): unit tests must not call it — the wire is
 //!   asserted over a hand-built record instead.
-//!
-//! Test discipline (wave-1 lesson): any test touching the
-//! `SKILLSTAR_DATA_DIR` sandbox borrows the shared `TEST_ENV_LOCK` from
-//! `facades/mod.rs` for the whole sandbox lifetime — never a module-private
-//! lock, never `--test-threads=1`.
 
 use nsh_core::prelude::*;
 use nsh_core::JsonValue;
@@ -361,42 +356,19 @@ mod tests {
     use super::SettingsStorage;
     use nsh_core::JsonValue;
 
-    /// The GPUI suites' IsolatedDataDir pattern (facades/mod.rs), widened
-    /// to the ss-app `MaintenanceEnv` set: `SKILLSTAR_DATA_DIR` /
-    /// `SKILLSTAR_HUB_DIR` re-root the storage tree, and `HOME` re-roots
-    /// the Agent directories the overview's intake rows scan (read-only,
-    /// but a developer shell must not leak a real Agent config into the
-    /// assertions). Everything runs under the shared TEST_ENV_LOCK so
-    /// every facade suite that flips these variables serializes against
-    /// each other (racing threads abort the binary). Never touches the
-    /// real $HOME.
-    struct StorageSandbox {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
-        root: std::path::PathBuf,
-    }
+    use crate::test_support::IsolatedDataDir;
+
+    struct StorageSandbox(IsolatedDataDir);
 
     impl StorageSandbox {
         fn new() -> Self {
-            let lock = crate::facades::TEST_ENV_LOCK
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-settings-storage-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            std::fs::create_dir_all(root.join("home")).unwrap();
-            let assignments: Vec<(&'static str, Option<std::path::PathBuf>)> = vec![
-                ("SKILLSTAR_DATA_DIR", Some(root.join("data"))),
-                ("SKILLSTAR_HUB_DIR", Some(root.join("hub"))),
-                ("SKILLSTAR_TOOL_SYNC_HOME", Some(root.join("tool-home"))),
-                ("HOME", Some(root.join("home"))),
-                ("USERPROFILE", Some(root.join("home"))),
-                ("XDG_CONFIG_HOME", Some(root.join("home/.config"))),
+            Self(IsolatedDataDir::with_paths(&[
+                ("SKILLSTAR_DATA_DIR", Some("data")),
+                ("SKILLSTAR_HUB_DIR", Some("hub")),
+                ("SKILLSTAR_TOOL_SYNC_HOME", Some("tool-home")),
+                ("HOME", Some("home")),
+                ("USERPROFILE", Some("home")),
+                ("XDG_CONFIG_HOME", Some("home/.config")),
                 ("XDG_STATE_HOME", None),
                 ("CLAUDE_CONFIG_DIR", None),
                 ("AUTOHAND_HOME", None),
@@ -404,23 +376,7 @@ mod tests {
                 ("GROK_HOME", None),
                 ("HERMES_HOME", None),
                 ("VIBE_HOME", None),
-            ];
-            let previous = assignments
-                .iter()
-                .map(|(key, _)| (*key, std::env::var_os(key)))
-                .collect();
-            unsafe {
-                for (key, value) in &assignments {
-                    match value {
-                        Some(path) => {
-                            std::fs::create_dir_all(path).unwrap();
-                            std::env::set_var(key, path)
-                        }
-                        None => std::env::remove_var(key),
-                    }
-                }
-            }
-            Self { _lock: lock, previous, root }
+            ]))
         }
 
         /// A hub folder with minimal skill content.
@@ -460,20 +416,6 @@ mod tests {
         }
     }
 
-    impl Drop for StorageSandbox {
-        fn drop(&mut self) {
-            for (key, previous) in self.previous.drain(..) {
-                // SAFETY: still holding the same shared lock.
-                unsafe {
-                    match previous {
-                        Some(value) => std::env::set_var(key, value),
-                        None => std::env::remove_var(key),
-                    }
-                }
-            }
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
 
     fn str_vec(value: &JsonValue, key: &str) -> Vec<String> {
         value
@@ -647,7 +589,7 @@ mod tests {
         let overview = SettingsStorage::storage_overview().await.unwrap();
         assert_eq!(overview.get("hub_count").and_then(|v| v.as_u64()), Some(2));
         let hub_path = overview.get("hub_path").and_then(|v| v.as_str()).unwrap();
-        assert!(hub_path.starts_with(sandbox.root.to_str().unwrap()));
+        assert!(hub_path.starts_with(sandbox.0.root().to_str().unwrap()));
         drop(sandbox);
     }
 
@@ -662,7 +604,7 @@ mod tests {
         assert_eq!(version, crate::ROOT_VERSION, "build.rs's root [package] version");
         assert_ne!(version, "0.1.0", "never the bridge crate's own version");
         let data_root = snapshot.get("data_root").and_then(|v| v.as_str()).unwrap();
-        assert!(data_root.starts_with(sandbox.root.to_str().unwrap()));
+        assert!(data_root.starts_with(sandbox.0.root().to_str().unwrap()));
         let git = snapshot.get("git_status").expect("git_status present");
         assert!(
             git.get("status").and_then(|v| v.as_str()).is_some(),

@@ -9,7 +9,8 @@
 - `ss-marketplace` 拥有 SQLite snapshot、FTS、远程 seed/refresh、Marketplace 专用 DTO。
 - 市场列表、搜索结果与已安装技能共用 `ss-core::types::Skill`；Marketplace 不定义同名副本，也不增加仅用于掩盖重复所有权的转换链。
 - `db` 与远程 loader 是 crate 内实现，不作为外部深路径 API；调用方消费 crate root DTO 或明确的 `snapshot` use-case 入口。
-- 市场快照的进程接线在 `ss-app::bootstrap`。业务查询和 schema 留在 `ss-marketplace`。MCP serve 不调用 `initialize`。
+- 市场快照由 `ss-app::bootstrap::init_marketplace_snapshot` 装配。CLI、桌面启动和两个市场页的首次读取共用该入口；数据库路径相同便复用已迁移的池，数据根与安装查询回调随当前配置更新。切换数据库或迁移失败后的首次读取会重新初始化。查询和 schema 归 `ss-marketplace`，MCP serve 跳过此入口。
+- 首页与发布者页共用列表快照的四个字段 `data`、`snapshotStatus`、`snapshotUpdatedAt` 和 `error`。列表错误含 `kind/scope/detail`，详情抽屉直接显示错误字符串。首页保留安装时的原名 `called`，发布者仓库行省略该字段。
 - 技能安装仍归 `ss-skills`；“搜索结果 → 安装”的跨域流程通过 command/`ss-app` 组合窄 facade。
 
 ## 本地优先

@@ -17,6 +17,8 @@ const installCalls: {
 }[] = [];
 /** 在飞调用数（装置文本暴露；在飞的卡再点一次不会让它变多）。 */
 const callCount = signal(0);
+/** 过滤掉 alpha，迫使 beta 复用槽位 0 以验证回收卡槽不串味。 */
+const hideAlpha = signal(false);
 
 const machine = createReadSide({
   loader: async () => ({
@@ -66,13 +68,20 @@ function App(): JSX.Element {
         <Button testID="host-reject-first" onPress={() => settleFirst(true)}>
           <Text>reject-first</Text>
         </Button>
+        <Button testID="host-hide-alpha" onPress={() => hideAlpha.set(!hideAlpha())}>
+          <Text>hide-alpha</Text>
+        </Button>
         <Text testID="host-calls">calls:{callCount()}</Text>
       </View>
       <View style={{ flex: 1, minHeight: 0, width: "100%" }}>
         <MarketBoard
           loading={false}
           tab="all"
-          skills={machine.skills()}
+          skills={
+            hideAlpha()
+              ? machine.skills().filter((s) => s.name !== "alpha")
+              : machine.skills()
+          }
           publishers={[]}
           query=""
           viewList={false}

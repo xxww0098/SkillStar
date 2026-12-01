@@ -1,4 +1,13 @@
-import { ErrorBoundary, Text, View, effect, signal, untracked, type JSX } from "nsh";
+import {
+  ErrorBoundary,
+  Text,
+  View,
+  computed,
+  effect,
+  signal,
+  untracked,
+  type JSX,
+} from "nsh";
 import { Settings } from "skillstar-gui/native";
 import { setLocale, normalizeLocale, locale } from "../services/locale";
 import { paletteToken, setThemeMode } from "../services/themeMode";
@@ -20,6 +29,7 @@ import {
   currentPage,
   railPage,
   setCurrentPage,
+  shellPanelInnerWidth,
   shellWidth,
   type PageId,
 } from "./nav";
@@ -33,6 +43,7 @@ import { Sidebar } from "./Sidebar";
 import { NoticeBand } from "./notify";
 import { JobBand } from "./jobBand";
 import { DialogHost } from "../chrome/dialog";
+import { crossfadeTransition } from "../chrome/motion";
 import { GitHubSignInHost } from "../pages/my_skills/githubSignInSlot";
 
 // The application shell — shell.rs parity.
@@ -211,6 +222,16 @@ function ShellBody(): JSX.Element {
         <View style={{ position: "relative", flex: 1, minHeight: 0, width: "100%", height: "100%" }}>
           {PAGES.map((page) => {
             const active = () => currentPage() === page;
+            // Freeze hidden keep-alive page containers at their last active pixel
+            // width so sidebar collapse / window resize skips Taffy layout & text
+            // re-measurement for all inactive pages; catches up synchronously on
+            // activation in lockstep with createPaneWidth().
+            const pageW = computed<number | undefined>((prev) => {
+              const w = shellPanelInnerWidth();
+              if (w <= 0) return undefined;
+              if (!active() && prev !== undefined) return prev;
+              return w;
+            });
             return (
               <View
                 testID={`page-${page}`}
@@ -218,13 +239,14 @@ function ShellBody(): JSX.Element {
                   position: "absolute",
                   top: 0,
                   left: 0,
-                  right: 0,
                   bottom: 0,
+                  width: pageW() ?? "100%",
                   display: "flex",
                   flexDirection: "column",
                   opacity: active() ? 1 : 0,
                   pointerEvents: active() ? "auto" : "none",
                   zIndex: active() ? 1 : 0,
+                  ...crossfadeTransition(),
                 }}
               >
                 <If when={mountedPages()[page] === true}>

@@ -11,6 +11,8 @@ unsafe extern "system" {
     fn SetErrorMode(uMode: u32) -> u32;
 }
 
+const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     // MCP serve must run before askpass. Askpass prints to stdout and returns
@@ -21,31 +23,20 @@ fn main() {
         let code = ss_mcp::serve();
         std::process::exit(code);
     }
-    if !ss_mcp::is_mcp_invocation(&args)
-        && ss_git::transport::handle_internal_askpass(&args)
-    {
+    if !ss_mcp::is_mcp_invocation(&args) && ss_git::transport::handle_internal_askpass(&args) {
         return;
     }
 
     suppress_windows_error_dialogs();
 
-    if args.len() > 1 {
-        let first_arg = args[1].as_str();
-        if is_gui_arg(first_arg) {
-            launch_gui();
-            return;
-        }
-        if ss_app::cli::is_cli_subcommand(first_arg) {
-            ss_app::cli::run(args, ss_app::bootstrap::prepare_process);
-            return;
-        }
+    if args
+        .get(1)
+        .is_some_and(|arg| ss_app::cli::is_cli_subcommand(arg))
+    {
+        ss_app::cli::run(args, PRODUCT_VERSION);
+        return;
     }
-
     launch_gui();
-}
-
-fn is_gui_arg(first_arg: &str) -> bool {
-    ss_app::cli::is_gui_force_arg(first_arg)
 }
 
 /// Launches the product GUI: the nsh AppView host over the TSX bundle built
@@ -55,7 +46,7 @@ fn is_gui_arg(first_arg: &str) -> bool {
 fn launch_gui() {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        if let Err(err) = ss_gui_host::run(env!("CARGO_PKG_VERSION")) {
+        if let Err(err) = ss_gui_host::run(PRODUCT_VERSION) {
             eprintln!("skillstar gui failed: {err}");
             std::process::exit(1);
         }

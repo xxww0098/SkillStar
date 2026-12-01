@@ -12,9 +12,10 @@ import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { Pulse } from "../../chrome/feedback";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
+import { crossfadeTransition } from "../../chrome/motion";
 import { BackToTopButton, SHOW_AFTER_PX } from "../../chrome/scrollTop";
 import { cardTrackWidth, gridColumnsForPane, packCardRows } from "../../chrome/cardShell";
-import { createPaneWidth } from "../../shell/nav";
+import { createPaneWidth, shellPanelInnerWidth } from "../../shell/nav";
 import {
   CARD_GAP,
   CARD_ROW_W,
@@ -96,6 +97,24 @@ export function SkillsCanvas(): JSX.Element {
   // 还有三次 ~9ms 的行批），正好压在滑块 200ms 的滑行上，看起来就是掉
   // 帧；常驻后切换只剩一次可见性变更。
   const localShown = () => scope() === "local";
+  const visitedChannels = signal(untracked(scope) === "channels");
+  effect(() => {
+    if (scope() === "channels" && !untracked(visitedChannels)) {
+      visitedChannels.set(true);
+    }
+  });
+  const localPaneW = computed<number | undefined>((prev) => {
+    const panelW = shellPanelInnerWidth();
+    if (panelW <= 0) return undefined;
+    if ((!pageActive() || !localShown()) && prev !== undefined) return prev;
+    return Math.max(0, panelW - (selectedSkill() !== null ? DETAIL_COLUMN_W : 0));
+  });
+  const channelsPaneW = computed<number | undefined>((prev) => {
+    const w = shellPanelInnerWidth();
+    if (w <= 0) return undefined;
+    if ((!pageActive() || localShown()) && prev !== undefined) return prev;
+    return w;
+  });
   return (
     <View
       testID="skills-body"
@@ -108,7 +127,7 @@ export function SkillsCanvas(): JSX.Element {
         width: "100%",
       }}
     >
-      <ScopePane shown={localShown}>
+      <ScopePane shown={localShown} width={localPaneW}>
         <If when={showSkeleton() && skills().length === 0}>
           <Pane>
             <SkeletonGrid viewList={viewList()} />
@@ -154,10 +173,12 @@ export function SkillsCanvas(): JSX.Element {
           <CardPane />
         </If>
       </ScopePane>
-      <ScopePane shown={() => !localShown()}>
-        <Pane>
-          <ChannelsScope />
-        </Pane>
+      <ScopePane shown={() => !localShown()} width={channelsPaneW}>
+        <If when={visitedChannels()}>
+          <Pane>
+            <ChannelsScope />
+          </Pane>
+        </If>
       </ScopePane>
       <If when={localShown() && backTopShown() && boardRef() !== null}>
         <BackToTopButton
@@ -181,6 +202,7 @@ export function SkillsCanvas(): JSX.Element {
  * 图都留在原地，换回来不重建。 */
 function ScopePane(props: {
   shown: () => boolean;
+  width: () => number | undefined;
   children: JSX.Element | (JSX.Element | null)[];
 }): JSX.Element {
   return (
@@ -189,13 +211,14 @@ function ScopePane(props: {
         position: "absolute",
         top: 0,
         left: 0,
-        right: 0,
         bottom: 0,
+        width: props.width() ?? "100%",
         display: "flex",
         flexDirection: "column",
         opacity: props.shown() ? 1 : 0,
         pointerEvents: props.shown() ? "auto" : "none",
         zIndex: props.shown() ? 1 : 0,
+        ...crossfadeTransition(),
       }}
     >
       {props.children}
@@ -259,11 +282,10 @@ function CardPane(): JSX.Element {
         }}
         testID="skills-scroll"
         each={packedRows()}
-        keyExtractor={(row) =>
-          row.map((s) => `${s.name}\u001f${s.skillType}\u001f${s.source ?? s.gitUrl}`).join("\u001e")
-        }
+        keyExtractor={(_row, index) => String(index)}
         estimatedItemSize={rowStride()}
-        scrollEventThrottle={32}
+        smoothWheel
+        scrollEventThrottle={64}
         style={{ width: "100%", height: "100%" }}
         contentStyle={{
           paddingTop: SKILL_SCROLL_PT,

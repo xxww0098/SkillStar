@@ -9,6 +9,8 @@ mod agent_icons;
 mod facades;
 mod popover_dismiss;
 mod repo_avatars;
+#[cfg(test)]
+mod test_support;
 
 use nsh_core::prelude::*;
 

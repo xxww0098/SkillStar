@@ -31,7 +31,7 @@
 | `kimi` | `Kimi` | `transport: http \| sse`，`no-env-ref` | — |
 | `alma` | `Alma` | `url` + `headers`（SSE 加 `transport: sse`），`no-env-ref` | — |
 | `hermes` | `Hermes` | YAML `mcp_servers.<name>` | `tools.exclude` |
-| `dsh` | `Dsh` | YAML patch `- insert: # skillstar`，`no-sse`，`^[A-Za-z0-9_-]{1,32}$` | — |
+| `dsh` | `Dsh` | 分层目标（[D-123](../../decisions.md#d-123dsh-目标对齐-deepseek-harness-的-patch-分层纳管按服务名接管)）：只写家目录层 `$DSH_HOME/cordis.patch.yml`（覆盖全部 profile），同步时接管其它层里的同名行；YAML patch `- insert: # skillstar`，远程写 `transport: streamable-http`（DSH 唯一的远程取值），`no-sse`，`^[A-Za-z0-9_-]{1,32}$` | — |
 | `devin` | `Devin` | `transport: stdio \| http \| sse`，`no-env-ref` | — |
 | `grok` | `Grok` | TOML `[mcp_servers.<name>]`，`no-sse` | — |
 | `grok-app` | `Grok` | 同 `Grok` | — |
@@ -59,7 +59,15 @@
    - 穿透 symlink 真实落盘路径写入，保持符号链接不被替换为普通文件；多硬链接目标采用同文件截断覆盖而非 rename 拆链；序列化字节与原文件完全一致时跳过磁盘写与备份。
    - **JSON / JSONC**：保留全部 `//`、`/* ... */` 注释、尾逗号、原有键序与缩进风格（`\t` 或空格数），仅替换目标 server 键值的字节区间或做最小补丁插入/移除。
    - **TOML**：精确解析 `[table]` 与 `[a.b]` 区间 span；修改 `[mcp_servers.<name>]` 及其 `[mcp_servers.<name>.env]` / `.headers` 子表或 dotted 键时，原样保留文件中其它全部表（如 Codex `[projects.*]`）、注释与排版。
-   - **YAML / DSH Patch**：`Goose` / `Hermes` 仅替换对应顶级容器或目标条目的连续行区块，保留文档头 `---`、无关配置与注释；`DSH` 仅维护含 `# skillstar` 注释标记的 `- insert:` / `- set:` 项，不触碰用户手写区块。
+   - **YAML / DSH Patch**：`Goose` / `Hermes` 仅替换对应顶级容器或目标条目的连续行区块，保留文档头 `---`、无关配置与注释。
+   - **DSH Patch**（`edit/dsh_patch.rs` 在 patch 文件里定位与编辑行，`edit/dsh_row.rs` 决定 SkillStar 的行长什么样；[D-123](../../decisions.md#d-123dsh-目标对齐-deepseek-harness-的-patch-分层纳管按服务名接管)）：patch 是「顶层序列 → `- insert:` 条目 → 行」三级，编辑器按行跨度定位到单个服务行。DSH 把多个 patch 文件分层组合：每个 profile 自己的 patch 在下，家目录层叠在上面；`insert` 只追加不去重，同一个 `serverName` 出现在两层就注册两次。
+     - 目标文件：主路径是家目录层 `$DSH_HOME/cordis.patch.yml`，对全部 profile 生效。`profiles/*/cordis.patch.yml` 与仍存在的 `config.yaml`（DSH 0.2.x 不读，是旧版 SkillStar 的写入落点）列为 `also_paths`：只读，不往里写；撤回、同步时的接管与「移出原配置」会从里面删行。
+     - 同步只往主路径写一份。写成功后，其它层里同名的 MCP 行一律移除，不管是谁写的：纳管或同步一个服务之后，它在 DSH 只剩 SkillStar 的那一行。旧版写进 `config.yaml` 与 profile patch 的 `# skillstar` 行在下一次同步时迁到家目录层。
+     - 接管保留 SkillStar 不建模的东西：行的 `id`（带 `id` 的定向 patch 继续命中）、`disabled` / `inject` / `intercept` / `isolate`、`config` 里 `serverName` / `transport` / `command` / `args` / `env` / `url` / `headers` 之外的字段。新行追加在主路径末尾；这些字段取自第一条同名行，先看写入层，再看其余层。
+     - 撤回只回收 SkillStar 自己的行：条目自身行内（`- insert:` 行上，或块内任意一行的缩进注释）带 `# skillstar` 标记，且该行的 `serverName` 或 `id` 命中目标。magpie 标成自己的行、`dsh mcp add` 写的行都不是 SkillStar 写的，撤回不碰它们。同一 `insert` 里的其它服务行原位保留；行删空的纯 `insert:` 条目整项移除。
+     - 条目之间的空行与顶格注释不属于任何条目，删除条目时不带走。
+     - `transport` 与 `@deepseek-ai/dsh-mcp-client` 的 schema 一致，只有 `stdio` 与 `streamable-http`；读取时 `http`（旧版 SkillStar 写出的值）也归一为 `Http`。读成 `!!js` 表达式的值写回时仍是 `!!js` 表达式。
+     - 落盘前做两道校验：渲染出的行必须等于「原行换成受管字段」的语义树；编辑结果重新解析后必须等于「原文件按同一规则删掉目标行、再追加这一行」。对不上就不写：宁可拒绝并告警，也不落一份残缺配置。
    - **滚动备份**：写入真实变动前，将原文件（或空文件占位标记）归档至 `~/.skillstar/data/mcp/backups/` 并按滚动策略清理旧备份。
 
 2. **条目级字段所有权合并**：
@@ -68,8 +76,10 @@
 
 3. **账本级所有权追踪**：
    - `~/.skillstar/data/mcp/library.json`（互斥锁 `runtime/locks/mcp/library.lock`）记录 `servers[]` 与每个 Agent 的 `applied[agent].mcp` / `applied[agent].tools_off`。
-   - 仅当 `agent` 在当前期望集合中或已存在 `applied[agent]` 记录时才读取/写入该 Agent 配置文件；删除操作仅移除账本中明确归属于 SkillStar 的同名条目。
-   - 对 Agent 配置中未经纳管的现存 MCP（排除已知客户端内置服务，如 Codex `/cua_node/`、`/openai/codex/runtimes/`），只以 `foundServers` 暴露给用户选择「纳管（import）」或「带备份移除（remove-found）」。
+   - 仅当 `agent` 在当前期望集合中或已存在 `applied[agent]` 记录时才读取/写入该 Agent 配置文件；删除操作仅移除账本中明确归属于 SkillStar 的同名条目。例外是分层目标（DSH）的同步：一个服务只留 SkillStar 写的那一行，其它层里的同名行随同步接管（[D-123](../../decisions.md#d-123dsh-目标对齐-deepseek-harness-的-patch-分层纳管按服务名接管)）。
+   - 对 Agent 配置中未经纳管的现存 MCP（排除已知客户端内置服务，如 Codex `/cua_node/`、`/openai/codex/runtimes/`），只以 `foundServers` 暴露给用户选择「纳管（import）」或「带备份移除（remove-found）」。DSH 的发现覆盖它的全部层，家目录层在前，按 `serverName` 去重。
+   - 已纳管的服务若仍被一条不是 SkillStar 写的行注册（别的工具把同名行写了回来），快照带 `managed_row_shadowed` 告警：DSH 会把服务注册两次。下一次同步会再次接管这些行；SkillStar 不阻止别的工具写 DSH。
+   - 「移出原配置」是用户点名删除，按发现时的键匹配（条目名；DSH 为 `serverName`），不看这条是谁写的，DSH 的全部层一并处理。账本所有权只约束同步与撤回。逐文件执行后回读：目标仍在就必有告警——编辑器拒绝时是 `remove_failed`（带原因；Zed 扩展条目则是它自己的守卫告警），没有任何拒绝却仍残留时是 `remove_found_incomplete`。GUI 与 CLI 以「这条是否还在 `foundServers`」判定成败，不把「调用没报错」当成功。
 
 ---
 
@@ -97,7 +107,7 @@ MCP 页是操作台，不是长文档：**页面主体不滚动**，只有栏内
 | --- | --- | --- |
 | 顶部工具栏 | `index.tsx` + `chrome/toolbar.tsx` | 浮动 `PageBar`：标题 + `BarSegmented`（`tone="mode"` 三个页签）；仅「已纳管 / 内置商店」显示 `BAR_SEARCH_W` 搜索框与计数胶囊；右侧动作区为 `BarIconButton` 备份历史（`mcp-btn-backups`）、同步全部（`loading` 旋转态）与粘贴导入 + `BarPrimary` 新建服务。 |
 | 左栏（主列表） | `libraryPane.tsx` | 固定帧：延迟骨架屏（`Pulse`）→ 紧凑同步提醒条 → 未纳管发现条 → 统一 `28px` 资源库横条（计数 / `IconSpin` 检测全部 / 排序 / 选择）→ 批量条（选择模式）→ 间隔 `8px` 的行清单。行清单是这一栏里**唯一**的滚动区。 |
-| 未纳管发现条 | `discoveryStrip.tsx` | 默认折叠成一行（标题 + 计数 + 来源 Agent + 内联无损提示）；`found` 不超过 3 条时默认展开。展开后视口定高封顶 `116px` 并在内部滚动，不把资源库挤下去。无损纳管 / 移出原配置使用统一 `24px`（`7px` 圆角）行内动作按钮。 |
+| 未纳管发现条 | `discoveryStrip.tsx` | 默认折叠成一行（标题 + 计数 + 来源 Agent + 内联无损提示）；`found` 不超过 3 条时默认展开。展开后视口定高封顶 `116px` 并在内部滚动，不把资源库挤下去。无损纳管 / 移出原配置使用统一 `24px`（`7px` 圆角）行内动作按钮。移出后条目已消失才提示「已从原配置移除」；条目仍在则报错误提示，原因在同栏的同步提醒条里。 |
 | 服务行 | `serverRow.tsx` | `58px` 独立圆角卡片行（`12px` 圆角、`8px` 间距、选中态 `accent` 边框 + `card_active` 底色）：`32×32` 传输方式图标块 + 名称（等宽）/ 状态胶囊 / 端点命令；右侧依次是 `22×22` Agent 覆盖图标（最多 4 枚 + `+N` 或「未同步」）与 `ok` 色调启停开关。**每行的 Agent 开关与删除都在详情栏**。 |
 | 详情栏 | `detailDrawer.tsx` + `chrome/sheet.tsx` | 嵌于右侧 `DETAIL_COLUMN_W`（352）浮动 `<Sheet>`（`12px` 外间距、`16px` 圆角、`SHEET_SHADOW`）：吸顶头部 → 单一 `<Scroll>` 正文承载三张结构卡片（连接命令/URL 与环境变量/请求头键名胶囊 → 工具探测、逐项禁用与 `mcp-detail-tools-unsupported` 不兼容提示 → Agent 同步双列网格，`AGENT_TILE_W=135`，支持「仅已装 / 全部 35」与不兼容能力提示）→ 吸底编辑 / 删除脚。首次载入自动选中第一个服务，关闭后刷新不自动重开。 |
 | 内置商店 | `storeView.tsx` | 顶部 `40px` 筛选栏（`All / Featured / Stdio / Remote` 快捷筛选胶囊 + 错误提醒 + 带标签的「在线 Registry」开关），首次加载显示 3 列 `Pulse` 骨架网格，下方滚动区为 `16px` 圆角卡片（带 `hoverStyle` 与 `38px` `well` 页脚承载传输/运行器/登录态及安装按钮）。 |

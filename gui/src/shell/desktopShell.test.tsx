@@ -5,6 +5,7 @@ import { activeCancellableJobs, quitConfirmCopy } from "./desktopShell";
 import type { Job } from "./jobBoard";
 import {
   backgroundRunEnabled,
+  handleApplicationReopen,
   handleMainWindowClosePress,
   seedBackgroundRunPrefs,
   setBackgroundRunEnabled,
@@ -175,4 +176,16 @@ test("backgroundRunEnabled seeds from prefs and controls closePress hide vs quit
     throw new Error("prefs unavailable");
   });
   expect(backgroundRunEnabled()).toBe(false);
+});
+
+test("application reopen focuses the main window and ignores a missing one", () => {
+  let focused = 0;
+  handleApplicationReopen({
+    focus: () => {
+      focused += 1;
+    },
+  });
+  expect(focused).toBe(1);
+  handleApplicationReopen(null);
+  expect(focused).toBe(1);
 });

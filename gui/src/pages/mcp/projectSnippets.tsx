@@ -111,6 +111,7 @@ function ProjectAgentRail(props: { state: McpState }): JSX.Element {
       </View>
 
       <Scroll
+        smoothWheel
         style={{ flex: 1, minHeight: 0 }}
         contentStyle={{
           display: "flex",
@@ -322,6 +323,7 @@ function ProjectCodePane(props: {
         </View>
 
         <Scroll
+          smoothWheel
           style={{
             flex: 1,
             minHeight: 0,

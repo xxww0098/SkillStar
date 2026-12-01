@@ -6,6 +6,7 @@ import { paletteToken } from "../services/themeMode";
 import { t } from "../services/translation";
 import { IconSpin } from "./feedback";
 import { Icon, type IconName } from "./icons";
+import { motionTransition, pressScaleStyle } from "./motion";
 import { Tip } from "./tooltip";
 
 // Unified floating rounded page toolbar (56px outer track matching TOOLBAR_H):
@@ -296,6 +297,7 @@ export function BarSegmentSlot(props: {
       testID={props.testID}
       role="tab"
       accessibilityLabel={tip()}
+      accessibilityState={{ selected: props.selected }}
       tooltip={hovered() && tip() ? <Tip text={tip()!} /> : undefined}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
@@ -382,7 +384,8 @@ export function BarSegmented(props: {
   );
 }
 
-/** Shared grid / list mode switcher matching the toolbar geometry. */
+/** Shared grid / list mode switcher matching the toolbar geometry, with a
+ * gliding card thumb travelling along the two fixed-width glyph slots. */
 export function BarViewToggle(props: {
   listMode: boolean;
   onSelect: (listMode: boolean) => void;
@@ -390,26 +393,110 @@ export function BarViewToggle(props: {
   listTestID: string;
   testID?: string;
 }): JSX.Element {
+  const thumbStride = BAR_SLOT_W + BAR_SLOT_GAP;
   return (
-    <BarSegmented
+    <View
       testID={props.testID}
-      slots={[
-        <BarSegmentSlot
-          testID={props.gridTestID}
-          glyph="layoutGrid"
-          accessibilityLabel={t("toolbar.viewGrid")}
-          selected={!props.listMode}
-          onPress={() => props.onSelect(false)}
-        />,
-        <BarSegmentSlot
-          testID={props.listTestID}
-          glyph="list"
-          accessibilityLabel={t("toolbar.viewList")}
-          selected={props.listMode}
-          onPress={() => props.onSelect(true)}
-        />,
-      ]}
-    />
+      role="tablist"
+      desktop={{ windowDrag: false }}
+      style={{
+        position: "relative",
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        height: BAR_H,
+        borderRadius: BAR_RADIUS,
+        borderWidth: 1,
+        borderColor: paletteToken("border"),
+        backgroundColor: paletteToken("bg"),
+        padding: BAR_SLOT_PAD,
+        gap: BAR_SLOT_GAP,
+        flexShrink: 0,
+      }}
+    >
+      <View
+        style={{
+          position: "absolute",
+          top: BAR_SLOT_PAD,
+          left: BAR_SLOT_PAD,
+          width: BAR_SLOT_W,
+          height: BAR_SLOT_H,
+          borderRadius: BAR_SLOT_RADIUS,
+          borderWidth: 1,
+          borderColor: paletteToken("border"),
+          backgroundColor: paletteToken("card"),
+          pointerEvents: "none",
+          transform: `translateX(${props.listMode ? thumbStride : 0}px)`,
+          ...motionTransition(),
+        }}
+      />
+      <ViewToggleGlyphSlot
+        testID={props.gridTestID}
+        glyph="layoutGrid"
+        accessibilityLabel={t("toolbar.viewGrid")}
+        selected={!props.listMode}
+        onPress={() => props.onSelect(false)}
+      />
+      <ViewToggleGlyphSlot
+        testID={props.listTestID}
+        glyph="list"
+        accessibilityLabel={t("toolbar.viewList")}
+        selected={props.listMode}
+        onPress={() => props.onSelect(true)}
+      />
+    </View>
+  );
+}
+
+function ViewToggleGlyphSlot(props: {
+  testID: string;
+  glyph: IconName;
+  accessibilityLabel: string;
+  selected: boolean;
+  onPress: () => void;
+}): JSX.Element {
+  const hovered = signal(false);
+  return (
+    <View
+      testID={props.testID}
+      role="tab"
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityState={{ selected: props.selected }}
+      tooltip={hovered() ? <Tip text={props.accessibilityLabel} /> : undefined}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+      style={{
+        position: "relative",
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        width: BAR_SLOT_W,
+        height: BAR_SLOT_H,
+        borderRadius: BAR_SLOT_RADIUS,
+        cursor: "pointer",
+        flexShrink: 0,
+        backgroundColor: "transparent",
+      }}
+      hoverStyle={props.selected ? undefined : { backgroundColor: paletteToken("panel_hover") }}
+      activeStyle={
+        props.selected
+          ? undefined
+          : { backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.94) }
+      }
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
+      }}
+      onPress={props.onPress}
+    >
+      <Icon
+        name={props.glyph}
+        size={BAR_ICON}
+        color={props.selected ? paletteToken("accent") : paletteToken("fg_muted")}
+      />
+    </View>
   );
 }
 
@@ -487,6 +574,11 @@ export function BarPrimary(props: {
           flexShrink: 0,
         }}
         hoverStyle={props.disabled ? undefined : { backgroundColor: paletteToken("accent_hover") }}
+        activeStyle={
+          props.disabled
+            ? undefined
+            : { backgroundColor: paletteToken("accent_hover"), ...pressScaleStyle(0.97) }
+        }
         focusVisibleStyle={{
           outlineWidth: 2,
           outlineColor: paletteToken("accent"),
@@ -545,6 +637,15 @@ export function BarSecondary(props: {
           props.disabled
             ? undefined
             : { backgroundColor: paletteToken("panel_hover"), borderColor: paletteToken("edge") }
+        }
+        activeStyle={
+          props.disabled
+            ? undefined
+            : {
+                backgroundColor: paletteToken("panel_hover"),
+                borderColor: paletteToken("edge"),
+                ...pressScaleStyle(0.97),
+              }
         }
         focusVisibleStyle={{
           outlineWidth: 2,
@@ -655,6 +756,19 @@ export function BarIconButton(props: {
                 : active()
                   ? { backgroundColor: paletteToken("accent_soft") }
                   : { backgroundColor: paletteToken("panel_hover"), borderColor: paletteToken("edge") }
+          }
+          activeStyle={
+            inert()
+              ? undefined
+              : primary
+                ? { backgroundColor: paletteToken("accent_hover"), ...pressScaleStyle(0.94) }
+                : active()
+                  ? { backgroundColor: paletteToken("accent_soft"), ...pressScaleStyle(0.94) }
+                  : {
+                      backgroundColor: paletteToken("panel_hover"),
+                      borderColor: paletteToken("edge"),
+                      ...pressScaleStyle(0.94),
+                    }
           }
         >
           <IconSpin

@@ -1,6 +1,6 @@
 use crate::error::McpHubResult;
 use crate::formats::{remove_server_from_path, sync_external_tools_off, write_server_to_path};
-use crate::model::{AppliedAgentLedger, LibraryFile, McpServer, SyncWarning};
+use crate::model::{AppliedAgentLedger, LibraryFile, McpServer, RemovalScope, SyncWarning};
 use crate::targets::{BuiltInTargetSpec, McpPathRoots, builtin_targets};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -70,7 +70,7 @@ pub fn sync_library_with_roots(
             }
         }
 
-        // 2. Write or update desired servers onto primary + also paths cleanly.
+        // 2. Write or update desired servers.
         for srv in &desired_list {
             let prev_srv_tools = prev_ledger
                 .tools_off
@@ -79,7 +79,7 @@ pub fn sync_library_with_roots(
                 .unwrap_or_default();
             let mut primary_succeeded = false;
             let mut incompatible = false;
-            for (p_idx, path) in agent_paths.iter().enumerate() {
+            for (p_idx, path) in spec.write_paths().iter().enumerate() {
                 match write_server_to_path(spec, path, srv, &prev_srv_tools) {
                     Ok(outcome) => {
                         if let Some(w) = outcome.warning {
@@ -115,6 +115,7 @@ pub fn sync_library_with_roots(
                     retained_mcp.insert(srv.name.clone());
                 }
             } else if primary_succeeded {
+                take_over_layers_below(spec, &srv.name, &mut warnings);
                 retained_mcp.insert(srv.name.clone());
             }
         }
@@ -170,7 +171,7 @@ fn withdraw_server_from_agent(
 ) -> bool {
     let mut still_present = false;
     for path in agent_paths {
-        match remove_server_from_path(spec, path, server_name) {
+        match remove_server_from_path(spec, path, server_name, RemovalScope::LedgerOwned) {
             Ok(outcome) => {
                 if let Some(w) = outcome.warning {
                     if w.code == "foreign_zed_extension" {
@@ -191,4 +192,34 @@ fn withdraw_server_from_agent(
         }
     }
     still_present
+}
+
+/// A layered target must show one row for `server_name`: the one just written to
+/// its primary file. Rows of that name in the layers below would register the
+/// server a second time, so they go, whoever wrote them. Nothing below is touched
+/// before the write above has landed.
+fn take_over_layers_below(
+    spec: &crate::targets::BuiltInTargetSpec,
+    server_name: &str,
+    warnings: &mut Vec<SyncWarning>,
+) {
+    if !spec.format.is_layered() {
+        return;
+    }
+    for path in &spec.also_paths {
+        if !path.exists() {
+            continue;
+        }
+        if let Err(err) = remove_server_from_path(spec, path, server_name, RemovalScope::ByName) {
+            warnings.push(SyncWarning {
+                agent_id: spec.id.clone(),
+                path: path.display().to_string(),
+                code: "takeover_failed".to_string(),
+                message: format!(
+                    "'{server_name}' is written to {} but this file still registers it and could not be edited: {err}",
+                    spec.primary_path.display()
+                ),
+            });
+        }
+    }
 }

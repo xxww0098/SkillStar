@@ -456,3 +456,125 @@ fn non_ascii_fallback_folder_move_backup_and_runtime_carry_work() {
         "{backups:?}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn dangling_symlink_slot_is_reclaimed_with_original_name() {
+    let _sandbox = Sandbox::new();
+    let root = paths::agents_skills_root();
+    std::fs::create_dir_all(&root).unwrap();
+
+    // Case 1: dangling external symlink + stale `origin: unknown` in library.json.
+    std::os::unix::fs::symlink(
+        "/nonexistent/panego/ui-ux-pro-max",
+        root.join("ui-ux-pro-max"),
+    )
+    .unwrap();
+    crate::library::mutate(|lib| {
+        lib.skills.insert(
+            "ui-ux-pro-max".to_string(),
+            crate::library::LibrarySkillEntry {
+                origin: crate::library::SkillOrigin::Unknown,
+                called: Some("stale-alias".to_string()),
+                installed_at: "2020-01-01T00:00:00Z".to_string(),
+                updated_at: "2020-01-01T00:00:00Z".to_string(),
+                desired_agents: vec!["stale-agent".to_string()],
+                ..Default::default()
+            },
+        );
+    })
+    .unwrap();
+
+    // Case 2: dangling symlink that also has a stale different-source lock entry.
+    std::os::unix::fs::symlink("/nonexistent/panego/impeccable", root.join("impeccable")).unwrap();
+    skill_lock::mutate(|lock| {
+        lock.upsert(
+            "impeccable",
+            SkillLockEntry {
+                source: "other/old-repo".to_string(),
+                source_type: SourceType::Github,
+                source_url: "https://github.com/other/old-repo.git".to_string(),
+                git_ref: None,
+                skill_path: None,
+                skill_folder_hash: None,
+                installed_at: "2020-01-01T00:00:00Z".to_string(),
+                updated_at: "2020-01-01T00:00:00Z".to_string(),
+                extra: BTreeMap::from([("called".to_string(), serde_json::json!("old-name"))]),
+            },
+        );
+    })
+    .unwrap();
+
+    assert!(materialize::is_dangling_link(&root.join("ui-ux-pro-max")));
+    assert!(!materialize::is_live_entry(&root.join("ui-ux-pro-max")));
+
+    let checkout_a = tempfile::tempdir().unwrap();
+    make_skill(
+        &checkout_a.path().join(".claude/skills/ui-ux-pro-max"),
+        "ui-ux-pro-max",
+        "UI/UX skill",
+    );
+    let mut spec_a = spec("https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git");
+    spec_a.short = "nextlevelbuilder/ui-ux-pro-max-skill".to_string();
+    let installed_a = install_units(
+        checkout_a.path(),
+        &spec_a,
+        &[unit("ui-ux-pro-max", ".claude/skills/ui-ux-pro-max")],
+    )
+    .unwrap();
+    assert_eq!(installed_a, vec!["ui-ux-pro-max".to_string()]);
+
+    let dest_a = paths::agents_skill_dir("ui-ux-pro-max");
+    let meta_a = dest_a.symlink_metadata().unwrap();
+    assert!(meta_a.is_dir() && !meta_a.file_type().is_symlink());
+    assert!(
+        std::fs::read_to_string(dest_a.join("SKILL.md"))
+            .unwrap()
+            .contains("name: ui-ux-pro-max")
+    );
+    let lib_a = crate::library::load();
+    let entry_a = &lib_a.skills["ui-ux-pro-max"];
+    assert_eq!(entry_a.origin, crate::library::SkillOrigin::Github);
+    assert_eq!(entry_a.called, None);
+    assert!(entry_a.desired_agents.is_empty());
+    assert!(entry_a.baseline_hash.is_some());
+    assert_ne!(entry_a.installed_at, "2020-01-01T00:00:00Z");
+
+    let checkout_b = tempfile::tempdir().unwrap();
+    make_skill(
+        &checkout_b.path().join(".agent/skills/impeccable"),
+        "impeccable",
+        "Frontend skill",
+    );
+    let mut spec_b = spec("https://github.com/pbakaus/impeccable.git");
+    spec_b.short = "pbakaus/impeccable".to_string();
+    let installed_b = install_units(
+        checkout_b.path(),
+        &spec_b,
+        &[unit("impeccable", ".agent/skills/impeccable")],
+    )
+    .unwrap();
+    assert_eq!(installed_b, vec!["impeccable".to_string()]);
+    let lock = skill_lock::load();
+    assert_eq!(
+        lock.skills["impeccable"].source_url,
+        "https://github.com/pbakaus/impeccable.git"
+    );
+    assert_ne!(lock.skills["impeccable"].installed_at, "2020-01-01T00:00:00Z");
+    assert!(!lock.skills["impeccable"].extra.contains_key("called"));
+    assert_eq!(crate::library::called_name("impeccable"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_symlink_does_not_block_local_create() {
+    let _sandbox = Sandbox::new();
+    let root = paths::agents_skills_root();
+    std::fs::create_dir_all(&root).unwrap();
+    std::os::unix::fs::symlink("/nonexistent/demo", root.join("demo")).unwrap();
+
+    let created = crate::local_skill::create("demo", None).unwrap();
+    assert_eq!(created.name, "demo");
+    let meta = root.join("demo").symlink_metadata().unwrap();
+    assert!(meta.is_dir() && !meta.file_type().is_symlink());
+}

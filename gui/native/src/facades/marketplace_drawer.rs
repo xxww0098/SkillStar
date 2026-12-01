@@ -20,79 +20,28 @@
 
 use nsh_core::prelude::*;
 use nsh_core::JsonValue;
-use ss_marketplace::snapshot::{LocalFirstResult, SnapshotStatus, get_skill_detail_local};
+use ss_marketplace::snapshot::{LocalFirstResult, get_skill_detail_local};
 use ss_marketplace::MarketplaceSkillDetails;
-
-use nsh_core::element::__private::JsonMap;
 
 /// The market detail-drawer seam (`MarketplaceDrawer` in TSX).
 #[module]
 pub struct MarketplaceDrawer;
 
-fn opt_str(value: &Option<String>) -> JsonValue {
-    match value {
-        Some(text) => JsonValue::String(text.clone()),
-        None => JsonValue::Null,
-    }
-}
-
 fn details_result(result: LocalFirstResult<MarketplaceSkillDetails>) -> JsonValue {
-    let mut map = JsonMap::new();
-    let mut data = JsonMap::new();
-    data.insert("summary".to_owned(), opt_str(&result.data.summary));
-    data.insert("readme".to_owned(), opt_str(&result.data.readme));
-    data.insert(
-        "weeklyInstalls".to_owned(),
-        opt_str(&result.data.weekly_installs),
-    );
-    data.insert(
-        "githubStars".to_owned(),
-        match result.data.github_stars {
-            Some(count) => JsonValue::from(count as u64),
-            None => JsonValue::Null,
+    let detail = result.data;
+    serde_json::json!({
+        "data": {
+            "summary": detail.summary,
+            "readme": detail.readme,
+            "weeklyInstalls": detail.weekly_installs,
+            "githubStars": detail.github_stars,
+            "firstSeen": detail.first_seen,
+            "securityAudits": detail.security_audits,
         },
-    );
-    data.insert("firstSeen".to_owned(), opt_str(&result.data.first_seen));
-    data.insert(
-        "securityAudits".to_owned(),
-        JsonValue::Array(
-            result
-                .data
-                .security_audits
-                .iter()
-                .map(|audit| {
-                    let mut entry = JsonMap::new();
-                    entry.insert("name".to_owned(), JsonValue::String(audit.name.clone()));
-                    entry.insert("result".to_owned(), JsonValue::String(audit.result.clone()));
-                    JsonValue::Object(entry)
-                })
-                .collect(),
-        ),
-    );
-    map.insert("data".to_owned(), JsonValue::Object(data));
-    map.insert(
-        "snapshotStatus".to_owned(),
-        JsonValue::String(
-            match result.snapshot_status {
-                SnapshotStatus::Fresh => "fresh",
-                SnapshotStatus::Stale => "stale",
-                SnapshotStatus::Seeding => "seeding",
-                SnapshotStatus::Miss => "miss",
-                SnapshotStatus::ErrorFallback => "error_fallback",
-                SnapshotStatus::RemoteError => "remote_error",
-            }
-            .to_owned(),
-        ),
-    );
-    map.insert(
-        "snapshotUpdatedAt".to_owned(),
-        opt_str(&result.snapshot_updated_at),
-    );
-    map.insert(
-        "error".to_owned(),
-        opt_str(&result.error),
-    );
-    JsonValue::Object(map)
+        "snapshotStatus": result.snapshot_status,
+        "snapshotUpdatedAt": result.snapshot_updated_at,
+        "error": result.error,
+    })
 }
 
 #[module]

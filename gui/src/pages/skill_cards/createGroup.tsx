@@ -3,6 +3,7 @@ import {
   Scroll,
   Text,
   View,
+  cleanup,
   computed,
   effect,
   signal,
@@ -14,6 +15,7 @@ import { SkillCardsCreateGroup } from "skillstar-gui/native";
 import { SHEET_SHADOW, promptVeil } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
+import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { groupsChanged } from "../../shell/events";
 import { t, tf } from "../../services/translation";
 import { isLight, paletteToken } from "../../services/themeMode";
@@ -505,7 +507,7 @@ function PillStrip(props: {
       >
         {/* 明确像素高度视口框，不给滚动包装写 max_h（滚动盒契约）。 */}
         <View testID="pack-pills-viewport" style={{ height: PILLS_VIEW_H, width: "100%", flexShrink: 0 }}>
-          <Scroll testID="pack-pills" style={{ width: "100%", height: "100%" }}>
+          <Scroll testID="pack-pills" smoothWheel style={{ width: "100%", height: "100%" }}>
             <PillRows
               pills={pills}
               installedSet={props.installedSet}
@@ -603,6 +605,7 @@ function MemberPicker(props: {
             each={props.rows()}
             keyExtractor={(row) => row.name}
             estimatedItemSize={ROW_H}
+            smoothWheel
             style={{ width: "100%", height: "100%", borderRadius: 8 }}
             contentClass="py-1"
           >
@@ -759,6 +762,12 @@ export function CreateGroupDialogHost(): JSX.Element {
 
 function GroupEditorCard(props: { entry: () => GroupEditorEntry }): JSX.Element {
   const entry = props.entry;
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
   // 提交期间拦截遮罩误关（open_editor 的 overlay_closable(!busy)）；成功后
   // 的自动关闭走 force（busy effect 的翻转可能晚于回调链）。
   let submitting = false;
@@ -781,7 +790,17 @@ function GroupEditorCard(props: { entry: () => GroupEditorEntry }): JSX.Element 
       }}
       onPress={() => close()}
     >
-      <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: promptVeil() }} />
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
+        }}
+      />
       <View
         style={{
           width: CREATE_GROUP_W,
@@ -794,6 +813,7 @@ function GroupEditorCard(props: { entry: () => GroupEditorEntry }): JSX.Element 
           // modal-surface：亮色用 card、暗色用 panel（open_editor）。
           backgroundColor: isLight() ? paletteToken("card") : paletteToken("panel"),
           boxShadow: SHEET_SHADOW,
+          ...cardMotion.style,
         }}
         onPress={() => {
           // 卡片吞掉按压，点遮罩才关。

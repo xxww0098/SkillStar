@@ -6,12 +6,20 @@
 
 import { Overlay, Text, View, computed, signal, type JSX, type ViewRef } from "nsh";
 import { BarMenuPanel, BarMenuRow, BarMenuTrigger } from "../../chrome/barMenu";
+import { Icon } from "../../chrome/icons";
+import { motionTransition, pressScaleStyle } from "../../chrome/motion";
+import { Tip } from "../../chrome/tooltip";
 import {
   BAR_H,
+  BAR_ICON,
+  BAR_RADIUS,
+  BAR_SLOT_GAP,
+  BAR_SLOT_H,
+  BAR_SLOT_PAD,
+  BAR_SLOT_RADIUS,
+  BAR_SLOT_W,
   BarIconButton,
   BarSearchInput,
-  BarSegmentSlot,
-  BarSegmented,
   PAGE_BAR_CARD_H,
   PAGE_BAR_PAD_X,
   PAGE_BAR_RADIUS,
@@ -193,23 +201,117 @@ function SearchBox(props: { state: AccountsState }): JSX.Element {
 }
 
 function ViewModeSwitch(props: { state: AccountsState }): JSX.Element {
-  const modes: { mode: AccountViewMode; icon: "rows3" | "list" | "layoutGrid"; label: string }[] = [
-    { mode: "compact", icon: "rows3", label: t("accountsPage.viewCompact") },
-    { mode: "list", icon: "list", label: t("accountsPage.viewList") },
-    { mode: "grid", icon: "layoutGrid", label: t("accountsPage.viewGrid") },
+  const modes: {
+    mode: AccountViewMode;
+    icon: "rows3" | "list" | "layoutGrid";
+    labelKey: "accountsPage.viewCompact" | "accountsPage.viewList" | "accountsPage.viewGrid";
+  }[] = [
+    { mode: "compact", icon: "rows3", labelKey: "accountsPage.viewCompact" },
+    { mode: "list", icon: "list", labelKey: "accountsPage.viewList" },
+    { mode: "grid", icon: "layoutGrid", labelKey: "accountsPage.viewGrid" },
   ];
+  const thumbStride = BAR_SLOT_W + BAR_SLOT_GAP;
+  const activeIndex = () => {
+    const cur = props.state.viewMode();
+    return cur === "compact" ? 0 : cur === "list" ? 1 : 2;
+  };
   return (
-    <BarSegmented
-      slots={modes.map((entry) => (
-        <BarSegmentSlot
+    <View
+      role="tablist"
+      desktop={{ windowDrag: false }}
+      style={{
+        position: "relative",
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        height: BAR_H,
+        borderRadius: BAR_RADIUS,
+        borderWidth: 1,
+        borderColor: paletteToken("border"),
+        backgroundColor: paletteToken("bg"),
+        padding: BAR_SLOT_PAD,
+        gap: BAR_SLOT_GAP,
+        flexShrink: 0,
+      }}
+    >
+      <View
+        style={{
+          position: "absolute",
+          top: BAR_SLOT_PAD,
+          left: BAR_SLOT_PAD,
+          width: BAR_SLOT_W,
+          height: BAR_SLOT_H,
+          borderRadius: BAR_SLOT_RADIUS,
+          borderWidth: 1,
+          borderColor: paletteToken("border"),
+          backgroundColor: paletteToken("card"),
+          pointerEvents: "none",
+          transform: `translateX(${activeIndex() * thumbStride}px)`,
+          ...motionTransition(),
+        }}
+      />
+      {modes.map((entry) => (
+        <ViewModeSlot
           testID={`acct-view-${entry.mode}`}
-          glyph={entry.icon}
-          accessibilityLabel={entry.label}
+          icon={entry.icon}
+          labelKey={entry.labelKey}
           selected={props.state.viewMode() === entry.mode}
           onPress={() => props.state.viewMode.set(entry.mode)}
         />
       ))}
-    />
+    </View>
+  );
+}
+
+function ViewModeSlot(props: {
+  testID: string;
+  icon: "rows3" | "list" | "layoutGrid";
+  labelKey: "accountsPage.viewCompact" | "accountsPage.viewList" | "accountsPage.viewGrid";
+  selected: boolean;
+  onPress: () => void;
+}): JSX.Element {
+  const hovered = signal(false);
+  return (
+    <View
+      testID={props.testID}
+      role="tab"
+      accessibilityLabel={t(props.labelKey)}
+      accessibilityState={{ selected: props.selected }}
+      tooltip={hovered() ? <Tip text={t(props.labelKey)} /> : undefined}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+      style={{
+        position: "relative",
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        width: BAR_SLOT_W,
+        height: BAR_SLOT_H,
+        borderRadius: BAR_SLOT_RADIUS,
+        cursor: "pointer",
+        flexShrink: 0,
+        backgroundColor: "transparent",
+      }}
+      hoverStyle={props.selected ? undefined : { backgroundColor: paletteToken("panel_hover") }}
+      activeStyle={
+        props.selected
+          ? undefined
+          : { backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.94) }
+      }
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
+      }}
+      onPress={props.onPress}
+    >
+      <Icon
+        name={props.icon}
+        size={BAR_ICON}
+        color={props.selected ? paletteToken("accent") : paletteToken("fg_muted")}
+      />
+    </View>
   );
 }
 

@@ -1,40 +1,20 @@
-"""Regression tests for the metadata guard embedded in check_workspace_deps.sh."""
-import json
+"""Regression tests for the workspace boundary policy."""
 from pathlib import Path
-import subprocess
-import sys
+from tempfile import TemporaryDirectory
 import unittest
 
-SCRIPT = Path(__file__).with_name("check_workspace_deps.sh")
-GUARD = SCRIPT.read_text().split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+from check_workspace_deps import ALLOWED, boundary_errors, lockfile_errors
 
 
 def metadata():
-    # The 12-package ss-* workspace after D-118 (`ss-mcp-hub` addition).
-    names = [
-        "ss-core", "ss-git", "ss-accounts",
-        "ss-marketplace", "ss-skills", "ss-channels",
-        "ss-mcp", "ss-mcp-hub", "ss-app", "ss-gui-bridge", "ss-gui-host", "ss-bin",
-    ]
-    return {
-        "workspace_members": names,
-        "packages": [dict(id=name, name=name, dependencies=[], targets=[]) for name in names],
-    }
+    return {name: {"dependencies": [], "targets": []} for name in ALLOWED}
 
 
-def edge(meta, source, target, **kwargs):
-    package = next(p for p in meta["packages"] if p["name"] == source)
-    package["dependencies"].append(dict(name=target, kind=None, **kwargs))
+def edge(meta, source, dependency, **fields):
+    meta[source]["dependencies"].append({"name": dependency, **fields})
 
 
 class WorkspaceBoundaries(unittest.TestCase):
-    def check(self, meta, accepted, message=""):
-        result = subprocess.run(
-            [sys.executable, "-c", GUARD, json.dumps(meta)], capture_output=True, text=True,
-        )
-        self.assertEqual(result.returncode, 0 if accepted else 1, result.stdout + result.stderr)
-        self.assertIn(message, result.stdout)
-
     def test_current_domain_directions(self):
         meta = metadata()
         for source, target in [
@@ -42,7 +22,6 @@ class WorkspaceBoundaries(unittest.TestCase):
             ("ss-accounts", "ss-core"),
             ("ss-channels", "ss-skills"),
             ("ss-mcp", "ss-skills"),
-            ("ss-mcp", "ss-git"),
             ("ss-mcp-hub", "ss-core"),
             ("ss-app", "ss-skills"),
             ("ss-app", "ss-channels"),
@@ -56,7 +35,8 @@ class WorkspaceBoundaries(unittest.TestCase):
             ("ss-bin", "ss-gui-host"),
         ]:
             edge(meta, source, target)
-        self.check(meta, True)
+        edge(meta, "ss-mcp", "ss-git", kind="dev")
+        self.assertEqual(boundary_errors(meta), [])
 
     def test_rejects_domain_inversions_even_for_dev_build_and_renamed_deps(self):
         for source, target in [
@@ -69,23 +49,45 @@ class WorkspaceBoundaries(unittest.TestCase):
             for kind in [None, "dev", "build"]:
                 with self.subTest(source=source, target=target, kind=kind):
                     meta = metadata()
-                    edge(meta, source, target, rename="alias")
-                    next(p for p in meta["packages"] if p["name"] == source)["dependencies"][0]["kind"] = kind
-                    self.check(meta, False, f"forbidden edge: {source} -> {target}")
+                    edge(meta, source, target, kind=kind, rename="alias", target="cfg(windows)")
+                    self.assertIn(f"forbidden edge: {source} -> {target} ({kind or 'normal'})", boundary_errors(meta))
 
     def test_new_or_removed_crate_requires_an_explicit_boundary(self):
         for name in ["ss-oauth", "skillstar-channels", "skill-spec", "new-domain"]:
             meta = metadata()
-            meta["workspace_members"].append(name)
-            meta["packages"].append(dict(id=name, name=name, dependencies=[]))
-            self.check(meta, False, "unclassified workspace package")
+            meta[name] = {"dependencies": []}
+            self.assertTrue(any(name in error for error in boundary_errors(meta)))
+        meta = metadata()
+        del meta["ss-app"]
+        self.assertTrue(any("removed workspace package: ss-app" in e for e in boundary_errors(meta)))
 
     def test_app_cannot_gain_a_second_binary(self):
         meta = metadata()
-        next(p for p in meta["packages"] if p["name"] == "ss-app")["targets"] = [
+        meta["ss-app"]["targets"] = [
             dict(name="alternate-entry", kind=["bin"]),
         ]
-        self.check(meta, False, "ss-app still has bin targets")
+        self.assertIn("ss-app still has bin targets: ['alternate-entry']", boundary_errors(meta))
+
+    def test_mcp_git_is_a_test_only_edge(self):
+        for kind in (None, "build"):
+            meta = metadata()
+            edge(meta, "ss-mcp", "ss-git", kind=kind)
+            self.assertTrue(boundary_errors(meta))
+
+    def test_lockfile_checks_members_and_excludes_the_nsh_build_project(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            host, bridge = root / "gui/host", root / "gui/native"
+            members = [root, host, bridge, root / "crates/ss-core"]
+            self.assertEqual(lockfile_errors(root, members), ["missing root Cargo.lock"])
+            (root / "Cargo.lock").touch()
+            for path in (host, bridge, root / "crates/old/nested", root / "gui/.nsh/rust"):
+                path.mkdir(parents=True)
+                (path / "Cargo.lock").touch()
+            self.assertEqual(set(lockfile_errors(root, members)), {
+                f"nested Cargo.lock: {path / 'Cargo.lock'}"
+                for path in map(Path, ["gui/host", "gui/native", "crates/old/nested"])
+            })
 
 
 if __name__ == "__main__":

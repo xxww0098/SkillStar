@@ -136,11 +136,6 @@ pub(crate) fn migrate_schema(conn: &Connection) -> Result<()> {
             .context("Failed to update marketplace user_version")?;
     }
 
-    let legacy_path = legacy_cache_path();
-    if legacy_path.exists() {
-        let _ = std::fs::remove_file(legacy_path);
-    }
-
     Ok(())
 }
 

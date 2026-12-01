@@ -1,11 +1,12 @@
 use crate::error::McpHubResult;
-use crate::formats::{read_entries_from_target, remove_server_from_path};
-use crate::model::{FoundServer, LibraryFile, McpServer, SyncWarning};
+use crate::formats::{read_entries_from_target, remove_server_from_path, shadowed_managed_names};
+use crate::model::{FoundServer, LibraryFile, McpServer, RemovalScope, SyncWarning};
 use crate::targets::{McpPathRoots, builtin_targets, resolve_target_spec};
 use std::collections::BTreeSet;
 
-/// Scan installed/existing agent configuration files for unmanaged MCP servers,
+/// Scan every file an agent composes for MCP servers SkillStar does not manage,
 /// filtering out entries owned by SkillStar's ledger and client-bundled internals (e.g. Codex runtimes).
+/// A server is reported once per agent, from the first file that registers it.
 pub fn discover_found_servers(
     roots: &McpPathRoots,
     lib: &LibraryFile,
@@ -22,13 +23,17 @@ pub fn discover_found_servers(
             // Multiple agents sharing the exact same file path report unmanaged servers once on the first canonical owner.
             continue;
         }
-        let ledger = lib.applied.get(&spec.id);
-        let desired_for_agent: BTreeSet<&str> = lib
-            .servers
-            .iter()
-            .filter(|s| !s.paused && s.agents.iter().any(|a| a == &spec.id))
-            .map(|s| s.name.as_str())
-            .collect();
+        let mut managed: BTreeSet<String> = lib
+            .applied
+            .get(&spec.id)
+            .map(|ledger| ledger.mcp.iter().cloned().collect())
+            .unwrap_or_default();
+        managed.extend(
+            lib.servers
+                .iter()
+                .filter(|s| !s.paused && s.agents.iter().any(|a| a == &spec.id))
+                .map(|s| s.name.clone()),
+        );
 
         let paths = std::iter::once(&spec.primary_path).chain(spec.also_paths.iter());
         let mut seen_names_for_agent: BTreeSet<String> = BTreeSet::new();
@@ -40,12 +45,7 @@ pub fn discover_found_servers(
             match read_entries_from_target(&spec, path) {
                 Ok(entries) => {
                     for srv in entries {
-                        if is_app_owned_internal(&spec.id, &srv) {
-                            continue;
-                        }
-                        if ledger.is_some_and(|l| l.mcp.contains(&srv.name))
-                            || desired_for_agent.contains(srv.name.as_str())
-                        {
+                        if is_app_owned_internal(&spec.id, &srv) || managed.contains(&srv.name) {
                             continue;
                         }
                         if seen_names_for_agent.insert(srv.name.clone()) {
@@ -66,6 +66,20 @@ pub fn discover_found_servers(
                     message: err.to_string(),
                 }),
             }
+            // A managed server that a row SkillStar did not write still registers would load twice.
+            if let Ok(shadowed) = shadowed_managed_names(&spec, path, &managed) {
+                for name in shadowed {
+                    warnings.push(SyncWarning {
+                        agent_id: spec.id.clone(),
+                        path: path.display().to_string(),
+                        code: "managed_row_shadowed".to_string(),
+                        message: format!(
+                            "{} also loads '{name}' from this file, a row SkillStar did not write; it collides with the managed server. Sync to take the row over.",
+                            spec.name
+                        ),
+                    });
+                }
+            }
         }
     }
 
@@ -73,6 +87,10 @@ pub fn discover_found_servers(
 }
 
 /// Remove an unmanaged MCP entry from an agent's config files with rolling backup protection.
+///
+/// The user picked this entry by name, so it goes whoever wrote it, from every file
+/// the agent composes. Each file is read back afterwards: an entry that survived is
+/// reported, never passed off as removed.
 pub fn remove_unmanaged_server(
     roots: &McpPathRoots,
     agent_id: &str,
@@ -82,13 +100,43 @@ pub fn remove_unmanaged_server(
     let mut warnings = Vec::new();
     let mut paths = vec![spec.primary_path.clone()];
     paths.extend(spec.also_paths.iter().cloned());
-    for p in paths {
-        if !p.exists() {
+    for path in paths {
+        if !path.exists() {
             continue;
         }
-        let outcome = remove_server_from_path(&spec, &p, server_name)?;
-        if let Some(w) = outcome.warning {
-            warnings.push(w);
+        let outcome = remove_server_from_path(&spec, &path, server_name, RemovalScope::ByName);
+        // A refusal already says why the entry is still there.
+        let refused = match outcome {
+            Ok(outcome) => match outcome.warning {
+                Some(warning) => {
+                    warnings.push(warning);
+                    true
+                }
+                None => false,
+            },
+            Err(err) => {
+                warnings.push(SyncWarning {
+                    agent_id: spec.id.clone(),
+                    path: path.display().to_string(),
+                    code: "remove_failed".to_string(),
+                    message: err.to_string(),
+                });
+                true
+            }
+        };
+        let remains = read_entries_from_target(&spec, &path)
+            .map(|entries| entries.iter().any(|srv| srv.name == server_name))
+            .unwrap_or(true);
+        if remains && !refused {
+            warnings.push(SyncWarning {
+                agent_id: spec.id.clone(),
+                path: path.display().to_string(),
+                code: "remove_found_incomplete".to_string(),
+                message: format!(
+                    "'{server_name}' is still configured in {}; remove that entry by hand",
+                    path.display()
+                ),
+            });
         }
     }
     Ok(warnings)

@@ -55,13 +55,13 @@ pub(super) fn annotate_discovered_skills(
                 && e.source_url
                     .as_deref()
                     .is_some_and(|u| crate::source_resolver::same_remote_url(u, repo_url))
-                && canonical.join(name).symlink_metadata().is_ok()
+                && crate::materialize::is_live_entry(&canonical.join(name))
         });
         skill.already_installed = matches_called_in_repo
             || crate::installer::resolve_canonical_skill_name(&skill.id, &skill.folder_path)
                 .ok()
                 .is_some_and(|(name, _)| {
-                    canonical.join(&name).symlink_metadata().is_ok()
+                    crate::materialize::is_live_entry(&canonical.join(&name))
                         && (lock.skills.is_empty() || repo_url.is_empty() || same_repo(&name))
                 });
     }

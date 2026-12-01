@@ -119,17 +119,7 @@ fn a_full_rewrite_takes_its_etag_from_the_payload_it_wrote() {
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn search_reports_stale_while_any_leaderboard_scope_is_degraded() {
-    let _guard = test_env_lock()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let temp = tempfile::tempdir().expect("create temp dir");
-    let temp_root = temp.path().to_path_buf();
-    configure_runtime(SnapshotRuntimeConfig::new(
-        temp_root.join("marketplace.db"),
-        temp_root.clone(),
-        HashSet::new,
-        || -> InstalledSkillsFuture { Box::pin(async { Ok(Vec::new()) }) },
-    ));
+    let _sandbox = SnapshotSandbox::new();
 
     seed_named_skills(&["demo", "demo-two", "demo-three"]);
 

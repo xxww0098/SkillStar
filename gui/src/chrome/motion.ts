@@ -1,4 +1,11 @@
-import { reduceMotion, type ViewStyle } from "nsh";
+import {
+  createAnimatedValue,
+  reduceMotion,
+  type AnimatedValue,
+  type LayoutAnimationAnimation,
+  type ViewRef,
+  type ViewStyle,
+} from "nsh";
 
 // Motion tokens. The spec is docs/features/frontend/README.md「动画」.
 // Call sites use the helpers below and do not pick their own curves.
@@ -11,6 +18,13 @@ import { reduceMotion, type ViewStyle } from "nsh";
 // `spring(stiffness, damping[, mass])` instead (`EASE_SPRING`), where nsh
 // derives the settle duration from the spring physics and ignores
 // `transitionDuration`.
+//
+// Mount-time entrances (`createModalMotion`, `createVeilMotion`,
+// `createPopoverMotion`, `createFloatMotion`, `createSheetMotion`) run
+// natively on the UI thread via minimal `createAnimatedValue` channels
+// (1–3 nodes instead of `createMotion`'s 11-node full matrix) so 60/120Hz
+// refresh never blocks on JS frames and native nodes release immediately on
+// unmount without lingering until cycle GC.
 
 /** `--ease-out`: entrances. */
 export const EASE_OUT = "cubic-bezier(0, 0, .58, 1)";
@@ -26,6 +40,12 @@ export const EASE_IN_OUT = "cubic-bezier(.42, 0, .58, 1)";
 
 /** `--ease-overshoot`: about 10% past, then back. Sub-64px confirmations. */
 export const EASE_OVERSHOOT = "cubic-bezier(.34, 1.56, .64, 1)";
+
+/** Cubic-bezier tuples mirroring the shared tokens for native UI-thread animations. */
+export const BEZIER_OUT: [number, number, number, number] = [0, 0, 0.58, 1];
+export const BEZIER_OUT_STRONG: [number, number, number, number] = [0.22, 1, 0.36, 1];
+export const BEZIER_IN: [number, number, number, number] = [0.42, 0, 1, 1];
+export const BEZIER_IN_OUT: [number, number, number, number] = [0.42, 0, 0.58, 1];
 
 /**
  * `--ease-spring`: nsh 0.6+ native physical spring (`zeta ≈ 0.598` -> ~9.6%
@@ -176,6 +196,248 @@ export function pressTransition(): ViewStyle {
     transitionDuration: DURATION_PRESS,
     transitionTimingFunction: EASE_OUT,
   };
+}
+
+/**
+ * Keep-alive layer crossfade (pages, sidebar mode rails, scope panes).
+ * Pure GPU alpha blend — zero layout work, and Reduce Motion retains the
+ * gentle 150ms fade per the accessibility contract.
+ */
+export function crossfadeTransition(): ViewStyle {
+  return {
+    transitionProperty: "opacity",
+    transitionDuration: motionEnabled() ? DURATION_SM_OUT : DURATION_REDUCED,
+    transitionTimingFunction: EASE_OUT,
+  };
+}
+
+/**
+ * Gliding navigation indicator (SkillsNav, AccountsProviderMenu, SettingsNav):
+ * slides on `transform` (`--ease-in-out`, `--duration-sm`) and fades cleanly
+ * on `opacity` when entering/leaving unhighlighted routes such as Settings.
+ */
+export function navBoxTransition(): ViewStyle {
+  if (!motionEnabled()) return reducedFade();
+  return {
+    transitionProperty: "transform, opacity",
+    transitionDuration: DURATION_SM,
+    transitionTimingFunction: EASE_IN_OUT,
+  };
+}
+
+/**
+ * GPU-composited progress bar fill (`scaleX` from left origin) instead of
+ * layout-reflowing `width` percentage changes.
+ */
+export function progressBarTransition(): ViewStyle {
+  if (!motionEnabled()) return {};
+  return {
+    transitionProperty: "transform",
+    transitionDuration: DURATION_SM,
+    transitionTimingFunction: EASE_OUT,
+  };
+}
+
+/**
+ * Native zero-JS tactile press compression for `activeStyle` on buttons and
+ * compact switches. Omits transform under Reduce Motion while preserving color
+ * state feedback.
+ */
+export function pressScaleStyle(scale = 0.97): ViewStyle {
+  if (!motionEnabled()) return {};
+  return { transform: `scale(${scale})` };
+}
+
+/**
+ * Single-layout native frame glide for `ViewRef.animateLayout` (e.g. sidebar
+ * width collapse/expand — `--ease-in-out`, `--duration-sm`).
+ */
+export function layoutGlideConfig(): LayoutAnimationAnimation {
+  return {
+    type: "bezier",
+    duration: DURATION_SM,
+    bezier: BEZIER_IN_OUT,
+  };
+}
+
+/**
+ * Schedule `ViewRef.animateLayout(layoutGlideConfig())` on each live ref when
+ * motion is enabled; suppressed under Reduce Motion so layout snaps directly.
+ */
+export function glideLayout(
+  refs: readonly (Pick<ViewRef, "animateLayout"> | null | undefined)[],
+): boolean {
+  if (!motionEnabled()) return false;
+  const glide = layoutGlideConfig();
+  for (const ref of refs) {
+    ref?.animateLayout(glide);
+  }
+  return true;
+}
+
+/** Minimal UI-thread entrance handle: spread `.style` into the target View and
+ * call `.stop()` inside `cleanup()`. */
+export interface EntranceMotion {
+  readonly style: ViewStyle;
+  stop(): void;
+}
+
+interface EntranceConfig {
+  opacityDuration: number;
+  travelDuration: number;
+  translateX?: number;
+  translateY?: number;
+  scale?: number;
+}
+
+function createEntranceMotion(config: EntranceConfig): EntranceMotion {
+  const opacity = createAnimatedValue(0);
+  if (!motionEnabled()) {
+    void opacity.timing(1, {
+      duration: DURATION_REDUCED,
+      easing: BEZIER_OUT,
+    });
+    return {
+      style: { opacity },
+      stop: () => {
+        void opacity.stop();
+      },
+    };
+  }
+
+  const values: AnimatedValue[] = [opacity];
+  const transform: NonNullable<ViewStyle["transform"]> & unknown[] = [];
+
+  void opacity.timing(1, {
+    duration: config.opacityDuration,
+    easing: BEZIER_OUT,
+  });
+
+  if (config.translateX !== undefined && config.translateX !== 0) {
+    const tx = createAnimatedValue(config.translateX);
+    values.push(tx);
+    transform.push({ translateX: tx });
+    void tx.timing(0, {
+      duration: config.travelDuration,
+      easing: BEZIER_OUT_STRONG,
+    });
+  }
+
+  if (config.translateY !== undefined && config.translateY !== 0) {
+    const ty = createAnimatedValue(config.translateY);
+    values.push(ty);
+    transform.push({ translateY: ty });
+    void ty.timing(0, {
+      duration: config.travelDuration,
+      easing: BEZIER_OUT_STRONG,
+    });
+  }
+
+  if (config.scale !== undefined && config.scale !== 1) {
+    const sc = createAnimatedValue(config.scale);
+    values.push(sc);
+    transform.push({ scale: sc });
+    void sc.timing(1, {
+      duration: config.travelDuration,
+      easing: BEZIER_OUT_STRONG,
+    });
+  }
+
+  const style: ViewStyle =
+    transform.length > 0
+      ? { opacity, transform: transform as ViewStyle["transform"] }
+      : { opacity };
+
+  return {
+    style,
+    stop: () => {
+      for (const value of values) {
+        void value.stop();
+      }
+    },
+  };
+}
+
+/**
+ * Native UI-thread backdrop veil fade (`0 → 1` opacity). Spread `.opacity`
+ * into the veil `View`'s style.
+ */
+export function createVeilMotion(): { opacity: AnimatedValue; stop: () => void } {
+  const opacity = createAnimatedValue(0);
+  void opacity.timing(1, {
+    duration: motionEnabled() ? DURATION_SM : DURATION_REDUCED,
+    easing: BEZIER_OUT,
+  });
+  return {
+    opacity,
+    stop: () => {
+      void opacity.stop();
+    },
+  };
+}
+
+/**
+ * Native UI-thread modal/dialog card entrance: subtle rise-in & scale settle
+ * (`translateY: +10 → 0`, `scale: 0.97 → 1` over `--duration-md` /
+ * `--ease-out-strong`; `opacity: 0 → 1` completes slightly earlier over
+ * `--duration-sm` / `--ease-out`). Reduce Motion fades opacity only over 150ms.
+ */
+export function createModalMotion(): EntranceMotion {
+  return createEntranceMotion({
+    opacityDuration: DURATION_SM,
+    travelDuration: DURATION_MD,
+    translateY: 10,
+    scale: 0.97,
+  });
+}
+
+/**
+ * Native UI-thread anchored menu/popover entrance from its trigger edge
+ * (`direction: "down"` drops 6px from top; `"up"` rises 6px from bottom;
+ * opacity completes slightly earlier over 160ms).
+ */
+export function createPopoverMotion(direction: "down" | "up" = "down"): EntranceMotion {
+  return createEntranceMotion({
+    opacityDuration: DURATION_SM_OUT,
+    travelDuration: DURATION_SM,
+    translateY: direction === "down" ? -6 : 6,
+    scale: 0.97,
+  });
+}
+
+/**
+ * Native UI-thread floating control entrance (BackToTopButton, SelectionBar,
+ * JobCard). Runs strictly on transform + opacity without touching layout.
+ */
+export function createFloatMotion(from: "bottom" | "right" = "bottom"): EntranceMotion {
+  return createEntranceMotion(
+    from === "bottom"
+      ? {
+          opacityDuration: DURATION_SM_OUT,
+          travelDuration: DURATION_SM,
+          translateY: 14,
+          scale: 0.95,
+        }
+      : {
+          opacityDuration: DURATION_SM_OUT,
+          travelDuration: DURATION_SM,
+          translateX: 16,
+          scale: 0.97,
+        },
+  );
+}
+
+/**
+ * Native UI-thread reveal for floating detail sheets (`chrome/sheet.tsx`):
+ * the outer track reserves `DETAIL_COLUMN_W` in Frame 1 with zero width
+ * animation while the inner floating card glides 12px horizontally into place.
+ */
+export function createSheetMotion(): EntranceMotion {
+  return createEntranceMotion({
+    opacityDuration: DURATION_SM_OUT,
+    travelDuration: DURATION_SM,
+    translateX: 12,
+  });
 }
 
 function hexToRgb(hex: string): [number, number, number] {

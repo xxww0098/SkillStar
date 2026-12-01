@@ -110,6 +110,20 @@ pub struct BuiltInTargetSpec {
     pub notes: Option<String>,
 }
 
+impl BuiltInTargetSpec {
+    /// The files a sync writes a server to. A layered target writes its primary
+    /// file alone: the agent applies it over every file in `also_paths`.
+    pub fn write_paths(&self) -> Vec<&Path> {
+        if self.format.is_layered() {
+            vec![self.primary_path.as_path()]
+        } else {
+            std::iter::once(self.primary_path.as_path())
+                .chain(self.also_paths.iter().map(PathBuf::as_path))
+                .collect()
+        }
+    }
+}
+
 /// Normalize external or legacy agent ID aliases into canonical MCP target IDs (`agy` -> `antigravity`).
 pub fn canonical_agent_id(raw: &str) -> &str {
     let trimmed = raw.trim();

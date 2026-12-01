@@ -1,6 +1,8 @@
 import { View, computed, effect, signal, type JSX } from "nsh";
-import { currentPage } from "../../shell/nav";
+import { DETAIL_COLUMN_W } from "../../layout";
+import { currentPage, shellPanelInnerWidth } from "../../shell/nav";
 import { t } from "../../services/translation";
+import { crossfadeTransition } from "../../chrome/motion";
 import { Sheet } from "../../chrome/sheet";
 import {
   BarCount,
@@ -28,6 +30,7 @@ export function McpPage(): JSX.Element {
 
 function McpScopePane(props: {
   shown: () => boolean;
+  width: () => number | undefined;
   children: JSX.Element;
 }): JSX.Element {
   return (
@@ -36,13 +39,14 @@ function McpScopePane(props: {
         position: "absolute",
         top: 0,
         left: 0,
-        right: 0,
         bottom: 0,
+        width: props.width() ?? "100%",
         display: "flex",
         flexDirection: "column",
         opacity: props.shown() ? 1 : 0,
         pointerEvents: props.shown() ? "auto" : "none",
         zIndex: props.shown() ? 1 : 0,
+        ...crossfadeTransition(),
       }}
     >
       {props.children}
@@ -70,6 +74,29 @@ export function McpWorkbench(props: {
     const cur = props.state.tab();
     if (cur === "store" && !visitedStore()) visitedStore.set(true);
     if (cur === "project" && !visitedProject()) visitedProject.set(true);
+  });
+
+  const isPageActive = (): boolean => (props.active ? props.active() : true);
+  const managedPaneW = computed<number | undefined>((prev) => {
+    const w = shellPanelInnerWidth();
+    if (w <= 0) return undefined;
+    const visible = isPageActive() && props.state.tab() === "managed";
+    if (!visible && prev !== undefined) return prev;
+    return Math.max(0, w - (props.state.selectedServer() !== null ? DETAIL_COLUMN_W : 0));
+  });
+  const storePaneW = computed<number | undefined>((prev) => {
+    const w = shellPanelInnerWidth();
+    if (w <= 0) return undefined;
+    const visible = isPageActive() && props.state.tab() === "store";
+    if (!visible && prev !== undefined) return prev;
+    return w;
+  });
+  const projectPaneW = computed<number | undefined>((prev) => {
+    const w = shellPanelInnerWidth();
+    if (w <= 0) return undefined;
+    const visible = isPageActive() && props.state.tab() === "project";
+    if (!visible && prev !== undefined) return prev;
+    return w;
   });
 
   return (
@@ -142,16 +169,19 @@ export function McpWorkbench(props: {
             minHeight: 0,
           }}
         >
-          <McpScopePane shown={() => props.state.tab() === "managed"}>
+          <McpScopePane shown={() => props.state.tab() === "managed"} width={managedPaneW}>
             <McpLibraryPane state={props.state} />
           </McpScopePane>
           <If when={visitedStore()}>
-            <McpScopePane shown={() => props.state.tab() === "store"}>
-              <McpStoreView state={props.state} />
+            <McpScopePane shown={() => props.state.tab() === "store"} width={storePaneW}>
+              <McpStoreView
+                state={props.state}
+                active={() => isPageActive() && props.state.tab() === "store"}
+              />
             </McpScopePane>
           </If>
           <If when={visitedProject()}>
-            <McpScopePane shown={() => props.state.tab() === "project"}>
+            <McpScopePane shown={() => props.state.tab() === "project"} width={projectPaneW}>
               <ProjectSnippetsView state={props.state} />
             </McpScopePane>
           </If>

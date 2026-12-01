@@ -6,8 +6,8 @@
 
 **面向多 Agent 开发者的桌面工作台与 CLI：统一管理 Skill 的发现、分发、项目编排、团队共享频道，以及多账号切换与额度监控。**
 
-[![GUI](https://img.shields.io/badge/GUI-nsh%200.6-6366F1)](./gui)
-[![Rust](https://img.shields.io/badge/Rust-1.99%2B%20(Edition%202024)-orange?logo=rust)](./Cargo.toml)
+[![GUI](https://img.shields.io/badge/GUI-nsh-6366F1)](./gui)
+[![Rust](https://img.shields.io/badge/Rust-workspace-orange?logo=rust)](./Cargo.toml)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux%20(CLI)-informational)](#安装与桌面使用)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-green.svg)](./LICENSE)
 
@@ -195,8 +195,8 @@ skillstar team used <skill-name>
 
 ### 环境要求
 
-- **Rust**：`1.99.0`（仓库根目录已通过 [rust-toolchain.toml](./rust-toolchain.toml) 固定工具链与 `clippy`/`rustfmt`）
-- **nsh CLI**：`0.6.1`（需与 [gui/host/Cargo.toml](./gui/host/Cargo.toml) 和 `gui/native/Cargo.toml` 锁定的 `0.6.1` 保持一致）
+- **Rust** 使用 rustup 读取仓库的工具链与组件配置。在仓库目录运行 `rustup show active-toolchain` 可核对当前版本。[rust-toolchain.toml](./rust-toolchain.toml)
+- **nsh CLI** 安装与 `workspace.dependencies.nsh-core` 精确版本相同的 CLI，用 `nsh --version` 核对。[根 Cargo.toml](./Cargo.toml)
 
 ### 启动开发环境
 
@@ -237,7 +237,7 @@ bash scripts/internal/install_hooks.sh
 ```
 
 - `pre-commit`：检查 workspace 依赖归一化、单文件行数上限、错误字符串规范、孤儿模块以及依赖图文档同步。
-- `pre-push`：在 `pre-commit` 检查基础上追加 `cargo test --workspace --locked` 与 clippy 棘轮检查。
+- `pre-push`：在 `pre-commit` 检查基础上运行 GUI 类型与页面导入检查、`cargo test --workspace --locked` 和 Clippy 棘轮。
 
 ### 清理构建缓存
 

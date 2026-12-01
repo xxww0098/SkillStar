@@ -4,7 +4,7 @@ pub mod paste;
 pub mod toml_yaml_formats;
 
 use crate::error::McpHubResult;
-use crate::model::{McpFormat, McpServer, SyncWarning};
+use crate::model::{McpFormat, McpServer, RemovalScope, SyncWarning};
 use crate::targets::BuiltInTargetSpec;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -79,21 +79,41 @@ pub fn write_server_to_path(
     }
 }
 
-/// Losslessly remove one ledger-owned MCP server entry from an agent's config file.
+/// Remove one MCP server entry from an agent's config file.
+///
+/// `LedgerOwned` withdrawals take only what SkillStar wrote under that name;
+/// `ByName` takes every row naming the server, whoever wrote it: the entry the
+/// user picked from `foundServers`, or the rows a sync takes over.
+/// Formats that key entries by name treat both alike; DSH does not (see `edit::dsh_patch`).
 pub fn remove_server_from_path(
     spec: &BuiltInTargetSpec,
     path: &Path,
     server_name: &str,
+    scope: RemovalScope,
 ) -> McpHubResult<FileSyncOutcome> {
     match spec.format {
         McpFormat::Codex | McpFormat::Grok => {
             toml_yaml_formats::remove_toml_server(spec, path, server_name)
         }
         McpFormat::Goose | McpFormat::Hermes | McpFormat::Dsh => {
-            toml_yaml_formats::remove_yaml_server(spec, path, server_name)
+            toml_yaml_formats::remove_yaml_server(spec, path, server_name, scope)
         }
         _ => json_formats::remove_json_server(spec, path, server_name),
     }
+}
+
+/// Names among `managed` whose server this file still registers with a row
+/// SkillStar does not own. A layered target would then load the server twice;
+/// the other formats key entries by name and cannot hold two of them.
+pub fn shadowed_managed_names(
+    spec: &BuiltInTargetSpec,
+    path: &Path,
+    managed: &BTreeSet<String>,
+) -> McpHubResult<Vec<String>> {
+    if !spec.format.is_layered() {
+        return Ok(Vec::new());
+    }
+    toml_yaml_formats::dsh_shadowed_names(path, managed)
 }
 
 /// Sync external tool-disable maps (`claude` permissions.deny / `opencode` `tools`)

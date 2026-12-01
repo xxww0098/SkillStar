@@ -1,7 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { mixHsl, paletteToken } from "../services/themeMode";
 import { t } from "../services/translation";
-import { motionTransition } from "../chrome/motion";
+import { navBoxTransition } from "../chrome/motion";
 import { NAV_GAP, NAV_ROW_H, NAV_STRIDE } from "../layout";
 import { Icon } from "../chrome/icons";
 import {
@@ -22,13 +22,14 @@ import {
 // --duration-sm), and the rows themselves stay transparent, so the box can
 // travel without each item painting its own highlight. Opening settings
 // fades the box out in place (nothing selected); publisher detail keeps the
-// box on the market row. Reduce Motion drops the travel — the box lands on
-// its end state. The opacity change is not transitioned.
+// box on the market row. Reduce Motion drops the travel while retaining the
+// 150ms opacity fade via `navBoxTransition()`.
 //
 // Row emphasis ink crossfades by the same slot position (nav_emphasis):
 // rows near the box wear accent ink, far rows stay muted.
 
-export function SkillsNav(): JSX.Element {
+export function SkillsNav(props?: { collapsed?: () => boolean }): JSX.Element {
+  const isCollapsed = () => (props?.collapsed ? props.collapsed() : collapsed());
   return (
     <View style={{ position: "relative", width: "100%" }}>
       {/* The shared selection box (paint_nav_thumb): panel_active fill,
@@ -47,7 +48,7 @@ export function SkillsNav(): JSX.Element {
           borderColor: paletteToken("accent"),
           opacity: navBoxShown(currentPage()) ? 1 : 0,
           transform: `translateY(${navSlot() * NAV_STRIDE}px)`,
-          ...motionTransition(),
+          ...navBoxTransition(),
         }}
       />
       <View
@@ -59,7 +60,7 @@ export function SkillsNav(): JSX.Element {
         }}
       >
         {SKILLS_NAV.map((item, index) => (
-          <SkillsNavRow item={item} index={index} />
+          <SkillsNavRow item={item} index={index} collapsed={isCollapsed} />
         ))}
       </View>
     </View>
@@ -75,6 +76,7 @@ export function navEmphasis(index: number, slot: number, opacity: number): numbe
 function SkillsNavRow(props: {
   item: NavItem;
   index: number;
+  collapsed: () => boolean;
 }): JSX.Element {
   const selected = () => props.item.id === railPage(currentPage());
   const emphasis = () =>
@@ -84,6 +86,8 @@ function SkillsNavRow(props: {
     <View
       testID={props.item.domId}
       role="button"
+      accessibilityLabel={t(props.item.labelKey)}
+      accessibilityState={{ selected: selected() }}
       style={{
         position: "relative",
         width: "100%",
@@ -93,9 +97,9 @@ function SkillsNavRow(props: {
         alignItems: "center",
         borderRadius: 6,
         cursor: "pointer",
-        justifyContent: collapsed() ? "center" : "flex-start",
-        gap: collapsed() ? 0 : 10,
-        paddingHorizontal: collapsed() ? 0 : 10,
+        justifyContent: props.collapsed() ? "center" : "flex-start",
+        gap: props.collapsed() ? 0 : 10,
+        paddingHorizontal: props.collapsed() ? 0 : 10,
       }}
       // Hover fill only on unselected rows — the traveling box owns the
       // selected fill (skills_nav_row). Zero-frame color channel.
@@ -106,12 +110,17 @@ function SkillsNavRow(props: {
               backgroundColor: paletteToken("panel_hover"),
             }
       }
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
+      }}
       onPress={() => setCurrentPage(props.item.id)}
     >
-      <Icon name={props.item.icon} size={collapsed() ? 18 : 16} color={ink()} />
+      <Icon name={props.item.icon} size={props.collapsed() ? 18 : 16} color={ink()} />
       <Text
         style={{
-          display: collapsed() ? "none" : "flex",
+          display: props.collapsed() ? "none" : "flex",
           fontSize: 14,
           color: ink(),
           fontWeight: selected() ? "600" : "400",

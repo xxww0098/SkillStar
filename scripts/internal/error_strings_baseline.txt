@@ -7,4 +7,5 @@
 # 2026-10-07: 20 -> 22 on the ss-* crate consolidation; marketplace import and
 # skill-card avatar fallbacks picked up two stringly-typed signatures. Debt:
 # convert them to a thiserror enum and drop back to 20.
-22
+# 2026-12-01: both the committed workspace and the nsh upgrade have 16 signatures.
+16

@@ -5,7 +5,7 @@ import { paletteToken, type PaletteToken } from "../../../services/themeMode";
 import { t, tf } from "../../../services/translation";
 import { AgentBadge } from "../../../chrome/agentRail";
 import { Icon, type IconName } from "../../../chrome/icons";
-import { IconSpin, Pulse } from "../../../chrome/feedback";
+import { IconSpin, Pulse, RotatingChevron } from "../../../chrome/feedback";
 import { bindDelayedFlag } from "../../../chrome/delayedFlag";
 import {
   card,
@@ -156,8 +156,9 @@ function PathToggleButton(props: { state: StorageState }): JSX.Element {
       >
         {state.pathStructureOpen() ? t("common.hide") : t("settings.viewPathStructure")}
       </Text>
-      <Icon
-        name={state.pathStructureOpen() ? "chevronDown" : "chevronRight"}
+      <RotatingChevron
+        open={state.pathStructureOpen()}
+        base="right"
         size={14}
         color={state.pathStructureOpen() ? paletteToken("accent_fg") : paletteToken("fg_muted")}
       />

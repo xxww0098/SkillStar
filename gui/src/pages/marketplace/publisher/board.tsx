@@ -1,3 +1,4 @@
+import { sameElements } from "../../../shell/pageSignals";
 import { List, Text, View, computed, effect, signal, type JSX, type ListRef } from "nsh";
 import { paletteToken } from "../../../services/themeMode";
 import {
@@ -13,6 +14,7 @@ import { Icon } from "../../../chrome/icons";
 import { Pulse } from "../../../chrome/feedback";
 import { cardTrackWidth, gridColumnsForPane, packCardRows } from "../../../chrome/cardShell";
 import { BackToTopButton, SHOW_AFTER_PX } from "../../../chrome/scrollTop";
+import { createPaneWidth } from "../../../shell/nav";
 import { MarketCard } from "../card";
 import { mt, mtf } from "../marketStrings";
 import { formatInstalls, type MarketSkill } from "../types";
@@ -26,22 +28,17 @@ import type { PublisherRepoRow, PublisherSide } from "./readSide";
 
 const REPO_ROW_H = 76;
 
-function sameElements<T>(prev: readonly T[], next: readonly T[]): boolean {
-  if (prev === next) return true;
-  if (prev.length !== next.length) return false;
-  for (let i = 0; i < prev.length; i += 1) {
-    if (prev[i] !== next[i]) return false;
-  }
-  return true;
-}
-
 export function PublisherBoardPane(props: {
   side: PublisherSide;
   active?: () => boolean;
 }): JSX.Element {
   const side = props.side;
   const isActive = (): boolean => (props.active ? props.active() : true);
-  const paneWidth = signal(0);
+  const pane = createPaneWidth({
+    active: isActive,
+    fromShell: (panelW) => panelW - (side.selected() !== null ? DETAIL_COLUMN_W : 0),
+  });
+  const paneWidth = pane.width;
   const scrolledPast = signal(false);
   const repoListRef = signal<ListRef | null>(null);
   const skillListRef = signal<ListRef | null>(null);
@@ -115,10 +112,7 @@ export function PublisherBoardPane(props: {
         minWidth: 0,
         width: "100%",
       }}
-      onLayout={(event) => {
-        const w = event.bounds.size.width;
-        if (w > 0 && w !== paneWidth()) paneWidth.set(w);
-      }}
+      onLayout={pane.onLayout}
     >
       <If when={showSkeleton()}>
         <View testID="pd-scroll" style={{ flex: 1, minHeight: 0, width: "100%" }}>
@@ -284,15 +278,16 @@ function RepoList(props: {
           ref={(node) => props.onRef(node)}
           testID="pd-scroll"
           each={packedRows()}
-          keyExtractor={(row) => row.map((r) => `${r.source}\u001f${r.repo}`).join("\u001e")}
+          keyExtractor={(_row, index) => String(index)}
           estimatedItemSize={rowStride}
+          smoothWheel
           style={{ width: "100%", height: "100%" }}
           contentStyle={{
             paddingBottom: SKILL_SCROLL_PB,
             paddingLeft: PAGE_PAD,
             paddingRight: PAGE_PAD,
           }}
-          scrollEventThrottle={32}
+          scrollEventThrottle={64}
           onScroll={(event) => props.onScroll(event.offset.y)}
         >
           {(row, index) => (
@@ -433,15 +428,16 @@ function RepoSkillGrid(props: {
           ref={(node) => props.onRef(node)}
           testID="pd-scroll"
           each={packedRows()}
-          keyExtractor={(row) => row.map((s) => `${s.source ?? s.gitUrl}\u001f${s.name}`).join("\u001e")}
+          keyExtractor={(_row, index) => String(index)}
           estimatedItemSize={rowStride}
+          smoothWheel
           style={{ width: "100%", height: "100%" }}
           contentStyle={{
             paddingBottom: SKILL_SCROLL_PB,
             paddingLeft: PAGE_PAD,
             paddingRight: PAGE_PAD,
           }}
-          scrollEventThrottle={32}
+          scrollEventThrottle={64}
           onScroll={(event) => props.onScroll(event.offset.y)}
         >
           {(row, index) => (

@@ -2,7 +2,8 @@
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, process::Command};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use super::{github_health, github_rewrite};
 
@@ -116,7 +117,7 @@ fn effective_order(config: &GitHubMirrorConfig) -> Vec<String> {
 
 /// Fill `order` and re-derive `preset_id` from it so every read and every
 /// persisted file share the same normalized shape.
-fn normalized(mut config: GitHubMirrorConfig) -> GitHubMirrorConfig {
+pub fn normalized(mut config: GitHubMirrorConfig) -> GitHubMirrorConfig {
     let order = effective_order(&config);
     config.preset_id = order
         .first()
@@ -127,21 +128,53 @@ fn normalized(mut config: GitHubMirrorConfig) -> GitHubMirrorConfig {
 }
 
 pub fn load_config() -> Result<GitHubMirrorConfig> {
-    let path = config_path();
+    load_config_at(&config_path())
+}
+
+pub fn load_config_at(path: &Path) -> Result<GitHubMirrorConfig> {
     if !path.exists() {
         return Ok(GitHubMirrorConfig::default());
     }
-    let content = std::fs::read_to_string(&path)?;
+    let content = std::fs::read_to_string(path)?;
     let config: GitHubMirrorConfig = serde_json::from_str(&content).unwrap_or_default();
     Ok(normalized(config))
 }
 
+/// Destinations of one mirror edit. A queued save must reset health in its original root.
+#[derive(Clone)]
+pub struct MirrorFiles {
+    config: PathBuf,
+    health: PathBuf,
+}
+
+impl MirrorFiles {
+    pub fn current() -> Self {
+        Self {
+            config: config_path(),
+            health: crate::infra::paths::github_mirror_health_path(),
+        }
+    }
+
+    pub fn reset_health(&self) {
+        github_health::reset_at(&self.health);
+    }
+
+    pub fn save(&self, config: &GitHubMirrorConfig) -> Result<()> {
+        let content = serde_json::to_string_pretty(&normalized(config.clone()))?;
+        crate::infra::fs_ops::atomic_write(&self.config, content.as_bytes())?;
+        self.reset_health();
+        Ok(())
+    }
+}
+
+impl AsRef<Path> for MirrorFiles {
+    fn as_ref(&self) -> &Path {
+        &self.config
+    }
+}
+
 pub fn save_config(config: &GitHubMirrorConfig) -> Result<()> {
-    let path = config_path();
-    let content = serde_json::to_string_pretty(&normalized(config.clone()))?;
-    crate::infra::fs_ops::atomic_write(&path, content.as_bytes())?;
-    github_health::reset();
-    Ok(())
+    MirrorFiles::current().save(config)
 }
 
 /// Preferred mirror URL (first ranked candidate), for compatibility with

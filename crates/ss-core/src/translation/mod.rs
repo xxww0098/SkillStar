@@ -12,7 +12,7 @@ mod engine;
 mod models;
 mod themes;
 
-pub use cache::{lookup, remember};
+pub use cache::{lookup, remember, remember_many, warm_cache};
 pub use config::{
     DEFAULT_LLM_URL, DEFAULT_TARGET, Engine, LlmAuth, TRANSLATION_LANGUAGES, TranslationConfig,
     TranslationLanguage, canonical_target, description_choice, descriptions_blocked,
@@ -41,6 +41,30 @@ pub struct FillReport {
 pub struct ModelRejection {
     pub model: String,
     pub detail: String,
+}
+
+/// Resolve an existing skill translation or its configured description-cache entry.
+pub fn localized_description(
+    skill: &crate::types::Skill,
+    config: Option<&TranslationConfig>,
+) -> Option<String> {
+    if let Some(text) = &skill.localized_description {
+        return Some(text.clone());
+    }
+    let cfg = config?;
+    let enabled = cfg
+        .description_choices
+        .get(&skill.name)
+        .copied()
+        .unwrap_or(cfg.translate_descriptions);
+    if !enabled {
+        return None;
+    }
+    let target = canonical_target(&cfg.target_lang);
+    if !needs_translation(&skill.description, target) {
+        return None;
+    }
+    lookup(&skill.description, target)
 }
 
 /// The language Settings currently translates into.
@@ -164,17 +188,26 @@ pub async fn fill(sources: Vec<String>, target: &str, auth: LlmAuth) -> FillRepo
                 }
             }));
         }
+        let mut chunk_ready = Vec::new();
         for task in tasks {
             match task.await {
                 Ok(Attempt::Ready(item)) => {
-                    remember(&item.source, target, &item.text);
-                    done.push(item);
+                    chunk_ready.push(item);
                 }
                 Ok(Attempt::Rejected(detail)) if rejection_detail.is_none() => {
                     rejection_detail = Some(detail);
                 }
                 Ok(Attempt::Rejected(_) | Attempt::Miss) | Err(_) => {}
             }
+        }
+        if !chunk_ready.is_empty() {
+            remember_many(
+                chunk_ready
+                    .iter()
+                    .map(|item| (item.source.as_str(), item.text.as_str())),
+                target,
+            );
+            done.extend(chunk_ready);
         }
         if rejection_detail.is_some() {
             break;

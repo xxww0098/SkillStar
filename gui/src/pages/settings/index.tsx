@@ -2,6 +2,7 @@ import { Scroll, Text, View, computed, effect, signal, type JSX, type ScrollRef 
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { Icon } from "../../chrome/icons";
+import { motionTransition } from "../../chrome/motion";
 import { requestThemeMode } from "../../shell/events";
 import { currentPage, createPaneWidth } from "../../shell/nav";
 import { realSettingsBridge } from "./bridge";
@@ -103,9 +104,18 @@ function SettingsRow(props: {
   );
 }
 
-/** 次级导航卡片（在内容区整高内上下居中，左侧活跃胶囊条 + 图标底座，hover 零帧换色）。 */
+const SETTINGS_NAV_ROW_H = 38;
+const SETTINGS_NAV_GAP = 4;
+const SETTINGS_NAV_STRIDE = SETTINGS_NAV_ROW_H + SETTINGS_NAV_GAP;
+
+/** 次级导航卡片（在内容区整高内上下居中，共享滑块跟随活跃分区平移，hover 零帧换色）。 */
 function SettingsNav(props: { state: SettingsState; labels: boolean }): JSX.Element {
   const state = props.state;
+  const activeIndex = () => {
+    const id = state.activeSection();
+    const idx = SETTINGS_SECTIONS.findIndex((section) => section.id === id);
+    return idx >= 0 ? idx : 0;
+  };
   return (
     <View
       style={{
@@ -113,7 +123,6 @@ function SettingsNav(props: { state: SettingsState; labels: boolean }): JSX.Elem
         flexShrink: 0,
         display: "flex",
         flexDirection: "column",
-        gap: 4,
         paddingHorizontal: props.labels ? 8 : 6,
         paddingVertical: 8,
         borderRadius: 16,
@@ -123,16 +132,53 @@ function SettingsNav(props: { state: SettingsState; labels: boolean }): JSX.Elem
         width: props.labels ? SETTINGS_NAV_W : SETTINGS_NAV_COLLAPSED_W,
       }}
     >
-      {SETTINGS_SECTIONS.map((section) => (
-        <SettingsNavItem
-          domId={section.domId}
-          labelKey={section.labelKey}
-          icon={section.icon}
-          labels={props.labels}
-          active={state.activeSection() === section.id}
-          onPress={() => focusSection(state, section.id)}
-        />
-      ))}
+      <View style={{ position: "relative", width: "100%" }}>
+        <View
+          testID="settings-nav-box"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: "100%",
+            height: SETTINGS_NAV_ROW_H,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: paletteToken("accent_soft_edge"),
+            backgroundColor: paletteToken("card_active"),
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            paddingLeft: props.labels ? 5 : 0,
+            pointerEvents: "none",
+            transform: `translateY(${activeIndex() * SETTINGS_NAV_STRIDE}px)`,
+            ...motionTransition(),
+          }}
+        >
+          <If when={props.labels}>
+            <View
+              style={{
+                width: 3,
+                height: 16,
+                borderRadius: 2,
+                flexShrink: 0,
+                backgroundColor: paletteToken("accent"),
+              }}
+            />
+          </If>
+        </View>
+        <View style={{ display: "flex", flexDirection: "column", gap: SETTINGS_NAV_GAP, width: "100%" }}>
+          {SETTINGS_SECTIONS.map((section) => (
+            <SettingsNavItem
+              domId={section.domId}
+              labelKey={section.labelKey}
+              icon={section.icon}
+              labels={props.labels}
+              active={state.activeSection() === section.id}
+              onPress={() => focusSection(state, section.id)}
+            />
+          ))}
+        </View>
+      </View>
     </View>
   );
 }
@@ -149,18 +195,19 @@ function SettingsNavItem(props: {
     <View
       testID={props.domId}
       role="button"
+      accessibilityLabel={t(props.labelKey)}
+      accessibilityState={{ selected: props.active }}
       style={{
+        position: "relative",
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
         justifyContent: props.labels ? "flex-start" : "center",
         gap: 8,
-        height: 38,
+        height: SETTINGS_NAV_ROW_H,
         width: "100%",
         borderRadius: 10,
-        borderWidth: 1,
-        borderColor: props.active ? paletteToken("accent_soft_edge") : "transparent",
-        backgroundColor: props.active ? paletteToken("card_active") : "transparent",
+        backgroundColor: "transparent",
         cursor: "pointer",
         flexShrink: 0,
         ...(props.labels ? { paddingLeft: 6, paddingRight: 10 } : {}),
@@ -172,8 +219,17 @@ function SettingsNavItem(props: {
               backgroundColor: paletteToken("panel_hover"),
             }
       }
-      activeStyle={{
-        backgroundColor: paletteToken("panel_active"),
+      activeStyle={
+        props.active
+          ? undefined
+          : {
+              backgroundColor: paletteToken("panel_active"),
+            }
+      }
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
       }}
       onPress={props.onPress}
     >
@@ -182,9 +238,7 @@ function SettingsNavItem(props: {
           style={{
             width: 3,
             height: 16,
-            borderRadius: 2,
             flexShrink: 0,
-            backgroundColor: props.active ? paletteToken("accent") : "transparent",
           }}
         />
       </If>
@@ -239,6 +293,8 @@ function SettingsColumn(props: {
   const narrowMode = computed(() => props.paneWidth() > 0 && props.paneWidth() < SETTINGS_NAV_MIN_PANE);
   return (
     <Scroll
+      smoothWheel
+      scrollEventThrottle={32}
       style={{ width: "100%", height: "100%" }}
       contentStyle={{
         display: "flex",

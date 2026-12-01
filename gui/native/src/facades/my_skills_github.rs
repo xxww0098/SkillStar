@@ -288,53 +288,13 @@ fn connection_json(connection: &GitHubConnectionStatus) -> JsonValue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::facades::TEST_ENV_LOCK;
     use ss_skills::github_auth::{
         GitHubAuthError, GitHubAuthErrorCode, GitHubHttpGateway, GitHubHttpResponse,
         GitHubHttpTransport,
     };
     use std::sync::{Arc, Mutex};
 
-    /// The shared sandbox guard (facades/mod.rs TEST_ENV_LOCK): the
-    /// Connected path writes credentials through `FileCredentialStore`,
-    /// which resolves under SKILLSTAR_DATA_DIR — every test here borrows
-    /// the lock for its whole sandbox lifetime (wave-1 lesson; module-local
-    /// locks cannot serialize cargo's parallel threads).
-    struct IsolatedDataDir {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Option<std::ffi::OsString>,
-        root: std::path::PathBuf,
-    }
-
-    impl IsolatedDataDir {
-        fn new() -> Self {
-            let lock = TEST_ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-my-skills-github-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            std::fs::create_dir_all(&root).unwrap();
-            let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
-            unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", &root) };
-            Self { _lock: lock, previous, root }
-        }
-    }
-
-    impl Drop for IsolatedDataDir {
-        fn drop(&mut self) {
-            unsafe {
-                match self.previous.take() {
-                    Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
-                    None => std::env::remove_var("SKILLSTAR_DATA_DIR"),
-                }
-            }
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
+    use crate::test_support::IsolatedDataDir;
 
     // ---- The scripted transport ----------------------------------------------
     //
@@ -656,7 +616,7 @@ mod tests {
     #[test]
     fn denied_and_expired_reject_with_the_locale_keys() {
         // Two fixtures = two IsolatedDataDir sandboxes; the shared
-        // TEST_ENV_LOCK is NOT reentrant, so each sandbox lives in its own
+        // The fixture lock is not reentrant, so each sandbox lives in its own
         // block and drops its guard before the next one arms (the wave-1
         // lesson, applied at fixture granularity).
         {

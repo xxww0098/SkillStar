@@ -1,5 +1,6 @@
 import { View, mount, type JSX } from "nsh";
 import { DialogHost } from "../../chrome/dialog";
+import { NoticeBand } from "../../shell/notify";
 import type { McpBridge } from "./bridge";
 import { McpWorkbench } from "./index";
 import { createMcpState } from "./state";
@@ -230,6 +231,24 @@ function createFakeBridge(): McpBridge {
         disabledTools: [],
       },
     },
+    {
+      agentId: "codex",
+      agentName: "Codex",
+      configPath: "/tmp/.codex/config.toml",
+      format: "codex",
+      server: {
+        name: "stuck-flow",
+        transport: "stdio",
+        command: "uvx",
+        args: ["mcp-server-stuck"],
+        env: {},
+        url: "",
+        headers: {},
+        paused: false,
+        agents: [],
+        disabledTools: [],
+      },
+    },
   ];
   const backups: BackupEntry[] = [
     {
@@ -326,8 +345,25 @@ function createFakeBridge(): McpBridge {
       return makeSnap();
     },
     async removeFoundServer(agentId, name) {
-      found = found.filter((f) => !(f.agentId === agentId && f.server.name === name));
-      return makeSnap();
+      // `stuck-*` stands in for an entry the native editor had to skip: the call resolves, the
+      // entry stays listed, and the snapshot carries the reason.
+      const stuck = name.startsWith("stuck-");
+      if (!stuck) {
+        found = found.filter((f) => !(f.agentId === agentId && f.server.name === name));
+      }
+      return {
+        ...makeSnap(),
+        warnings: stuck
+          ? [
+              {
+                agentId,
+                path: "/tmp/.codex/config.toml",
+                code: "remove_failed",
+                message: `'${name}' sits in a patch entry that is not written one row per line; edit that entry by hand`,
+              },
+            ]
+          : [],
+      };
     },
     async syncAll() {
       return makeSnap();
@@ -451,6 +487,7 @@ export function App(): JSX.Element {
   return (
     <View style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column" }}>
       <McpWorkbench state={state} />
+      <NoticeBand />
       <DialogHost />
     </View>
   );

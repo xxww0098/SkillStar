@@ -3,12 +3,13 @@
 // 默认落到哪个 Tab 完全由后端 AgentRow.supportsOauth 决定。
 // 保留全部已有 testID，新增 acct-tab-oauth / acct-tab-local / acct-add-copy-url。
 
-import { Overlay, Text, View, openUrl, type JSX } from "nsh";
+import { Overlay, Text, View, cleanup, openUrl, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { AgentIcon } from "../../chrome/agentRail";
 import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
+import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { isFormError, type AccountsState, type AddStep } from "./state";
@@ -41,76 +42,91 @@ export function AddAccountDialog(props: { state: AccountsState }): JSX.Element {
   return (
     <View style={{ display: state.add.agent() ? "flex" : "none" }}>
       <If when={state.add.agent() !== null}>
-        <Overlay
-          style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }}
-          onCancel={() => state.closeAdd()}
-        >
-          <View
-            testID="acct-add-veil"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: promptVeil(),
-            }}
-            onPress={() => state.closeAdd()}
-          />
-
-          <View
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: 20,
-            }}
-          >
-            <View
-              testID="acct-add-card"
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 14,
-                width: 488,
-                maxWidth: "100%",
-                padding: 18,
-                borderRadius: 16,
-                borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: paletteToken("card"),
-                boxShadow: SHEET_SHADOW,
-              }}
-              onPress={() => {
-                // 吞掉弹窗内部点击，防止穿透到 veil 关闭弹窗。
-              }}
-            >
-              <DialogHeader state={state} />
-              <AddMethodTabs state={state} />
-
-              <If when={Boolean(state.add.error())}>
-                <DialogError text={state.add.error() ?? ""} />
-              </If>
-
-              <If when={state.add.step() === "oauth"}>
-                <OAuthTabBody state={state} />
-              </If>
-              <If when={state.add.step() === "token"}>
-                <TokenTabBody state={state} />
-              </If>
-              <If when={state.add.step() === "local"}>
-                <LocalTabBody state={state} />
-              </If>
-            </View>
-          </View>
-        </Overlay>
+        {() => <AddAccountDialogModal state={state} />}
       </If>
     </View>
+  );
+}
+
+function AddAccountDialogModal(props: { state: AccountsState }): JSX.Element {
+  const state = props.state;
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
+  return (
+    <Overlay
+      style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }}
+      onCancel={() => state.closeAdd()}
+    >
+      <View
+        testID="acct-add-veil"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
+        }}
+        onPress={() => state.closeAdd()}
+      />
+
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 20,
+        }}
+      >
+        <View
+          testID="acct-add-card"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            width: 488,
+            maxWidth: "100%",
+            padding: 18,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: paletteToken("border"),
+            backgroundColor: paletteToken("card"),
+            boxShadow: SHEET_SHADOW,
+            ...cardMotion.style,
+          }}
+          onPress={() => {
+            // 吞掉弹窗内部点击，防止穿透到 veil 关闭弹窗。
+          }}
+        >
+          <DialogHeader state={state} />
+          <AddMethodTabs state={state} />
+
+          <If when={Boolean(state.add.error())}>
+            <DialogError text={state.add.error() ?? ""} />
+          </If>
+
+          <If when={state.add.step() === "oauth"}>
+            <OAuthTabBody state={state} />
+          </If>
+          <If when={state.add.step() === "token"}>
+            <TokenTabBody state={state} />
+          </If>
+          <If when={state.add.step() === "local"}>
+            <LocalTabBody state={state} />
+          </If>
+        </View>
+      </View>
+    </Overlay>
   );
 }
 

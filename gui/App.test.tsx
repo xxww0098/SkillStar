@@ -470,3 +470,84 @@ test("collapsing the sidebar preserves mode switching and theme toggling", async
   await app.press("sidebar-theme");
   await app.press("sidebar-collapse");
 });
+
+test("sidebar mode switcher and skills nav expose selected accessibilityState across collapse and reducedMotion", async () => {
+  const app = await open("./App.tsx", { width: WINDOW_W, height: WINDOW_H, reducedMotion: true });
+  await app.waitFor("id:mode-skills");
+
+  expect(app.accessibility("id:mode-skills")?.selected).toBe(true);
+  expect(app.accessibility("id:mode-accounts")?.selected).toBe(false);
+  expect(app.accessibility("id:nav-skills")?.selected).toBe(true);
+  expect(app.accessibility("id:nav-market")?.selected).toBe(false);
+
+  await app.press("nav-market");
+  expect(app.accessibility("id:nav-market")?.selected).toBe(true);
+  expect(app.accessibility("id:nav-skills")?.selected).toBe(false);
+
+  // Settings clears skills-nav selection.
+  await app.press("sidebar-settings");
+  expect(app.accessibility("id:nav-market")?.selected).toBe(false);
+  expect(app.accessibility("id:nav-skills")?.selected).toBe(false);
+
+  // Collapse keeps accessible labels on both mode switcher tabs and nav rows, and
+  // switches to accounts mode cleanly under reducedMotion without flipping AccountsProviderMenu
+  // out of collapsed layout mid-crossfade when switching back to skills mode.
+  await app.press("sidebar-collapse");
+  expect(app.accessibility("id:mode-skills")?.label).toBe("技能");
+  expect(app.accessibility("id:mode-accounts")?.label).toBe("账号");
+  expect(app.accessibility("id:nav-skills")?.label).toBe("技能");
+  await app.press("mode-accounts");
+  await app.waitUntil(() => app.shows("id:acct-top-drag"));
+  expect(app.accessibility("id:mode-accounts")?.selected).toBe(true);
+  expect(app.accessibility("id:mode-skills")?.selected).toBe(false);
+  await app.waitFor("id:rail-icon-codex");
+  expect(app.layout("id:rail-icon-codex")?.width).toBe(18);
+  await app.press("mode-skills");
+  expect(app.accessibility("id:mode-skills")?.selected).toBe(true);
+  expect(app.layout("id:rail-icon-codex")?.width).toBe(18);
+  await app.press("sidebar-collapse");
+});
+
+test("sidebar collapse updates active page width synchronously while freezing hidden keep-alive pages and inactive rail", async () => {
+  const app = await open("./App.tsx", { width: WINDOW_W, height: WINDOW_H });
+  await app.waitUntil(
+    () => app.shows("id:skills-scroll") || app.shows("id:my-skills-goto-marketplace"),
+  );
+  const expandedW = WINDOW_W - SHELL_GAP * 3 - RAIL_W - PANEL_BORDER_X;
+  const collapsedW = WINDOW_W - SHELL_GAP * 3 - RAIL_COLLAPSED_W - PANEL_BORDER_X;
+
+  // Visit marketplace and accounts so both keep-alive pages and the accounts rail mount.
+  await app.press("nav-market");
+  await app.waitUntil(() => app.shows("id:mk-tabs"));
+  expect(app.layout("id:page-marketplace")?.width).toBe(expandedW);
+
+  await app.press("mode-accounts");
+  await app.waitFor("id:rail-icon-codex");
+  expect(app.layout("id:rail-icon-codex")?.width).toBe(16);
+
+  // Return to my_skills and collapse the sidebar: active page widens synchronously,
+  // while hidden keep-alive pages and the hidden accounts rail stay frozen at their prior geometry.
+  await app.press("mode-skills");
+  await app.waitUntil(() => app.shows("id:page-my_skills"));
+  await app.press("sidebar-collapse");
+  expect(app.layout("id:page-my_skills")?.width).toBe(collapsedW);
+  expect(app.layout("id:page-marketplace")?.width).toBe(expandedW);
+  expect(app.layout("id:rail-icon-codex")?.width).toBe(16);
+  expect(app.shows("id:sidebar-github-status")).toBe(false);
+
+  // Activating marketplace catches up synchronously to the collapsed width while my_skills freezes.
+  await app.press("nav-market");
+  await app.waitUntil(() => app.shows("id:mk-tabs"));
+  expect(app.layout("id:page-marketplace")?.width).toBe(collapsedW);
+
+  // Switching to accounts mode syncs the accounts rail icon to collapsed size (18px).
+  await app.press("mode-accounts");
+  await app.waitUntil(() => app.shows("id:acct-top-drag"));
+  expect(app.layout("id:rail-icon-codex")?.width).toBe(18);
+
+  // Expand back and restore default state.
+  await app.press("sidebar-collapse");
+  expect(app.layout("id:page-accounts")?.width).toBe(expandedW);
+  expect(app.layout("id:rail-icon-codex")?.width).toBe(16);
+  expect(app.shows("id:sidebar-github-status")).toBe(true);
+});

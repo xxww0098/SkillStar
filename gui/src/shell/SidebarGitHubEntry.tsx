@@ -143,27 +143,34 @@ export function SidebarGitHubEntry(props: {
           size={14}
           color={accentColorFor(summary().state, isPolling())}
         />
-        <If when={!props.collapsed}>
-          <Text
-            testID="sidebar-github-status"
-            style={{
-              fontSize: 11,
-              fontWeight: "500",
-              color: isConnected()
-                ? paletteToken("fg")
-                : accentColorFor(summary().state, isPolling()),
-              flex: 1,
-              minWidth: 0,
-              numberOfLines: 1,
-            }}
-          >
-            {info().text}
-          </Text>
-        </If>
+        <Text
+          testID="sidebar-github-status"
+          style={{
+            display: props.collapsed ? "none" : "flex",
+            fontSize: 11,
+            fontWeight: "500",
+            color: isConnected()
+              ? paletteToken("fg")
+              : accentColorFor(summary().state, isPolling()),
+            flex: 1,
+            minWidth: 0,
+            numberOfLines: 1,
+          }}
+        >
+          {info().text}
+        </Text>
       </View>
 
-      <If when={!props.collapsed && showRefresh()}>
-        <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+      <If when={showRefresh()}>
+        <View
+          style={{
+            display: props.collapsed ? "none" : "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 2,
+            flexShrink: 0,
+          }}
+        >
           <View
             testID="sidebar-github-refresh"
             role="button"

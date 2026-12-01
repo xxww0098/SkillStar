@@ -309,6 +309,21 @@ fn preserve_executable(from: &Path, to: &Path) {
 #[cfg(not(unix))]
 fn preserve_executable(_from: &Path, _to: &Path) {}
 
+/// Whether `path` is a symlink or Windows junction whose target no longer exists.
+pub(crate) fn is_dangling_link(path: &Path) -> bool {
+    fs_ops::is_link(path) && !path.exists()
+}
+
+/// Whether `path` holds a live entry (a real directory/file, or a link whose
+/// target still exists). Dangling links to deleted targets do not occupy a slot.
+pub(crate) fn is_live_entry(path: &Path) -> bool {
+    if fs_ops::is_link(path) {
+        path.exists()
+    } else {
+        path.symlink_metadata().is_ok()
+    }
+}
+
 /// Remove a path SkillStar already decided it owns: a link is unlinked (never
 /// followed), a directory is removed recursively. Missing is success.
 pub fn remove_entry(path: &Path) -> Result<()> {

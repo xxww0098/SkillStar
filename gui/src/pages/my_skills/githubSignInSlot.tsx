@@ -3,6 +3,7 @@ import {
   Overlay,
   Text,
   View,
+  cleanup,
   computed,
   effect,
   openUrl,
@@ -16,7 +17,7 @@ import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
-import { fadeTransition } from "../../chrome/motion";
+import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { isLight, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { startJob, type JobRun } from "../../services/domainJob";
@@ -258,6 +259,12 @@ function cardSurface(): string {
 }
 
 function SignInCard(): JSX.Element {
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
   return (
     <Overlay
       style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }}
@@ -273,6 +280,7 @@ function SignInCard(): JSX.Element {
           right: 0,
           bottom: 0,
           backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
         }}
         onPress={closeGitHubSignIn}
       />
@@ -299,8 +307,7 @@ function SignInCard(): JSX.Element {
             borderColor: paletteToken("border"),
             backgroundColor: cardSurface(),
             boxShadow: SHEET_SHADOW,
-            transform: "translateY(0)",
-            ...fadeTransition(true),
+            ...cardMotion.style,
           }}
           onPress={() => {
             // 吞掉按压，veil 不关窗。

@@ -1,6 +1,6 @@
 //! SkillStar CLI types and dispatcher.
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 
 mod backups;
 mod channel;
@@ -31,8 +31,7 @@ pub use helpers::*;
 #[derive(Parser)]
 #[command(
     name = "skillstar",
-    about = "SkillStar — Skill management for AI agents",
-    version
+    about = "SkillStar — Skill management for AI agents"
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -484,18 +483,16 @@ pub struct RemoveOpts<'a> {
     pub yes: bool,
 }
 
-/// Dispatch the CLI. `migrate_and_run` is the process seam: the product
-/// binary passes marketplace snapshot init, tests can pass a no-op.
-pub fn run(args: Vec<String>, migrate_and_run: fn()) {
-    // Channel ownership is enforced by the skills domain without startup registration.
+fn parse_args(args: Vec<String>, product_version: &'static str) -> clap::error::Result<Cli> {
+    let mut command = Cli::command().version(product_version);
+    let mut matches = command.try_get_matches_from_mut(args)?;
+    Cli::from_arg_matches_mut(&mut matches).map_err(|error| error.format(&mut command))
+}
 
-    // D-081: remove the pre-D-081 hub/cache model once, idempotently.
-    ss_skills::legacy_cleanup::run_once();
-
-    // Migration (only runs once at startup)
-    migrate_and_run();
-
-    let cli = Cli::parse_from(args);
+/// Dispatch after the same ordered migrations used by the GUI host.
+pub fn run(args: Vec<String>, product_version: &'static str) {
+    crate::bootstrap::prepare_process();
+    let cli = parse_args(args, product_version).unwrap_or_else(|error| error.exit());
 
     match cli.command {
         Commands::List { local, hub, json } => cmd_list(cmd_list_filter(local, hub), json),
@@ -601,43 +598,12 @@ pub fn run(args: Vec<String>, migrate_and_run: fn()) {
     }
 }
 
-/// Return true when `args[1]` is a known CLI subcommand/flag that must not
-/// fall through to GUI mode. Driven from the same Clap `Commands` surface
-/// (and its aliases) so new subcommands only need updating here.
+/// Route declared commands and aliases to Clap, leaving the GUI command to the host.
 pub fn is_cli_subcommand(first_arg: &str) -> bool {
-    matches!(
-        first_arg,
-        "list"
-            | "find"
-            | "search"
-            | "install"
-            | "add"
-            | "use"
-            | "update"
-            | "doctor"
-            | "remove"
-            | "rm"
-            | "uninstall"
-            | "init"
-            | "create"
-            | "publish"
-            | "package-skills"
-            | "skills-field"
-            | "channel"
-            | "mcp"
-            | "team"
-            | "backups"
-            | "help"
-            | "-h"
-            | "--help"
-            | "-V"
-            | "--version"
-    )
-}
-
-/// `gui` is a CLI subcommand that intentionally falls through to GUI mode.
-pub fn is_gui_force_arg(first_arg: &str) -> bool {
-    first_arg == "gui"
+    matches!(first_arg, "help" | "-h" | "--help" | "-V" | "--version")
+        || Cli::command()
+            .find_subcommand(first_arg)
+            .is_some_and(|command| command.get_name() != "gui")
 }
 
 // ── Input classification (install/add routing) ───────────────────────
@@ -703,59 +669,44 @@ fn is_bundle_file(path: &std::path::Path) -> bool {
 
 #[cfg(test)]
 mod mode_tests {
-    use super::{is_cli_subcommand, is_gui_force_arg};
+    use super::{Cli, CommandFactory, is_cli_subcommand};
 
     #[test]
-    fn known_cli_subcommands_are_detected() {
-        for arg in [
-            "list",
-            "find",
-            "search",
-            "install",
-            "add",
-            "use",
-            "update",
-            "doctor",
-            "remove",
-            "rm",
-            "uninstall",
-            "init",
-            "create",
-            "publish",
-            "package-skills",
-            "skills-field",
-            "channel",
-            "mcp",
-            "team",
-            "backups",
-            "help",
-            "-h",
-            "--help",
-            "-V",
-            "--version",
-        ] {
-            assert!(is_cli_subcommand(arg), "{arg} should be CLI");
-            assert!(!is_gui_force_arg(arg));
+    fn version_flag_reports_the_binary_version() {
+        let result = super::parse_args(vec!["skillstar".into(), "--version".into()], "12.34.56");
+        let error = result.err().expect("Clap prints the version and exits");
+        assert_eq!(error.kind(), clap::error::ErrorKind::DisplayVersion);
+        assert_eq!(error.to_string().trim(), "skillstar 12.34.56");
+    }
+
+    #[test]
+    fn dispatch_follows_the_clap_command_tree() {
+        for command in Cli::command().get_subcommands() {
+            for name in std::iter::once(command.get_name()).chain(command.get_all_aliases()) {
+                assert_eq!(
+                    is_cli_subcommand(name),
+                    command.get_name() != "gui",
+                    "{name}"
+                );
+            }
         }
     }
 
     #[test]
-    fn gui_force_is_not_cli_dispatch() {
-        assert!(is_gui_force_arg("gui"));
-        assert!(!is_cli_subcommand("gui"));
+    fn established_commands_aliases_and_entry_flags_still_reach_cli() {
+        for arg in [
+            "list", "find", "search", "install", "add", "use", "update", "doctor", "remove", "rm",
+            "uninstall", "init", "create", "publish", "package-skills", "skills-field", "channel",
+            "mcp", "team", "backups", "help", "-h", "--help", "-V", "--version",
+        ] {
+            assert!(is_cli_subcommand(arg), "{arg} should be CLI");
+        }
     }
 
     #[test]
-    fn mcp_is_a_cli_subcommand_and_not_gui() {
-        assert!(is_cli_subcommand("mcp"));
-        assert!(!is_gui_force_arg("mcp"));
-        assert!(is_gui_force_arg("gui"));
-        assert!(!is_cli_subcommand("gui"));
-    }
-
-    #[test]
-    fn unknown_args_do_not_look_like_cli() {
-        assert!(!is_cli_subcommand("totally-unknown"));
-        assert!(!is_cli_subcommand("--some-os-flag"));
+    fn gui_and_unknown_launcher_args_open_the_window() {
+        for arg in ["gui", "totally-unknown", "--some-os-flag", ""] {
+            assert!(!is_cli_subcommand(arg), "{arg} should reach the host");
+        }
     }
 }

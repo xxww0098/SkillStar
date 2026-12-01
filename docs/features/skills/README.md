@@ -10,7 +10,7 @@
 - `ss-core` 只提供共享 `Skill` 契约与基础设施，不拥有技能安装锁/update detection。
 - GUI 和 CLI 都调用同一 facade。壳不复制安装事务。
 - 搜索结果安装等跨 marketplace/skills 流程由 `ss-app` 编排。
-- 技能组与 Agent 链接编排（`set_deck_agent` / `link_deck_to_enabled_agents`）由 `ss-skills::workflows::skill_group_links` 持有；无调用方的 `ss-app::skill_group_deploy` 已删除。
+- 技能组与 Agent 链接编排（`set_deck_agent` / `link_deck_to_enabled_agents`）由 `ss-skills::workflows::skill_group_links` 持有；无调用方的 `ss-app::skill_group_deploy` 已删除。 卡组列表和抽屉共用同一个桥任务；抢不到更新事务锁时立即报告占用。逐项部署报告直接使用域类型的序列化契约。
 - `ss-skills::content` 是技能内容读取、文件枚举、本地创建/删除和嵌套内容目录解析的 facade；壳不直接组合 canonical 路径、安装锁与 cache invalidation。内容 facade 对外部输入先执行 `validate_skill_name`，再 canonicalize 有效目录并限制在 canonical skills 目录或本地创作目录内；外部符号链接不会被 read/list/open 跟随。只读快照（有效内容根、递归文件清单和确定性内容 hash）服务频道基线校验。通用技能会不会被自动覆盖，由安装基线判断，见[生命周期](#生命周期)。
 - `ss-skills::update` 拥有通用更新路径（[D-081](../../decisions.md#d-081技能安装锁与更新整体同步-vercel-labsskills删除自研管线)）：按锁的 source+ref 分组对比上游 tree SHA。手动更新在 tree 变化时覆盖式重装；自动更新在事务锁内、覆盖前复核安装基线。规则见[生命周期](#生命周期)。`update_skill(s)` 返回完整公开结果，command 不从底层 outcome 二次拼装 `Skill` DTO。
 - `ss-skills::update_state` 是 `update_available` 的唯一所有者；保存每技能 `update_available/upstream_change/checked_at` 投影，批量 refresh 和 update 完成都写穿它。批量检查开始前取时间戳（`stamp`），结束后只写入此后没有被更权威结果（`record`，如更新完成）覆盖的条目（`commit_scan`），慢检查不能把刚完成的更新改回「可更新」。
@@ -24,7 +24,7 @@
 
 - 来源经 `Source::parse` 解析（内含 `parse_install_input` 自动剥离粘贴的 `npx/bunx/pnpm dlx/yarn dlx skills add` 或 `skillstar install` 命令行参数并提取 `--skill` / `--ref`），内容经 `ss-skills::fetch` 进入 checkout。普通导入可以复用按仓库与 ref 隔离的缓存（[D-090](../../decisions.md#d-090技能扫描与添加按需获取内容)、[D-092](../../decisions.md#d-092导入复用本地-git-缓存并锁定预览提交)）。发现 `SKILL.md` 之后，落盘名经 `materialize::resolve_canonical_skill_name` 换算：优先按共享折叠规则折叠 frontmatter `name`，若结果为空或非 ASCII（如中文 `name`），自动回退使用源文件夹目录名经安全化折叠的结果。
 - 规范副本统一为 `~/.skillstar/data/skills/installed/<name>` 上的真实实体目录（[D-100](../../decisions.md#d-100已安装技能的规范副本放在-skillstar-数据根)、[D-113](../../decisions.md#d-113skillstar-v4-目录树收敛统一技能管理树部署协调与版本保护升级)）。本地创作、本机纳管、bundle、Git 与频道来源全部直接写入同一规范目录根，取消 `data/skills/local/` 双跳软链；本地创作与纳管以 `library.json`（`origin: local`）及 `.skillstar/identity.json` sidecar 标识。`~/.agents/skills` 是部分 Agent 共用的全局目录，遵循引用计数与双重加载协调。
-- **同名异源并存与同源折叠**：若规范库已有同一 `source` 的技能（含仓库内目录迁移场景），复用原落盘名原地更新；若规范库同名目录已被不同来源（另一仓库、本地技能或频道）占用，自动重命名为 `<name>-<owner>`（若仍占用则追加 `-2` 等序号），并在提交暂存目录时同步改写 `SKILL.md` frontmatter 的 `name` 为该并存名防 Agent 冲突，同时在 `library.json` 记录原始名 `called`。
+- **同名异源并存与同源折叠**：若规范库已有同一 `source` 的技能（含仓库内目录迁移场景），复用原落盘名原地更新；若规范库同名目录已被不同来源（另一仓库、本地技能或频道）的**有效条目**占用，自动重命名为 `<name>-<owner>`（若仍占用则追加 `-2` 等序号），并在提交暂存目录时同步改写 `SKILL.md` frontmatter 的 `name` 为该并存名防 Agent 冲突，同时在 `library.json` 记录原始名 `called`。若目标槽位仅为指向不存在目标的悬空软链（失效历史残留），不视为有效占用，安装、恢复与本地创建时直接清理并复用原技能名。
 
 ### 落盘
 

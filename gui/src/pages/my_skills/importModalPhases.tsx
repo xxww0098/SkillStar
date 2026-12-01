@@ -348,7 +348,7 @@ function RecentList(): JSX.Element {
         else={<Rows entries={entries} />}
       >
         <View testID="import-recent-repos" style={{ height: RECENT_VIEW_H, width: "100%", flexShrink: 0 }}>
-          <Scroll testID="import-recent-scroll" style={{ width: "100%", height: "100%" }}>
+          <Scroll testID="import-recent-scroll" smoothWheel style={{ width: "100%", height: "100%" }}>
             <Rows entries={entries} />
           </Scroll>
         </View>
@@ -544,7 +544,7 @@ export function CompletedBody(): JSX.Element {
           else={<CompletedSummaryGroups />}
         >
           <View testID="import-summary" style={{ height: SUMMARY_VIEW_H, width: "100%", flexShrink: 0 }}>
-            <Scroll testID="import-summary-scroll" style={{ width: "100%", height: "100%" }}>
+            <Scroll testID="import-summary-scroll" smoothWheel style={{ width: "100%", height: "100%" }}>
               <CompletedSummaryGroups />
             </Scroll>
           </View>

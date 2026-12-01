@@ -13,8 +13,9 @@
 // 选择条本体（selection_bar.rs）是并行切片，经 selectionBarSlot 挂点
 // 渲染；详情抽屉经 detailDrawerSlot；SKILL.md 阅读器经 skillReaderSlot。
 
-import { computed, effect, signal, untracked } from "nsh";
+import { batch, computed, effect, signal, untracked } from "nsh";
 import { MySkills } from "skillstar-gui/native";
+import { createPageGate, sameElements, setsEqual, stringArraysEqual } from "../../shell/pageSignals";
 import {
   agentsChanged,
   groupsChanged,
@@ -89,6 +90,10 @@ function parseSkill(raw: unknown): SkillRecord {
     called:
       typeof rec.called === "string" && rec.called.trim().length > 0
         ? rec.called.trim()
+        : undefined,
+    localPath:
+      typeof rec.localPath === "string" && rec.localPath.trim().length > 0
+        ? rec.localPath.trim()
         : undefined,
   };
 }
@@ -170,38 +175,9 @@ export const descriptionChoices = signal<Record<string, boolean>>({});
 
 // ---- 派生缓存（computed 仅在依赖 signal 变化且页面活跃时重算） ----------------
 
-export function pageActive(): boolean {
-  return currentPage() === "my_skills";
-}
+export const pageActive = computed(() => currentPage() === "my_skills");
 
-function sameElements<T>(prev: readonly T[], next: readonly T[]): boolean {
-  if (prev === next) return true;
-  if (prev.length !== next.length) return false;
-  for (let i = 0; i < prev.length; i += 1) {
-    if (prev[i] !== next[i]) return false;
-  }
-  return true;
-}
-
-function gated<T>(
-  read: () => T,
-  fallback: T,
-  equals?: (prev: T, next: T) => boolean,
-) {
-  return computed<T>(
-    (prev) => (!pageActive() ? (prev !== undefined ? prev : fallback) : read()),
-    equals ? { equals } : undefined,
-  );
-}
-
-function stringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
+const gated = createPageGate(pageActive);
 
 function upstreamChangeEqual(
   a: SkillRecord["upstreamChange"],
@@ -235,6 +211,7 @@ function skillRecordEqual(a: SkillRecord, b: SkillRecord): boolean {
       a.rank === b.rank &&
       a.source === b.source &&
       a.called === b.called &&
+      a.localPath === b.localPath &&
       stringArraysEqual(a.agentLinks, b.agentLinks))
   );
 }
@@ -266,15 +243,6 @@ function mergeProfiles(
       ? existing
       : item;
   });
-}
-
-function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
-  if (a === b) return true;
-  if (a.size !== b.size) return false;
-  for (const item of a) {
-    if (!b.has(item)) return false;
-  }
-  return true;
 }
 
 function choicesEqual(a: Record<string, boolean>, b: Record<string, boolean>): boolean {
@@ -395,36 +363,39 @@ export async function refresh(): Promise<void> {
     if (epoch !== loadEpoch) return;
     const loadedSkills = (snapshot.skills as unknown[]).map(parseSkill);
     const mergedSkills = mergeSkills(untracked(skills), loadedSkills);
-    if (!sameElements(untracked(skills), mergedSkills)) {
-      skills.set(mergedSkills);
-    }
     const mergedProfiles = mergeProfiles(untracked(profiles), parseAgents(snapshot.agents));
-    if (!sameElements(untracked(profiles), mergedProfiles)) {
-      profiles.set(mergedProfiles);
-    }
     const clicked = favoritesEpoch !== 0;
-    if (snapshot.favoritesLocked === true) {
-      favoritesLocked.set(true);
-      if (!clicked && untracked(favoriteRepos).size > 0) favoriteRepos.set(new Set());
-    } else {
-      favoritesLocked.set(false);
-      if (!clicked) {
-        const nextFavs = new Set(snapshot.favorites as string[]);
-        if (!setsEqual(untracked(favoriteRepos), nextFavs)) {
-          favoriteRepos.set(nextFavs);
+    batch(() => {
+      if (!sameElements(untracked(skills), mergedSkills)) {
+        skills.set(mergedSkills);
+      }
+      if (!sameElements(untracked(profiles), mergedProfiles)) {
+        profiles.set(mergedProfiles);
+      }
+      if (snapshot.favoritesLocked === true) {
+        favoritesLocked.set(true);
+        if (!clicked && untracked(favoriteRepos).size > 0) favoriteRepos.set(new Set());
+      } else {
+        favoritesLocked.set(false);
+        if (!clicked) {
+          const nextFavs = new Set(snapshot.favorites as string[]);
+          if (!setsEqual(untracked(favoriteRepos), nextFavs)) {
+            favoriteRepos.set(nextFavs);
+          }
         }
       }
-    }
-    error.set(null);
-    loading.set(false);
-    // 名字消失的技能不得留在选中态（mod.rs 侧选择保留语义：保留仍存在
-    // 的选择；卸载路径在自身动作里清理）。
-    retainExisting(mergedSkills);
-    if (snapshot.descriptionChoices !== undefined) {
-      if (!choicesEqual(untracked(descriptionChoices), snapshot.descriptionChoices)) {
-        descriptionChoices.set(snapshot.descriptionChoices);
+      error.set(null);
+      loading.set(false);
+      // 名字消失的技能不得留在选中态（mod.rs 侧选择保留语义：保留仍存在
+      // 的选择；卸载路径在自身动作里清理）。
+      retainExisting(mergedSkills);
+      if (snapshot.descriptionChoices !== undefined) {
+        if (!choicesEqual(untracked(descriptionChoices), snapshot.descriptionChoices)) {
+          descriptionChoices.set(snapshot.descriptionChoices);
+        }
       }
-    } else {
+    });
+    if (snapshot.descriptionChoices === undefined) {
       try {
         const choices = (await MySkills.descriptionChoices()) as { choices?: Record<string, boolean> };
         if (epoch === loadEpoch) {
@@ -440,8 +411,10 @@ export async function refresh(): Promise<void> {
     maybeCheckUpdates();
   } catch (err) {
     if (epoch !== loadEpoch) return;
-    loading.set(false);
-    error.set(String(err));
+    batch(() => {
+      loading.set(false);
+      error.set(String(err));
+    });
   }
 }
 

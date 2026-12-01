@@ -1,8 +1,9 @@
 // 工具栏下拉族：触发钮 + 弹层 + 行。三个页面（账号、我的技能、市场）共用
 // 同一套尺度，尺寸一律取 chrome/toolbar.tsx 的 BAR_* 常量，不在这里另写像素。
-import { Text, View, signal, type JSX } from "nsh";
+import { Text, View, cleanup, signal, type JSX } from "nsh";
 import { paletteToken } from "../services/themeMode";
 import { Icon, type IconName } from "./icons";
+import { createPopoverMotion, pressScaleStyle } from "./motion";
 import {
   BAR_CHEVRON,
   BAR_FONT,
@@ -68,6 +69,15 @@ export function BarMenuTrigger(props: {
           flexShrink: 0,
         }}
         hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+        activeStyle={{
+          backgroundColor: paletteToken("card_hover"),
+          ...pressScaleStyle(0.98),
+        }}
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineColor: paletteToken("accent"),
+          outlineOffset: 1,
+        }}
         onPress={props.onPress}
       >
         <Icon
@@ -96,6 +106,8 @@ export function BarMenuTrigger(props: {
 
 /** Dropdown panel under a BarMenuTrigger. */
 export function BarMenuPanel(props: { testID?: string; children: JSX.Element | JSX.Element[] }): JSX.Element {
+  const menuMotion = createPopoverMotion("down");
+  cleanup(() => menuMotion.stop());
   return (
     <View
       testID={props.testID}
@@ -110,6 +122,7 @@ export function BarMenuPanel(props: { testID?: string; children: JSX.Element | J
         flexDirection: "column",
         padding: 6,
         gap: 2,
+        ...menuMotion.style,
       }}
     >
       {props.children}

@@ -4,9 +4,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use tracing::{debug, error, warn};
 
 use crate::db;
@@ -160,60 +160,81 @@ impl SnapshotRuntimeConfig {
     }
 }
 
-fn default_runtime() -> SnapshotRuntimeConfig {
-    let data_root = std::env::temp_dir().join("ss-marketplace");
-    SnapshotRuntimeConfig::new(
-        data_root.join("marketplace.db"),
-        data_root,
-        HashSet::new,
-        || -> InstalledSkillsFuture { Box::pin(async { Ok(Vec::new()) }) },
-    )
+impl Default for SnapshotRuntimeConfig {
+    fn default() -> Self {
+        let data_root = std::env::temp_dir().join("ss-marketplace");
+        Self::new(
+            data_root.join("marketplace.db"),
+            data_root,
+            HashSet::new,
+            || -> InstalledSkillsFuture { Box::pin(async { Ok(Vec::new()) }) },
+        )
+    }
 }
 
-static SNAPSHOT_RUNTIME: LazyLock<RwLock<SnapshotRuntimeConfig>> =
-    LazyLock::new(|| RwLock::new(default_runtime()));
-static SNAPSHOT_POOL: LazyLock<Mutex<Option<(PathBuf, db::DbPool)>>> =
-    LazyLock::new(|| Mutex::new(None));
-static SCHEMA_READY_PATH: LazyLock<Mutex<Option<PathBuf>>> = LazyLock::new(|| Mutex::new(None));
+struct SnapshotRuntime {
+    config: SnapshotRuntimeConfig,
+    pool: Option<db::DbPool>,
+}
+
+impl SnapshotRuntime {
+    fn configure(&mut self, config: SnapshotRuntimeConfig) {
+        if self.config.db_path != config.db_path {
+            self.pool = None;
+        }
+        self.config = config;
+    }
+
+    fn pool(&mut self) -> Result<db::DbPool> {
+        if let Some(pool) = &self.pool {
+            return Ok(pool.clone());
+        }
+
+        let pool = db::create_pool(&self.config.db_path, 4)?;
+        let conn = pool
+            .get()
+            .context("Failed to get marketplace pool connection")?;
+        migrate_schema(&conn)?;
+        let _ = std::fs::remove_file(legacy_cache_path(&self.config.data_root));
+        self.pool = Some(pool.clone());
+        Ok(pool)
+    }
+}
+
+static SNAPSHOT_RUNTIME: LazyLock<Mutex<SnapshotRuntime>> = LazyLock::new(|| {
+    Mutex::new(SnapshotRuntime {
+        config: SnapshotRuntimeConfig::default(),
+        pool: None,
+    })
+});
 
 pub fn configure_runtime(config: SnapshotRuntimeConfig) {
-    let new_db_path = config.db_path.clone();
-    let old_db_path = SNAPSHOT_RUNTIME
-        .read()
-        .ok()
-        .map(|runtime| runtime.db_path.clone());
+    SNAPSHOT_RUNTIME
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .configure(config);
+}
 
-    if let Ok(mut runtime) = SNAPSHOT_RUNTIME.write() {
-        *runtime = config;
-    } else {
-        return;
-    }
-
-    if old_db_path.as_ref() != Some(&new_db_path) {
-        if let Ok(mut ready) = SCHEMA_READY_PATH.lock() {
-            *ready = None;
-        }
-        if let Ok(mut guard) = SNAPSHOT_POOL.lock() {
-            let should_clear = guard
-                .as_ref()
-                .is_some_and(|(current_path, _)| current_path != &new_db_path);
-            if should_clear {
-                *guard = None;
-            }
-        }
-    }
+/// Install the caller's data sources and initialize their database in the same critical section.
+pub fn initialize_runtime(config: SnapshotRuntimeConfig) -> Result<()> {
+    let mut runtime = SNAPSHOT_RUNTIME
+        .lock()
+        .map_err(|_| anyhow!("Failed to lock marketplace snapshot pool state"))?;
+    runtime.configure(config);
+    runtime.pool()?;
+    Ok(())
 }
 
 fn snapshot_runtime() -> SnapshotRuntimeConfig {
     SNAPSHOT_RUNTIME
-        .read()
-        .map(|runtime| runtime.clone())
-        .unwrap_or_else(|_| default_runtime())
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .config
+        .clone()
 }
 
-fn legacy_cache_path() -> PathBuf {
+fn legacy_cache_path(runtime_root: &Path) -> PathBuf {
     let default_root = ss_core::infra::paths::data_root();
-    let runtime_root = snapshot_runtime().data_root;
     if runtime_root == default_root {
         ss_core::infra::paths::marketplace_description_cache_path()
     } else {
@@ -234,93 +255,21 @@ async fn load_installed_skills() -> Result<Vec<Skill>> {
     (runtime.installed_skills)().await
 }
 
-// Only reached from `with_conn`'s non-test branch; the test build uses
-// `create_connection` instead, so this is dead code under `cfg(test)`.
-#[cfg_attr(test, allow(dead_code))]
-fn ensure_schema_ready(db_path: &PathBuf) -> Result<()> {
-    if SCHEMA_READY_PATH
+fn create_connection() -> Result<db::DbConnection> {
+    let pool = SNAPSHOT_RUNTIME
         .lock()
-        .map(|ready| ready.as_ref() == Some(db_path))
-        .unwrap_or(false)
-    {
-        return Ok(());
-    }
-
-    let pool = db::create_pool(db_path, 4)?;
-    let conn = pool
-        .get()
-        .map_err(|e| anyhow!("Failed to get marketplace pool connection: {e}"))?;
-    migrate_schema(&conn)?;
-    drop(conn);
-
-    if let Ok(mut ready) = SCHEMA_READY_PATH.lock() {
-        *ready = Some(db_path.clone());
-    }
-
-    Ok(())
-}
-
-#[cfg_attr(test, allow(dead_code))]
-fn snapshot_pool(db_path: &PathBuf) -> Result<db::DbPool> {
-    let mut guard = SNAPSHOT_POOL
-        .lock()
-        .map_err(|_| anyhow!("Failed to lock marketplace snapshot pool state"))?;
-
-    if let Some(pool) = guard.as_ref().and_then(|(current_path, pool)| {
-        if current_path == db_path {
-            Some(pool.clone())
-        } else {
-            None
-        }
-    }) {
-        return Ok(pool);
-    }
-
-    let pool = db::create_pool(db_path, 4)?;
-    *guard = Some((db_path.clone(), pool.clone()));
-    Ok(pool)
-}
-
-/// Test-only: open a standalone connection with full schema migration.
-/// Pool connections are not used in tests because tests swap
-/// `SKILLSTAR_DATA_DIR`, but the pool path resolves only once at init.
-#[cfg(test)]
-fn create_connection() -> Result<Connection> {
-    let path = snapshot_runtime().db_path;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).context("Failed to create marketplace db directory")?;
-    }
-    let conn = Connection::open(&path).context("Failed to open marketplace.db")?;
-    conn.execute_batch(
-        "PRAGMA journal_mode=WAL;
-         PRAGMA busy_timeout=5000;
-         PRAGMA foreign_keys=ON;",
-    )
-    .context("Failed to configure marketplace db pragmas")?;
-    migrate_schema(&conn)?;
-    Ok(conn)
+        .map_err(|_| anyhow!("Failed to lock marketplace snapshot pool state"))?
+        .pool()?;
+    pool.get()
+        .context("Failed to get marketplace pool connection")
 }
 
 pub(crate) fn with_conn<F, T>(f: F) -> Result<T>
 where
     F: FnOnce(&Connection) -> Result<T>,
 {
-    #[cfg(not(test))]
-    {
-        let runtime = snapshot_runtime();
-        ensure_schema_ready(&runtime.db_path)?;
-        let pool = snapshot_pool(&runtime.db_path)?;
-        let conn = pool
-            .get()
-            .map_err(|e| anyhow!("Failed to get marketplace pool connection: {e}"))?;
-        f(&conn)
-    }
-
-    #[cfg(test)]
-    {
-        let conn = create_connection()?;
-        f(&conn)
-    }
+    let conn = create_connection()?;
+    f(&conn)
 }
 
 pub fn initialize() -> Result<()> {

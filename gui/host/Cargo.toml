@@ -1,17 +1,18 @@
 [package]
 name = "ss-gui-host"
 version = "0.1.0"
-edition = "2024"
+edition.workspace = true
+rust-version.workspace = true
 publish = false
 license.workspace = true
+
+[lints]
+workspace = true
 
 # Product AppView host for `gui/` (workspace member of the
 # repository root; `ss-bin` calls `ss_gui_host::run`).
 [dependencies]
-# nsh platform crates, unified via `[workspace.dependencies]` (=0.6.1; bump
-# together with the nsh CLI — same rule as ../native). nsh-base ships the base
-# UI set (the components the TSX uses); `highlight` is the feature set the
-# generated development host enables.
+# The TSX bundle uses the base component set and TextView highlighting.
 nsh-core = { workspace = true }
 nsh-base = { workspace = true }
 
@@ -19,17 +20,12 @@ nsh-base = { workspace = true }
 # TSX bundle imports as `skillstar-gui/native`.
 ss-gui-bridge = { path = "../native" }
 
-# Process-level parity with ss_gpui::run (crates/ss-gpui/src/lib.rs:328):
-# logging init (ss-core) plus bootstrap + GUI background wakes (ss-app).
-# The wave-7 收编 diff adds this crate to the root workspace with the
-# ALLOWED edges host -> {ss-core, ss-app} — see the runbook.
+# Process logging, bootstrap and GUI background wakes.
 ss-core = { path = "../../crates/ss-core" }
 ss-app = { path = "../../crates/ss-app" }
 
-# Same tokio feature set the GPUI shell builds its domain runtime with
-# (crates/ss-gpui/Cargo.toml: `workspace = true, features = ["full"]`).
-tokio = { version = "1", features = ["full"] }
-anyhow = "1"
+tokio = { workspace = true, features = ["full"] }
+anyhow.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The macOS AppView backend: AppView/run_app/AppOptions. Off macOS the

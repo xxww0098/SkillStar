@@ -12,6 +12,7 @@ import { RepoAvatar, githubOwnerForSkill, sanitizeGithubOwner } from "../../chro
 import { bindSlow } from "../../chrome/delayedFlag";
 import { Icon } from "../../chrome/icons";
 import { IconSpin, Pulse } from "../../chrome/feedback";
+import { pressScaleStyle } from "../../chrome/motion";
 import { tf } from "../../services/translation";
 import {
   formatInstalls,
@@ -217,11 +218,17 @@ const INSTALL_PHASE_MS = 3_000;
 /** 安装/卸载主动作：未装 = accent 实底「安装」；已装 = danger 弱底描边「卸载」。
  * busy 只在固定的 14px 槽里转 loader，不改标签、不把整钮刷灰。卸载确认后同样转。 */
 function InstallAction(props: { skill: MarketSkill; busy: boolean; onPress: () => void }): JSX.Element {
-  const phaseLine = bindSlow(() => props.busy && !props.skill.installed, INSTALL_PHASE_MS);
+  const phaseLine = bindSlow(
+    () => props.busy && !props.skill.installed,
+    INSTALL_PHASE_MS,
+    () => props.skill.name,
+  );
   return (
     <View style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", flexShrink: 0, gap: 2 }}>
       <View
         testID={`mk-act-${props.skill.name}`}
+        role="button"
+        accessibilityState={{ busy: props.busy }}
         style={{
           display: "flex",
           flexDirection: "row",
@@ -246,6 +253,21 @@ function InstallAction(props: { skill: MarketSkill; busy: boolean; onPress: () =
                   : paletteToken("accent_hover"),
               }
         }
+        activeStyle={
+          props.busy
+            ? undefined
+            : {
+                backgroundColor: props.skill.installed
+                  ? paletteToken("danger_hover")
+                  : paletteToken("accent_hover"),
+                ...pressScaleStyle(0.97),
+              }
+        }
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineColor: paletteToken("accent"),
+          outlineOffset: 1,
+        }}
         onPress={() => {
           if (!props.busy) props.onPress();
         }}
@@ -257,6 +279,7 @@ function InstallAction(props: { skill: MarketSkill; busy: boolean; onPress: () =
             size={14}
             color={props.skill.installed ? paletteToken("danger") : paletteToken("on_accent")}
             spin={props.busy}
+            resetKey={props.skill.name}
           />
         </View>
         <Text

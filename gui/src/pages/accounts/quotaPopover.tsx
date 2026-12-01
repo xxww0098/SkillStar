@@ -283,6 +283,7 @@ export function QuotaPopoverPanel(props: QuotaPopoverPanelProps): JSX.Element {
         else={
           <Scroll
             testID="quota-popover-scroll"
+            smoothWheel
             style={{
               width: "100%",
               maxHeight: QUOTA_POPOVER_BODY_MAX_H,

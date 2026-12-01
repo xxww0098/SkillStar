@@ -12,22 +12,12 @@ use std::path::{Path, PathBuf};
 use ss_core::infra::fs_ops;
 use ss_core::infra::paths;
 
-fn overrides_active() -> bool {
-    ["SKILLSTAR_HUB_DIR", "SKILLSTAR_DATA_DIR"]
-        .iter()
-        .any(|key| {
-            std::env::var(key)
-                .map(|value| !value.trim().is_empty())
-                .unwrap_or(false)
-        })
-}
-
 /// Run once from every process entry point, after
 /// ss_core::infra::migration::migrate_legacy_paths and before
 /// legacy_cleanup::run_once (which must never see live links into
 /// hub/local).
 pub fn migrate_local_skills() {
-    if overrides_active() {
+    if paths::storage_roots_overridden() {
         return;
     }
     let old_dir = paths::legacy_hub_root().join("local");
@@ -68,7 +58,7 @@ pub fn migrate_local_skills() {
 /// Idempotent and skipped when path overrides are active; interactive repairs
 /// and tests call [`migrate_v3_local_skills_in_current_root`] directly.
 pub fn migrate_v3_local_to_installed() {
-    if overrides_active() {
+    if paths::storage_roots_overridden() {
         return;
     }
     migrate_v3_local_skills_in_current_root();
@@ -176,7 +166,7 @@ fn allocate_local_migration_name(installed: &Path, base: &str) -> String {
 /// put, and the old copy is left behind. Agent links that still point at the
 /// old directory are retargeted when the skill actually moved.
 pub fn migrate_installed_skills() {
-    if overrides_active() {
+    if paths::storage_roots_overridden() {
         return;
     }
     let old_dir = paths::legacy_agents_skills_root();
@@ -442,7 +432,7 @@ mod tests {
     #[test]
     fn migrate_local_skills_is_skipped_under_overrides() {
         let _sandbox = crate::test_sandbox::Sandbox::new();
-        assert!(overrides_active());
+        assert!(paths::storage_roots_overridden());
         // Safe by construction: the guard returns before touching anything.
         migrate_local_skills();
     }

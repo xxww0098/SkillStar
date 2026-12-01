@@ -6,6 +6,7 @@ import { paletteToken } from "../../../services/themeMode";
 import { t, tf } from "../../../services/translation";
 import { Icon } from "../../../chrome/icons";
 import { IconSpin } from "../../../chrome/feedback";
+import { createPopoverMotion } from "../../../chrome/motion";
 import { TextSlider } from "../../../chrome/segmented";
 import {
   CollapseChevron,
@@ -531,6 +532,7 @@ function ModelCombobox(props: { state: TranslationState }): JSX.Element {
 
 function ModelMenu(props: { state: TranslationState }): JSX.Element {
   const state = props.state;
+  const menuMotion = createPopoverMotion("down");
   let blurTimer: ReturnType<typeof setTimeout> | null = null;
   const cancelBlur = (): void => {
     if (blurTimer !== null) {
@@ -545,7 +547,10 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
     state.selectModel(query);
     state.setModelMenuOpen(false);
   };
-  cleanup(() => cancelBlur());
+  cleanup(() => {
+    cancelBlur();
+    menuMotion.stop();
+  });
 
   return (
     <View
@@ -559,6 +564,7 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
+        ...menuMotion.style,
       }}
     >
       <View
@@ -709,6 +715,7 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
                     each={rows()}
                     keyExtractor={(model: string) => model}
                     estimatedItemSize={MODEL_ITEM_H}
+                    smoothWheel
                     scrollEventThrottle={32}
                     style={{ width: "100%", height: "100%" }}
                     contentStyle={{ padding: 4 }}

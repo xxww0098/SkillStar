@@ -4,6 +4,34 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。
 
+## 2026-11-27 - 左侧菜单收缩/展开卡顿掉帧：`ViewRef.animateLayout` 传染主面板整棵子树与隐藏保活层重复重排
+
+- Symptom: 点击左侧栏折叠/展开按钮（`sidebar-collapse`）时肉眼明显卡顿掉帧；macOS 120Hz 实测仅单页挂载时点击批 `drain` 达 `30–44ms`、动画帧 `tick` 达 `8–12ms`（`59%–95%` 帧超时），访问过市场/卡组/MCP/设置等 5 个保活页后更恶化至 `drain 73–77ms`、`tick 22–31ms/帧`。
+- Root cause:
+  1. **`Shell.tsx` 对 `railLaneRef` / `mainPanelRef` 调用 `glideLayout`（`ViewRef.animateLayout`）**：在 `nsh-core`（`layout_scope.rs`）中，`ViewRef.animateLayout` 不仅覆盖目标节点的整棵子树，还会沿共同祖先（`Shell` 根视图）把同一 commit 中发生尺寸变化的兄弟容器（`mainPanel`）及其全部重排子孙拉入 `MountItem::LayoutAnimation`。macOS 平台对批内每个动画视图在首帧执行两遍 `view.moved()`（先置新 frame 再复原旧 frame，400–2000 个视图即 800–4000 次 `NSView.setFrame` + `decor::apply`），随后在 200ms 内的每一刷新帧逐一执行 `setFrame`、`decor::apply`（圆角/边框/裁剪图层重塑）与 `resize_content_layers` / `revisit`（截断文本与 Canvas 重光栅化），并触发 `surface.defers_batches()`。
+  2. **隐藏保活容器用 `left: 0; right: 0` 贴边导致全量 Taffy 重排**：`Shell.tsx` 的 8 个保活页、`my_skills/canvas.tsx` 的 `ScopePane`、`mcp/index.tsx` 的 `McpScopePane` 以及 `Sidebar.tsx` 的双模式轨道用 `opacity: 0` 保活且以 `right: 0` 铺满父宽；虽然 `createPaneWidth` 冻住了隐藏页的 `paneWidth`，但主面板或侧栏改宽时所有已挂载的不可见页面、隐藏的 `ChannelsScope`、隐藏的 `AccountsProviderMenu`（含 8 枚 `<AgentIcon>` SVG 重新解码）仍全部参与 Taffy 重排与文本测量。
+  3. **折叠时节点销毁重建、文本清空重排与主菜单抢帧**：`SidebarGitHubEntry` 用 `<If when={!props.collapsed}>` 在折叠时反复 `Remove/Delete` 与 `Create/Insert` 节点；`ModeSwitcher` 把 `label` 改为 `""` 触发额外 `MountItem::Text`；`desktopShell.ts` 的 `Menu.setApplicationMenu` 仅延迟 `0ms`，在点击紧邻帧重建整个 macOS `NSApp.mainMenu`。
+- Fix:
+  - `gui/src/shell/Shell.tsx`：移除侧栏折叠时的 `glideLayout([railLaneRef, mainPanelRef])`，单帧同步落位；每个保活页容器改用按 `active()` 门控的像素宽 `pageW`（来自 `shellPanelInnerWidth()`），隐藏页冻结上次宽度，Taffy 命中缓存零重排，切回时同步追平。
+  - `gui/src/shell/Sidebar.tsx`、`skillsNav.tsx`、`SidebarGitHubEntry.tsx`、`chrome/segmented.tsx`：对 `SkillsNav` 与 `AccountsProviderMenu` 的折叠态与容器宽按 `railMode()` 各自门控冻结；`SidebarGitHubEntry` 改用 `display: "none"` 保活消除折叠节点增减；`SliderSegmented` 新增 `hideLabels` 纯样式隐藏标签，不再清空文本内容。
+  - `gui/src/pages/my_skills/canvas.tsx`、`gui/src/pages/mcp/index.tsx`：`ScopePane` / `McpScopePane` 在隐藏态冻结像素宽（仅在 `shellPanelInnerWidth() > 0` 时启用，保留无壳单测的 `100%` 弹性回退），并惰性挂载 `ChannelsScope`。
+  - `gui/src/shell/desktopShell.ts`：后续 `Menu.setApplicationMenu` 合并防抖延至 `180ms` 并在卸载时清理定时器。
+- Files: `gui/src/shell/{Shell,Sidebar,skillsNav,SidebarGitHubEntry}.tsx`、`gui/src/shell/desktopShell.ts`、`gui/src/chrome/segmented.tsx`、`gui/src/pages/my_skills/canvas.tsx`、`gui/src/pages/mcp/index.tsx`、`gui/App.test.tsx`、`docs/features/frontend/README.md`。
+- Self-check: 跑 `nsh test --trace --filter "collapsing the sidebar preserves" gui/App.test.tsx` 确认 `press(sidebar-collapse)` 批内零 `LayoutAnimation`、零 `Create/Insert/Remove/Delete`，且多页挂载后 `Frame` 数与单页一致；用 `nsh test --target macos --fps -v gui/App.tsx` 实测 5 页挂载下 `tick` 保持 `< 2ms`。禁止在 `Shell` 侧栏或主面板容器上挂 `ViewRef.animateLayout`，也不要把 `opacity: 0` 保活容器写成随父宽拉扯的 `left: 0; right: 0`。
+
+## 2026-11-25 - DeepSeek Harness 的「移出原配置」提示成功，条目却还在
+
+- Symptom: MCP 页「未纳管 MCP」里对 DeepSeek Harness 的条目点「移出原配置」，弹出「已按账本安全移除」，条目原地不动。同一次操作落到同一 Agent 的四个 profile 文件上结果不同：`headless` / `web` 里的被删了，`desktop` 里的一个字节没动。同一批条目点「无损纳管」也不报错，但 DSH 里变成同一个 `serverName` 注册两次（日志 `registry conflict … rolled back`，多起一份 stdio 进程）。未纳管行里的远程服务显示成 `STDIO`。
+- Root cause: 三处都出在 DSH 适配器对「哪几行算这个条目」的认识，不在调用方。
+  1. `remove_unmanaged_server` 复用了账本撤回的删除器，而 DSH 分支的 `is_owned_dsh_insert` 只看每个 `- insert:` 块的**首行**有没有 `# skillstar` / `# magpie`。magpie 把标记放在块内第二行（`- insert:` / `    # magpie` / `    - id: …`），首行没有，于是被判成「不是自己的，不许动」。判完返回原文，`write_lossless_with_backup` 比对字节相同跳过写入，一路 `Ok` 回到界面。旧布局（`- insert: # magpie`）能命中，所以不同文件结果不同。
+  2. 同一个判定在写路径上。纳管 = 把发现的定义记进账本再同步，同步先删「自己拥有的同名行」再追加 `- insert: # skillstar` 块；标记在第二行的原行删不掉，原行与新块并存。
+  3. `dsh_extract_servers` 只把 `http` / `sse` 认成远程，其余一律 `Stdio`；写入侧发的是 `transport: http`。DSH 自带的 `@deepseek-ai/dsh-mcp-client` schema 是 `z.union([z.const("stdio"), z.const("streamable-http")])`，远程只有 `streamable-http` 一个合法值。读和写各错一半。
+  4. 界面与 CLI 的成功提示只看桥调用有没有抛错，不看这条还在不在 `foundServers`。
+  5. 修掉前四条后条目仍可能换个层活着：DSH 把 `$DSH_HOME/cordis.patch.yml`（家目录层）叠在每个 profile 自己的 patch 之上，而 DSH 目标只列了 `config.yaml` 与 `profiles/*/cordis.patch.yml`。同名行在家目录层还有一条时，profile 里那条删了，DSH 照旧加载。同源的更大问题——往 DSH 不读的 `config.yaml` 写、纳管不接管别的工具写的行——在 [D-123](./decisions.md#d-123dsh-目标对齐-deepseek-harness-的-patch-分层纳管按服务名接管) 里处理。
+- Fix: DSH patch 编辑器独立成 `edit/dsh_patch.rs`，按「顶层条目 → `insert` 行」的行跨度定位；标记在条目自身行内任意位置都算，删除精确到行，条目间的空行与顶格注释留在原处；落盘前重新解析并与预期语义树比对。删除入口带上 `RemovalScope`：`LedgerOwned` 只回收 SkillStar 自己的 `# skillstar` 行，`ByName` 按服务名匹配、不看是谁写的。`remove_unmanaged_server` 对目标的每个文件逐个执行，单个文件失败不中断其余文件；执行后回读，编辑器拒绝记 `remove_failed`（带原因），没有任何拒绝却仍残留记 `remove_found_incomplete`。`streamable-http` 读成 `Http`，远程写入改为 `transport: streamable-http`。GUI 与 CLI 以条目是否还在决定报成功还是失败。
+- Files: `crates/ss-mcp-hub/src/edit/{dsh_patch.rs,dsh_patch_tests.rs,dsh_row.rs,yaml_lossless.rs}`、`crates/ss-mcp-hub/src/{model.rs,formats/mod.rs,formats/toml_yaml_formats.rs,library/discover.rs,library/sync.rs}`、`crates/ss-mcp-hub/tests/dsh_layers.rs`、`crates/ss-app/src/cli/mcp_hub_extra.rs`、`gui/src/pages/mcp/{state.ts,mcpStrings.ts,mcp.test.tsx,mcp.test.host.tsx}`。
+- Self-check: `cargo test -p ss-mcp-hub --locked`——编辑器侧 `dsh_remove_by_name_ignores_where_the_marker_sits`、`dsh_withdrawal_takes_back_only_what_skillstar_wrote`、`dsh_remove_keeps_sibling_rows_and_inter_item_comments`、`dsh_upsert_leaves_one_row_of_the_name_whatever_wrote_the_others`、`dsh_upsert_keeps_the_id_and_what_it_does_not_model`、`dsh_transport_round_trips_streamable_http`、`dsh_edit_refuses_what_it_cannot_address_line_wise`；分层侧（`tests/dsh_layers.rs`）`remove_found_clears_dsh_rows_from_every_layer_whatever_wrote_them`、`adopting_a_dsh_row_leaves_one_row_of_the_name_in_the_home_layer`、`remove_found_reports_an_entry_it_could_not_remove`。再动 `RemovalScope` 或行匹配时记住：发现（`dsh_extract_servers`）与 `ByName` 删除必须用同一个键，否则「列得出来、删不掉」会换个形式复发。
+
 ## 2026-11-25 - 只在 macOS 上跑过的测试在 Windows 上的八种挂法
 
 - Symptom: Windows CI 第一次跑到 `cargo test --workspace`：38 条失败，集中在 `ss-accounts`、`ss-channels`、`ss-skills`、`ss-mcp-hub` 的测试里；macOS / Linux 上同一棵树全绿。修完第一轮还剩 5 条：第 1 种的漏网之鱼，以及下面第 7、8 种。
@@ -18,6 +46,10 @@
   8. **同一个夹具的三份拷贝各缺一半**：`ss-channels/subscription_installer_tests.rs` 里，一份钉了换行却手拼 `file://{规范路径}`（Windows 的规范路径带 `\\?\`，拼出来是废地址），另外两份用了 `local_file_url` 却没钉换行，克隆时 LF 被改写成 CRLF，内容哈希与清单不符。这正是 `windows-ci.yml` 教训 #5、#8 说过的事。三份合成一个 `stage_release_origin`，两件事一起做。
 - Files: `crates/ss-accounts/src/{reconcile_tests.rs,service_tests.rs,switch/{codex,grok,kiro,zcode}_tests.rs,switch/paths.rs}`、`crates/ss-channels/src/subscription_installer{,_tests}.rs`、`crates/ss-mcp-hub/tests/lossless_sync.rs`、`crates/ss-skills/src/{test_sandbox.rs,health/tests.rs,materialize_tests.rs,projects/binding.rs,skill_bundle/mod.rs}`。
 - Self-check: 本机复现不了（Docker 虚拟机只有 2 核，跑不动完整测试腿），只有 CI 的 Windows 腿能验证，所以推送前按这六条自查新写的测试；`cargo test --workspace --locked --no-fail-fast` 让一轮 CI 把失败报全。
+
+## 2026-12-01 — CLI 首次升级遗留待重装记录
+
+旧 CLI 在布局迁移前先写入清理完成标记，v1 安装锁随后才进入旧 hub。第二次清理看见标记就返回，用户的旧技能没有进入待重装列表。GUI 与 CLI 现在共用启动顺序。恢复时先合并可读的安装记录，完成清理后再删除旧锁。真实启动、旧标记和失败重试的自检见 [CLI 启动测试](../tests/cli_startup.rs)。
 
 ## 2026-11-25 - Windows 上导入普通本地文件夹、粘贴带盘符路径的命令、以 `file:///C:/…` 为来源都失败
 

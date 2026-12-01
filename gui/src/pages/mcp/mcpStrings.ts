@@ -63,6 +63,8 @@ export interface McpDictionary {
   adoptedToast: string;
   savedToast: string;
   removedToast: string;
+  removeFoundToast: string;
+  removeFoundFailedToast: string;
   storeInstalledToast: string;
   sortAsc: string;
   sortDesc: string;
@@ -214,6 +216,8 @@ const ZH: McpDictionary = {
   adoptedToast: "已无损纳管到 SkillStar",
   savedToast: "MCP 配置已保存并同步",
   removedToast: "已按账本安全移除",
+  removeFoundToast: "已从原配置移除",
+  removeFoundFailedToast: "未能移出原配置，详见同步保护提醒",
   storeInstalledToast: "已从内置商店安装并同步",
   sortAsc: "A→Z",
   sortDesc: "Z→A",
@@ -369,6 +373,8 @@ const EN: McpDictionary = {
   adoptedToast: "Losslessly adopted into library",
   savedToast: "Saved & synced MCP server",
   removedToast: "Safely removed ledger-owned entries",
+  removeFoundToast: "Removed from the agent config",
+  removeFoundFailedToast: "Entry is still in the agent config; see Sync Protection Notices",
   storeInstalledToast: "Installed from store and synced",
   sortAsc: "A→Z",
   sortDesc: "Z→A",

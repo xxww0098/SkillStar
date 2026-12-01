@@ -1,4 +1,5 @@
-import { Text, View, computed, effect, type JSX } from "nsh";
+import { createPageGate, sameElements } from "../../shell/pageSignals";
+import { Text, View, effect, type JSX } from "nsh";
 import { Marketplace } from "skillstar-gui/native";
 import { paletteToken } from "../../services/themeMode";
 import { SLOW_MS } from "../../chrome/delayedFlag";
@@ -114,15 +115,6 @@ const readSide: ReadSide = createReadSide({
   isActive: () => currentPage() === "marketplace",
 });
 
-function sameElements<T>(prev: readonly T[], next: readonly T[]): boolean {
-  if (prev === next) return true;
-  if (prev.length !== next.length) return false;
-  for (let i = 0; i < prev.length; i += 1) {
-    if (prev[i] !== next[i]) return false;
-  }
-  return true;
-}
-
 // 同步成功的短通知。flash 在开始时落下、结束时升起，避免第二次不触发。
 let seenSyncFlash = false;
 effect(() => {
@@ -167,15 +159,7 @@ export function MarketplacePage(): JSX.Element {
 
 function MarketplaceBody(): JSX.Element {
   const pageActive = (): boolean => currentPage() === "marketplace";
-  const gated = <T,>(
-    read: () => T,
-    fallback: T,
-    equals?: (prev: T, next: T) => boolean,
-  ) =>
-    computed<T>(
-      (prev) => (!pageActive() ? (prev !== undefined ? prev : fallback) : read()),
-      equals ? { equals } : undefined,
-    );
+  const gated = createPageGate(pageActive);
 
   const gTab = gated(() => readSide.tab(), "all");
   const gQuery = gated(() => readSide.query(), "");

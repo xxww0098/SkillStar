@@ -408,16 +408,6 @@ fn stale_copy(copy: &Path, canonical: &Path) -> Option<IssueKind> {
     })
 }
 
-fn overrides_active() -> bool {
-    ["SKILLSTAR_HUB_DIR", "SKILLSTAR_DATA_DIR"]
-        .iter()
-        .any(|key| {
-            std::env::var(key)
-                .map(|value| !value.trim().is_empty())
-                .unwrap_or(false)
-        })
-}
-
 fn scan_legacy(report: &mut SkillHealthReport) {
     for pending in crate::legacy_cleanup::pending_reinstalls() {
         let path = paths::hub_skills_dir().join(&pending.name);
@@ -434,7 +424,7 @@ fn scan_legacy(report: &mut SkillHealthReport) {
     }
     // Under path overrides the legacy hub *is* the live hub root, so its
     // subtrees are not residue.
-    if overrides_active() {
+    if paths::storage_roots_overridden() {
         return;
     }
     let legacy = paths::legacy_hub_root();

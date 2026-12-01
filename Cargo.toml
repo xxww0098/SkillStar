@@ -15,9 +15,6 @@ publish = false
 # (docs/errors.md, 2026-11-15).
 build = "build.rs"
 
-# skillstar --version still comes from the Clap derive in ss-app, which
-# shares the same 0.0.1 until a release bumps both on purpose.
-
 [lints]
 workspace = true
 
@@ -60,11 +57,9 @@ members = [
 ]
 default-members = ["."]
 
-# Shared package metadata. Members opt in with `edition.workspace = true` etc.
-# None of the ss-* crates are published — they are wired together with
-# path deps — so they share one placeholder `version` instead of each keeping a
-# semver nobody consumes. The root package above is the exception: its own
-# `version` is the product version, and it inherits only edition/MSRV.
+# All members inherit edition, MSRV and license. Domain crates also share the
+# placeholder version. The product binary and the two nsh GUI packages keep
+# their own package versions.
 [workspace.package]
 edition = "2024"
 rust-version = "1.99"
@@ -94,17 +89,15 @@ futures = "0.3"
 htmd = "0.5.5"
 junction = "2.0.0"
 machine-uid = "0.5"
-# Native Shell (`nsh`) crates — unified across `gui/native` and `gui/host` at
-# the latest crates.io stable release (`0.6.1`). Bump together with the `nsh`
-# CLI (`nsh update`).
+# nsh-core pins the CLI used by CI. The other nsh dependencies must match.
 # Trim unused default features (nsh-core/updater, websocket, shader/wgpu,
 # math/ratex, editor, plot, rich-editor, term, emoji-picker, webview, media)
 # so only the primitives and TextView highlight SkillStar actually uses are
 # linked (nsh-engine still pulls nsh-updater/zip unconditionally on desktop).
-nsh-base = { version = "=0.6.1", default-features = false, features = ["highlight"] }
-nsh-core = "=0.6.1"
-nsh-platform-macos = { version = "=0.6.1", default-features = false, features = ["js", "highlight", "svg", "zlib", "crypto"] }
-nsh-platform-windows = { version = "=0.6.1", default-features = false, features = ["js", "highlight", "svg", "net", "zlib", "crypto"] }
+nsh-base = { version = "=0.7.2", default-features = false, features = ["highlight"] }
+nsh-core = "=0.7.2"
+nsh-platform-macos = { version = "=0.7.2", default-features = false, features = ["js", "highlight", "svg", "zlib", "crypto"] }
+nsh-platform-windows = { version = "=0.7.2", default-features = false, features = ["js", "highlight", "svg", "net", "zlib", "crypto"] }
 r2d2 = "0.8.10"
 r2d2_sqlite = "0.36.0"
 rand = "0.10.0"
@@ -181,3 +174,6 @@ strip = "none"
 
 [profile.profiling.build-override]
 debug = false
+
+[dev-dependencies]
+tempfile.workspace = true

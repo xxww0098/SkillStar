@@ -34,8 +34,8 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 
 版本不在文档硬编码：
 
-- Rust edition、workspace 和共享依赖：根 `Cargo.toml`、各 package `Cargo.toml`、根 `Cargo.lock`。
-- 产品版本：根 `Cargo.toml`（package `ss-bin`）的 `[package] version`。
+- 所有 workspace 成员从根 `Cargo.toml` 继承 edition、MSRV、许可证、lint 和已注册的共享依赖版本。成员保留所需 features 与平台条件，根 `Cargo.lock` 固定实际版本。CI 以 TOML 解析每个成员和目标平台的声明。
+- 产品版本：根 `Cargo.toml`（package `ss-bin`）的 `[package] version`，由二进制传给 CLI 和 GUI。
 - 依赖审查：根 `deny.toml`。
 - CI 和发布：`.github/workflows/`。
 
@@ -82,6 +82,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 
 - MCP serve（`ss_mcp::serve()`）在 askpass 和市场快照初始化之前返回。它不调用 `ss_app::bootstrap::prepare_process`。
 - Windows release 保持 `windows` subsystem，不调用 `AllocConsole`。MCP 继承父进程已经重定向的管道。
+- 顶级 CLI 命令与别名由 `ss-app::cli::Cli` 的 Clap 声明定义。进程分派查询同一声明，帮助与版本标志进入 CLI，显式 `gui` 进入桌面。
 - 未知参数落入 nsh GUI（`ss_gui_host::run`），这样系统启动器仍能打开应用（macOS 与 Windows 有 AppView 宿主；其它平台打印原因并提示使用 CLI）。深链注册本身没有移植。
 - 长任务的取消和进度属于域 session（经 `ss-gui-bridge` 的 `DomainJob` 与 `src/services/domainJob.ts` 衔接）。nsh 宿主没有深链或签名更新器；macOS 菜单栏状态图标（`assets/tray-icon.svg`）与 Windows 通知区托盘均已通过 `Tray.set` 接入独立额度弹出窗 `<Window id="quota-popover">`（`gui/src/shell/trayQuotaWindow.tsx`，macOS 经 `gui/native/src/popover_dismiss.rs` 监听窗外点击收起）。主窗口关闭行为受「设置 → 常规」的「后台运行」开关（`gui_prefs.json` 的 `background_run`，默认关闭）控制：关闭时点击关窗走退出流程（经未完成任务确认后退出）；开启后点击关窗仅隐藏主窗口，进程、状态栏入口及后台唤醒继续运行（D-115）。
 
@@ -131,7 +132,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 ### 外部 MCP 无损管理
 
 - `ss-mcp-hub` 独立于 `ss-mcp`，支持 35 个内置 MCP Agent（在对齐 magpie `t.MCP != nil` 的基础上已按 [D-122](./decisions.md#d-122移除-gemini-cli-mcp-支持) 移除 `gemini`；含 `agy` 并入规范 `antigravity`，不含 magpie 内部 `claude-magpie-3p`）。
-- 外部配置写入遵循三层无损入侵保证：UTF-8 BOM / CRLF / 缩进 / symlink 目标穿透 / 字节级 JSONC 注释尾逗号与 TOML/YAML/DSH 无关区块保留；条目级仅覆写 `owned` 字段并保留用户扩展字段（Zed 扩展条目的 `context_servers.<name>` 无 `command` 与 `url` 时拒绝覆盖）；账本只删除曾经由 `ss-mcp-hub` 记录写入的条目，从不接触无需求且无账本记录的 Agent 文件。每次修改前写入滚动备份（`data/mcp/backups/`）。
+- 外部配置写入遵循三层无损入侵保证：UTF-8 BOM / CRLF / 缩进 / symlink 目标穿透 / 字节级 JSONC 注释尾逗号与 TOML/YAML/DSH 无关区块保留；条目级仅覆写 `owned` 字段并保留用户扩展字段（Zed 扩展条目的 `context_servers.<name>` 无 `command` 与 `url` 时拒绝覆盖）；账本只删除曾经由 `ss-mcp-hub` 记录写入的条目，从不接触无需求且无账本记录的 Agent 文件；唯一的例外是分层目标（DSH，[D-123](./decisions.md#d-123dsh-目标对齐-deepseek-harness-的-patch-分层纳管按服务名接管)）：一个服务只写家目录层一行，同步时接管其它层里的同名行，因为 DSH 会把两层里的同名服务注册两次。每次修改前写入滚动备份（`data/mcp/backups/`）。
 - 内置 MCP 商店优先离线提供精选与嵌入式 `market_servers.json` 快照（不含 magpie 专有网关条目），在线 Registry 搜索、GitHub `pyproject.toml` 与 PyPI 探测经 `probe_http_client` 执行。
 - 测试隔离同时设置 `SKILLSTAR_DATA_DIR` 与 `SKILLSTAR_TOOL_SYNC_HOME`，绝不触碰真实 `$HOME`。
 
@@ -145,7 +146,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 ### 本地优先
 
 - Marketplace 和已安装技能列表优先从本地快照返回；远程刷新是显式的后续动作。
-- SQLite 使用适合并发读的短连接/WAL 模式；GUI 不得另开网络请求绕过快照层。旧市场缓存不逐文件迁移，重建与离线影响见 [存储迁移语义](./storage-layout.md#迁移语义与-v3--v4-映射已实施)。
+- 市场运行时按数据库路径持有 WAL 连接池，首次迁移成功后共享，失败可重试。GUI 不得另开网络请求绕过快照层。旧市场缓存不逐文件迁移，重建与离线影响见 [存储迁移语义](./storage-layout.md#迁移语义与-v3--v4-映射已实施)。
 
 ## 壳运行模型
 

@@ -74,6 +74,7 @@ test("copying puts the code on the clipboard and posts the success notice", asyn
 test("the bundle export lands in the injected dir and offers the folder button", async () => {
   const app = await openSheet();
   await app.press("share-export");
+  await app.waitFor("id:share-export-path");
   const texts = app.texts();
   // 导出完成：路径行显示写出的 .agd（harness 注入的临时目录）。按钮文案
   // 始终是空闲的「导出 .agd」，不换成「正在导出…」。「打开所在文件夹」出现。

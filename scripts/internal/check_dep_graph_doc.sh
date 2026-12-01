@@ -9,7 +9,7 @@
 # keep a restatement is to have a machine prove the two agree. Without that,
 # the diagram degrades into the shape the project had a year ago while
 # everyone keeps reading it as current, and `check_workspace_deps.sh` will not
-# save you: that guard knows seven specific forbidden edges, not the graph.
+# save you: that guard checks permitted edges even when they are unused.
 #
 # The comparison is both ways round, because the two failures mean opposite
 # things:
@@ -22,7 +22,7 @@
 # graph does not claim to show them.
 #
 # Node labels resolve to packages by name (`ss-core`) or by manifest
-# directory (`src-tauri`, whose package is named `skillstar`), so the diagram
+# directory (e.g. `native` for `ss-gui-bridge`), so the diagram
 # can keep using the name a reader recognises.
 #
 # Ratchet model (same shape as check_file_size.sh): a mismatch that is
@@ -37,19 +37,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-META="$(cargo metadata --no-deps --format-version 1 --locked)"
-
-PYTHONIOENCODING=utf-8 python3 - "$META" <<'PY'
+PYTHONIOENCODING=utf-8 python3 - <<'PY'
 from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path.cwd()
 DOC = Path("docs/boundaries.md")
-meta = json.loads(sys.argv[1])
+meta = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"]))
 
 members = {p["name"] for p in meta["packages"]}
 # Label -> package name. Both the crate name and the manifest directory

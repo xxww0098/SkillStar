@@ -2,7 +2,8 @@
 // agent 切换统一由应用左侧栏 AccountsProviderMenu 承担，页内不设页头栏或重复切换条。
 // 数据与状态全在 state.ts；组件体内不预读 signal，保证 nsh getter 响应式。
 
-import { Scroll, Text, View, computed, effect, untracked, type JSX } from "nsh";
+import { createPageGate, sameElements } from "../../shell/pageSignals";
+import { Scroll, Text, View, effect, untracked, type JSX } from "nsh";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { Icon } from "../../chrome/icons";
 import { CARD_ROW_W, PAGE_PAD, TOOLBAR_H } from "../../layout";
@@ -51,15 +52,6 @@ function currentAgentId(state: AccountsState): string {
   return railSelected() ?? state.selected() ?? state.agents()[0]?.id ?? "codex";
 }
 
-function sameElements<T>(prev: readonly T[], next: readonly T[]): boolean {
-  if (prev === next) return true;
-  if (prev.length !== next.length) return false;
-  for (let i = 0; i < prev.length; i += 1) {
-    if (prev[i] !== next[i]) return false;
-  }
-  return true;
-}
-
 function clearSearchAndFilter(state: AccountsState): void {
   state.searchQuery.set("");
   state.filter.set("all");
@@ -69,15 +61,7 @@ function clearSearchAndFilter(state: AccountsState): void {
 export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean }): JSX.Element {
   const state = props.state;
   const pageActive = (): boolean => props.lazy !== true || currentPage() === "accounts";
-  const gated = <T,>(
-    read: () => T,
-    fallback: T,
-    equals?: (prev: T, next: T) => boolean,
-  ) =>
-    computed<T>(
-      (prev) => (!pageActive() ? (prev !== undefined ? prev : fallback) : read()),
-      equals ? { equals } : undefined,
-    );
+  const gated = createPageGate(pageActive);
 
   const currentAgent = gated(() => currentAgentId(state), "codex");
   const currentAgentInfo = gated(() => {
@@ -309,6 +293,7 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
           <If when={agentRows().length === 0 && !showSkeleton() && !gatedLoading()}>
             <Scroll
               testID="acct-scroll"
+              smoothWheel
               style={{ flex: 1, minHeight: 0, width: "100%" }}
               contentStyle={{
                 display: "flex",

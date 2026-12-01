@@ -111,6 +111,7 @@ export function MarketDetailColumn(props: MarketDetailColumnProps): JSX.Element 
         <DetailHeader skill={props.skill} onClose={props.onClose} />
         {/* 列内滚轮不外泄：正文是唯一的 Scroll（chrome/sheet 的约定）。 */}
         <Scroll
+          smoothWheel
           style={{ flex: 1, minHeight: 0 }}
           contentStyle={{
             paddingHorizontal: 16,
@@ -760,7 +761,13 @@ function DetailActions(props: {
             if (!props.busy && props.skill !== null) props.onToggleInstall(props.skill);
           }}
         >
-          <IconSpin name={installed() ? "trash" : "download"} size={14} color={fg()} spin={props.busy} />
+          <IconSpin
+            name={installed() ? "trash" : "download"}
+            size={14}
+            color={fg()}
+            spin={props.busy}
+            resetKey={props.skill?.name ?? ""}
+          />
           <Text style={{ fontSize: 12, fontWeight: "600", color: fg() }}>{label()}</Text>
         </View>
       </If>

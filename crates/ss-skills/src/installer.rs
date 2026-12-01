@@ -44,6 +44,7 @@ struct PreparedUnit<'a> {
     name: String,
     called: Option<String>,
     source_dir: std::path::PathBuf,
+    replaced_dangling: bool,
 }
 
 /// Copy `units` from `checkout` into canonical and write lock entries.
@@ -142,8 +143,16 @@ fn install_units_as(
             })
     };
     let is_occupied = |slot: &str| -> bool {
-        root.join(slot).symlink_metadata().is_ok()
-            || existing_lock.entry_for_folder(slot).is_some()
+        let slot_path = root.join(slot);
+        if materialize::is_live_entry(&slot_path) {
+            return true;
+        }
+        // A broken symlink left behind by a deleted external store is not a
+        // live occupant even if legacy metadata still mentions the slot.
+        if materialize::is_dangling_link(&slot_path) {
+            return false;
+        }
+        existing_lock.entry_for_folder(slot).is_some()
     };
     let owner_slug = crate::update_api::owner_repo_from_git_url(&spec.repo_url)
         .map(|(owner, _)| owner)
@@ -204,7 +213,7 @@ fn install_units_as(
                 (slot, Some(raw_id.to_string()))
             } else if !is_occupied(&base_name) || is_same_source(&base_name) {
                 let preserved_called = fallback_called.or_else(|| {
-                    (raw_id == base_name)
+                    (raw_id == base_name && is_occupied(&base_name) && is_same_source(&base_name))
                         .then(|| existing_called(&base_name))
                         .flatten()
                 });
@@ -271,11 +280,13 @@ fn install_units_as(
             gate_errors.push(format!("'{}': {reason}", unit.id));
             continue;
         }
+        let replaced_dangling = materialize::is_dangling_link(&root.join(&name));
         prepared.push(PreparedUnit {
             unit,
             name,
             called,
             source_dir,
+            replaced_dangling,
         });
     }
     if !gate_errors.is_empty() {
@@ -341,16 +352,22 @@ fn install_units_as(
         replace.swap()?;
     }
 
-    let entries: Vec<(String, SkillLockEntry, Option<String>)> = prepared
+    let entries: Vec<(String, SkillLockEntry, Option<String>, bool)> = prepared
         .iter()
         .map(|item| {
             let folder = &item.unit.folder_path;
-            let mut extra = existing_lock
-                .entry_for_folder(&item.name)
-                .map(|(_, e)| e.extra.clone())
-                .unwrap_or_default();
+            let mut extra = if item.replaced_dangling {
+                BTreeMap::new()
+            } else {
+                existing_lock
+                    .entry_for_folder(&item.name)
+                    .map(|(_, e)| e.extra.clone())
+                    .unwrap_or_default()
+            };
             if let Some(called) = &item.called {
                 extra.insert("called".to_string(), serde_json::json!(called));
+            } else {
+                extra.remove("called");
             }
             (
                 item.name.clone(),
@@ -366,11 +383,15 @@ fn install_units_as(
                     extra,
                 },
                 item.called.clone(),
+                item.replaced_dangling,
             )
         })
         .collect();
     skill_lock::mutate(|lock| {
-        for (name, entry, _) in &entries {
+        for (name, entry, _, replaced_dangling) in &entries {
+            if *replaced_dangling {
+                lock.remove(name);
+            }
             lock.upsert(name, entry.clone());
         }
     })
@@ -392,9 +413,14 @@ fn install_units_as(
     {
         tracing::warn!("failed to reset updated description choices: {error}");
     }
+    for (name, _, _, replaced_dangling) in &entries {
+        if *replaced_dangling {
+            let _ = crate::library::forget_skill(name);
+        }
+    }
     let names: Vec<String> = prepared.into_iter().map(|item| item.name).collect();
     crate::install_baseline::record(&names);
-    for (name, entry, called) in &entries {
+    for (name, entry, called, _) in &entries {
         if let Err(error) = crate::library::record_remote_install(
             name,
             entry,

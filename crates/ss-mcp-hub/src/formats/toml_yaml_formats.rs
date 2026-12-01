@@ -1,16 +1,17 @@
+use crate::edit::dsh_patch::{
+    dsh_extract_servers, dsh_find_row, dsh_foreign_rows, dsh_remove_server, dsh_upsert_server,
+};
 use crate::edit::file::{read_lossless, write_lossless_with_backup, TextPreservation};
 use crate::edit::toml_lossless::{parse_toml, patch_toml_entry};
-use crate::edit::yaml_lossless::{
-    dsh_extract_servers, dsh_patch_server, parse_yaml, patch_yaml_section_entry,
-};
+use crate::edit::yaml_lossless::{parse_yaml, patch_yaml_section_entry};
 use crate::env_refs::{normalize_imported_env_syntax, single_env_var_ref};
 use crate::error::{McpHubError, McpHubResult};
 use crate::formats::FileSyncOutcome;
-use crate::model::{McpFormat, McpServer, Transport};
+use crate::model::{McpFormat, McpServer, RemovalScope, Transport};
 use crate::targets::BuiltInTargetSpec;
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 static GOOSE_ENV_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9_]*$").unwrap());
@@ -511,7 +512,10 @@ pub fn write_yaml_server(
     };
 
     if spec.format == McpFormat::Dsh {
-        let patched = dsh_patch_server(&text, &server.name, Some(server))?;
+        // The row this write replaces may sit in a layer below the one being written.
+        // What it holds beyond the modeled fields moves up into the new row.
+        let existing = dsh_existing_row(spec, path, &server.name);
+        let patched = dsh_upsert_server(&text, server, existing.as_ref())?;
         let _ = write_lossless_with_backup(path, raw_opt, &patched, &pres)?;
         return Ok(FileSyncOutcome {
             warning: None,
@@ -543,6 +547,40 @@ pub fn write_yaml_server(
         warning: None,
         applied_tools_off: applied_tools,
     })
+}
+
+/// The row registering `server_name` that a write to `path` replaces: the first
+/// one in the file being written, then in the target's other layers.
+pub(super) fn dsh_existing_row(
+    spec: &BuiltInTargetSpec,
+    path: &Path,
+    server_name: &str,
+) -> Option<serde_yaml::Value> {
+    let mut layers: Vec<&Path> = vec![path];
+    for layer in std::iter::once(spec.primary_path.as_path())
+        .chain(spec.also_paths.iter().map(PathBuf::as_path))
+    {
+        if !layers.contains(&layer) {
+            layers.push(layer);
+        }
+    }
+    layers.into_iter().find_map(|layer| {
+        read_lossless(layer)
+            .ok()
+            .flatten()
+            .and_then(|(_, text, _, _)| dsh_find_row(&text, server_name))
+    })
+}
+
+/// Names among `managed` whose server this file still registers with a row SkillStar does not own.
+pub(super) fn dsh_shadowed_names(
+    path: &Path,
+    managed: &BTreeSet<String>,
+) -> McpHubResult<Vec<String>> {
+    let Some((_, text, _, _)) = read_lossless(path)? else {
+        return Ok(Vec::new());
+    };
+    Ok(dsh_foreign_rows(&text, managed))
 }
 
 fn build_goose_yaml_entry(
@@ -707,6 +745,7 @@ pub fn remove_yaml_server(
     spec: &BuiltInTargetSpec,
     path: &Path,
     server_name: &str,
+    scope: RemovalScope,
 ) -> McpHubResult<FileSyncOutcome> {
     let Some((raw, text, pres, _)) = read_lossless(path)? else {
         return Ok(FileSyncOutcome {
@@ -715,7 +754,7 @@ pub fn remove_yaml_server(
         });
     };
     let patched = if spec.format == McpFormat::Dsh {
-        dsh_patch_server(&text, server_name, None)?
+        dsh_remove_server(&text, server_name, scope)?
     } else {
         let section_key = if spec.format == McpFormat::Goose {
             "extensions"

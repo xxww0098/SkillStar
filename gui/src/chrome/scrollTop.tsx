@@ -1,8 +1,13 @@
-import { View, type JSX, type ListRef, type ScrollRef } from "nsh";
+import { View, cleanup, createAnimatedValue, type JSX, type ListRef, type ScrollRef } from "nsh";
 import { paletteToken } from "../services/themeMode";
 import { Icon } from "./icons";
 import { Tip } from "./tooltip";
-import { motionEnabled } from "./motion";
+import {
+  BEZIER_OUT_STRONG,
+  createFloatMotion,
+  motionEnabled,
+  pressScaleStyle,
+} from "./motion";
 
 // Floating back-to-top control — chrome::back_to_top_button parity
 // (chrome/scroll_top.rs). Mount inside a `position: relative` page body; it
@@ -22,37 +27,70 @@ export function BackToTopButton(props: {
   listRef?: ListRef | null;
   onClick?: () => void;
 }): JSX.Element {
+  const enterMotion = createFloatMotion("bottom");
+  const arrowY = createAnimatedValue(0);
+  cleanup(() => {
+    enterMotion.stop();
+    void arrowY.stop();
+  });
   return (
     <View
-      testID="back-to-top"
-      tooltip={<Tip text={props.label} />}
       style={{
         position: "absolute",
         bottom: 32,
         right: 32,
         width: 40,
         height: 40,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 999,
-        borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
-        cursor: "pointer",
         zIndex: 20,
-      }}
-      hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
-      onPress={() => {
-        props.onClick?.();
-        if (props.listRef) {
-          props.listRef.scrollToOffset({ offset: 0, animated: false });
-          return;
-        }
-        props.scrollRef?.scrollTo({ y: 0, animated: motionEnabled() });
+        ...enterMotion.style,
       }}
     >
-      <Icon name="arrowUp" size={16} color={paletteToken("fg_muted")} />
+      <View
+        testID="back-to-top"
+        role="button"
+        accessibilityLabel={props.label}
+        tooltip={<Tip text={props.label} />}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: paletteToken("border"),
+          backgroundColor: paletteToken("card"),
+          cursor: "pointer",
+        }}
+        hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+        activeStyle={{
+          backgroundColor: paletteToken("card_hover"),
+          ...pressScaleStyle(0.94),
+        }}
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineColor: paletteToken("accent"),
+          outlineOffset: 1,
+        }}
+        onPress={() => {
+          if (motionEnabled()) {
+            void arrowY.keyframes([0, -5, 0], {
+              duration: CLICK_POP_MS,
+              easing: BEZIER_OUT_STRONG,
+            });
+          }
+          props.onClick?.();
+          if (props.listRef) {
+            props.listRef.scrollToOffset({ offset: 0, animated: motionEnabled() });
+            return;
+          }
+          props.scrollRef?.scrollTo({ y: 0, animated: motionEnabled() });
+        }}
+      >
+        <View style={{ transform: [{ translateY: arrowY }] }}>
+          <Icon name="arrowUp" size={16} color={paletteToken("fg_muted")} />
+        </View>
+      </View>
     </View>
   );
 }

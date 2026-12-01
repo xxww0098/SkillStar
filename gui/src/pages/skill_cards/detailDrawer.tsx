@@ -16,7 +16,7 @@ import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
 import { Sheet } from "../../chrome/sheet";
 import { Tip } from "../../chrome/tooltip";
-import { AgentBadge } from "./agentRail";
+import { AgentBadge } from "../../chrome/agentRail";
 import { deckAgentLinkState, nextEnableForAgentState } from "./deckQuery";
 import { dt } from "./deckStrings";
 import { openConfirm } from "../../chrome/dialog";
@@ -253,6 +253,7 @@ export function DeckDetailDrawer(props: DeckDetailDrawerProps): JSX.Element {
           testID="deck-detail-scroll"
           each={props.deck.skills}
           keyExtractor={(skill) => skill}
+          smoothWheel
           header={
             <View style={{ paddingBottom: 4 }}>
               {fieldLabel(t("skillCards.deckSkills"))}

@@ -1,47 +1,6 @@
 use super::*;
-use crate::facades::TEST_ENV_LOCK;
 
-/// Point `SKILLSTAR_DATA_DIR` at a temp dir for the test's lifetime so installs
-/// never touch the real `~/.skillstar`.
-struct IsolatedDataDir {
-    _lock: std::sync::MutexGuard<'static, ()>,
-    previous: Option<std::ffi::OsString>,
-    root: std::path::PathBuf,
-}
-
-impl IsolatedDataDir {
-    fn new() -> Self {
-        let lock = TEST_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let root = std::env::temp_dir().join(format!(
-            "nsh-import-test-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&root).expect("sandbox dir");
-        let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
-        // SAFETY: every suite that flips SKILLSTAR_DATA_DIR serializes on TEST_ENV_LOCK.
-        unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", &root) };
-        Self {
-            _lock: lock,
-            previous,
-            root,
-        }
-    }
-}
-
-impl Drop for IsolatedDataDir {
-    fn drop(&mut self) {
-        match &self.previous {
-            Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
-            None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
-        }
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
+use crate::test_support::IsolatedDataDir;
 
 fn write_skill(repo: &std::path::Path, folder: &str, name: &str, description: &str) {
     let dir = repo.join(folder);

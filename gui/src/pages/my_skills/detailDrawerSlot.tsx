@@ -114,7 +114,7 @@ export function DetailDrawerSlot(props: DetailDrawerSlotProps): JSX.Element {
           <DrawerHeader skill={() => activeSkill()!} onClose={props.onClose} />
           {/* 列内滚轮不外泄：正文是唯一 Scroll（chrome/sheet 约定）。 */}
           <Scroll
-            testID="skill-detail-scroll"
+            testID="skill-detail-scroll" smoothWheel
             style={{ flex: 1, minHeight: 0 }}
             contentStyle={{
               paddingHorizontal: 16,
@@ -809,6 +809,7 @@ function DrawerActions(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX
             emphasized
             disabled={updating()}
             spin={updating()}
+            resetKey={name()}
             onPress={() => {
               if (updating()) return;
               (p.props.onUpdate ?? updateSkill)(name());
@@ -861,6 +862,7 @@ function ActionButton(props: {
   emphasized?: boolean;
   disabled?: boolean;
   spin?: boolean;
+  resetKey?: string;
   onPress(): void;
 }): JSX.Element {
   const bg = props.bg ?? paletteToken("card");
@@ -896,7 +898,7 @@ function ActionButton(props: {
       onPress={props.onPress}
     >
       {props.glyph === "circleArrowUp" ? (
-        <IconSpin name="circleArrowUp" size={14} color={fg} spin={props.spin === true} />
+        <IconSpin name="circleArrowUp" size={14} color={fg} spin={props.spin === true} resetKey={props.resetKey} />
       ) : (
         <Icon name={props.glyph} size={14} color={fg} />
       )}
@@ -950,7 +952,7 @@ function UninstallButton(props: {
       activeStyle={{ opacity: 0.88 }}
       onPress={props.onPress}
     >
-      <IconSpin name="trash" size={14} color={rest.fg} spin={props.spinning} />
+      <IconSpin name="trash" size={14} color={rest.fg} spin={props.spinning} resetKey={props.name} />
       <Text
         style={{
           fontSize: 12,

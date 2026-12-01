@@ -3,7 +3,7 @@
 
 import { Text, View, computed, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
-import { IconSpin } from "../../chrome/feedback";
+import { IconSpin, RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
 import { Tip } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
@@ -222,8 +222,9 @@ export function AgentQuotaCard(props: {
               >
                 {`1/${props.group.totalCount}`}
               </Text>
-              <Icon
-                name={isExpanded() ? "chevronUp" : "chevronDown"}
+              <RotatingChevron
+                open={isExpanded()}
+                base="down"
                 size={10}
                 color={isExpanded() ? paletteToken("accent_fg") : paletteToken("fg_muted")}
               />

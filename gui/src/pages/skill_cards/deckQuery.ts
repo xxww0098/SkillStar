@@ -4,7 +4,7 @@
 // filtering and notice-shaping rules as plain data (the same split the
 // GPUI side keeps query.rs for).
 
-export type AgentLinkState = "none" | "mixed" | "linked";
+import type { AgentLinkState, AgentRailProfile } from "../../chrome/agentRail";
 
 /** One skill group (ss_skills::skill_group::SkillGroup, serde field names). */
 export interface DeckRecord {
@@ -23,13 +23,6 @@ export interface DeckRecord {
   agentLinkStates?: Record<string, AgentLinkState>;
   createdAt: string;
   updatedAt: string;
-}
-
-/** A targetable rail agent (has a global skills dir AND is enabled). */
-export interface AgentRailProfile {
-  id: string;
-  displayName: string;
-  icon?: string;
 }
 
 /** One `SkillCards.snapshot()` call. */

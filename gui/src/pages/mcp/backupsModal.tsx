@@ -128,6 +128,7 @@ export function BackupsModalBody(props: { state: McpState }): JSX.Element {
       </View>
 
       <Scroll
+        smoothWheel
         style={{ maxHeight: 380 }}
         contentStyle={{
           display: "flex",

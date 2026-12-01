@@ -1,4 +1,4 @@
-import { batch, signal } from "nsh";
+import { batch, signal, untracked } from "nsh";
 import { MarketplaceTranslation } from "skillstar-gui/native";
 import { locale } from "../../services/locale";
 import { publishToast, translationPrefsChanged } from "../../shell/events";
@@ -48,12 +48,55 @@ const BATCH_DELAY_MS = 24;
 const pendingQueue = new Set<string>();
 const inflightSources = new Set<string>();
 const rejectedSources = new Set<string>();
+const pendingWarmHits = new Map<string, string>();
+let warmFlushScheduled = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let sessionRejected = false;
 let prefsEpoch = 0;
+let cachedNativeEnabled: { epoch: number; value: boolean } | null = null;
+let cachedNativeBlocked: { epoch: number; value: boolean } | null = null;
+
+function isDescriptionsEnabled(bridge: TranslationFillBridge): boolean {
+  if (bridge !== nativeFillBridge) return bridge.descriptionsEnabled();
+  if (cachedNativeEnabled !== null && cachedNativeEnabled.epoch === prefsEpoch) {
+    return cachedNativeEnabled.value;
+  }
+  const value = bridge.descriptionsEnabled();
+  cachedNativeEnabled = { epoch: prefsEpoch, value };
+  return value;
+}
+
+function isDescriptionsBlocked(bridge: TranslationFillBridge): boolean {
+  if (bridge !== nativeFillBridge) return bridge.blocked();
+  if (cachedNativeBlocked !== null && cachedNativeBlocked.epoch === prefsEpoch) {
+    return cachedNativeBlocked.value;
+  }
+  const value = bridge.blocked();
+  cachedNativeBlocked = { epoch: prefsEpoch, value };
+  return value;
+}
+
+function enqueueWarmHit(source: string, text: string): void {
+  pendingWarmHits.set(source, text);
+  if (warmFlushScheduled) return;
+  warmFlushScheduled = true;
+  const runEpoch = prefsEpoch;
+  queueMicrotask(() => {
+    warmFlushScheduled = false;
+    if (runEpoch !== prefsEpoch || pendingWarmHits.size === 0) return;
+    const hits: { source: string; text: string }[] = [];
+    for (const [src, translated] of pendingWarmHits) {
+      hits.push({ source: src, text: translated });
+    }
+    pendingWarmHits.clear();
+    applyDoneToSignals(hits);
+  });
+}
 
 translationPrefsChanged.subscribe(() => {
   prefsEpoch += 1;
+  cachedNativeEnabled = null;
+  cachedNativeBlocked = null;
   if (flushTimer !== null) {
     clearTimeout(flushTimer);
     flushTimer = null;
@@ -61,6 +104,8 @@ translationPrefsChanged.subscribe(() => {
   pendingQueue.clear();
   inflightSources.clear();
   rejectedSources.clear();
+  pendingWarmHits.clear();
+  warmFlushScheduled = false;
   sessionRejected = false;
   batch(() => {
     cardTranslationCache.set({});
@@ -87,7 +132,7 @@ export function recordCardTranslations(done: { source: string; text: string }[])
 
 function applyDoneToSignals(done: { source: string; text: string }[]): void {
   if (done.length === 0) return;
-  const nextCache: Record<string, string> = { ...cardTranslationCache() };
+  const nextCache: Record<string, string> = { ...untracked(cardTranslationCache) };
   const mapBySource = new Map<string, string>();
   for (const item of done) {
     const src = item.source.trim();
@@ -97,9 +142,8 @@ function applyDoneToSignals(done: { source: string; text: string }[]): void {
     mapBySource.set(src, text);
   }
   if (mapBySource.size === 0) return;
-  cardTranslationCache.set(nextCache);
 
-  const current = skills();
+  const current = untracked(skills);
   let changed = false;
   const patched = current.map((skill) => {
     const key = skill.description.trim();
@@ -108,9 +152,12 @@ function applyDoneToSignals(done: { source: string; text: string }[]): void {
     changed = true;
     return { ...skill, localizedDescription: hit };
   });
-  if (changed) {
-    skills.set(patched);
-  }
+  batch(() => {
+    cardTranslationCache.set(nextCache);
+    if (changed) {
+      skills.set(patched);
+    }
+  });
 }
 
 function scheduleFlush(bridge: TranslationFillBridge): void {
@@ -127,7 +174,7 @@ async function flushQueue(bridge: TranslationFillBridge): Promise<void> {
   const batch: string[] = [];
   for (const src of pendingQueue) {
     pendingQueue.delete(src);
-    if (cardTranslationCache()[src] !== undefined || inflightSources.has(src)) continue;
+    if (untracked(cardTranslationCache)[src] !== undefined || inflightSources.has(src)) continue;
     inflightSources.add(src);
     batch.push(src);
     if (batch.length >= BATCH_SIZE) break;
@@ -173,20 +220,20 @@ export function ensureCardDescriptionTranslation(
   }
   const source = rawDescription.trim();
   if (source.length === 0) return;
-  if (cardTranslationCache()[source] !== undefined) return;
+  if (untracked(cardTranslationCache)[source] !== undefined || pendingWarmHits.has(source)) return;
 
   const choice = descriptionChoices()[skillName];
   if (choice === false) return;
-  const shouldAuto = choice === true || (bridge.descriptionsEnabled() && isChineseLocale());
+  const shouldAuto = choice === true || (isDescriptionsEnabled(bridge) && isChineseLocale());
   if (!shouldAuto) return;
 
   const hit = bridge.lookup(source);
   if (hit && hit.trim().length > 0) {
-    applyDoneToSignals([{ source, text: hit }]);
+    enqueueWarmHit(source, hit);
     return;
   }
 
-  if (sessionRejected || bridge.blocked()) return;
+  if (sessionRejected || isDescriptionsBlocked(bridge)) return;
   if (inflightSources.has(source) || pendingQueue.has(source) || rejectedSources.has(source)) {
     return;
   }
@@ -204,7 +251,7 @@ export async function fillSelectedDescriptions(
     new Set(
       sources
         .map((s) => s.trim())
-        .filter((s) => s.length > 0 && cardTranslationCache()[s] === undefined)
+        .filter((s) => s.length > 0 && untracked(cardTranslationCache)[s] === undefined)
     )
   );
   if (unique.length === 0) return;
@@ -259,6 +306,8 @@ export async function fillSelectedDescriptions(
 
 export function resetCardTranslateForTest(): void {
   prefsEpoch += 1;
+  cachedNativeEnabled = null;
+  cachedNativeBlocked = null;
   if (flushTimer !== null) {
     clearTimeout(flushTimer);
     flushTimer = null;
@@ -266,6 +315,8 @@ export function resetCardTranslateForTest(): void {
   pendingQueue.clear();
   inflightSources.clear();
   rejectedSources.clear();
+  pendingWarmHits.clear();
+  warmFlushScheduled = false;
   sessionRejected = false;
   cardTranslationCache.set({});
 }

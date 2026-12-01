@@ -34,7 +34,8 @@ import {
   shouldBackgroundCheck,
   type UpdateReport,
 } from "./updates";
-import { skillSource, skillSubtitle } from "./skillCard";
+import { formatLocalSubtitle, skillSource, skillSubtitle } from "./skillCard";
+import { t } from "../../services/translation";
 
 // ---- filters.rs 语义（逐条对位） -------------------------------------------
 
@@ -387,90 +388,220 @@ test("the background check throttles to thirty minutes (updates.rs)", () => {
   expect(shouldBackgroundCheck([{ ...skill("l", ""), skillType: "local" as const }], null, now, null)).toBe(false);
 });
 
-test("skillSubtitle keeps distinct GitHub repo, falls back to @author, and omits local skills", () => {
+test("skillSubtitle keeps distinct GitHub repo, falls back to @author, and shows local path for local skills", () => {
   expect(
-    skillSubtitle({
-      ...skill("ask-matt", ""),
-      source: "mattpocock/skills",
-      author: "mattpocock",
-    })
+    skillSubtitle(
+      {
+        ...skill("ask-matt", ""),
+        source: "mattpocock/skills",
+        author: "mattpocock",
+      },
+      "/Users/me"
+    )
   ).toBe("mattpocock/skills");
 
   expect(
-    skillSubtitle({
-      ...skill("orchestration", ""),
-      source: "orchestration",
-    })
-  ).toBe(null);
+    skillSubtitle(
+      {
+        ...skill("orchestration", ""),
+        source: "orchestration",
+        localPath: "/Users/me/.skillstar/data/skills/installed/orchestration",
+      },
+      "/Users/me"
+    )
+  ).toBe("~/.skillstar/…/orchestration");
 
   expect(
-    skillSubtitle({
-      ...skill("orchestration", ""),
-      source: "orchestration",
-      author: "@octocat",
-    })
+    skillSubtitle(
+      {
+        ...skill("orchestration", ""),
+        source: "orchestration",
+        author: "@octocat",
+      },
+      "/Users/me"
+    )
   ).toBe("@octocat");
 
   expect(
-    skillSubtitle({
-      ...skill("local-tool", ""),
-      skillType: "local",
-      source: "acme/local-repo",
-      author: "alice",
-    })
-  ).toBe(null);
+    skillSubtitle(
+      {
+        ...skill("local-tool", ""),
+        skillType: "local",
+        source: "acme/local-repo",
+        author: "alice",
+        localPath: "/Users/me/.skillstar/data/skills/installed/local-tool",
+      },
+      "/Users/me"
+    )
+  ).toBe("~/.skillstar/…/local-tool");
 });
 
-test("skillSource links the repo page, falls back to the author page, and never guesses", () => {
+test("formatLocalSubtitle compacts long paths, honors home boundaries, and falls back cleanly", () => {
+  expect(
+    formatLocalSubtitle("/Users/me/.skillstar/data/skills/installed/orca-cli", "/Users/me")
+  ).toEqual({
+    label: "~/.skillstar/…/orca-cli",
+    fullPath: "~/.skillstar/data/skills/installed/orca-cli",
+  });
+  expect(formatLocalSubtitle("/Users/me/.skillstar/skills/demo", "/Users/me")).toEqual({
+    label: "~/.skillstar/skills/demo",
+    fullPath: "~/.skillstar/skills/demo",
+  });
+  expect(
+    formatLocalSubtitle("/Users/me2/.skillstar/data/skills/installed/orca-cli", "/Users/me")
+  ).toEqual({
+    label: "/Users/…/orca-cli",
+    fullPath: "/Users/me2/.skillstar/data/skills/installed/orca-cli",
+  });
+  expect(
+    formatLocalSubtitle("C:\\Users\\me\\.skillstar\\data\\skills\\installed\\orca-cli", "C:\\Users\\me")
+  ).toEqual({
+    label: "~\\.skillstar\\…\\orca-cli",
+    fullPath: "~\\.skillstar\\data\\skills\\installed\\orca-cli",
+  });
+  expect(formatLocalSubtitle(undefined, "/Users/me")).toEqual({
+    label: t("skillCard.localFolder"),
+    fullPath: null,
+  });
+});
+
+test("skillSource links online repos, opens local folders for local/untracked skills, and never guesses", () => {
   // 已跟踪的 http git URL 优先：去掉克隆后缀与尾斜杠才是浏览器地址。
   expect(
-    skillSource({
-      ...skill("ask-matt", ""),
-      source: "mattpocock/skills",
-      gitUrl: "https://github.com/mattpocock/skills.git/",
-    })
-  ).toEqual({ label: "mattpocock/skills", url: "https://github.com/mattpocock/skills" });
+    skillSource(
+      {
+        ...skill("ask-matt", ""),
+        source: "mattpocock/skills",
+        gitUrl: "https://github.com/mattpocock/skills.git/",
+      },
+      "/Users/me"
+    )
+  ).toEqual({
+    kind: "url",
+    label: "mattpocock/skills",
+    url: "https://github.com/mattpocock/skills",
+  });
 
   // SSH 的 git URL 不是浏览器地址：按 owner/repo 来源拼 GitHub。
   expect(
-    skillSource({
-      ...skill("ask-matt", ""),
-      source: "mattpocock/skills",
-      gitUrl: "git@github.com:mattpocock/skills.git",
-    })
-  ).toEqual({ label: "mattpocock/skills", url: "https://github.com/mattpocock/skills" });
+    skillSource(
+      {
+        ...skill("ask-matt", ""),
+        source: "mattpocock/skills",
+        gitUrl: "git@github.com:mattpocock/skills.git",
+      },
+      "/Users/me"
+    )
+  ).toEqual({
+    kind: "url",
+    label: "mattpocock/skills",
+    url: "https://github.com/mattpocock/skills",
+  });
 
   // 来源自身就是地址时直接用它。
   expect(
-    skillSource({ ...skill("fork", ""), source: "https://example.com/acme/fork" })
-  ).toEqual({ label: "https://example.com/acme/fork", url: "https://example.com/acme/fork" });
+    skillSource(
+      { ...skill("fork", ""), source: "https://example.com/acme/fork" },
+      "/Users/me"
+    )
+  ).toEqual({
+    kind: "url",
+    label: "https://example.com/acme/fork",
+    url: "https://example.com/acme/fork",
+  });
 
   // 作者 handle 兜底到个人页。
   expect(
-    skillSource({ ...skill("orchestration", ""), source: "orchestration", author: "@octocat" })
-  ).toEqual({ label: "@octocat", url: "https://github.com/octocat" });
+    skillSource(
+      { ...skill("orchestration", ""), source: "orchestration", author: "@octocat" },
+      "/Users/me"
+    )
+  ).toEqual({ kind: "url", label: "@octocat", url: "https://github.com/octocat" });
 
-  // 既不是 GitHub 路径也不是地址：只排文字，不猜链接。
+  // 既不是 GitHub 路径也不是地址的远端来源：只排文字，不猜链接。
   expect(
-    skillSource({
-      ...skill("gitlab-tool", ""),
-      source: "gitlab.com/acme/tools",
-      gitUrl: "git@gitlab.com:acme/tools.git",
-    })
-  ).toEqual({ label: "gitlab.com/acme/tools", url: null });
+    skillSource(
+      {
+        ...skill("gitlab-tool", ""),
+        source: "gitlab.com/acme/tools",
+        gitUrl: "git@gitlab.com:acme/tools.git",
+      },
+      "/Users/me"
+    )
+  ).toEqual({ kind: "text", label: "gitlab.com/acme/tools", url: null });
   expect(
-    skillSource({ ...skill("spaced", ""), source: "spaced", author: "Foo Bar" })
-  ).toEqual({ label: "@Foo Bar", url: null });
+    skillSource(
+      { ...skill("spaced", ""), source: "spaced", author: "Foo Bar" },
+      "/Users/me"
+    )
+  ).toEqual({ kind: "text", label: "@Foo Bar", url: null });
 
-  // 本地技能没有副标题，也就没有跳转目标。
+  // 本地技能与无远端来源的本机技能（含离线包导入）均展示本地路径并指向打开目录。
   expect(
-    skillSource({
-      ...skill("local-tool", ""),
-      skillType: "local",
-      source: "acme/local-repo",
-      author: "alice",
-    })
-  ).toBe(null);
+    skillSource(
+      {
+        ...skill("local-tool", ""),
+        skillType: "local",
+        source: "acme/local-repo",
+        author: "alice",
+        localPath: "/Users/me/.skillstar/data/skills/installed/local-tool",
+      },
+      "/Users/me"
+    )
+  ).toEqual({
+    kind: "folder",
+    label: "~/.skillstar/…/local-tool",
+    url: null,
+    path: "~/.skillstar/data/skills/installed/local-tool",
+  });
+
+  expect(
+    skillSource(
+      {
+        ...skill("orca-cli", ""),
+        source: "orca-cli",
+        localPath: "/Users/me/.skillstar/data/skills/installed/orca-cli",
+      },
+      "/Users/me"
+    )
+  ).toEqual({
+    kind: "folder",
+    label: "~/.skillstar/…/orca-cli",
+    url: null,
+    path: "~/.skillstar/data/skills/installed/orca-cli",
+  });
+
+  expect(
+    skillSource(
+      {
+        ...skill("pack-skill", ""),
+        source: "bundle/team.ags",
+        gitUrl: "/Users/me/Downloads/team.ags",
+        localPath: "/Users/me/.skillstar/data/skills/installed/pack-skill",
+      },
+      "/Users/me"
+    )
+  ).toEqual({
+    kind: "folder",
+    label: "~/.skillstar/…/pack-skill",
+    url: null,
+    path: "~/.skillstar/data/skills/installed/pack-skill",
+  });
+
+  expect(
+    skillSource(
+      {
+        ...skill("local-no-path", ""),
+        skillType: "local",
+      },
+      "/Users/me"
+    )
+  ).toEqual({
+    kind: "folder",
+    label: t("skillCard.localFolder"),
+    url: null,
+    path: null,
+  });
 });
 
 // ---- 列数硬关系（layout 不变量：关详情列 3 列 / 开 2 列） -------------------
@@ -522,9 +653,13 @@ test("the page mounts the toolbar: scope pills, search, sort, view switch", asyn
   expect(app.shows("id:my-skills-import")).toBe(true);
 });
 
+function firstSmartSkill(skills: SkillRecord[]): SkillRecord {
+  return sortSkills(skills, "smart")[0];
+}
+
 test("the grid mirrors the real snapshot, card for card", async () => {
   const snapshot = (await MySkills.snapshot()) as {
-    skills: { name: string; skillType?: string; source?: string; author?: string }[];
+    skills: SkillRecord[];
   };
   const app = await open("../../../App.tsx", { width: WINDOW_W, height: WINDOW_H });
   await app.waitUntil(() => app.shows("id:my-skills-sort-trigger"));
@@ -533,24 +668,18 @@ test("the grid mirrors the real snapshot, card for card", async () => {
     await app.waitUntil(() => app.shows("id:my-skills-goto-marketplace"));
     return;
   }
-  // 列表装载完成后第一张卡可见（虚拟化：只断言首卡与首行）。
-  const first = snapshot.skills[0];
+  // 列表装载完成后首张卡可见（虚拟化 + 默认 smart 排序：按 smart 排序取第一张）。
+  const first = firstSmartSkill(snapshot.skills);
   await app.waitUntil(() => app.shows(`id:skill-card-${first.name}`));
   expect(app.shows("id:skills-scroll")).toBe(true);
-  if (
-    first.skillType !== "local" &&
-    ((first.source?.trim() && first.source.trim() !== first.name.trim()) ||
-      Boolean(first.author?.trim()))
-  ) {
-    expect(app.shows(`id:skill-card-source-${first.name}`)).toBe(true);
-  }
+  expect(app.shows(`id:skill-card-source-${first.name}`)).toBe(true);
 });
 
 test("searching narrows the grid to the query predicate", async () => {
-  const snapshot = (await MySkills.snapshot()) as { skills: { name: string }[] };
+  const snapshot = (await MySkills.snapshot()) as { skills: SkillRecord[] };
   if (snapshot.skills.length === 0) return;
   const app = await open("../../../App.tsx", { width: WINDOW_W, height: WINDOW_H });
-  const first = snapshot.skills[0].name;
+  const first = firstSmartSkill(snapshot.skills).name;
   await app.waitUntil(() => app.shows(`id:skill-card-${first}`));
   await app.type("id:my-skills-search-input", "zz-no-such-skill-zz");
   await app.waitUntil(() => app.shows("id:my-skills-clear-search"));
@@ -605,11 +734,11 @@ test("switching scope keeps the card board mounted instead of rebuilding it", as
   // 要重建卡板：实测一次提交 59.7ms（3603 个新 view）外加三次约 9ms 的行
   // 批，合计约 88ms，正好压在滑块 200ms 的滑行上——用户看到的就是掉帧。
   // 这条断言锁住「频道 scope 下卡板仍在树上」，也就是没有走重建那条路。
-  const snapshot = (await MySkills.snapshot()) as { skills: { name: string }[] };
+  const snapshot = (await MySkills.snapshot()) as { skills: SkillRecord[] };
   // 空库没有卡板可保活（空状态是另一态）。
   if (snapshot.skills.length === 0) return;
   const app = await open("../../../App.tsx", { width: WINDOW_W, height: WINDOW_H });
-  const first = snapshot.skills[0].name;
+  const first = firstSmartSkill(snapshot.skills).name;
   await app.waitUntil(() => app.shows(`id:skill-card-${first}`));
   await app.press("id:my-skills-scope-channels");
   await app.waitUntil(() =>
@@ -640,10 +769,10 @@ test("the scope switch still lands at once under reduced motion", async () => {
 });
 
 test("pressing a card opens the detail track; pressing it again closes it", async () => {
-  const snapshot = (await MySkills.snapshot()) as { skills: { name: string }[] };
+  const snapshot = (await MySkills.snapshot()) as { skills: SkillRecord[] };
   if (snapshot.skills.length === 0) return;
   const app = await open("../../../App.tsx", { width: WINDOW_W, height: WINDOW_H });
-  const first = snapshot.skills[0].name;
+  const first = firstSmartSkill(snapshot.skills).name;
   await app.waitUntil(() => app.shows(`id:skill-card-${first}`));
   // 详情列轨道同帧出现（宽度从 0 到 DETAIL_COLUMN_W，一次重绘；抽屉本体
   // 是并行切片的预注册槽位）。卡片刚挂载的首击可能落在未提交的布局上
@@ -653,10 +782,10 @@ test("pressing a card opens the detail track; pressing it again closes it", asyn
 });
 
 test("the view switch keeps the first card visible in both modes", async () => {
-  const snapshot = (await MySkills.snapshot()) as { skills: { name: string }[] };
+  const snapshot = (await MySkills.snapshot()) as { skills: SkillRecord[] };
   if (snapshot.skills.length === 0) return;
   const app = await open("../../../App.tsx", { width: WINDOW_W, height: WINDOW_H });
-  const first = snapshot.skills[0].name;
+  const first = firstSmartSkill(snapshot.skills).name;
   await app.waitUntil(() => app.shows(`id:skill-card-${first}`));
   await app.press("id:my-skills-view-list");
   await app.waitUntil(() => app.shows(`id:skill-card-${first}`));
@@ -666,7 +795,7 @@ test("the view switch keeps the first card visible in both modes", async () => {
 
 test("the origin menu filters by source and dismisses on pick", async () => {
   const snapshot = (await MySkills.snapshot()) as {
-    skills: { name: string; skillType: string }[];
+    skills: SkillRecord[];
   };
   if (snapshot.skills.length === 0) return;
   const app = await open("../../../App.tsx", { width: WINDOW_W, height: WINDOW_H });
@@ -679,8 +808,9 @@ test("the origin menu filters by source and dismisses on pick", async () => {
   // 选 Hub：本地创建的技能退场（skill_in_scope 的 source 半）。弹层行
   // 同样是刚挂载的目标，press 的丢失用重试吸收。
   await pressUntil(app, "id:source-filter-hub", "id:source-filter", "gone");
-  const hubNames = snapshot.skills.filter((s) => s.skillType === "hub").map((s) => s.name);
-  const localNames = snapshot.skills.filter((s) => s.skillType === "local").map((s) => s.name);
+  const smart = sortSkills(snapshot.skills, "smart");
+  const hubNames = smart.filter((s) => s.skillType === "hub").map((s) => s.name);
+  const localNames = smart.filter((s) => s.skillType === "local").map((s) => s.name);
   if (localNames.length > 0) {
     await app.waitUntil(() => !app.shows(`id:skill-card-${localNames[0]}`));
   }
@@ -692,7 +822,7 @@ test("the origin menu filters by source and dismisses on pick", async () => {
   // 回到 All：面板重开，选 All 后名单恢复。
   await pressUntil(app, "id:my-skills-origin-trigger", "id:source-filter");
   await pressUntil(app, "id:source-filter-all", "id:source-filter", "gone");
-  await app.waitUntil(() => app.shows(`id:skill-card-${snapshot.skills[0].name}`));
+  await app.waitUntil(() => app.shows(`id:skill-card-${smart[0].name}`));
 });
 
 test("channel mutations mark local dirty and switching back to local scope refreshes once", async () => {

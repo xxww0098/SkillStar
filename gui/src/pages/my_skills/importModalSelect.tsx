@@ -312,6 +312,7 @@ export function SelectBody(): JSX.Element {
             each={filtered()}
             keyExtractor={(skill) => skill.id}
             estimatedItemSize={54}
+            smoothWheel
             style={{ width: "100%", height: "100%" }}
           >
             {(skill) => <SkillRowView skill={skill} />}

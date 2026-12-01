@@ -125,11 +125,19 @@ pub fn cmd_mcp_resume(name: &str, json: bool) -> Result<()> {
 pub fn cmd_mcp_remove_found(agent: &str, name: &str, json: bool) -> Result<()> {
     let canon = canonical_agent_id(agent);
     let snap = remove_found_server(canon, name)?;
+    // An entry the editor had to skip comes back as an ordinary snapshot, so judge by what is still listed.
+    let still_configured = snap
+        .found
+        .iter()
+        .any(|f| f.agent_id == canon && f.server.name == name);
     if json {
         println!("{}", serde_json::to_string_pretty(&snap)?);
-    } else {
+    } else if !still_configured {
         println!("Removed unmanaged MCP server '{name}' from agent '{canon}'.");
-        print_warnings(&snap.warnings);
+    }
+    print_warnings(&snap.warnings);
+    if still_configured {
+        bail!("unmanaged MCP server '{name}' is still configured for agent '{canon}'");
     }
     Ok(())
 }
@@ -382,6 +390,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn cmd_mcp_remove_found_fails_when_the_entry_survives() {
+        let sb = CliSandbox::enter();
+        let patch = sb
+            .home_dir
+            .path()
+            .join(".dsh/profiles/desktop/cordis.patch.yml");
+        std::fs::create_dir_all(patch.parent().unwrap()).unwrap();
+        let original = "- insert: [{id: a, name: '@deepseek-ai/dsh-mcp-client', config: {serverName: stuck}}]\n";
+        std::fs::write(&patch, original).unwrap();
+
+        let err = cmd_mcp_remove_found("dsh", "stuck", true).unwrap_err();
+
+        assert!(err.to_string().contains("still configured"), "{err:#}");
+        assert_eq!(std::fs::read_to_string(&patch).unwrap(), original);
     }
 
     #[test]

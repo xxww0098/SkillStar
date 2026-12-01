@@ -337,10 +337,16 @@ export function installDesktopFeatures(opts: {
   });
 
   // 3. 响应式原生应用菜单与快捷键（Menu.setApplicationMenu）。
-  // 首次同步挂载以立即注册快捷键；后续因侧栏折叠/主题/切页触发的菜单重建延迟到
-  // 下一事件循环合并提交，避免在点击帧同步调用 NSApp.setMainMenu 拖慢首帧响应。
+  // 首次同步挂载以立即注册快捷键；后续因侧栏折叠/主题/切页触发的菜单重建延迟
+  // 180ms 合并提交，避开交互与过渡帧，避免同步调用 NSApp.setMainMenu 抢占主线程。
   let menuInitialized = false;
   let menuTimer: ReturnType<typeof setTimeout> | null = null;
+  cleanup(() => {
+    if (menuTimer !== null) {
+      clearTimeout(menuTimer);
+      menuTimer = null;
+    }
+  });
   effect(() => {
     const items = buildApplicationMenu(opts);
     if (!menuInitialized) {
@@ -352,7 +358,7 @@ export function installDesktopFeatures(opts: {
     menuTimer = setTimeout(() => {
       menuTimer = null;
       Menu.setApplicationMenu(items);
-    }, 0);
+    }, 180);
   });
 
   // 4. 系统全局快捷键（GlobalShortcut）：启用状态栏/托盘额度窗时支持任意应用内一键呼出。

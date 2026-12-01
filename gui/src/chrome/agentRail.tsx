@@ -3,6 +3,7 @@ import { Settings } from "skillstar-gui/native";
 import { isLight, paletteToken } from "../services/themeMode";
 import { t } from "../services/translation";
 import { Icon } from "./icons";
+import { motionEnabled, pressScaleStyle } from "./motion";
 import { Tip } from "./tooltip";
 
 // Shared agent brand SVG icons, badges, and footer carousel used across
@@ -16,9 +17,11 @@ export interface AgentRailProfile {
   icon?: string;
 }
 
+export type AgentLinkState = "none" | "mixed" | "linked";
+
 export interface AgentRailSlot {
   profile: AgentRailProfile;
-  linked: boolean;
+  state: AgentLinkState;
   pending: boolean;
   label: string;
 }
@@ -183,7 +186,7 @@ export function AgentRail(props: {
     const max = maxScrollX();
     const next = Math.max(0, Math.min(max, clampedOffset() + dir * RAIL_STEP_PX));
     offsetX.set(next);
-    scrollRef?.scrollTo({ x: next, animated: true });
+    scrollRef?.scrollTo({ x: next, animated: motionEnabled() });
   };
 
   return (
@@ -341,6 +344,9 @@ function RailSlot(props: {
   onClick: (slot: AgentRailSlot) => void;
 }): JSX.Element {
   const hovered = signal(false);
+  const state = () => props.slot().state;
+  const isLinked = () => state() === "linked";
+  const isMixed = () => state() === "mixed";
   return (
     <View
       testID={`${props.slotPrefix}-${props.scopeKey}-${props.slot().profile.id}`}
@@ -349,6 +355,7 @@ function RailSlot(props: {
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       style={{
+        position: "relative",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -357,22 +364,36 @@ function RailSlot(props: {
         flexShrink: 0,
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: props.slot().linked ? paletteToken("accent_soft_edge") : "transparent",
-        backgroundColor: props.slot().linked ? paletteToken("accent_soft") : "transparent",
-        // Pending swallows a second press but does not dim the slot.
-        opacity: props.slot().linked ? 1 : 0.48,
+        borderColor: isLinked()
+          ? paletteToken("accent_soft_edge")
+          : isMixed()
+            ? paletteToken("warn_border")
+            : "transparent",
+        backgroundColor: isLinked()
+          ? paletteToken("accent_soft")
+          : isMixed()
+            ? paletteToken("warn_bg")
+            : "transparent",
+        opacity: isLinked() || isMixed() ? 1 : 0.48,
         cursor: props.slot().pending || props.pending ? "default" : "pointer",
       }}
       hoverStyle={
         props.slot().pending || props.pending
           ? undefined
-          : props.slot().linked
+          : isLinked()
             ? { borderColor: paletteToken("accent") }
-            : {
-                backgroundColor: paletteToken("panel_hover"),
-                borderColor: paletteToken("border_soft"),
-                opacity: 0.92,
-              }
+            : isMixed()
+              ? { borderColor: paletteToken("warn") }
+              : {
+                  backgroundColor: paletteToken("panel_hover"),
+                  borderColor: paletteToken("border_soft"),
+                  opacity: 0.92,
+                }
+      }
+      activeStyle={
+        props.slot().pending || props.pending
+          ? undefined
+          : pressScaleStyle(0.92)
       }
       onPress={() => {
         const slot = props.slot();
@@ -383,8 +404,22 @@ function RailSlot(props: {
         id={props.slot().profile.id}
         icon={props.slot().profile.icon}
         size={16}
-        grayscale={!props.slot().linked}
+        grayscale={state() === "none"}
       />
+      <If when={isMixed()}>
+        <View
+          testID={`${props.slotPrefix}-${props.scopeKey}-${props.slot().profile.id}-mixed`}
+          style={{
+            position: "absolute",
+            top: 2,
+            right: 2,
+            width: 6,
+            height: 6,
+            borderRadius: 999,
+            backgroundColor: paletteToken("warn"),
+          }}
+        />
+      </If>
     </View>
   );
 }

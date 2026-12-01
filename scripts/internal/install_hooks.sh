@@ -171,6 +171,19 @@ step() {
   fi
 }
 
+workspace_manifests() {
+  local interpreter=python3
+  if ! python3 -c 'import tomllib' >/dev/null 2>&1; then
+    interpreter=python3.11
+  fi
+  if [ -f scripts/internal/test_workspace_manifests.py ]; then
+    step "workspace manifest inheritance" "$interpreter" "$interpreter" -B scripts/internal/test_workspace_manifests.py
+  fi
+  if [ -f .github/actions/setup-toolchain/test_pins.py ]; then
+    step "toolchain pins" "$interpreter" "$interpreter" -B .github/actions/setup-toolchain/test_pins.py
+  fi
+}
+
 summary_and_exit() {
   elapsed=$(( $(date +%s) - START ))
   if [ -n "$SKIPPED" ]; then
@@ -217,6 +230,7 @@ HOOK_EOF
 echo "[pre-commit] fast ratchets (~5s)"
 
 gate check_workspace_deps.sh
+workspace_manifests
 gate check_file_size.sh
 gate check_error_strings.sh
 gate check_no_orphan_modules.sh
@@ -281,11 +295,15 @@ echo "[pre-push] full gate (~1 min warm, several minutes on a cold cargo cache)"
 
 # Everything pre-commit runs — a commit may have been made with --no-verify.
 gate check_workspace_deps.sh
+workspace_manifests
 gate check_file_size.sh
 gate check_error_strings.sh
 gate check_no_orphan_modules.sh
 gate check_dep_graph_doc.sh
 
+if [ -f scripts/internal/check_page_imports.py ]; then
+  step "nsh check gui and page imports" nsh python3 scripts/internal/check_page_imports.py
+fi
 step "cargo test --workspace --locked" cargo cargo test --workspace --locked
 gate check_clippy_ratchet.sh
 
@@ -299,6 +317,6 @@ write_pre_push
 
 printf 'install_hooks: installed pre-commit and pre-push into %s\n' "$HOOKS_DIR"
 printf '  pre-commit  structural ratchets\n'
-printf '  pre-push    + cargo test --workspace --locked + clippy ratchet\n'
+printf '  pre-push    + GUI import guard + cargo test --workspace --locked + clippy ratchet\n'
 printf '  bypass      git commit --no-verify  /  git push --no-verify\n'
 printf '  remove      bash scripts/internal/install_hooks.sh --uninstall\n'

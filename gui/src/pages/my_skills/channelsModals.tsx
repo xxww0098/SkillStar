@@ -1,9 +1,9 @@
-import { Overlay, Scroll, Text, View, type JSX } from "nsh";
+import { Overlay, Scroll, Text, View, cleanup, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { errorAlert } from "../../chrome/alerts";
 import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
 import { Icon } from "../../chrome/icons";
-import { fadeTransition } from "../../chrome/motion";
+import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { isLight, paletteToken } from "../../services/themeMode";
 import type {
   ActiveModal,
@@ -20,90 +20,102 @@ export function ChannelsModalHost(props: { state: ChannelsState }): JSX.Element 
   const state = props.state;
   return (
     <If when={state.modal() !== null}>
-      {() => (
-        <Overlay
-          style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }}
-          onCancel={() => void state.closeModal()}
-        >
-          <View
-            testID="channels-modal-veil"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: promptVeil(),
-            }}
-            onPress={() => void state.closeModal()}
-          />
-          <View
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: 20,
-            }}
-          >
-            <View
-              testID="channels-modal-card"
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                width: 520,
-                maxWidth: "100%",
-                maxHeight: "90%",
-                padding: 18,
-                gap: 12,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: isLight() ? paletteToken("card") : paletteToken("panel"),
-                boxShadow: SHEET_SHADOW,
-                ...fadeTransition(true),
-              }}
-              onPress={() => {}}
-            >
-              <ModalHeader state={state} />
-              <If when={state.modalError() !== null}>
-                {errorAlert(state.modalError() ?? "")}
-              </If>
-              <Scroll style={{ width: "100%", maxHeight: 420 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <If when={state.modal()?.kind === "create"}>
-                  <CreateChannelBody state={state} />
-                </If>
-                <If when={state.modal()?.kind === "register"}>
-                  <RegisterExistingBody state={state} />
-                </If>
-                <If when={state.modal()?.kind === "review"}>
-                  <ReviewSubscribeBody state={state} />
-                </If>
-                <If when={state.modal()?.kind === "publish"}>
-                  <PublishReleaseBody state={state} />
-                </If>
-                <If when={state.modal()?.kind === "members"}>
-                  <MembersModalBody state={state} />
-                </If>
-                <If when={state.modal()?.kind === "rollback"}>
-                  <RollbackModalBody state={state} />
-                </If>
-                <If when={state.modal()?.kind === "convert_local"}>
-                  <ConvertLocalModalBody state={state} />
-                </If>
-                <If when={state.modal()?.kind === "export_marketplace"}>
-                  <ExportMarketplaceBody state={state} />
-                </If>
-              </Scroll>
-            </View>
-          </View>
-        </Overlay>
-      )}
+      {() => <ChannelsModalDialog state={state} />}
     </If>
+  );
+}
+
+function ChannelsModalDialog(props: { state: ChannelsState }): JSX.Element {
+  const state = props.state;
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
+  return (
+    <Overlay
+      style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }}
+      onCancel={() => void state.closeModal()}
+    >
+      <View
+        testID="channels-modal-veil"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
+        }}
+        onPress={() => void state.closeModal()}
+      />
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 20,
+        }}
+      >
+        <View
+          testID="channels-modal-card"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            width: 520,
+            maxWidth: "100%",
+            maxHeight: "90%",
+            padding: 18,
+            gap: 12,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: paletteToken("border"),
+            backgroundColor: isLight() ? paletteToken("card") : paletteToken("panel"),
+            boxShadow: SHEET_SHADOW,
+            ...cardMotion.style,
+          }}
+          onPress={() => {}}
+        >
+          <ModalHeader state={state} />
+          <If when={state.modalError() !== null}>
+            {errorAlert(state.modalError() ?? "")}
+          </If>
+          <Scroll smoothWheel style={{ width: "100%", maxHeight: 420 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <If when={state.modal()?.kind === "create"}>
+              <CreateChannelBody state={state} />
+            </If>
+            <If when={state.modal()?.kind === "register"}>
+              <RegisterExistingBody state={state} />
+            </If>
+            <If when={state.modal()?.kind === "review"}>
+              <ReviewSubscribeBody state={state} />
+            </If>
+            <If when={state.modal()?.kind === "publish"}>
+              <PublishReleaseBody state={state} />
+            </If>
+            <If when={state.modal()?.kind === "members"}>
+              <MembersModalBody state={state} />
+            </If>
+            <If when={state.modal()?.kind === "rollback"}>
+              <RollbackModalBody state={state} />
+            </If>
+            <If when={state.modal()?.kind === "convert_local"}>
+              <ConvertLocalModalBody state={state} />
+            </If>
+            <If when={state.modal()?.kind === "export_marketplace"}>
+              <ExportMarketplaceBody state={state} />
+            </If>
+          </Scroll>
+        </View>
+      </View>
+    </Overlay>
   );
 }
 

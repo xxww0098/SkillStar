@@ -1,0 +1,85 @@
+use std::{fs, path::Path, process::Command};
+
+fn version_in(home: &Path) {
+    let output = Command::new(env!("CARGO_BIN_EXE_skillstar"))
+        .arg("--version")
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("SKILLSTAR_TOOL_SYNC_HOME", home)
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("APPDATA", home.join("AppData/Roaming"))
+        .env("LOCALAPPDATA", home.join("AppData/Local"))
+        .env_remove("SKILLSTAR_DATA_DIR")
+        .env_remove("SKILLSTAR_HUB_DIR")
+        .env_remove("SKILLSTAR_GIT_ASKPASS_MODE")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        concat!("skillstar ", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn cli_converts_legacy_installs_before_finishing_cleanup() {
+    for already_marked in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join(".skillstar");
+        let legacy = root.join(".agents");
+        fs::create_dir_all(legacy.join("skills/example")).unwrap();
+        fs::write(
+            legacy.join(".skill-lock.json"),
+            r#"{"skills":[{"name":"example","git_url":"https://example.invalid/org/skills"}]}"#,
+        )
+        .unwrap();
+        let state = root.join("state");
+        if already_marked {
+            fs::create_dir_all(&state).unwrap();
+            fs::write(state.join("agents-migration-done"), "previous startup").unwrap();
+        }
+
+        version_in(home.path());
+        let pending = state.join("legacy-reinstall.json");
+        let first = fs::read_to_string(&pending).expect("v1 install recorded for repair");
+        assert!(first.contains("https://example.invalid/org/skills"));
+        assert!(!root.join("hub/lock.json").exists());
+        assert!(!root.join("hub/skills/example").exists());
+        version_in(home.path());
+        assert_eq!(fs::read_to_string(pending).unwrap(), first);
+    }
+}
+
+#[test]
+fn a_malformed_legacy_lock_survives_startup_after_an_old_completion_marker() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join(".skillstar");
+    fs::create_dir_all(root.join("state")).unwrap();
+    fs::write(root.join("state/agents-migration-done"), "old marker").unwrap();
+    fs::create_dir_all(root.join("hub/skills/example")).unwrap();
+    let lock = root.join("hub/lock.json");
+    fs::write(&lock, "{incomplete").unwrap();
+
+    version_in(home.path());
+    assert_eq!(fs::read_to_string(&lock).unwrap(), "{incomplete");
+    assert!(root.join("hub/skills/example").is_dir());
+}
+
+#[test]
+fn interrupted_cleanup_retries_with_an_existing_marker() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join(".skillstar");
+    let residue = root.join("state/lockfile.lock");
+    fs::create_dir_all(&residue).unwrap();
+    fs::write(root.join("state/agents-migration-done"), "old marker").unwrap();
+    fs::create_dir_all(root.join("hub")).unwrap();
+    let lock = root.join("hub/lock.json");
+    fs::write(&lock, r#"{"skills":[]}"#).unwrap();
+
+    version_in(home.path());
+    assert!(lock.is_file());
+    fs::remove_dir(residue).unwrap();
+    version_in(home.path());
+    assert!(!lock.exists());
+}

@@ -31,6 +31,7 @@ pub mod my_skills;
 pub mod my_skills_drawer;
 pub mod my_skills_reader;
 pub mod my_skills_selection;
+mod skill_row;
 pub mod skill_cards;
 pub mod skill_cards_create_group;
 pub mod skill_cards_drawer;
@@ -40,12 +41,8 @@ pub mod translation;
 // Projects page (projects/ mod+detail+agent_item+actions+upkeep+dialogs):
 // the registered-project master-detail seam.
 pub mod projects;
-// Settings base wave: the page's own seam (gui_prefs.json + proxy.json,
-// the base sections the base worker owns) plus two pre-registered empty
-// slots for its parallel section slices (skill-updates/translation and
-// gh-mirror/network-doctor), mirroring how the earlier waves pre-registered
-// theirs. The slices only ever add methods inside their own file here.
 pub mod settings;
+mod settings_file;
 pub mod settings_network;
 pub mod settings_updates;
 // Wave 7 (settings sections 2): two more pre-registered empty slots, one
@@ -55,11 +52,3 @@ pub mod settings_updates;
 pub mod mcp_hub;
 pub mod settings_agent_connections;
 pub mod settings_storage;
-
-// 所有 facade 测试借用此锁串行化 SKILLSTAR_DATA_DIR 沙箱：每个切片的
-// IsolatedDataDir 都 set_var/remove_var 这一个进程级环境变量，cargo 并行
-// 线程下模块内各自的锁互不互斥，交叉时读到真实 ~/.skillstar 而panic
-// （该二进制 panic 直接 abort）。borrow it for the whole sandbox lifetime:
-// `let _guard = super::TEST_ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());`
-#[cfg(test)]
-pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

@@ -3,6 +3,7 @@ import {
   Scroll,
   Text,
   View,
+  cleanup,
   computed,
   signal,
   type Accessor,
@@ -21,6 +22,7 @@ import { t, tf } from "../../services/translation";
 import { AgentBadge } from "../../chrome/agentRail";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
+import { createFloatMotion, createPopoverMotion } from "../../chrome/motion";
 import { Tip } from "../../chrome/tooltip";
 import { uninstallTitleCount, openUninstallConfirm } from "../../chrome/dialog";
 import { publishToast, toast } from "../../shell/events";
@@ -323,6 +325,8 @@ export function SelectionBarSlot(): JSX.Element | null {
 /** 定位层：absolute 底 12 全宽居中，无背景、无事件——胶囊两侧的点击落到
  * 卡上（render_selection_bar 的居中层契约）。 */
 function SelectionBarFloat(): JSX.Element {
+  const floatMotion = createFloatMotion("bottom");
+  cleanup(() => floatMotion.stop());
   return (
     <View
       testID="selection-bar"
@@ -350,6 +354,7 @@ function SelectionBarFloat(): JSX.Element {
           borderColor: paletteToken("border"),
           backgroundColor: paletteToken("card"),
           boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+          ...floatMotion.style,
         }}
       >
         <CountCapsule />
@@ -581,6 +586,8 @@ function LinkTrigger(): JSX.Element {
  * （targetable，facade snapshot 已算好）；>6 行固定 198px 视口内滚（标题
  * 与取消链接行不滚）。 */
 function LinkMenuPanel(): JSX.Element {
+  const menuMotion = createPopoverMotion("up");
+  cleanup(() => menuMotion.stop());
   const agents = computed(() => targetableAgents(profiles()));
   const empty = computed(() => agents().length === 0);
   const scrollable = computed(() => agents().length > LINK_AGENTS_VISIBLE);
@@ -598,6 +605,7 @@ function LinkMenuPanel(): JSX.Element {
         display: "flex",
         flexDirection: "column",
         gap: 2,
+        ...menuMotion.style,
       }}
     >
       <View style={{ paddingHorizontal: 8, paddingVertical: 4 }}>
@@ -624,7 +632,7 @@ function LinkMenuPanel(): JSX.Element {
           testID="selection-link-agents"
           style={{ height: LINK_AGENTS_VIEW_H, width: "100%", minWidth: 0, flexShrink: 0 }}
         >
-          <Scroll testID="selection-link-agents-scroll" style={{ width: "100%", height: "100%" }}>
+          <Scroll testID="selection-link-agents-scroll" smoothWheel style={{ width: "100%", height: "100%" }}>
             <LinkAgentRows agents={agents} />
           </Scroll>
         </View>

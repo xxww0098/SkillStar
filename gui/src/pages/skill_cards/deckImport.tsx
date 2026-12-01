@@ -1,11 +1,11 @@
-import { Overlay, Text, View, signal, type JSX, type Signal } from "nsh";
+import { Overlay, Text, View, cleanup, signal, type JSX, type Signal } from "nsh";
 import { Input } from "nsh/base";
 import { SkillCardsImport } from "skillstar-gui/native";
 import { bindSlow } from "../../chrome/delayedFlag";
 import { SHEET_SHADOW, promptVeil } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
-import { fadeTransition } from "../../chrome/motion";
+import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { endJob, putJob } from "../../shell/jobBoard";
 import { groupsChanged, requestImportSource, selectPage } from "../../shell/events";
 import { isLight, paletteToken } from "../../services/themeMode";
@@ -250,6 +250,38 @@ function DeckImportCard(props: { entry: DeckImportEntry }): JSX.Element {
     // Parked: the veil unmounts, this component does not. close(seq) is not
     // the background action — that would drop the card before the promise ends.
     <If when={!parked()}>
+      {() => (
+        <DeckImportModalFrame onCancel={() => close(seq)}>
+          <Header />
+          <If when={phase() === "input"}>
+            <InputPhase value={value} onSubmit={submit} onPickFile={pickFile} />
+          </If>
+          <If when={phase() === "installing"}>
+            <LoadingPhase label={progress()} onBackground={park} />
+          </If>
+          <If when={phase() === "completed"}>
+            <CompletedPhase done={done()} onDone={() => close(seq)} />
+          </If>
+          <If when={phase() === "failed"}>
+            <FailedPhase message={error()} onRetry={retry} />
+          </If>
+        </DeckImportModalFrame>
+      )}
+    </If>
+  );
+}
+
+function DeckImportModalFrame(props: {
+  onCancel: () => void;
+  children: JSX.Element | JSX.Element[];
+}): JSX.Element {
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
+  return (
     <Overlay
       style={{
         position: "fixed",
@@ -261,7 +293,7 @@ function DeckImportCard(props: { entry: DeckImportEntry }): JSX.Element {
         alignItems: "center",
         justifyContent: "center",
       }}
-      onCancel={() => close(seq)}
+      onCancel={props.onCancel}
     >
       {/* Veil: the kit Dialog's overlay (theme.rs `overlay: prompt_veil()`),
           a translucent wash the page stays visible through. */}
@@ -273,13 +305,12 @@ function DeckImportCard(props: { entry: DeckImportEntry }): JSX.Element {
           right: 0,
           bottom: 0,
           backgroundColor: promptVeil(),
+          opacity: veilMotion.opacity,
         }}
-        onPress={() => close(seq)}
+        onPress={props.onCancel}
       />
       {/* Custom self-buttoned surfaces center in the window (chrome
-          open_centered parity); the entrance is the FadeSlide the kit
-          gives every floating surface. `.modal-surface`: card on paper,
-          panel on the dark canvas. */}
+          open_centered parity); `.modal-surface`: card on paper, panel on dark. */}
       <View
         testID="deck-import-card"
         style={{
@@ -292,29 +323,15 @@ function DeckImportCard(props: { entry: DeckImportEntry }): JSX.Element {
           borderColor: paletteToken("border"),
           backgroundColor: isLight() ? paletteToken("card") : paletteToken("panel"),
           boxShadow: SHEET_SHADOW,
-          transform: "translateY(0)",
-          ...fadeTransition(true),
+          ...cardMotion.style,
         }}
         onPress={() => {
           // The card swallows the press so the veil does not close it.
         }}
       >
-        <Header />
-        <If when={phase() === "input"}>
-          <InputPhase value={value} onSubmit={submit} onPickFile={pickFile} />
-        </If>
-        <If when={phase() === "installing"}>
-          <LoadingPhase label={progress()} onBackground={park} />
-        </If>
-        <If when={phase() === "completed"}>
-          <CompletedPhase done={done()} onDone={() => close(seq)} />
-        </If>
-        <If when={phase() === "failed"}>
-          <FailedPhase message={error()} onRetry={retry} />
-        </If>
+        {props.children}
       </View>
     </Overlay>
-    </If>
   );
 }
 

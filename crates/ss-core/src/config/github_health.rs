@@ -61,16 +61,19 @@ pub fn load() -> MirrorHealthStore {
         .unwrap_or_default()
 }
 
-fn save(store: &MirrorHealthStore) -> Result<()> {
-    let path = health_path();
+fn save_at(path: &std::path::Path, store: &MirrorHealthStore) -> Result<()> {
     let content = serde_json::to_string_pretty(store)?;
-    crate::infra::fs_ops::atomic_write(&path, content.as_bytes())?;
+    crate::infra::fs_ops::atomic_write(path, content.as_bytes())?;
     Ok(())
 }
 
 /// Drop all recorded outcomes. Called when the user saves a new mirror config.
 pub fn reset() {
-    let _ = save(&MirrorHealthStore::default());
+    reset_at(&health_path());
+}
+
+pub(super) fn reset_at(path: &std::path::Path) {
+    let _ = save_at(path, &MirrorHealthStore::default());
 }
 
 fn is_open(entry: Option<&MirrorHealth>, now: u64) -> bool {
@@ -92,7 +95,7 @@ pub fn record_success(mirror: &str, latency_ms: Option<u64>) {
     if let Some(latency) = latency_ms {
         entry.last_latency_ms = Some(latency);
     }
-    let _ = save(&store);
+    let _ = save_at(&health_path(), &store);
 }
 
 /// Record a failed probe or git fetch through `mirror`.
@@ -108,7 +111,7 @@ pub fn record_failure(mirror: &str) {
     if entry.consecutive_failures >= FAILURE_THRESHOLD {
         entry.opened_until_unix = Some(now.saturating_add(OPEN_FOR_SECS));
     }
-    let _ = save(&store);
+    let _ = save_at(&health_path(), &store);
 }
 
 /// Filter `candidates` (already normalized, most preferred first) so hosts

@@ -1,4 +1,4 @@
-import { Image, Text, View, effect, openUrl, signal, untracked, type JSX } from "nsh";
+import { Image, Text, View, computed, effect, openUrl, signal, untracked, type JSX } from "nsh";
 import { Settings } from "skillstar-gui/native";
 import {
   isLight,
@@ -9,6 +9,7 @@ import {
 import { t } from "../services/translation";
 import { RAIL_COLLAPSED_W, RAIL_W } from "../layout";
 import { Icon, type IconName } from "../chrome/icons";
+import { crossfadeTransition, pressScaleStyle } from "../chrome/motion";
 import { Tip } from "../chrome/tooltip";
 import { SliderSegmented } from "../chrome/segmented";
 import { trafficLightLane } from "./caption";
@@ -54,6 +55,17 @@ export function Sidebar(): JSX.Element {
       accountsRailVisited.set(true);
     }
   });
+  // Freeze the hidden mode rail's collapsed state and width so toggling sidebar
+  // width never relayouts or re-decodes SVG icons inside the invisible rail.
+  const skillsCollapsed = computed<boolean>((prev) =>
+    railMode() !== "skills" && prev !== undefined ? prev : collapsed(),
+  );
+  const accountsCollapsed = computed<boolean>((prev) =>
+    railMode() !== "accounts" && prev !== undefined ? prev : collapsed(),
+  );
+  const railInset = (isCollapsed: boolean) => (isCollapsed ? 6 : 8);
+  const railContentWidth = (isCollapsed: boolean) =>
+    (isCollapsed ? RAIL_COLLAPSED_W : RAIL_W) - railInset(isCollapsed) * 2;
   return (
     <View
       style={{
@@ -96,35 +108,37 @@ export function Sidebar(): JSX.Element {
             position: "absolute",
             top: 8,
             bottom: 8,
-            left: collapsed() ? 6 : 8,
-            right: collapsed() ? 6 : 8,
+            left: railInset(skillsCollapsed()),
+            width: railContentWidth(skillsCollapsed()),
             display: "flex",
             flexDirection: "column",
             gap: 2,
             opacity: railMode() === "skills" ? 1 : 0,
             pointerEvents: railMode() === "skills" ? "auto" : "none",
             zIndex: railMode() === "skills" ? 1 : 0,
+            ...crossfadeTransition(),
           }}
         >
-          <SkillsNav />
+          <SkillsNav collapsed={skillsCollapsed} />
         </View>
         <View
           style={{
             position: "absolute",
             top: 8,
             bottom: 8,
-            left: collapsed() ? 6 : 8,
-            right: collapsed() ? 6 : 8,
+            left: railInset(accountsCollapsed()),
+            width: railContentWidth(accountsCollapsed()),
             display: "flex",
             flexDirection: "column",
             gap: 2,
             opacity: railMode() === "accounts" ? 1 : 0,
             pointerEvents: railMode() === "accounts" ? "auto" : "none",
             zIndex: railMode() === "accounts" ? 1 : 0,
+            ...crossfadeTransition(),
           }}
         >
           <If when={accountsRailVisited()}>
-            <AccountsProviderMenu collapsed={railMode() === "accounts" ? collapsed() : false} />
+            <AccountsProviderMenu collapsed={accountsCollapsed()} />
           </If>
         </View>
       </View>
@@ -218,16 +232,19 @@ function ModeSwitcher(props: { collapsed: boolean }): JSX.Element {
         motionId="mode-switch-motion"
         geo={modeGeo}
         vertical={() => props.collapsed}
+        hideLabels={() => props.collapsed}
         options={[
           {
             id: "mode-skills",
             icon: "layoutGrid",
-            label: () => (props.collapsed ? "" : t("sidebar.modeSkills")),
+            label: () => t("sidebar.modeSkills"),
+            accessibilityLabel: () => t("sidebar.modeSkills"),
           },
           {
             id: "mode-accounts",
             icon: "users",
-            label: () => (props.collapsed ? "" : t("sidebar.modeAccounts")),
+            label: () => t("sidebar.modeAccounts"),
+            accessibilityLabel: () => t("sidebar.modeAccounts"),
           },
         ]}
         selected={() => (railMode() === "accounts" ? 1 : 0)}
@@ -315,6 +332,10 @@ function FooterButton(props: {
         backgroundColor: props.active
           ? paletteToken("panel_active")
           : paletteToken("panel_hover"),
+      }}
+      activeStyle={{
+        backgroundColor: paletteToken("panel_active"),
+        ...pressScaleStyle(0.94),
       }}
       focusVisibleStyle={{
         outlineWidth: 2,

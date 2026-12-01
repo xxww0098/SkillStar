@@ -1,7 +1,7 @@
 import { List, Text, View, signal, type JSX } from "nsh";
 import { openConfirm } from "../../chrome/dialog";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
-import { IconSpin, Pulse } from "../../chrome/feedback";
+import { IconSpin, Pulse, RotatingChevron } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
 import { PAGE_PAD } from "../../layout";
 import { isLight, paletteToken } from "../../services/themeMode";
@@ -80,6 +80,7 @@ export function McpLibraryPane(props: { state: McpState }): JSX.Element {
             each={props.state.filteredServers()}
             keyExtractor={(item: McpServerRecord) => item.name}
             estimatedItemSize={66}
+            smoothWheel
             scrollEventThrottle={32}
             style={{ width: "100%", height: "100%" }}
             contentStyle={{ paddingTop: 4, paddingBottom: 16 }}
@@ -245,8 +246,9 @@ function WarningStrip(props: { state: McpState }): JSX.Element {
               {`${props.state.warnings().length}`}
             </Text>
             <View style={{ flex: 1, minWidth: 0 }} />
-            <Icon
-              name={expanded() ? "chevronUp" : "chevronDown"}
+            <RotatingChevron
+              open={expanded()}
+              base="down"
               size={12}
               color={paletteToken("warn")}
             />

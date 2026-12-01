@@ -3,6 +3,7 @@ import {
   Scroll,
   Text,
   View,
+  cleanup,
   computed,
   signal,
   type Accessor,
@@ -14,6 +15,7 @@ import { t } from "../../services/translation";
 import { Icon } from "../../chrome/icons";
 import { Tip } from "../../chrome/tooltip";
 import { IconSpin } from "../../chrome/feedback";
+import { createPopoverMotion } from "../../chrome/motion";
 import { BAR_MENU_GLYPH, BarMenuTrigger } from "../../chrome/barMenu";
 import { BAR_GAP, BAR_RADIUS, BAR_SLOT_RADIUS } from "../../chrome/toolbar";
 import { SaveStatus } from "../../chrome/saveStatus";
@@ -122,6 +124,8 @@ function repoLabel(): string {
 }
 
 function OriginPanel(props: { onClose: () => void }): JSX.Element {
+  const menuMotion = createPopoverMotion("down");
+  cleanup(() => menuMotion.stop());
   const showRepos = computed(
     () =>
       sourceFilter() !== "local" &&
@@ -142,6 +146,7 @@ function OriginPanel(props: { onClose: () => void }): JSX.Element {
         overflow: "hidden",
         display: "flex",
         flexDirection: "column",
+        ...menuMotion.style,
       }}
     >
       <View style={{ padding: 8, display: "flex", flexDirection: "row", gap: 2 }}>
@@ -211,7 +216,7 @@ function OriginPanel(props: { onClose: () => void }): JSX.Element {
                 flexShrink: 0,
               }}
             >
-              <Scroll testID="origin-repo-scroll-list" style={{ width: "100%", height: "100%" }}>
+              <Scroll testID="origin-repo-scroll-list" smoothWheel style={{ width: "100%", height: "100%" }}>
                 <RepoList ordered={ordered} onClose={props.onClose} />
               </Scroll>
             </View>

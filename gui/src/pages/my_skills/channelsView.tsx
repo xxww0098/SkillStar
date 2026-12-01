@@ -279,7 +279,7 @@ function ChannelsListPane(props: { state: ChannelsState }): JSX.Element {
       <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg_muted") }}>
         {ct("ch.listTitle")}
       </Text>
-      <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <Scroll smoothWheel style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <If
           when={state.combinedEntries().length > 0}
           else={
@@ -393,7 +393,7 @@ function ChannelDetailPane(props: { state: ChannelsState }): JSX.Element {
         }
       >
         {() => (
-          <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <Scroll smoothWheel style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
               <View style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 <Text testID="channels-detail-title" style={{ fontSize: 16, fontWeight: "700", color: paletteToken("fg") }}>

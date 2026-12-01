@@ -1,11 +1,16 @@
-import { Scroll, Text, View, signal, type JSX } from "nsh";
+import { Scroll, Text, View, batch, cleanup, signal, type JSX } from "nsh";
 import { Clipboard } from "nsh";
 import { dirname } from "path";
 import { SkillCardsShare } from "skillstar-gui/native";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
 import { SHEET_SHADOW } from "../../chrome/dialog";
-import { fadeTransition, mixHex, motionEnabled } from "../../chrome/motion";
+import {
+  createModalMotion,
+  createVeilMotion,
+  mixHex,
+  pressScaleStyle,
+} from "../../chrome/motion";
 import { isLight, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { toast } from "../../shell/events";
@@ -68,8 +73,6 @@ const codeRemote = signal(0);
 const codeLocal = signal(0);
 const exporting = signal(false);
 const exportPath = signal<string | null>(null);
-/** The enter animation's "from" state: one displaced frame, then rest. */
-const entered = signal(false);
 
 // The generation epoch: a slow lookup for a closed sheet must not land its
 // code into the next sheet (the GPUI entity dropped with its dialog; here
@@ -79,14 +82,14 @@ let epoch = 0;
 /** Open the deck share sheet (crate::open_share_sheet parity). */
 export function openShareSheet(deck: ShareDeck, options?: { exportOutDir?: string }): void {
   epoch += 1;
-  // From-state before the sheet mounts, so the entrance has a frame to leave.
-  entered.set(false);
-  open.set({ deck, exportOutDir: options?.exportOutDir });
-  code.set(null);
-  codeRemote.set(0);
-  codeLocal.set(0);
-  exporting.set(false);
-  exportPath.set(null);
+  batch(() => {
+    open.set({ deck, exportOutDir: options?.exportOutDir });
+    code.set(null);
+    codeRemote.set(0);
+    codeLocal.set(0);
+    exporting.set(false);
+    exportPath.set(null);
+  });
   generateCode(deck, epoch);
 }
 
@@ -106,9 +109,11 @@ async function generateCode(deck: ShareDeck, ticket: number): Promise<void> {
       deck.skillSources ?? {}
     )) as ShareCodeOutcome;
     if (ticket !== epoch) return;
-    code.set(outcome.code);
-    codeRemote.set(outcome.remoteCount);
-    codeLocal.set(outcome.localCount);
+    batch(() => {
+      code.set(outcome.code);
+      codeRemote.set(outcome.remoteCount);
+      codeLocal.set(outcome.localCount);
+    });
   } catch (error) {
     // The hub lookup fails soft on the GPUI side (unwrap_or_default) and
     // the encoder cannot fail; this is the never-path, surfaced anyway.
@@ -168,13 +173,12 @@ export function ShareSheetHost(): JSX.Element {
 }
 
 function DeckShareSheet(): JSX.Element {
-  if (!entered()) {
-    // One displaced frame, then the FadeSlide rest (the notice rows enter
-    // the same way): the transition needs a "from" to animate from.
-    // Reduce Motion still fades opacity, so it takes the same frame.
-    requestAnimationFrame(() => entered.set(true));
-  }
-  const settled = () => entered();
+  const veilMotion = createVeilMotion();
+  const cardMotion = createModalMotion();
+  cleanup(() => {
+    veilMotion.stop();
+    cardMotion.stop();
+  });
   return (
     // The veil layer: centered card on the shared prompt wash; a press on
     // the wash dismisses (the kit dialog's outside-press).
@@ -201,6 +205,7 @@ function DeckShareSheet(): JSX.Element {
           right: 0,
           bottom: 0,
           backgroundColor: isLight() ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.28)",
+          opacity: veilMotion.opacity,
         }}
       />
       <View
@@ -218,10 +223,7 @@ function DeckShareSheet(): JSX.Element {
           // would clip the bundle section away on short viewports.
           backgroundColor: paletteToken(isLight() ? "card" : "panel"),
           boxShadow: SHEET_SHADOW,
-          transform:
-            motionEnabled() && !settled() ? "translateY(-8px)" : "translateY(0)",
-          opacity: settled() ? 1 : 0,
-          ...fadeTransition(true),
+          ...cardMotion.style,
         }}
         onPress={() => {
           // Swallow the press so the veil does not close the sheet.
@@ -328,6 +330,7 @@ function CodeSection(): JSX.Element {
       >
         <Scroll
           testID="share-code"
+          smoothWheel
           style={{ width: "100%", height: 96, padding: 8 }}
           contentStyle={{ display: "flex", flexDirection: "column" }}
         >
@@ -429,7 +432,6 @@ function PrimaryButton(props: {
   onPress: () => void;
   leading?: JSX.Element;
 }): JSX.Element {
-  const accent = paletteToken("accent");
   return (
     <View
       testID={props.testID}
@@ -443,10 +445,13 @@ function PrimaryButton(props: {
         gap: 6,
         borderRadius: 6,
         cursor: "pointer",
-        backgroundColor: accent,
+        backgroundColor: paletteToken("accent"),
       }}
       hoverStyle={{ backgroundColor: paletteToken("accent_hover") }}
-      activeStyle={{ backgroundColor: mixHex(accent, paletteToken("on_accent"), 0.12) }}
+      activeStyle={{
+        backgroundColor: mixHex(paletteToken("accent"), paletteToken("on_accent"), 0.12),
+        ...pressScaleStyle(0.97),
+      }}
       onPress={props.onPress}
     >
       {props.leading}
@@ -473,7 +478,10 @@ function GhostButton(props: { testID: string; label: string; onPress: () => void
         backgroundColor: "transparent",
       }}
       hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-      activeStyle={{ backgroundColor: mixHex(paletteToken("panel_hover"), paletteToken("fg"), 0.12) }}
+      activeStyle={{
+        backgroundColor: mixHex(paletteToken("panel_hover"), paletteToken("fg"), 0.12),
+        ...pressScaleStyle(0.97),
+      }}
       onPress={props.onPress}
     >
       <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>

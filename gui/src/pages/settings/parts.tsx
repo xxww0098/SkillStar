@@ -1,8 +1,8 @@
 import { Text, View, type JSX, type ViewStyle } from "nsh";
 import { paletteToken, type PaletteToken } from "../../services/themeMode";
-import { settleTransition } from "../../chrome/motion";
+import { pressScaleStyle, settleTransition } from "../../chrome/motion";
 import { Icon, type IconName } from "../../chrome/icons";
-import { IconSpin } from "../../chrome/feedback";
+import { IconSpin, RotatingChevron } from "../../chrome/feedback";
 import { st } from "./settingsStrings";
 import type { SettingsSectionEntry, StandaloneSectionEntry } from "./sections";
 
@@ -195,15 +195,9 @@ export function MetaChip(props: {
   );
 }
 
-/** 折叠箭头：展开向下，收起向右。 */
+/** 折叠箭头：展开旋转 90° 向下，收起回正向右（纯 transform GPU 旋转）。 */
 export function CollapseChevron(props: { open: boolean; color?: string }): JSX.Element {
-  return (
-    <Icon
-      name={props.open ? "chevronDown" : "chevronRight"}
-      size={16}
-      color={props.color ?? paletteToken("fg_muted")}
-    />
-  );
+  return <RotatingChevron open={props.open} base="right" size={16} color={props.color} />;
 }
 
 /** 字段标签 + 可选右侧附属槽 + 控件纵排容器。 */
@@ -266,6 +260,11 @@ export function SettingsSwitch(props: {
         opacity: off() ? 0.45 : 1,
       }}
       hoverStyle={off() ? undefined : { opacity: 0.9 }}
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
+      }}
       onPress={() => {
         if (!off()) props.onToggle();
       }}
@@ -324,7 +323,16 @@ export function SettingsButton(props: {
         cursor: blocked() ? "default" : "pointer",
       }}
       hoverStyle={blocked() ? undefined : { backgroundColor: paletteToken(tokens().hoverBg) }}
-      activeStyle={blocked() ? undefined : { backgroundColor: paletteToken(tokens().activeBg) }}
+      activeStyle={
+        blocked()
+          ? undefined
+          : { backgroundColor: paletteToken(tokens().activeBg), ...pressScaleStyle(0.97) }
+      }
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
+      }}
       onPress={() => {
         if (!blocked()) props.onPress();
       }}

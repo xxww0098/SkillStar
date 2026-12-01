@@ -1,7 +1,7 @@
-use ss_core::infra::paths::mcp_backups_dir;
-use std::sync::Mutex;
+mod common;
 
-static TEST_ENV_LOCK: Mutex<()> = Mutex::new(());
+use common::{SandboxEnv, assert_preserved_encoding, stdio_server};
+use ss_core::infra::paths::mcp_backups_dir;
 use ss_mcp_hub::edit::file::{read_lossless, write_lossless_with_backup};
 use ss_mcp_hub::edit::jsonc::{parse_jsonc, patch_json_path};
 use ss_mcp_hub::edit::toml_lossless::patch_toml_entry;
@@ -22,57 +22,6 @@ use ss_mcp_hub::targets::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use tempfile::TempDir;
-
-struct SandboxEnv {
-    _lock: std::sync::MutexGuard<'static, ()>,
-    data_dir: TempDir,
-    home_dir: TempDir,
-}
-
-impl SandboxEnv {
-    fn enter() -> Self {
-        let lock = TEST_ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let data_dir = TempDir::new().unwrap();
-        let home_dir = TempDir::new().unwrap();
-        unsafe {
-            std::env::set_var("SKILLSTAR_DATA_DIR", data_dir.path());
-            std::env::set_var("SKILLSTAR_TOOL_SYNC_HOME", home_dir.path());
-        }
-        Self {
-            _lock: lock,
-            data_dir,
-            home_dir,
-        }
-    }
-
-    fn home(&self) -> &std::path::Path {
-        self.home_dir.path()
-    }
-}
-
-impl Drop for SandboxEnv {
-    fn drop(&mut self) {
-        unsafe {
-            std::env::remove_var("SKILLSTAR_DATA_DIR");
-            std::env::remove_var("SKILLSTAR_TOOL_SYNC_HOME");
-        }
-    }
-}
-
-fn stdio_server(name: &str, agents: &[&str]) -> McpServer {
-    let mut env = BTreeMap::new();
-    env.insert("MY_API_TOKEN".into(), "${MY_API_TOKEN}".into());
-    env.insert("LOG_LEVEL".into(), "info".into());
-    McpServer {
-        name: name.into(),
-        transport: Transport::Stdio,
-        command: "npx".into(),
-        args: vec!["-y".into(), "@modelcontextprotocol/server-memory".into()],
-        env,
-        agents: agents.iter().map(|s| (*s).into()).collect(),
-        ..Default::default()
-    }
-}
 
 #[test]
 fn canonical_agent_count_is_35_and_agy_converges_into_antigravity() {
@@ -238,13 +187,6 @@ fn bom_crlf_and_symlink_preserved_across_writes() {
         "symlink must stay a symlink"
     );
     assert_preserved_encoding(&fs::read(&real_file).unwrap());
-}
-
-fn assert_preserved_encoding(disk_raw: &[u8]) {
-    assert!(disk_raw.starts_with(b"\xEF\xBB\xBF"), "BOM preserved");
-    let disk_str = String::from_utf8_lossy(&disk_raw[3..]);
-    assert!(disk_str.contains("\r\n"), "CRLF preserved");
-    assert!(!disk_str.replace("\r\n", "").contains('\n'), "no stray LF");
 }
 
 #[test]
@@ -454,14 +396,20 @@ fn pause_discovery_tools_off_and_35_format_roundtrips() {
     assert!(goose_after.contains("GOOSE_MODEL: gpt-5"), "{goose_after}");
     assert!(goose_after.contains("env_keys:"), "{goose_after}");
 
-    // Verify DSH preserved user insert & wrote profile patch with !!js
-    let dsh_after = fs::read_to_string(dsh_dir.join("config.yaml")).unwrap();
-    assert!(dsh_after.contains("user/other"), "{dsh_after}");
+    // Verify DSH: the server's one row lands in the home layer, which reaches every
+    // profile. config.yaml, which DSH no longer reads, and the profile patch stay as they are.
+    let dsh_after = fs::read_to_string(dsh_dir.join("cordis.patch.yml")).unwrap();
     assert!(dsh_after.contains("- insert: # skillstar"), "{dsh_after}");
     assert!(dsh_after.contains("!!js process.env.MY_API_TOKEN"), "{dsh_after}");
-    assert!(fs::read_to_string(dsh_dir.join("profiles/work/cordis.patch.yml"))
-        .unwrap()
-        .contains("- insert: # skillstar"));
+    let legacy = fs::read_to_string(dsh_dir.join("config.yaml")).unwrap();
+    assert!(
+        legacy.contains("user/other") && !legacy.contains("skillstar"),
+        "{legacy}"
+    );
+    assert_eq!(
+        fs::read_to_string(dsh_dir.join("profiles/work/cordis.patch.yml")).unwrap(),
+        "---\n"
+    );
 
     // Verify LiveAgent preserved seeded entry alongside newly added `mem`
     let live_spec = resolve_target_spec(&roots, "liveagent").unwrap();
@@ -545,8 +493,8 @@ fn gemini_cli_is_ignored_on_disk_and_purged_from_legacy_library() {
 
 #[tokio::test]
 async fn paste_store_and_stdio_probe_work_end_to_end() {
-    let sb = SandboxEnv::enter();
-    let _ = sb.data_dir.path();
+    // `_sb` keeps the sandbox alive; `_` would drop it at once.
+    let _sb = SandboxEnv::enter();
 
     // 1. Curated featured list & offline snapshot pass schema/uniqueness/template invariants
     let featured = featured_servers();

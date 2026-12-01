@@ -1,4 +1,15 @@
-import { Text, View, computed, effect, openUrl, untracked, type Accessor, type JSX } from "nsh";
+import {
+  Text,
+  View,
+  computed,
+  effect,
+  openUrl,
+  signal,
+  untracked,
+  type Accessor,
+  type JSX,
+} from "nsh";
+import os from "os";
 import { isLight, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { AgentFooterBar, AgentRail, type AgentRailSlot } from "../../chrome/agentRail";
@@ -11,6 +22,7 @@ import { RepoAvatar, githubOwnerForSkill, sanitizeGithubOwner } from "../../chro
 import { Tip } from "../../chrome/tooltip";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
+import { pressScaleStyle } from "../../chrome/motion";
 import { SKILL_CARD_W } from "../../layout";
 import { type SkillRecord } from "./filters";
 import { etf } from "./extrasStrings";
@@ -38,7 +50,7 @@ import { drawerOps, pendingAgents, runToggle } from "./detailDrawerActions";
 // - 显式勾选框（`skill-card-check-${name}`）→ 进出批量选择；
 // - 底栏 `AgentRail` 品牌 SVG 轮播开关 → 直接切换该技能与智能体的链接；
 // - 状态胶囊 → 单卡更新或上游状态提示；
-// - 本地创建徽章 → 打开技能目录。
+// - 来源副标题 / 本地创建徽章 → 在线来源打开仓库页面，本地路径打开技能目录。
 //
 // 卡面不放保存状态行（保存中/已保存/失败）：底栏开关乐观翻转本身就是
 // 结果，失败仍由通知带说明，重试就是再点一次同一个图标。
@@ -100,12 +112,12 @@ export function SkillCard(props: {
   );
 }
 
-/** 副标题及其跳转目标（GPUI `skill_card/source_chip.rs`）：标签仓库路径
- * 优先、作者 handle 兜底；`url` 只在能推出真实页面时给出。 */
-export interface SkillSource {
-  label: string;
-  url: string | null;
-}
+/** 副标题及其点击目标：在线技能打开仓库/作者主页；本地或无远端来源的本机
+ * 技能展示路径标识并打开对应文件夹；无法解析成链接的远端来源保留纯文字。 */
+export type SkillSource =
+  | { kind: "url"; label: string; url: string }
+  | { kind: "text"; label: string; url: null }
+  | { kind: "folder"; label: string; url: null; path: string | null };
 
 /** HTTP(S) 地址去掉尾斜杠与 `.git` 克隆后缀；不是地址时 null。 */
 function browserUrl(value: string | null | undefined): string | null {
@@ -130,30 +142,96 @@ function githubPageUrl(source: string): string | null {
   return `https://github.com/${parts.join("/")}`;
 }
 
-/** 卡面副标题：非本地技能优先展示与技能名不同的仓库路径，退回 `@author`。
- * 仓库行链接已跟踪的 http(s) git URL，其次来源自身是地址，最后拼
- * GitHub；作者行链接个人页。推不出地址时 `url` 为 null，副标题只是文字。 */
-export function skillSource(skill: SkillRecord): SkillSource | null {
-  if (skill.skillType === "local") return null;
-  const repo = distinctSource(skill.source, skill.name);
-  if (repo !== null) {
-    return {
-      label: repo,
-      url: browserUrl(skill.gitUrl) ?? browserUrl(repo) ?? githubPageUrl(repo),
-    };
+/** 将前导用户主目录折算为 `~`（仅在路径边界匹配）。 */
+function displayHomePath(raw: string, home: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return "";
+  const cleanHome = home.replace(/[\\/]+$/, "");
+  if (cleanHome.length === 0) return trimmed;
+  if (trimmed === cleanHome) return "~";
+  const next = trimmed[cleanHome.length];
+  if (trimmed.startsWith(cleanHome) && (next === "/" || next === "\\")) {
+    return `~${trimmed.slice(cleanHome.length)}`;
   }
-  const author = skill.author?.trim().replace(/^@+/, "") ?? "";
-  if (author.length === 0) return null;
-  const handle = sanitizeGithubOwner(author);
+  return trimmed;
+}
+
+/** 压缩本地目录路径以适配卡面副标题：保留根上下文与末段技能目录名
+ * （如 `~/.skillstar/…/orca-cli`），同时返回供悬停提示使用的完整路径。 */
+export function formatLocalSubtitle(
+  rawPath: string | undefined,
+  home = os.homedir(),
+): { label: string; fullPath: string | null } {
+  const full = displayHomePath(rawPath ?? "", home);
+  if (full.length === 0) {
+    return { label: t("skillCard.localFolder"), fullPath: null };
+  }
+  const sep = full.includes("\\") && !full.includes("/") ? "\\" : "/";
+  const parts = full.split(/[\\/]+/).filter((seg) => seg.length > 0);
+  if (full.length <= 28 || parts.length <= 3) {
+    return { label: full, fullPath: full };
+  }
+  const leaf = parts[parts.length - 1];
+  const leadingSlash = full.startsWith("/");
+  const head =
+    parts[0] === "~" || /^[A-Za-z]:$/.test(parts[0])
+      ? `${parts[0]}${sep}${parts[1]}`
+      : `${leadingSlash ? sep : ""}${parts[0]}`;
   return {
-    label: `@${author}`,
-    url: handle === null ? null : `https://github.com/${handle}`,
+    label: `${head}${sep}…${sep}${leaf}`,
+    fullPath: full,
   };
 }
 
+function localFolderSource(skill: SkillRecord, home: string): SkillSource {
+  const { label, fullPath } = formatLocalSubtitle(skill.localPath, home);
+  return { kind: "folder", label, url: null, path: fullPath };
+}
+
+function isLocalOnlySource(source: string): boolean {
+  const lower = source.toLowerCase();
+  return lower.startsWith("local/") || lower.startsWith("bundle/");
+}
+
+/** 卡面副标题：在线技能优先展示与技能名不同的仓库路径，退回 `@author` 或
+ * HTTP 远端地址；本地技能、离线包以及无远端来源的本机技能展示本地目录标识并
+ * 在点击时打开文件夹。推不出远端网页地址的非本地来源保留纯文字。 */
+export function skillSource(skill: SkillRecord, home = os.homedir()): SkillSource {
+  if (skill.skillType === "local") {
+    return localFolderSource(skill, home);
+  }
+  const repo = distinctSource(skill.source, skill.name);
+  if (repo !== null) {
+    const httpUrl = browserUrl(skill.gitUrl) ?? browserUrl(repo);
+    if (httpUrl !== null) {
+      return { kind: "url", label: repo, url: httpUrl };
+    }
+    if (isLocalOnlySource(repo)) {
+      return localFolderSource(skill, home);
+    }
+    const ghUrl = githubPageUrl(repo);
+    if (ghUrl !== null) {
+      return { kind: "url", label: repo, url: ghUrl };
+    }
+    return { kind: "text", label: repo, url: null };
+  }
+  const author = skill.author?.trim().replace(/^@+/, "") ?? "";
+  if (author.length > 0) {
+    const handle = sanitizeGithubOwner(author);
+    return handle === null
+      ? { kind: "text", label: `@${author}`, url: null }
+      : { kind: "url", label: `@${author}`, url: `https://github.com/${handle}` };
+  }
+  const directUrl = browserUrl(skill.gitUrl);
+  if (directUrl !== null) {
+    return { kind: "url", label: directUrl, url: directUrl };
+  }
+  return localFolderSource(skill, home);
+}
+
 /** 卡面副标题文本（来源 chip 的标签）。 */
-export function skillSubtitle(skill: SkillRecord): string | null {
-  return skillSource(skill)?.label ?? null;
+export function skillSubtitle(skill: SkillRecord, home = os.homedir()): string {
+  return skillSource(skill, home).label;
 }
 
 function CardHeader(props: {
@@ -241,9 +319,7 @@ function CardHeader(props: {
             </View>
           </If>
         </View>
-        <If when={sourceInfo() !== null}>
-          <SourceSubtitle skillName={props.skillName} sourceInfo={sourceInfo} />
-        </If>
+        <SourceSubtitle skillName={props.skillName} sourceInfo={sourceInfo} />
       </View>
       <View
         style={{
@@ -262,43 +338,90 @@ function CardHeader(props: {
   );
 }
 
-/** 卡面副标题（来源 chip）：有可跳转页面时是外链——手型光标、悬停转
- * accent 并加下划线，点击经系统浏览器打开；没有可点目标时是纯文字。
- * 点击不再冒泡到卡身，详情抽屉不会被顺带打开。 */
+/** 卡面副标题（来源 chip）：在线来源在系统浏览器打开对应页面，本地/本机技能
+ * 展示文件夹图标与缩短路径并在点击时打开该技能目录；没有可点目标的远端来源为纯
+ * 文字。可点击状态下点击不冒泡到卡身，详情抽屉不会被顺带打开。 */
 function SourceSubtitle(props: {
   skillName: Accessor<string>;
-  sourceInfo: Accessor<SkillSource | null>;
+  sourceInfo: Accessor<SkillSource>;
 }): JSX.Element {
-  const label = () => props.sourceInfo()?.label ?? "";
-  const url = () => props.sourceInfo()?.url ?? null;
+  const hovered = signal(false);
+  effect(() => {
+    props.skillName();
+    hovered.set(false);
+  });
+  const clickable = () => props.sourceInfo().kind !== "text";
+  const isFolder = () => props.sourceInfo().kind === "folder";
+  const activeHover = () => clickable() && hovered();
+  const tipText = (): string | null => {
+    const info = props.sourceInfo();
+    if (info.kind === "url") return info.url;
+    if (info.kind === "folder") return info.path ?? t("detailPanel.openFolder");
+    return null;
+  };
   return (
-    <Text
+    <View
       testID={`skill-card-source-${props.skillName()}`}
-      role={url() === null ? undefined : "link"}
-      style={{
-        fontSize: 11,
-        lineHeight: 14,
-        color: paletteToken("fg_muted"),
-        numberOfLines: 1,
-        cursor: url() === null ? "default" : "pointer",
-      }}
-      hoverStyle={
-        url() === null
-          ? undefined
-          : { color: paletteToken("accent"), textDecorationLine: "underline" }
+      role={
+        props.sourceInfo().kind === "url"
+          ? "link"
+          : isFolder()
+            ? "button"
+            : undefined
       }
-      tooltip={url() === null ? undefined : <Tip text={url() ?? ""} />}
+      accessibilityLabel={isFolder() ? t("detailPanel.openFolder") : undefined}
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        alignSelf: "flex-start",
+        gap: 4,
+        maxWidth: "100%",
+        minWidth: 0,
+        cursor: clickable() ? "pointer" : "default",
+      }}
+      tooltip={
+        activeHover() && tipText() !== null ? <Tip text={tipText() ?? ""} /> : undefined
+      }
+      onMouseEnter={() => {
+        if (clickable()) hovered.set(true);
+      }}
+      onMouseLeave={() => hovered.set(false)}
       onPress={
-        url() === null
-          ? undefined
-          : () => {
-              const target = url();
-              if (target !== null) void openUrl(target);
+        clickable()
+          ? () => {
+              const info = props.sourceInfo();
+              if (info.kind === "url") {
+                void openUrl(info.url);
+              } else if (info.kind === "folder") {
+                cardHandle.onOpenFolder(props.skillName());
+              }
             }
+          : undefined
       }
     >
-      {label()}
-    </Text>
+      <If when={isFolder()}>
+        <View style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>
+          <Icon
+            name="folder"
+            size={11}
+            color={activeHover() ? paletteToken("accent") : paletteToken("fg_muted")}
+          />
+        </View>
+      </If>
+      <Text
+        style={{
+          fontSize: 11,
+          lineHeight: 14,
+          color: activeHover() ? paletteToken("accent") : paletteToken("fg_muted"),
+          textDecorationLine: activeHover() ? "underline" : "none",
+          numberOfLines: 1,
+          flexShrink: 1,
+        }}
+      >
+        {props.sourceInfo().label}
+      </Text>
+    </View>
   );
 }
 
@@ -508,6 +631,8 @@ function StatusPill(props: {
         >
           <View
             testID={`skill-card-update-${props.skillName()}`}
+            role="button"
+            accessibilityState={{ busy: updating() }}
             style={{
               display: "flex",
               flexDirection: "row",
@@ -527,6 +652,16 @@ function StatusPill(props: {
                 ? undefined
                 : { backgroundColor: paletteToken("warn_hover") }
             }
+            activeStyle={
+              updating()
+                ? undefined
+                : { backgroundColor: paletteToken("warn_hover"), ...pressScaleStyle(0.97) }
+            }
+            focusVisibleStyle={{
+              outlineWidth: 2,
+              outlineColor: paletteToken("accent"),
+              outlineOffset: 1,
+            }}
             onPress={() => {
               if (!updating()) cardHandle.onUpdate(props.skillName());
             }}
@@ -536,6 +671,7 @@ function StatusPill(props: {
               size={12}
               color={paletteToken("warn")}
               spin={updating()}
+              resetKey={props.skillName()}
             />
             <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("warn") }}>
               {updating()
@@ -600,7 +736,7 @@ function CardFooter(props: {
       const pending = pendingSet !== null && pendingSet.has(`${prefix}${profile.id}`);
       return {
         profile: { id: profile.id, displayName: profile.displayName, icon: profile.icon },
-        linked,
+        state: linked ? "linked" : "none",
         pending,
         label: tf(linked ? "skillCard.unlinkAgent" : "skillCard.linkAgent", {
           agent: profile.displayName,
@@ -618,7 +754,7 @@ function CardFooter(props: {
           slots={railSlots()}
           pending={false}
           onSlotClick={(slot) =>
-            runToggle(drawerOps, props.skillName(), slot.profile.id, !slot.linked)
+            runToggle(drawerOps, props.skillName(), slot.profile.id, slot.state !== "linked")
           }
         />
       </AgentFooterBar>

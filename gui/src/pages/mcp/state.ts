@@ -1,4 +1,5 @@
-import { computed, signal } from "nsh";
+import { createPageGate, sameElements } from "../../shell/pageSignals";
+import { signal } from "nsh";
 import { toast } from "../../shell/events";
 import type { McpBridge, MutationResult } from "./bridge";
 import { sameServerConfig } from "./editorValidation";
@@ -19,15 +20,6 @@ import type {
 const EMPTY_SET: ReadonlySet<string> = new Set();
 const STORE_DEBOUNCE_MS = 200;
 const PROBE_ALL_CONCURRENCY = 4;
-
-function sameElements<T>(prev: readonly T[], next: readonly T[]): boolean {
-  if (prev === next) return true;
-  if (prev.length !== next.length) return false;
-  for (let i = 0; i < prev.length; i += 1) {
-    if (prev[i] !== next[i]) return false;
-  }
-  return true;
-}
 
 export type McpTab = "managed" | "store" | "project";
 export type StoreFilter = "all" | "featured" | "stdio" | "remote";
@@ -96,15 +88,7 @@ export function createMcpState(bridge: McpBridge) {
   let storeEpoch = 0;
   let cancelStoreDebounce: ReturnType<typeof setTimeout> | null = null;
 
-  const gated = <T,>(
-    read: () => T,
-    fallback: T,
-    equals?: (prev: T, next: T) => boolean,
-  ) =>
-    computed<T>(
-      (prev) => (!pageActive() ? (prev !== undefined ? prev : fallback) : read()),
-      equals ? { equals } : undefined,
-    );
+  const gated = createPageGate(pageActive);
 
   function reconcileSelection(nextServers: readonly McpServerRecord[]): void {
     const sel = selectedName();
@@ -358,7 +342,13 @@ export function createMcpState(bridge: McpBridge) {
     try {
       const snap = await bridge.removeFoundServer(agentId, name);
       applySnapshot(snap);
-      toast(ms().removedToast, "success");
+      // The bridge resolves with a plain snapshot even when the native editor had to skip the
+      // entry, so judge by what is still listed rather than by the call not throwing.
+      const survived = snap.found.some((f) => f.agentId === agentId && f.server.name === name);
+      toast(
+        survived ? ms().removeFoundFailedToast : ms().removeFoundToast,
+        survived ? "error" : "success",
+      );
     } catch (err) {
       toast(String(err), "error");
     } finally {

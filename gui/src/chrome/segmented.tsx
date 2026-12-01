@@ -32,6 +32,7 @@ export interface SegmentOption {
   id: string;
   icon?: IconName;
   label?: string | (() => string);
+  accessibilityLabel?: string | (() => string);
 }
 
 export interface SliderGeometry {
@@ -72,11 +73,15 @@ export function SliderSegmented(props: {
   selected: number | (() => number);
   geo: SliderGeometry | (() => SliderGeometry);
   vertical?: boolean | (() => boolean);
+  /** Hide text labels via `display: "none"` without mutating text content. */
+  hideLabels?: boolean | (() => boolean);
   onClick: (index: number) => void;
 }): JSX.Element {
   const geo = () => (typeof props.geo === "function" ? props.geo() : props.geo);
   const vertical = () =>
     typeof props.vertical === "function" ? props.vertical() : Boolean(props.vertical);
+  const hideLabels = () =>
+    typeof props.hideLabels === "function" ? props.hideLabels() : Boolean(props.hideLabels);
   const selected = () =>
     typeof props.selected === "function" ? props.selected() : props.selected;
   const count = () => props.options.length;
@@ -202,6 +207,7 @@ export function SliderSegmented(props: {
             index={index}
             geo={geo}
             selected={selected}
+            hideLabels={hideLabels}
             onClick={pick}
           />
         )}
@@ -215,6 +221,7 @@ function SegmentPill(props: {
   index: () => number;
   geo: () => SliderGeometry;
   selected: () => number;
+  hideLabels: () => boolean;
   onClick: (index: number) => void;
 }): JSX.Element {
   // Props stay getters on purpose: nsh runs this body once, so only values
@@ -228,10 +235,17 @@ function SegmentPill(props: {
     const raw = props.seg().label;
     return typeof raw === "function" ? raw() : raw;
   };
+  const a11yLabel = () => {
+    const raw = props.seg().accessibilityLabel ?? props.seg().label;
+    const resolved = typeof raw === "function" ? raw() : raw;
+    return resolved && resolved.length > 0 ? resolved : undefined;
+  };
   return (
     <View
       role="tab"
       testID={props.seg().id}
+      accessibilityLabel={a11yLabel()}
+      accessibilityState={{ selected: active() }}
       style={{
         position: "relative",
         zIndex: 1,
@@ -245,6 +259,11 @@ function SegmentPill(props: {
         borderRadius: props.geo().slotRadius ?? Math.round(props.geo().slotH / 2),
         cursor: "pointer",
       }}
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
+      }}
       onPress={() => props.onClick(props.index())}
     >
       <If when={props.seg().icon}>
@@ -253,7 +272,7 @@ function SegmentPill(props: {
       <If when={props.seg().label !== undefined}>
         <Text
           style={{
-            display: label() ? "flex" : "none",
+            display: !props.hideLabels() && label() ? "flex" : "none",
             fontSize: 12,
             color: ink(),
             fontWeight: active() ? "600" : "400",

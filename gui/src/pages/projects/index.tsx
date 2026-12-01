@@ -254,6 +254,7 @@ function ProjectRailList(props: { state: ProjectsState }): JSX.Element {
           each={filtered()}
           keyExtractor={(entry: ProjectEntry) => entry.name}
           estimatedItemSize={62}
+          smoothWheel
           scrollEventThrottle={32}
           style={{ flex: 1, minHeight: 0, width: "100%" }}
           contentStyle={{ padding: 8, paddingBottom: 4 }}

@@ -4,6 +4,7 @@ use r2d2_sqlite::SqliteConnectionManager;
 use std::path::Path;
 
 pub type DbPool = Pool<SqliteConnectionManager>;
+pub type DbConnection = r2d2::PooledConnection<SqliteConnectionManager>;
 
 pub fn create_pool(db_path: &Path, max_size: u32) -> Result<DbPool> {
     if let Some(parent) = db_path.parent() {

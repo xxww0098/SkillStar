@@ -38,7 +38,11 @@ TMP_OUT="$(mktemp)"
 trap 'rm -f "$TMP_OUT"' EXIT
 
 echo "running: cargo clippy --workspace --all-targets --locked (this takes a few minutes)..."
-cargo clippy --workspace --all-targets --locked > "$TMP_OUT" 2>&1 || true
+cargo clippy --workspace --all-targets --locked > "$TMP_OUT" 2>&1 || {
+  status=$?
+  cat "$TMP_OUT" >&2
+  exit "$status"
+}
 
 total_warning_lines="$(grep -c '^warning:' "$TMP_OUT" || true)"
 summary_lines="$(grep -cE '^warning: `[^`]+`.*generated [0-9]+ warning' "$TMP_OUT" || true)"

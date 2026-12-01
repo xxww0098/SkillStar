@@ -104,6 +104,14 @@ impl McpFormat {
                 | Self::LiveAgent
         )
     }
+
+    /// Whether the agent composes the target's files as layers, the primary file
+    /// over the ones in `also_paths`. Such a target writes each server to the
+    /// primary file alone: a second row of the same name in a lower layer would
+    /// register the server twice.
+    pub fn is_layered(self) -> bool {
+        self == Self::Dsh
+    }
 }
 
 /// Canonical managed external MCP server definition in `data/mcp/library.json`.
@@ -206,6 +214,16 @@ pub enum ConflictStrategy {
     Rename,
     Replace,
     Keep,
+}
+
+/// Which rows a removal from an agent config file may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemovalScope {
+    /// Withdrawing a ledger entry: only rows SkillStar wrote, or took over, under that name.
+    LedgerOwned,
+    /// Every row naming the server, whoever wrote it: the entry the user picked from
+    /// `foundServers`, or the ones a sync takes over so the server is registered once.
+    ByName,
 }
 
 /// Non-fatal sync or read diagnostic (e.g., Zed foreign extension guard, no-remote skip).

@@ -40,6 +40,7 @@ export interface SkillRecord {
   rank?: number;
   source?: string;
   called?: string;
+  localPath?: string;
 }
 
 /** 工具栏 agent 条带一枚槽位（facade snapshot agents 项）。 */

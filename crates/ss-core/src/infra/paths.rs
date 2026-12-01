@@ -48,18 +48,27 @@
 
 use std::path::PathBuf;
 
+const DATA_DIR_ENV: &str = "SKILLSTAR_DATA_DIR";
+const HUB_DIR_ENV: &str = "SKILLSTAR_HUB_DIR";
+
+fn root_override(key: &str) -> Option<PathBuf> {
+    std::env::var(key)
+        .ok()
+        .filter(|dir| !dir.trim().is_empty())
+        .map(|dir| PathBuf::from(shellexpand_home(&dir)))
+}
+
+/// True when skill maintenance must leave the production legacy directories alone.
+pub fn storage_roots_overridden() -> bool {
+    root_override(DATA_DIR_ENV).is_some() || root_override(HUB_DIR_ENV).is_some()
+}
+
 /// App root — all SkillStar data lives under here.
 ///
 /// Default: `~/.skillstar/` (all platforms)
 /// Override: `SKILLSTAR_DATA_DIR`
 pub fn data_root() -> PathBuf {
-    if let Ok(dir) = std::env::var("SKILLSTAR_DATA_DIR")
-        && !dir.trim().is_empty()
-    {
-        let expanded = shellexpand_home(&dir);
-        return PathBuf::from(expanded);
-    }
-    home_dir().join(".skillstar")
+    root_override(DATA_DIR_ENV).unwrap_or_else(|| home_dir().join(".skillstar"))
 }
 
 /// Hub root — skills, repo cache, lockfile, publish cache live here.
@@ -67,13 +76,7 @@ pub fn data_root() -> PathBuf {
 /// Default: `~/.skillstar/hub`
 /// Override: `SKILLSTAR_HUB_DIR`
 pub fn hub_root() -> PathBuf {
-    if let Ok(dir) = std::env::var("SKILLSTAR_HUB_DIR")
-        && !dir.trim().is_empty()
-    {
-        let expanded = shellexpand_home(&dir);
-        return PathBuf::from(expanded);
-    }
-    data_root().join("hub")
+    root_override(HUB_DIR_ENV).unwrap_or_else(|| data_root().join("hub"))
 }
 
 /// Canonical installed-skills root: `~/.skillstar/data/skills/installed`.
@@ -85,13 +88,9 @@ pub fn hub_root() -> PathBuf {
 /// `<hub>/skills` for test sandboxes. `SKILLSTAR_DATA_DIR` moves it with the
 /// rest of the data root.
 pub fn agents_skills_root() -> PathBuf {
-    if let Ok(dir) = std::env::var("SKILLSTAR_HUB_DIR")
-        && !dir.trim().is_empty()
-    {
-        let expanded = shellexpand_home(&dir);
-        return PathBuf::from(expanded).join("skills");
-    }
-    data_dir().join("skills").join("installed")
+    root_override(HUB_DIR_ENV)
+        .map(|hub| hub.join("skills"))
+        .unwrap_or_else(|| skills_data_dir().join("installed"))
 }
 
 /// One canonical skill folder: `<agents_skills_root>/<name>`.
@@ -104,13 +103,7 @@ pub fn agents_skill_dir(name: &str) -> PathBuf {
 /// Production: `~/.skillstar/data/skills/.skill-lock.json`. `SKILLSTAR_HUB_DIR`
 /// keeps the sandbox lock at `<hub>/.skill-lock.json`.
 pub fn skill_lock_path() -> PathBuf {
-    if let Ok(dir) = std::env::var("SKILLSTAR_HUB_DIR")
-        && !dir.trim().is_empty()
-    {
-        let expanded = shellexpand_home(&dir);
-        return PathBuf::from(expanded).join(".skill-lock.json");
-    }
-    data_dir().join("skills").join(".skill-lock.json")
+    sandbox_or_skills_data_dir().join(".skill-lock.json")
 }
 
 /// Pre-D-100 canonical directory. Startup migration moves SkillStar copies out
@@ -308,13 +301,7 @@ pub fn skills_data_dir() -> PathBuf {
 /// Base directory honoring `SKILLSTAR_HUB_DIR` for sandboxed skill metadata,
 /// or [`skills_data_dir`] in production.
 fn sandbox_or_skills_data_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("SKILLSTAR_HUB_DIR")
-        && !dir.trim().is_empty()
-    {
-        let expanded = shellexpand_home(&dir);
-        return PathBuf::from(expanded);
-    }
-    skills_data_dir()
+    root_override(HUB_DIR_ENV).unwrap_or_else(skills_data_dir)
 }
 
 /// `data/skills/library.json` — unified skill management ledger.
@@ -498,13 +485,7 @@ pub fn hub_skills_dir() -> PathBuf {
 /// The pre-D-081 physical hub root (`~/.skillstar/hub`), used only by the
 /// one-time legacy cleanup. Honors the same env overrides as [`hub_root`].
 pub fn legacy_hub_root() -> PathBuf {
-    if let Ok(dir) = std::env::var("SKILLSTAR_HUB_DIR")
-        && !dir.trim().is_empty()
-    {
-        let expanded = shellexpand_home(&dir);
-        return PathBuf::from(expanded);
-    }
-    data_root().join("hub")
+    hub_root()
 }
 
 /// `hub/repos/` — legacy cached cloned repositories (v4 migration/cleanup only).
@@ -527,13 +508,7 @@ pub fn publish_cache_dir(repo_name: &str) -> PathBuf {
 /// D-113 unified all skill entities under `data/skills/installed/`; this path
 /// is kept for v3→v4 migration and backward-compatible sandbox probes.
 pub fn legacy_local_skills_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("SKILLSTAR_HUB_DIR")
-        && !dir.trim().is_empty()
-    {
-        let expanded = shellexpand_home(&dir);
-        return PathBuf::from(expanded).join("local");
-    }
-    data_dir().join("skills").join("local")
+    sandbox_or_skills_data_dir().join("local")
 }
 
 /// Compatibility accessor for the canonical local-authoring root.

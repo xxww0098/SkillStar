@@ -22,7 +22,7 @@ const slotClicks = signal<string[]>([]);
 function slotsFor(count: number, linked: ReadonlySet<string>): AgentRailSlot[] {
   return ALL_PROFILES.slice(0, count).map((profile) => ({
     profile,
-    linked: linked.has(profile.id),
+    state: linked.has(profile.id) ? "linked" : profile.id === "cursor" ? "mixed" : "none",
     pending: false,
     label: profile.displayName,
   }));

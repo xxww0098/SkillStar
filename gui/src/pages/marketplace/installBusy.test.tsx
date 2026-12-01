@@ -140,3 +140,41 @@ test("两张卡的转圈同时在画面上：点第二张不停第一张，先�
   await app.waitUntil(() => !app.shows("id:mk-spin-beta"), { timeout: 5000 });
   expect(app.texts()).toContain("calls:0");
 });
+
+test("回收卡槽换卡立即清掉前一张卡的惯性转圈", async () => {
+  const app = await open(HOST, { width: 1280, height: 900 });
+  await app.waitUntil(() => app.shows("id:mk-act-alpha"), { timeout: 5000 });
+
+  await app.press("id:mk-act-alpha");
+  await app.waitUntil(() => app.shows("id:mk-spin-alpha"), { timeout: 5000 });
+
+  // 放行 alpha：未换卡前仍在滑行收尾中；立刻过滤掉 alpha，让空闲的 beta 顶入槽位 0。
+  await app.press("id:host-resolve-first");
+  expect(app.shows("id:mk-spin-alpha")).toBe(true);
+  await app.press("id:host-hide-alpha");
+  await app.waitUntil(() => !app.shows("id:mk-card-alpha"), { timeout: 5000 });
+  expect(app.shows("id:mk-card-beta")).toBe(true);
+  expect(app.shows("id:mk-spin-beta")).toBe(false);
+  expect(app.shows("id:mk-spin-alpha")).toBe(false);
+});
+
+test("回收卡槽并发忙到忙换卡后新卡在槽位 0 继续转圈并正常收尾", async () => {
+  const app = await open(HOST, { width: 1280, height: 900 });
+  await app.waitUntil(() => app.shows("id:mk-act-alpha"), { timeout: 5000 });
+
+  await app.press("id:mk-act-alpha");
+  await app.waitUntil(() => app.shows("id:mk-spin-alpha"), { timeout: 5000 });
+  await app.press("id:mk-act-beta");
+  await app.waitUntil(() => app.shows("id:mk-spin-beta"), { timeout: 5000 });
+
+  // 过滤掉仍在安装的 alpha，迫使同样在安装的 beta 顶入槽位 0。
+  await app.press("id:host-hide-alpha");
+  await app.waitUntil(() => !app.shows("id:mk-card-alpha"), { timeout: 5000 });
+  expect(app.shows("id:mk-card-beta")).toBe(true);
+  await app.waitUntil(() => app.shows("id:mk-spin-beta"), { timeout: 2000 });
+
+  // 放行两笔安装后，beta 的转圈正常滑行收起。
+  await app.press("id:host-resolve-first");
+  await app.press("id:host-resolve-first");
+  await app.waitUntil(() => !app.shows("id:mk-spin-beta"), { timeout: 5000 });
+});

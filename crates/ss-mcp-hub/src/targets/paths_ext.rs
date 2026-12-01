@@ -47,10 +47,12 @@ pub(super) fn append_targets_18_to_35(roots: &McpPathRoots, specs: &mut Vec<Buil
     });
 
     // 21. dsh
-    let dsh_dir = roots
-        .env_override("DSH_HOME")
-        .unwrap_or_else(|| roots.home_dir.join(".dsh"));
-    let dsh_primary = dsh_dir.join("config.yaml");
+    // DeepSeek Harness composes patch layers: each profile's own patch, then
+    // `$DSH_HOME/cordis.patch.yml` over all of them. That home layer is the primary
+    // path, so one row reaches every profile. DSH 0.2.x does not read `config.yaml`;
+    // it stays listed while it exists because older SkillStar versions wrote there,
+    // and the next sync takes those rows over.
+    let dsh_dir = dsh_home(roots);
     let mut dsh_also = Vec::new();
     let profiles_dir = dsh_dir.join("profiles");
     if let Ok(entries) = std::fs::read_dir(&profiles_dir) {
@@ -62,6 +64,11 @@ pub(super) fn append_targets_18_to_35(roots: &McpPathRoots, specs: &mut Vec<Buil
         patches.sort();
         dsh_also.extend(patches);
     }
+    let legacy_path = dsh_dir.join("config.yaml");
+    if legacy_path.exists() {
+        dsh_also.push(legacy_path);
+    }
+    let dsh_primary = dsh_dir.join("cordis.patch.yml");
     specs.push(BuiltInTargetSpec {
         id: "dsh".into(),
         name: "DeepSeek Harness".into(),
@@ -441,4 +448,11 @@ pub(super) fn append_targets_18_to_35(roots: &McpPathRoots, specs: &mut Vec<Buil
         supports_startup_timeout: false,
         notes: None,
     });
+}
+
+/// `$DSH_HOME`: the directory DeepSeek Harness keeps its profiles and patch layers in.
+fn dsh_home(roots: &McpPathRoots) -> PathBuf {
+    roots
+        .env_override("DSH_HOME")
+        .unwrap_or_else(|| roots.home_dir.join(".dsh"))
 }

@@ -118,11 +118,14 @@ pub fn adopt_folder(
         }
 
         // The hub entry must not already exist — a local skill is owned by
-        // the hub, so adopting over another install would clobber it.
+        // the hub, so adopting over another install would clobber it. Dangling
+        // symlinks left behind by removed external stores do not occupy a slot.
         let hub_dir = ss_core::infra::paths::hub_skills_dir();
         let hub_path = hub_dir.join(&name);
         let local_path = ss_core::infra::paths::local_skills_dir().join(&name);
-        if hub_path.symlink_metadata().is_ok() || local_path.symlink_metadata().is_ok() {
+        if crate::materialize::is_live_entry(&hub_path)
+            || crate::materialize::is_live_entry(&local_path)
+        {
             skipped.push(SkippedLocalSkill {
                 name: skill.id.clone(),
                 reason: "already exists".to_string(),
@@ -248,10 +251,10 @@ fn prepare_new_local_skill_path(name: &str) -> Result<PathBuf> {
     let legacy_local = ss_core::infra::paths::legacy_local_skills_dir().join(name);
     let skill_path = installed_dir.join(name);
 
-    if skill_path.symlink_metadata().is_ok() {
+    if crate::materialize::is_live_entry(&skill_path) {
         anyhow::bail!("Skill '{}' already exists", name);
     }
-    if legacy_local != skill_path && legacy_local.symlink_metadata().is_ok() {
+    if legacy_local != skill_path && crate::materialize::is_live_entry(&legacy_local) {
         anyhow::bail!("Skill '{}' already exists in legacy local storage", name);
     }
 
@@ -261,6 +264,9 @@ fn prepare_new_local_skill_path(name: &str) -> Result<PathBuf> {
             installed_dir.display()
         )
     })?;
+    if crate::materialize::is_dangling_link(&skill_path) {
+        crate::materialize::remove_entry(&skill_path)?;
+    }
 
     Ok(skill_path)
 }

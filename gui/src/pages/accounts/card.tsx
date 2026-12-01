@@ -5,6 +5,7 @@
 import { Text, View, computed, type JSX } from "nsh";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
+import { pressScaleStyle } from "../../chrome/motion";
 import { Tip } from "../../chrome/tooltip";
 import { SKILL_CARD_W } from "../../layout";
 import { paletteToken } from "../../services/themeMode";
@@ -254,6 +255,7 @@ export function SelectCheckbox(props: {
       testID={props.testID}
       role="button"
       accessibilityLabel={props.label}
+      accessibilityState={{ checked: props.checked }}
       style={{
         display: "flex",
         alignItems: "center",
@@ -265,6 +267,12 @@ export function SelectCheckbox(props: {
         cursor: "pointer",
       }}
       hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+      activeStyle={{ backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.94) }}
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineColor: paletteToken("accent"),
+        outlineOffset: 1,
+      }}
       onPress={props.onPress}
     >
       <Icon
@@ -457,6 +465,16 @@ export function ReauthRow(props: {
           flexShrink: 0,
         }}
         hoverStyle={props.busy ? undefined : { backgroundColor: paletteToken("danger_hover") }}
+        activeStyle={
+          props.busy
+            ? undefined
+            : { backgroundColor: paletteToken("danger_hover"), ...pressScaleStyle(0.97) }
+        }
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineColor: paletteToken("accent"),
+          outlineOffset: 1,
+        }}
         onPress={props.busy ? undefined : props.onReauth}
       >
         <Text
@@ -542,6 +560,7 @@ export function AccountActionButtons(props: {
         color={props.refreshing ? paletteToken("accent") : paletteToken("fg_muted")}
         disabled={props.busy || props.refreshing}
         spin={props.refreshing}
+        resetKey={props.account.id}
         onPress={props.onRefresh}
       />
 
@@ -553,6 +572,7 @@ export function AccountActionButtons(props: {
         dangerHover
         disabled={props.busy || props.refreshing}
         spin={props.deleting}
+        resetKey={props.account.id}
         onPress={props.onDelete}
       />
     </View>
@@ -566,6 +586,7 @@ function ActionIconButton(props: {
   color: string;
   disabled: boolean;
   spin?: boolean;
+  resetKey?: string;
   activeHighlight?: boolean;
   dangerHover?: boolean;
   onPress: () => void;
@@ -610,13 +631,45 @@ function ActionIconButton(props: {
                     borderColor: paletteToken("edge"),
                   }
         }
+        activeStyle={
+          props.disabled
+            ? undefined
+            : props.dangerHover
+              ? {
+                  backgroundColor: paletteToken("danger_bg"),
+                  borderColor: paletteToken("danger_border"),
+                  ...pressScaleStyle(0.94),
+                }
+              : props.activeHighlight
+                ? {
+                    backgroundColor: paletteToken("ok_bg"),
+                    borderColor: paletteToken("ok"),
+                    ...pressScaleStyle(0.94),
+                  }
+                : {
+                    backgroundColor: paletteToken("panel_hover"),
+                    borderColor: paletteToken("edge"),
+                    ...pressScaleStyle(0.94),
+                  }
+        }
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineColor: paletteToken("accent"),
+          outlineOffset: 1,
+        }}
         onPress={props.disabled ? undefined : props.onPress}
       >
         <If
           when={props.spin !== undefined}
           else={<Icon name={props.icon} size={13} color={props.color} />}
         >
-          <IconSpin name={props.icon} size={13} color={props.color} spin={props.spin === true} />
+          <IconSpin
+            name={props.icon}
+            size={13}
+            color={props.color}
+            spin={props.spin === true}
+            resetKey={props.resetKey}
+          />
         </If>
       </View>
     </View>

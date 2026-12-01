@@ -1,210 +1,18 @@
-//! Settings updates+translation facade — the skill-updates / translation
-//! slice owns this file (`SettingsUpdates` in TSX; GPUI sources
-//! `crates/ss-gpui/src/settings/skill_updates.rs` and `settings/translation.rs`,
-//! TSX slots `src/pages/settings/sections/skillUpdates.tsx` and
-//! `sections/translation.tsx`). Pre-registered empty by the settings-base
-//! wave so the slice never touches a shared registry — it only adds methods
-//! inside this file. Do not edit `settings.rs` (the base seam) or the
-//! `lib.rs` / `facades/mod.rs` registration.
-//!
-//! Domain seams this slice wires (already dependencies of this crate):
-//! - `ss_core::config::skill_updates::{load_config, save_config,
-//!   resolve_interval_minutes, INTERVAL_CHOICES_MINUTES}` — the mode switch
-//!   and the interval pills (skill_updates.rs save_skill_updates parity;
-//!   interval normalization happens here so TS only ever sees the 5 grades).
-//! - `ss_core::translation::{load_config, save_config, load_api_key,
-//!   save_api_key, TRANSLATION_LANGUAGES, list_models}` — the engine slider,
-//!   target language, surface switches and the model field
-//!   (settings/translation.rs parity). `save_translation` keeps the drawer's
-//!   per-skill `description_choices` and the reader's `reader_theme` from
-//!   disk, exactly like the GPUI `save_translation`, so a save from this page
-//!   cannot wipe a choice made elsewhere. After a save the TSX side publishes
-//!   `translationPrefsChanged` (shell/events.ts) so keep-alive pages repaint
-//!   from cache.
-//!
-//! The LLM translation path takes a **hand-typed** endpoint and key
-//! (`llm_base_url` in the config, the key in its own 0600 file through
-//! `load_api_key`/`save_api_key`). The accounts domain is no longer a source
-//! of keys here: the accounts page owns those rows, and a translation key is
-//! one the user pastes (the account's own credential may be a login token,
-//! which is not an LLM bearer key).
-//!
-//! `pull_llm_models` is the only network call; its missing-key path resolves
-//! before any socket opens, and the cargo test below stops exactly there (the
-//! real HTTP path is exercised by ss-core's own suite).
-//!
-//! Test discipline (wave-1 lesson): any test touching the
-//! `SKILLSTAR_DATA_DIR` sandbox borrows the shared `TEST_ENV_LOCK` from
-//! `facades/mod.rs` for the whole sandbox lifetime — never a module-private
-//! lock, never `--test-threads=1`.
+//! Skill update and translation preferences. Translation saves preserve reader
+//! settings and per-skill choices. Model discovery uses the user's translation key.
 
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::SystemTime;
+use super::settings_file::SettingsFile;
 
 use nsh_core::prelude::*;
 use nsh_core::JsonValue;
 
 use nsh_core::element::__private::JsonMap;
 
-type FileStamp = Option<(u64, Option<SystemTime>)>;
-
-struct CachedSkillUpdates {
-    path: PathBuf,
-    stamp: FileStamp,
-    config: ss_core::config::skill_updates::SkillUpdateConfig,
-    pending_writes: u64,
-}
-
-static SKILL_UPDATES_CACHE: OnceLock<Mutex<Option<CachedSkillUpdates>>> = OnceLock::new();
-
-fn skill_updates_cache() -> &'static Mutex<Option<CachedSkillUpdates>> {
-    SKILL_UPDATES_CACHE.get_or_init(|| Mutex::new(None))
-}
-
-fn file_stamp(path: &Path) -> FileStamp {
-    std::fs::metadata(path)
-        .ok()
-        .map(|meta| (meta.len(), meta.modified().ok()))
-}
-
-fn read_skill_updates_cached() -> ss_core::config::skill_updates::SkillUpdateConfig {
-    let path = ss_core::infra::paths::skill_updates_config_path();
-    let mut guard = skill_updates_cache()
-        .lock()
-        .expect("skill_updates cache lock poisoned");
-    if let Some(cached) = guard.as_ref()
-        && cached.path == path
-        && (cached.pending_writes > 0 || file_stamp(&path) == cached.stamp)
-    {
-        return cached.config.clone();
-    }
-    let stamp = file_stamp(&path);
-    let config = ss_core::config::skill_updates::load_config().unwrap_or_default();
-    *guard = Some(CachedSkillUpdates {
-        path,
-        stamp,
-        config: config.clone(),
-        pending_writes: 0,
-    });
-    config
-}
-
-#[cfg(not(test))]
-fn skill_updates_writer_tx(
-) -> &'static std::sync::mpsc::Sender<(PathBuf, ss_core::config::skill_updates::SkillUpdateConfig)>
-{
-    static TX: OnceLock<
-        std::sync::mpsc::Sender<(PathBuf, ss_core::config::skill_updates::SkillUpdateConfig)>,
-    > = OnceLock::new();
-    TX.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<(
-            PathBuf,
-            ss_core::config::skill_updates::SkillUpdateConfig,
-        )>();
-        let _ = std::thread::Builder::new()
-            .name("ss-gui-skill-updates-writer".to_string())
-            .spawn(move || {
-                while let Ok((mut path, mut config)) = rx.recv() {
-                    let mut flushed_count: u64 = 1;
-                    while let Ok((next_path, next_config)) = rx.try_recv() {
-                        if next_path == path {
-                            config = next_config;
-                            flushed_count += 1;
-                        } else {
-                            flush_one_skill_updates_write(&path, &config, flushed_count);
-                            path = next_path;
-                            config = next_config;
-                            flushed_count = 1;
-                        }
-                    }
-                    flush_one_skill_updates_write(&path, &config, flushed_count);
-                }
-            });
-        tx
-    })
-}
-
-#[cfg(not(test))]
-fn flush_one_skill_updates_write(
-    path: &Path,
-    config: &ss_core::config::skill_updates::SkillUpdateConfig,
-    flushed_count: u64,
-) {
-    if let Err(err) = ss_core::config::skill_updates::save_config(config) {
-        eprintln!("settings_updates: failed to persist {}: {err:#}", path.display());
-    }
-    let stamp = file_stamp(path);
-    let mut guard = skill_updates_cache()
-        .lock()
-        .expect("skill_updates cache lock poisoned");
-    if let Some(cached) = guard.as_mut()
-        && cached.path == path
-    {
-        cached.pending_writes = cached.pending_writes.saturating_sub(flushed_count);
-        if cached.pending_writes == 0 {
-            cached.stamp = stamp;
-        }
-    }
-}
-
-fn save_skill_updates_cached(
-    config: ss_core::config::skill_updates::SkillUpdateConfig,
-) -> Result<(), String> {
-    let path = ss_core::infra::paths::skill_updates_config_path();
-    let mut guard = skill_updates_cache()
-        .lock()
-        .expect("skill_updates cache lock poisoned");
-    let entry = guard.get_or_insert_with(|| CachedSkillUpdates {
-        path: path.clone(),
-        stamp: None,
-        config: config.clone(),
-        pending_writes: 0,
-    });
-    entry.path = path.clone();
-    entry.config = config.clone();
-
-    #[cfg(test)]
-    {
-        drop(guard);
-        ss_core::config::skill_updates::save_config(&config).map_err(|err| format!("{err:#}"))?;
-        let stamp = file_stamp(&path);
-        let mut guard = skill_updates_cache()
-            .lock()
-            .expect("skill_updates cache lock poisoned");
-        if let Some(cached) = guard.as_mut()
-            && cached.path == path
-        {
-            cached.stamp = stamp;
-        }
-        Ok(())
-    }
-
-    #[cfg(not(test))]
-    {
-        entry.pending_writes += 1;
-        let send_res = skill_updates_writer_tx().send((path.clone(), config.clone()));
-        drop(guard);
-        if send_res.is_err() {
-            let result =
-                ss_core::config::skill_updates::save_config(&config).map_err(|err| format!("{err:#}"));
-            let stamp = file_stamp(&path);
-            let mut guard = skill_updates_cache()
-                .lock()
-                .expect("skill_updates cache lock poisoned");
-            if let Some(cached) = guard.as_mut()
-                && cached.path == path
-            {
-                cached.pending_writes = cached.pending_writes.saturating_sub(1);
-                if cached.pending_writes == 0 {
-                    cached.stamp = stamp;
-                }
-            }
-            return result;
-        }
-        Ok(())
-    }
-}
+static SKILL_UPDATES: SettingsFile<ss_core::config::skill_updates::SkillUpdateConfig> = SettingsFile::new(
+    "ss-gui-skill-updates-writer",
+    |path| ss_core::config::skill_updates::load_config_at(path).unwrap_or_default(),
+    |path, value| ss_core::config::skill_updates::write_config_at(path, value).map_err(|err| format!("{err:#}")),
+);
 
 /// The skill-updates + translation settings seam (`SettingsUpdates` in TSX).
 #[module]
@@ -215,7 +23,7 @@ impl SettingsUpdates {
     /// `skill_updates::load_config` parity: `{auto_update, interval_minutes}`,
     /// missing file → manual / hourly. Backed by in-memory cache.
     pub fn load_skill_updates() -> JsonValue {
-        let config = read_skill_updates_cached();
+        let config = SKILL_UPDATES.read(&ss_core::infra::paths::skill_updates_config_path());
         serde_json::to_value(&config).unwrap_or(JsonValue::Null)
     }
 
@@ -230,7 +38,7 @@ impl SettingsUpdates {
                 interval_minutes,
             ),
         };
-        save_skill_updates_cached(config)
+        SKILL_UPDATES.replace(ss_core::infra::paths::skill_updates_config_path(), config)
     }
 
     /// `translation::load_config` parity: the whole
@@ -357,47 +165,7 @@ fn pull_error(kind: &str, status: Option<u64>) -> JsonValue {
 mod tests {
     use super::SettingsUpdates;
 
-    /// The GPUI suites' IsolatedDataDir pattern (facades/mod.rs): re-root
-    /// `SKILLSTAR_DATA_DIR` for the duration, borrowing the shared
-    /// TEST_ENV_LOCK so every facade suite that flips the variable
-    /// serializes against each other (racing threads abort the binary).
-    struct IsolatedDataDir {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Option<std::ffi::OsString>,
-        root: std::path::PathBuf,
-    }
-
-    impl IsolatedDataDir {
-        fn new() -> Self {
-            let lock = crate::facades::TEST_ENV_LOCK
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-settings-updates-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            std::fs::create_dir_all(&root).unwrap();
-            let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
-            unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", &root) };
-            Self { _lock: lock, previous, root }
-        }
-    }
-
-    impl Drop for IsolatedDataDir {
-        fn drop(&mut self) {
-            unsafe {
-                match self.previous.take() {
-                    Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
-                    None => std::env::remove_var("SKILLSTAR_DATA_DIR"),
-                }
-            }
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
+    use crate::test_support::IsolatedDataDir;
 
     fn str_field(value: &nsh_core::JsonValue, key: &str) -> Option<String> {
         value.get(key).and_then(|item| item.as_str()).map(str::to_owned)

@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 
 use nsh_core::JsonValue;
 use nsh_core::prelude::*;
-use ss_core::types::skill::{Skill, SkillType, UpstreamChange};
+use ss_core::types::skill::{Skill, UpstreamChange};
 use ss_skills::git_skill::GitSkillFacade;
 use ss_skills::skill_update::SkillUpdateReport;
 
@@ -391,63 +391,24 @@ fn github_status_json(status: &ss_skills::github_auth::GitHubConnectionStatus) -
     ])
 }
 
-fn lookup_localized_description(
-    skill: &Skill,
-    config: Option<&ss_core::translation::TranslationConfig>,
-) -> Option<String> {
-    if let Some(text) = &skill.localized_description {
-        return Some(text.clone());
-    }
-    let cfg = config?;
-    let enabled = cfg
-        .description_choices
-        .get(&skill.name)
-        .copied()
-        .unwrap_or(cfg.translate_descriptions);
-    if !enabled {
-        return None;
-    }
-    let target = ss_core::translation::canonical_target(&cfg.target_lang);
-    if !ss_core::translation::needs_translation(&skill.description, target) {
-        return None;
-    }
-    ss_core::translation::lookup(&skill.description, target)
+#[cfg(test)]
+fn skill_json(skill: &Skill) -> JsonValue {
+    skill_json_with_config(skill, None)
 }
 
-/// One skill as the page's TS record: every field `filters.rs` (name,
-/// description, localizedDescription, source, author, agentLinks,
-/// skillType, lastUpdated, updateAvailable, upstreamChange) and the compact
-/// card body (gitUrl, stars, rank) read. `upstreamChange` keeps the GPUI
-/// kinds the status pill branches on (render.rs:352-383).
-#[cfg_attr(not(test), allow(dead_code))]
-fn skill_json(skill: &Skill) -> JsonValue {
-    let config = ss_core::translation::load_config().ok();
-    skill_json_with_config(skill, config.as_ref())
+/// Resolve a skill's on-disk folder for card subtitle display and tooltips,
+/// stripping Windows' verbatim `\\?\` prefix returned by `fs::canonicalize`.
+fn skill_folder_display(name: &str) -> Option<String> {
+    let path = ss_skills::content::resolve_skill_folder(name)?;
+    let text = path.to_string_lossy();
+    Some(text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned())
 }
 
 fn skill_json_with_config(
     skill: &Skill,
     config: Option<&ss_core::translation::TranslationConfig>,
 ) -> JsonValue {
-    let mut map = JsonMap::new();
-    map.insert("name".to_owned(), str(&skill.name));
-    map.insert("description".to_owned(), str(&skill.description));
-    if let Some(text) = lookup_localized_description(skill, config) {
-        map.insert("localizedDescription".to_owned(), str(&text));
-    }
-    map.insert(
-        "skillType".to_owned(),
-        str(match skill.skill_type {
-            SkillType::Hub => "hub",
-            SkillType::Local => "local",
-        }),
-    );
-    map.insert("stars".to_owned(), JsonValue::from(skill.stars as u64));
-    map.insert("installed".to_owned(), JsonValue::Bool(skill.installed));
-    map.insert(
-        "updateAvailable".to_owned(),
-        JsonValue::Bool(skill.update_available),
-    );
+    let mut map = super::skill_row::fields(skill, config);
     map.insert(
         "upstreamChange".to_owned(),
         match &skill.upstream_change {
@@ -467,11 +428,6 @@ fn skill_json_with_config(
             ]),
         },
     );
-    map.insert("lastUpdated".to_owned(), str(&skill.last_updated));
-    map.insert("gitUrl".to_owned(), str(&skill.git_url));
-    if let Some(author) = &skill.author {
-        map.insert("author".to_owned(), str(author));
-    }
     map.insert(
         "agentLinks".to_owned(),
         match &skill.agent_links {
@@ -481,14 +437,11 @@ fn skill_json_with_config(
             None => JsonValue::Array(vec![]),
         },
     );
-    if let Some(rank) = skill.rank {
-        map.insert("rank".to_owned(), JsonValue::from(rank as u64));
-    }
-    if let Some(source) = &skill.source {
-        map.insert("source".to_owned(), str(source));
-    }
     if let Some(called) = &skill.called {
         map.insert("called".to_owned(), str(called));
+    }
+    if let Some(local_path) = skill_folder_display(&skill.name) {
+        map.insert("localPath".to_owned(), str(&local_path));
     }
     JsonValue::Object(map)
 }
@@ -576,46 +529,7 @@ fn update_report_json(report: &SkillUpdateReport) -> JsonValue {
 mod tests {
     use ss_core::types::skill::{Skill, SkillType};
 
-    /// The shared sandbox guard (facades/mod.rs TEST_ENV_LOCK): every facade
-    /// suite that flips SKILLSTAR_DATA_DIR borrows it so the cargo threads
-    /// serialize — module-local locks cannot (wave-1 lesson).
-    struct IsolatedDataDir {
-        _lock: std::sync::MutexGuard<'static, ()>,
-        previous: Option<std::ffi::OsString>,
-        root: std::path::PathBuf,
-    }
-
-    impl IsolatedDataDir {
-        fn new() -> Self {
-            let lock = crate::facades::TEST_ENV_LOCK
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            let root = std::env::temp_dir().join(format!(
-                "skillstar-nsh-my-skills-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-            ));
-            std::fs::create_dir_all(&root).unwrap();
-            let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
-            unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", &root) };
-            Self { _lock: lock, previous, root }
-        }
-    }
-
-    impl Drop for IsolatedDataDir {
-        fn drop(&mut self) {
-            unsafe {
-                match self.previous.take() {
-                    Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
-                    None => std::env::remove_var("SKILLSTAR_DATA_DIR"),
-                }
-            }
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
+    use crate::test_support::IsolatedDataDir;
 
     #[test]
     fn iso_probe_snapshot() {
@@ -803,7 +717,7 @@ mod tests {
 
     #[test]
     fn github_status_distinguishes_expired_from_signed_out() {
-        use ss_skills::github_auth::{GitHubConnectionStatus, GitHubIdentity};
+    use ss_skills::github_auth::{GitHubConnectionStatus, GitHubIdentity};
         let expired = GitHubConnectionStatus::Expired {
             identity: Some(GitHubIdentity {
                 id: 1,
@@ -851,6 +765,38 @@ mod tests {
             override_json["localizedDescription"].as_str(),
             Some("审查拉取请求")
         );
+    }
+
+    #[test]
+    fn skill_json_includes_resolved_local_path_when_installed_on_disk() {
+        let _iso = IsolatedDataDir::new();
+        let dir = ss_core::infra::paths::agents_skill_dir("local-demo");
+        std::fs::create_dir_all(&dir).expect("create installed skill dir");
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: local-demo\ndescription: Local demo skill\n---\n",
+        )
+        .expect("write SKILL.md");
+
+        let s = skill("local-demo");
+        let json = super::skill_json_with_config(&s, None);
+        let local_path = json["localPath"]
+            .as_str()
+            .expect("installed skill carries resolved localPath");
+        assert!(
+            !local_path.starts_with(r"\\?\"),
+            "display path strips Windows verbatim prefix: {local_path}"
+        );
+        assert_eq!(
+            std::path::Path::new(local_path)
+                .file_name()
+                .and_then(|name| name.to_str()),
+            Some("local-demo"),
+            "resolved localPath points to the skill folder: {local_path}"
+        );
+
+        let missing = super::skill_json_with_config(&skill("not-on-disk"), None);
+        assert!(missing.get("localPath").is_none());
     }
 
     /// The #[module] macro turns `async fn` into a task-start call in JS;

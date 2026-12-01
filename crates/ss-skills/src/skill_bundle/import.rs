@@ -276,7 +276,7 @@ fn install(file_path: &str, skills: Vec<BundleSkill>, force: bool) -> Result<Vec
     let root = ss_core::infra::paths::hub_skills_dir();
     for skill in &skills {
         crate::skill_mutation::policy().ensure_skill_mutation_allowed(&skill.name)?;
-        if !force && root.join(&skill.name).symlink_metadata().is_ok() {
+        if !force && materialize::is_live_entry(&root.join(&skill.name)) {
             bail!("CONFLICT:{}", skill.name);
         }
     }
@@ -286,7 +286,7 @@ fn install(file_path: &str, skills: Vec<BundleSkill>, force: bool) -> Result<Vec
     let mut installed = Vec::with_capacity(skills.len());
     for skill in &skills {
         let dest = root.join(&skill.name);
-        let replaced = dest.symlink_metadata().is_ok();
+        let replaced = materialize::is_live_entry(&dest);
         let replace = StagedReplace::stage(&dest, |staging| {
             write_files(staging, &skill.files)?;
             crate::validation::ensure_installable(staging).map_err(|reason| {

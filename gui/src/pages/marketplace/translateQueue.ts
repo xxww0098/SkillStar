@@ -1,4 +1,4 @@
-import { batch, signal } from "nsh";
+import { batch, signal, untracked } from "nsh";
 import { MarketplaceTranslation } from "skillstar-gui/native";
 import { locale } from "../../services/locale";
 import { translationPrefsChanged } from "../../shell/events";
@@ -42,12 +42,55 @@ const BATCH_DELAY_MS = 24;
 const pendingQueue = new Set<string>();
 const inflightSources = new Set<string>();
 const rejectedSources = new Set<string>();
+const pendingWarmHits = new Map<string, string>();
+let warmFlushScheduled = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let sessionRejected = false;
 let prefsEpoch = 0;
+let cachedNativeEnabled: { epoch: number; value: boolean } | null = null;
+let cachedNativeBlocked: { epoch: number; value: boolean } | null = null;
+
+function isDescriptionsEnabled(bridge: MarketTranslateBridge): boolean {
+  if (bridge !== nativeBridge) return bridge.descriptionsEnabled();
+  if (cachedNativeEnabled !== null && cachedNativeEnabled.epoch === prefsEpoch) {
+    return cachedNativeEnabled.value;
+  }
+  const value = bridge.descriptionsEnabled();
+  cachedNativeEnabled = { epoch: prefsEpoch, value };
+  return value;
+}
+
+function isDescriptionsBlocked(bridge: MarketTranslateBridge): boolean {
+  if (bridge !== nativeBridge) return bridge.blocked();
+  if (cachedNativeBlocked !== null && cachedNativeBlocked.epoch === prefsEpoch) {
+    return cachedNativeBlocked.value;
+  }
+  const value = bridge.blocked();
+  cachedNativeBlocked = { epoch: prefsEpoch, value };
+  return value;
+}
+
+function enqueueWarmHit(source: string, text: string): void {
+  pendingWarmHits.set(source, text);
+  if (warmFlushScheduled) return;
+  warmFlushScheduled = true;
+  const runEpoch = prefsEpoch;
+  queueMicrotask(() => {
+    warmFlushScheduled = false;
+    if (runEpoch !== prefsEpoch || pendingWarmHits.size === 0) return;
+    const hits: { source: string; text: string }[] = [];
+    for (const [src, translated] of pendingWarmHits) {
+      hits.push({ source: src, text: translated });
+    }
+    pendingWarmHits.clear();
+    recordTranslations(hits);
+  });
+}
 
 translationPrefsChanged.subscribe(() => {
   prefsEpoch += 1;
+  cachedNativeEnabled = null;
+  cachedNativeBlocked = null;
   if (flushTimer !== null) {
     clearTimeout(flushTimer);
     flushTimer = null;
@@ -55,6 +98,8 @@ translationPrefsChanged.subscribe(() => {
   pendingQueue.clear();
   inflightSources.clear();
   rejectedSources.clear();
+  pendingWarmHits.clear();
+  warmFlushScheduled = false;
   sessionRejected = false;
   batch(() => {
     marketTranslationCache.set({});
@@ -72,7 +117,7 @@ export function marketTranslatedText(source: string): string | null {
 
 function recordTranslations(done: { source: string; text: string }[]): void {
   if (done.length === 0) return;
-  const next = { ...marketTranslationCache() };
+  const next = { ...untracked(marketTranslationCache) };
   let changed = false;
   for (const item of done) {
     const src = item.source.trim();
@@ -100,7 +145,7 @@ async function flushQueue(bridge: MarketTranslateBridge): Promise<void> {
   const batch: string[] = [];
   for (const src of pendingQueue) {
     pendingQueue.delete(src);
-    if (marketTranslationCache()[src] !== undefined || inflightSources.has(src)) continue;
+    if (untracked(marketTranslationCache)[src] !== undefined || inflightSources.has(src)) continue;
     inflightSources.add(src);
     batch.push(src);
     if (batch.length >= BATCH_SIZE) break;
@@ -139,16 +184,16 @@ export function queueMarketDescription(
   }
   const source = skill.description.trim();
   if (source.length === 0) return;
-  if (marketTranslationCache()[source] !== undefined) return;
-  if (!locale().startsWith("zh") || !bridge.descriptionsEnabled()) return;
+  if (untracked(marketTranslationCache)[source] !== undefined || pendingWarmHits.has(source)) return;
+  if (!locale().startsWith("zh") || !isDescriptionsEnabled(bridge)) return;
 
   const hit = bridge.lookup(source);
   if (hit && hit.trim().length > 0) {
-    recordTranslations([{ source, text: hit }]);
+    enqueueWarmHit(source, hit);
     return;
   }
 
-  if (sessionRejected || bridge.blocked()) return;
+  if (sessionRejected || isDescriptionsBlocked(bridge)) return;
   if (inflightSources.has(source) || pendingQueue.has(source) || rejectedSources.has(source)) {
     return;
   }
@@ -159,6 +204,8 @@ export function queueMarketDescription(
 
 export function resetMarketTranslateForTest(): void {
   prefsEpoch += 1;
+  cachedNativeEnabled = null;
+  cachedNativeBlocked = null;
   if (flushTimer !== null) {
     clearTimeout(flushTimer);
     flushTimer = null;
@@ -166,6 +213,8 @@ export function resetMarketTranslateForTest(): void {
   pendingQueue.clear();
   inflightSources.clear();
   rejectedSources.clear();
+  pendingWarmHits.clear();
+  warmFlushScheduled = false;
   sessionRejected = false;
   marketTranslationCache.set({});
 }
