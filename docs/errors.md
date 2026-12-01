@@ -4,6 +4,18 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。
 
+## 2026-12-01 - Windows 调试版 skillstar 启动即栈溢出，以及空库下发布者页测试竞态
+
+- Symptom: Windows CI 上 `ss-bin --test cli_startup` 全部 3 条用例在子进程主线程崩溃（`thread 'main' has overflowed its stack`）；macOS CI 空 `$HOME` 上 `publisher.test.tsx` 的「两级返回」用例在点开仓库行后等待 20 秒超时，屏幕已绘出 21 张技能卡（`#1 nemo-automodel-recipe-development` 等）。
+- Root cause:
+  1. **Windows 默认主线程栈 1 MiB 不够**：调试版 `skillstar` 调用 Clap derive 生成的 `<Commands as Subcommand>::augment_subcommands`（约 376 KiB）及子命令 `<ChannelCommand as Subcommand>::augment_subcommands`（约 634 KiB），单条调用链叠加上层栈帧即超过 Windows 默认 1 MiB 栈上限；`cargo test -p ss-app` 的测试线程由 libtest 分配 2 MiB 栈而掩盖了该问题。
+  2. **空库预读抓到 `firstRepoSkill = null`**：CI 全新 `$HOME` 下 `marketplace.db` 初始为空，`openFirstPublisher()` 调用 `MarketplacePublisher.repoSkills` 时返回空表（同时触发后台补种），等到测试用例随后点开该仓库行时，后台补种已完成并绘出真实技能卡片，但等待条件只认先前抓到的 `firstRepoSkill` 或 `pd-empty`，两者均不成立。
+- Fix:
+  1. 在根 `build.rs` 为 `skillstar` 二进制在 Windows 下设置 8 MiB 栈保留（MSVC `/STACK:8388608`，GNU `-Wl,--stack,8388608`），并在 `tests/cli_startup.rs` 用可读文本打印 stderr。
+  2. `gui/src/pages/marketplace/publisher/publisher.test.tsx` 在等待仓库技能网格就绪时增加 `app.shows("id:pd-skill-list-row-0")` 判定。
+- Files: `build.rs`、`tests/cli_startup.rs`、`gui/src/pages/marketplace/publisher/publisher.test.tsx`。
+- Self-check: `cargo test -p ss-bin --test cli_startup --locked`、`CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" HOME="$(mktemp -d)" nsh test gui/src/pages/marketplace/publisher/publisher.test.tsx`。
+
 ## 2026-11-27 - 左侧菜单收缩/展开卡顿掉帧：`ViewRef.animateLayout` 传染主面板整棵子树与隐藏保活层重复重排
 
 - Symptom: 点击左侧栏折叠/展开按钮（`sidebar-collapse`）时肉眼明显卡顿掉帧；macOS 120Hz 实测仅单页挂载时点击批 `drain` 达 `30–44ms`、动画帧 `tick` 达 `8–12ms`（`59%–95%` 帧超时），访问过市场/卡组/MCP/设置等 5 个保活页后更恶化至 `drain 73–77ms`、`tick 22–31ms/帧`。

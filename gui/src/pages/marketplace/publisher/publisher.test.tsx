@@ -629,7 +629,10 @@ test("发布者页：仓库行 → 技能网格 → 两级返回（先回仓库�
   // 点开仓库：技能网格（或空态）替换仓库清单，标题出现仓库名。
   await app.press(repoRow);
   await app.waitUntil(
-    () => app.shows("id:pd-empty") || (fixture.firstRepoSkill !== null && app.shows(`id:mk-card-${fixture.firstRepoSkill}`)),
+    () =>
+      app.shows("id:pd-empty") ||
+      app.shows("id:pd-skill-list-row-0") ||
+      (fixture.firstRepoSkill !== null && app.shows(`id:mk-card-${fixture.firstRepoSkill}`)),
     { timeout: 20000 }
   );
   // 返回一级：回仓库清单（仓库行重现，技能网格让位）。

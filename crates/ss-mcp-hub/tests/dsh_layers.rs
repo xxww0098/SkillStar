@@ -15,6 +15,7 @@ use ss_mcp_hub::model::{ConflictStrategy, McpFormat, McpServer, SyncWarning, Tra
 use ss_mcp_hub::targets::{BuiltInTargetSpec, McpPathRoots, resolve_target_spec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::path::Path;
 use tempfile::TempDir;
 
 const HEADER: &str = "\
@@ -235,7 +236,7 @@ fn remove_found_reports_an_entry_it_could_not_remove() {
 fn adopting_a_dsh_row_leaves_one_row_of_the_name_in_the_home_layer() {
     let sb = SandboxEnv::enter();
     let dsh = sb.home().join(".dsh");
-    let patch = dsh.join("profiles/desktop/cordis.patch.yml");
+    let patch = dsh.join("profiles").join("desktop").join("cordis.patch.yml");
     fs::create_dir_all(patch.parent().unwrap()).unwrap();
     let bravo = magpie_row("magpie-mcp-bravo", "bravo", false);
     fs::write(
@@ -313,7 +314,7 @@ fn a_managed_dsh_server_is_written_once_and_migrates_from_the_old_paths() {
     assert!(snap.warnings.is_empty(), "{:?}", snap.warnings);
     assert!(found_names(&snap).is_empty());
     let target = snap.agents.iter().find(|a| a.id == "dsh").unwrap();
-    assert_eq!(target.config_path, home_layer.display().to_string());
+    assert_eq!(Path::new(&target.config_path), home_layer);
 
     // One sync leaves a single row, in the home layer, and takes the old ones away.
     let snap = sync_all().unwrap();
@@ -347,7 +348,7 @@ fn a_managed_dsh_server_is_written_once_and_migrates_from_the_old_paths() {
 fn rows_another_tool_writes_back_are_reported_until_a_sync_takes_them_over() {
     let sb = SandboxEnv::enter();
     let dsh = sb.home().join(".dsh");
-    let patch = dsh.join("profiles/desktop/cordis.patch.yml");
+    let patch = dsh.join("profiles").join("desktop").join("cordis.patch.yml");
     fs::create_dir_all(patch.parent().unwrap()).unwrap();
     fs::write(&patch, HEADER).unwrap();
     let context7 = McpServer {
@@ -374,7 +375,7 @@ fn rows_another_tool_writes_back_are_reported_until_a_sync_takes_them_over() {
     let shadowed = shadowed(&snap);
     assert_eq!(shadowed.len(), 1, "{:?}", snap.warnings);
     assert_eq!(shadowed[0].agent_id, "dsh");
-    assert_eq!(shadowed[0].path, patch.display().to_string());
+    assert_eq!(Path::new(&shadowed[0].path), patch);
     assert!(
         shadowed[0].message.contains("'context7'"),
         "{}",

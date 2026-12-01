@@ -149,24 +149,45 @@ pub fn command_with_path(program: &str) -> Command {
 mod tests {
     use super::*;
 
-    #[test]
-    fn enriched_path_preserves_existing_entries() {
-        let original = std::env::var_os("PATH");
-        unsafe {
-            std::env::set_var("PATH", "/tmp/skillstar-custom-bin");
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct EnvGuard {
+        key: &'static str,
+        previous: Option<std::ffi::OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
+            let previous = std::env::var_os(key);
+            // SAFETY: serialized across all env-mutating tests in this module via `ENV_LOCK`.
+            unsafe {
+                std::env::set_var(key, value);
+            }
+            Self { key, previous }
         }
+    }
 
-        let path = enriched_path();
-        assert!(path.contains("/tmp/skillstar-custom-bin"));
-
-        match original {
-            Some(value) => unsafe { std::env::set_var("PATH", value) },
-            None => unsafe { std::env::remove_var("PATH") },
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match self.previous.take() {
+                Some(value) => unsafe { std::env::set_var(self.key, value) },
+                None => unsafe { std::env::remove_var(self.key) },
+            }
         }
     }
 
     #[test]
+    fn enriched_path_preserves_existing_entries() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _path = EnvGuard::set("PATH", "/tmp/skillstar-custom-bin");
+
+        let path = enriched_path();
+        assert!(path.contains("/tmp/skillstar-custom-bin"));
+    }
+
+    #[test]
     fn enriched_path_includes_agent_self_install_bins() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let path = enriched_path();
         #[cfg(unix)]
         {
@@ -196,6 +217,7 @@ mod tests {
 
     #[test]
     fn command_with_path_strips_host_git_dir_so_fixture_repos_are_not_retargeted() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path();
         let init = std::process::Command::new("git")
@@ -207,12 +229,8 @@ mod tests {
             .expect("spawn git init");
         assert!(init.success(), "git init of fixture repo must succeed");
 
-        let previous_dir = std::env::var_os("GIT_DIR");
-        let previous_tree = std::env::var_os("GIT_WORK_TREE");
-        unsafe {
-            std::env::set_var("GIT_DIR", "/this-is-not-a-git-dir");
-            std::env::set_var("GIT_WORK_TREE", "/this-is-not-a-work-tree");
-        }
+        let git_dir = EnvGuard::set("GIT_DIR", "/this-is-not-a-git-dir");
+        let git_tree = EnvGuard::set("GIT_WORK_TREE", "/this-is-not-a-work-tree");
 
         let isolated = command_with_path("git")
             .args(["rev-parse", "--is-inside-work-tree"])
@@ -226,14 +244,7 @@ mod tests {
             .output()
             .expect("spawn inherited git");
 
-        match previous_dir {
-            Some(value) => unsafe { std::env::set_var("GIT_DIR", value) },
-            None => unsafe { std::env::remove_var("GIT_DIR") },
-        }
-        match previous_tree {
-            Some(value) => unsafe { std::env::set_var("GIT_WORK_TREE", value) },
-            None => unsafe { std::env::remove_var("GIT_WORK_TREE") },
-        }
+        drop((git_dir, git_tree));
 
         assert!(
             isolated.status.success(),

@@ -15,7 +15,11 @@ fn version_in(home: &Path) {
         .env_remove("SKILLSTAR_GIT_ASKPASS_MODE")
         .output()
         .unwrap();
-    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
         concat!("skillstar ", env!("CARGO_PKG_VERSION"))
