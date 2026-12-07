@@ -89,6 +89,9 @@
 # nsh 0.8.1 (2026-12-04) is a patch over 0.8.0 that moves the eleven nsh crates
 # and nothing else: no dependency was added, removed or re-versioned, so no
 # advisory, ban or license finding moved and this list is unchanged.
+# serde_json 1.0.149 -> 1.0.157 (2026-12-08) clears RUSTSEC-2026-0649 and
+# RUSTSEC-2026-0650. Both are fixed in 1.0.157; the workspace requirement
+# stays `1.0.149` and the lock holds the patched release.
 
 [advisories]
 version = 2
