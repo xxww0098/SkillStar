@@ -545,6 +545,21 @@ pub fn mcp_lock_path() -> PathBuf {
     runtime_locks_dir().join("mcp").join("library.lock")
 }
 
+/// `data/mcp/calls.jsonl` — MCP router tool-call log (one JSON object a line).
+pub fn mcp_calls_path() -> PathBuf {
+    mcp_data_dir().join("calls.jsonl")
+}
+
+/// `data/mcp/calls.1.jsonl` — the previous generation of the MCP call log.
+pub fn mcp_calls_previous_path() -> PathBuf {
+    mcp_data_dir().join("calls.1.jsonl")
+}
+
+/// `config/mcp_router.json` — MCP router switch and loopback port.
+pub fn mcp_router_config_path() -> PathBuf {
+    config_dir().join("mcp_router.json")
+}
+
 /// Expand a leading `~/` or `~\` to the real home directory.
 pub(crate) fn shellexpand_home(path: &str) -> String {
     let rest = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\"));

@@ -45,7 +45,7 @@ export function PrimaryActionButton(props: {
       >
         <IconSpin name="loader" size={14} color={paletteToken("on_accent")} spin />
       </If>
-      <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("on_accent") }}>
+      <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("on_accent") }}>
         {props.label}
       </Text>
     </View>
@@ -83,7 +83,7 @@ export function SecondaryButton(props: {
       onPress={props.onPress}
     >
       {props.icon ? <Icon name={props.icon} size={13} color={paletteToken("fg_muted")} /> : null}
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
         {props.label}
       </Text>
     </View>
@@ -115,7 +115,7 @@ export function OAuthModeConfigPanel(props: { state: AccountsState }): JSX.Eleme
     <If when={modes().length > 0}>
       <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <View style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
             {dt("addDialog.oauthModeLabel")}
           </Text>
           <View
@@ -165,7 +165,7 @@ export function OAuthModeConfigPanel(props: { state: AccountsState }): JSX.Eleme
                 >
                   <Text
                     style={{
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: activeModeId() === mode().id ? "600" : "500",
                       color:
                         activeModeId() === mode().id
@@ -216,7 +216,7 @@ function ModeTextField(props: {
 }): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
         {props.label}
       </Text>
       <View
@@ -237,7 +237,7 @@ function ModeTextField(props: {
           placeholder={props.placeholder}
           onChange={(e: { value: string }) => props.onChange(e.value)}
           style={{
-            fontSize: 12,
+            fontSize: 11,
             color: paletteToken("fg"),
             padding: 0,
             backgroundColor: "transparent",
@@ -246,7 +246,7 @@ function ModeTextField(props: {
         />
       </View>
       <If when={Boolean(props.hint)}>
-        <Text style={{ fontSize: 11, color: paletteToken("fg_faint") }}>{props.hint ?? ""}</Text>
+        <Text style={{ fontSize: 10, color: paletteToken("fg_faint") }}>{props.hint ?? ""}</Text>
       </If>
     </View>
   );

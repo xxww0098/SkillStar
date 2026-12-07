@@ -14,12 +14,16 @@
 //! inline (the deck facades' precedent).
 
 use std::collections::BTreeSet;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use nsh_core::JsonValue;
 use nsh_core::prelude::*;
 use ss_core::types::skill::{Skill, UpstreamChange};
 use ss_skills::git_skill::GitSkillFacade;
 use ss_skills::skill_update::SkillUpdateReport;
+
+use super::bridge_task::PROGRESS_TICK_MS;
 
 // The crate cannot depend on serde_json directly (its manifest is frozen
 // for the parallel waves), so the JSON builders go through nsh-core's
@@ -49,8 +53,7 @@ pub struct MySkills;
 /// Bridge-side favorites generation: orders overlapping saves from this
 /// process exactly like the GPUI page's `favorites_epoch` (mod.rs:355-415 —
 /// each click bumps, a stale write must not clobber a newer one).
-static FAVORITES_GENERATION: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+static FAVORITES_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[module]
 impl MySkills {
@@ -103,25 +106,33 @@ impl MySkills {
             .refresh_skill_updates()
             .await
             .map_err(|err| format!("{err:#}"))?;
-        let pending = states
-            .iter()
-            .filter(|state| state.update_available)
-            .count();
+        let pending = states.iter().filter(|state| state.update_available).count();
         Ok(obj(vec![("pending", num(pending))]))
     }
 
     /// Update skills by name (updates.rs `run_batch_update` /
     /// `update_skill`: both funnel into `update_skills`). Runs on the
-    /// blocking pool like the GPUI `spawn_domain` job. Resolves with the
+    /// blocking pool like the GPUI `spawn_domain` job. Each name is posted
+    /// on `on_settled` as `{name}` when that skill's install result is
+    /// known, while other names may still be fetching. Resolves with the
     /// report JSON (`updated/failed/skipped/identityChanged/…`) the page's
     /// one-toast summary reads; Err rejects with the domain chain.
-    pub async fn update_skills(names: Vec<String>) -> Result<JsonValue, String> {
-        blocking(move || {
-            let report = GitSkillFacade::from_file_store().update_skills(&names);
+    pub async fn update_skills(
+        names: Vec<String>,
+        #[args(event)] on_settled: Callback<JsonValue>,
+    ) -> Result<JsonValue, String> {
+        let (tx, rx) = mpsc::channel::<String>();
+        let handle = blocking(move || {
+            let report =
+                GitSkillFacade::from_file_store().update_skills_notifying(&names, &|name| {
+                    let _ = tx.send(name.to_string());
+                });
             Ok(update_report_json(&report))
-        })
-        .await
-        .map_err(|join| format!("update task failed: {join}"))?
+        });
+        pump_settled(rx, on_settled).await;
+        handle
+            .await
+            .map_err(|join| format!("update task failed: {join}"))?
     }
 
     /// Uninstall one skill by name (commands.rs `uninstall_skill`:
@@ -165,7 +176,9 @@ impl MySkills {
     pub async fn reinstall_repo_source(url: String) -> Result<JsonValue, String> {
         blocking(move || {
             let facade = GitSkillFacade::from_file_store();
-            let scan = facade.scan_repo(&url, true).map_err(|err| format!("{err:#}"))?;
+            let scan = facade
+                .scan_repo(&url, true)
+                .map_err(|err| format!("{err:#}"))?;
             if scan.skills.is_empty() {
                 return Err("no skills found in repository".to_owned());
             }
@@ -191,9 +204,11 @@ impl MySkills {
     /// badge click, skill_card/mod.rs `SkillCardCommand::OpenFolder`:
     /// `content::open_skill_folder`).
     pub async fn open_skill_folder(name: String) -> Result<(), String> {
-        blocking(move || ss_skills::content::open_skill_folder(&name).map_err(|err| format!("{err:#}")))
-            .await
-            .map_err(|join| format!("open folder task failed: {join}"))?
+        blocking(move || {
+            ss_skills::content::open_skill_folder(&name).map_err(|err| format!("{err:#}"))
+        })
+        .await
+        .map_err(|join| format!("open folder task failed: {join}"))?
     }
 
     /// The stored per-skill description-translation choices
@@ -209,9 +224,7 @@ impl MySkills {
     /// (`ss_core::translation::set_description_choices` — the drawer's
     /// language button and the selection bar's translate action). The
     /// Settings switch itself is never written by this seam.
-    pub async fn set_description_choices(
-        choices: JsonValue,
-    ) -> Result<(), String> {
+    pub async fn set_description_choices(choices: JsonValue) -> Result<(), String> {
         let pairs = parse_description_choices(&choices)?;
         blocking(move || set_description_choices_sync(&pairs))
             .await
@@ -315,10 +328,9 @@ fn toggle_favorite_repo_sync(source: &str) -> Result<JsonValue, String> {
     if !next.remove(source) {
         next.insert(source.to_owned());
     }
-    let generation =
-        FAVORITES_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    let write = ss_skills::repo_favorites::save(generation, next.clone())
-        .map_err(|err| err.to_string())?;
+    let generation = FAVORITES_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let write =
+        ss_skills::repo_favorites::save(generation, next.clone()).map_err(|err| err.to_string())?;
     let (kept, locked_now) = match write {
         ss_skills::repo_favorites::FavoriteWrite::Stored
         | ss_skills::repo_favorites::FavoriteWrite::Stale => (next, false),
@@ -353,8 +365,7 @@ fn description_choices_sync() -> Result<JsonValue, String> {
 /// One `GitHubAuthFacade` for the process — the GPUI side caches identity
 /// between refreshes behind `shared_auth_facade` (github_sign_in.rs:30-41);
 /// the sign-in flow itself is that slice's, not this base's.
-fn auth_facade(
-) -> ss_skills::github_auth::GitHubAuthFacade<
+fn auth_facade() -> ss_skills::github_auth::GitHubAuthFacade<
     ss_skills::github_auth::ProductionGitHubGateway,
     ss_skills::github_auth::FileCredentialStore,
     ss_skills::github_auth::SystemClock,
@@ -431,9 +442,7 @@ fn skill_json_with_config(
     map.insert(
         "agentLinks".to_owned(),
         match &skill.agent_links {
-            Some(links) => {
-                JsonValue::Array(links.iter().map(|name| str(name)).collect())
-            }
+            Some(links) => JsonValue::Array(links.iter().map(|name| str(name)).collect()),
             None => JsonValue::Array(vec![]),
         },
     );
@@ -444,6 +453,28 @@ fn skill_json_with_config(
         map.insert("localPath".to_owned(), str(&local_path));
     }
     JsonValue::Object(map)
+}
+
+/// Post every settled skill name. Unlike import progress, a later name must
+/// not replace an earlier one: each card stops on its own event.
+async fn pump_settled(rx: mpsc::Receiver<String>, on_settled: Callback<JsonValue>) {
+    loop {
+        timer(Duration::from_millis(PROGRESS_TICK_MS)).await;
+        let mut disconnected = false;
+        loop {
+            match rx.try_recv() {
+                Ok(name) => on_settled.post(obj(vec![("name", str(&name))])),
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
+        if disconnected {
+            break;
+        }
+    }
 }
 
 /// One batch-update report as the page's TS record: the fields the
@@ -458,9 +489,7 @@ fn update_report_json(report: &SkillUpdateReport) -> JsonValue {
                 ("name", str(&result.skill.name)),
                 (
                     "agentLinkFailures",
-                    JsonValue::Array(
-                        result.agent_link_failures.iter().map(|s| str(s)).collect(),
-                    ),
+                    JsonValue::Array(result.agent_link_failures.iter().map(|s| str(s)).collect()),
                 ),
                 (
                     "projectsUpdated",
@@ -506,10 +535,7 @@ fn update_report_json(report: &SkillUpdateReport) -> JsonValue {
                     .collect(),
             ),
         ),
-        (
-            "identityChanged",
-            JsonValue::Array(identity_changed),
-        ),
+        ("identityChanged", JsonValue::Array(identity_changed)),
         (
             "notUpdatable",
             JsonValue::Array(report.not_updatable.iter().map(|s| str(s)).collect()),
@@ -581,8 +607,7 @@ mod tests {
     #[test]
     fn toggle_favorite_round_trips_and_rejects_empty_sources() {
         let _iso = IsolatedDataDir::new();
-        let first = super::toggle_favorite_repo_sync("acme/skills")
-            .expect("first favorite write");
+        let first = super::toggle_favorite_repo_sync("acme/skills").expect("first favorite write");
         assert_eq!(first["stored"].as_bool(), Some(true));
         assert_eq!(first["locked"].as_bool(), Some(false));
         assert_eq!(
@@ -598,8 +623,8 @@ mod tests {
             "toggling the only favorite empties the set"
         );
 
-        let err = super::toggle_favorite_repo_sync("")
-            .expect_err("an empty source is not a favorite");
+        let err =
+            super::toggle_favorite_repo_sync("").expect_err("an empty source is not a favorite");
         assert!(!err.is_empty());
     }
 
@@ -613,8 +638,8 @@ mod tests {
         }
         std::fs::write(&path, r#"{"version":99,"sources":["kept/repo"]}"#).unwrap();
 
-        let result = super::toggle_favorite_repo_sync("acme/skills")
-            .expect("a locked file is not an error");
+        let result =
+            super::toggle_favorite_repo_sync("acme/skills").expect("a locked file is not an error");
         assert_eq!(result["locked"].as_bool(), Some(true));
         assert_eq!(result["stored"].as_bool(), Some(false));
         assert_eq!(
@@ -634,10 +659,12 @@ mod tests {
             projects_updated: Vec::new(),
             project_failures: Vec::new(),
         });
-        report.failed.push(ss_skills::skill_update::SkillUpdateFailure {
-            name: "beta".to_owned(),
-            error: "network".to_owned(),
-        });
+        report
+            .failed
+            .push(ss_skills::skill_update::SkillUpdateFailure {
+                name: "beta".to_owned(),
+                error: "network".to_owned(),
+            });
         report.skipped.push("gone".to_owned());
         report.not_updatable.push("mine".to_owned());
         report.projects_updated.push("proj-a".to_owned());
@@ -679,7 +706,10 @@ mod tests {
         let mut local = skill("local-card");
         local.skill_type = SkillType::Local;
         local.called = Some("原始名".into());
-        assert_eq!(super::skill_json(&local)["skillType"].as_str(), Some("local"));
+        assert_eq!(
+            super::skill_json(&local)["skillType"].as_str(),
+            Some("local")
+        );
         assert_eq!(super::skill_json(&local)["called"].as_str(), Some("原始名"));
         assert!(super::skill_json(&local)["upstreamChange"].is_null());
 
@@ -717,7 +747,7 @@ mod tests {
 
     #[test]
     fn github_status_distinguishes_expired_from_signed_out() {
-    use ss_skills::github_auth::{GitHubConnectionStatus, GitHubIdentity};
+        use ss_skills::github_auth::{GitHubConnectionStatus, GitHubIdentity};
         let expired = GitHubConnectionStatus::Expired {
             identity: Some(GitHubIdentity {
                 id: 1,

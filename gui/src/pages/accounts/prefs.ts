@@ -1,6 +1,6 @@
-// 账号页的偏好切片 —— gui_prefs.json 里属于本页的那一个键
+// 账号页的偏好切片 —— gui_prefs.json 里属于本页的键
 // （native/src/facades/settings.rs 的 Settings.loadAccountsAutoRefresh /
-// saveAccountsAutoRefresh）。
+// saveAccountsAutoRefresh，以及 accounts_agent_order）。
 //
 // 为什么单独一个文件：nsh 的 JS 环境没有 DOM（gui/.nsh/tsconfig.json 的 lib
 // 只有 ES2023，globals.d.ts 写明「there is no DOM」），浏览器式的
@@ -29,6 +29,34 @@ export const realAutoRefreshPrefs: AutoRefreshPrefs = {
       Settings.saveAccountsAutoRefresh(ms);
     } catch {
       // 只读数据目录 / 磁盘满：本次会话内仍按内存里的周期跑。
+    }
+  },
+};
+
+/** 侧栏与额度下拉窗共用的 Agent 顺序。空数组 = 还没拖过，用注册表顺序。 */
+export interface AgentOrderPrefs {
+  load(): string[];
+  /** 写失败静默：这一次会话里的顺序仍留在内存。 */
+  save(order: readonly string[]): void;
+}
+
+export const noopAgentOrderPrefs: AgentOrderPrefs = {
+  load: () => [],
+  save: () => {},
+};
+
+/** 真实现。测试装置不要用它：会写到本机 gui_prefs.json。 */
+export const realAgentOrderPrefs: AgentOrderPrefs = {
+  load() {
+    const saved = Settings.loadAccountsAgentOrder();
+    if (!Array.isArray(saved)) return [];
+    return saved.filter((id): id is string => typeof id === "string" && id.length > 0);
+  },
+  save(order) {
+    try {
+      Settings.saveAccountsAgentOrder(order.slice());
+    } catch {
+      // 只读数据目录 / 磁盘满：这次拖动的顺序留在内存里。
     }
   },
 };

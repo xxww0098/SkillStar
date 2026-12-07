@@ -12,9 +12,10 @@ pub(crate) mod antigravity_credential;
 pub(crate) mod antigravity_protobuf;
 pub(crate) mod antigravity_wincred;
 pub mod claude_code;
+pub(crate) mod claude_code_store;
 pub mod codex;
 pub mod cursor;
-pub mod devin_desktop;
+pub mod devin;
 pub mod grok;
 pub mod kiro;
 pub(crate) mod kiro_store;
@@ -22,6 +23,10 @@ pub(crate) mod vscdb;
 pub mod zcode;
 pub(crate) mod zcode_store;
 pub mod paths;
+pub mod qoder_cn;
+pub mod workbuddy;
+pub(crate) mod workbuddy_build;
+pub(crate) mod workbuddy_store;
 
 use std::path::{Path, PathBuf};
 
@@ -30,6 +35,13 @@ use crate::oauth::{Identity, TokenSet};
 use crate::error::{AccountError, AccountResult};
 
 pub use paths::{DesktopOs, PathRoots};
+
+/// A credential usable for quota can still be an incomplete desktop session.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReadPurpose {
+    Import,
+    Live,
+}
 
 /// What a client keeps for one agent, as read from disk.
 ///
@@ -127,6 +139,10 @@ pub enum ClientSnapshot {
     /// macOS Keychain and two files under ~/.gemini; rolling back has to put
     /// all of them back or the client serves a half-switched session.
     Antigravity(Box<antigravity::AntigravitySnapshot>),
+    /// Devin writes the CLI's credentials.toml and, when the editor database
+    /// is already there, three rows in it. Rolling one back without the other
+    /// leaves the CLI and the editor on different accounts.
+    Devin(devin::DevinSnapshot),
 }
 
 impl std::fmt::Debug for ClientSnapshot {
@@ -162,6 +178,10 @@ impl std::fmt::Debug for ClientSnapshot {
                 .finish(),
             Self::Antigravity(snapshot) => formatter
                 .debug_struct("ClientSnapshot::Antigravity")
+                .field("snapshot", snapshot)
+                .finish(),
+            Self::Devin(snapshot) => formatter
+                .debug_struct("ClientSnapshot::Devin")
                 .field("snapshot", snapshot)
                 .finish(),
         }
@@ -207,16 +227,69 @@ pub fn write_with(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResu
     (spec.switch.write)(roots, request)
 }
 
+/// Refuse a switch into a client SkillStar never writes, before anything is done
+/// for it. An agent that can be switched answers `Ok`; one that cannot answers
+/// with its own writer's refusal, which is where the reason and the way out are
+/// written. That writer only ever refuses, so nothing is touched here.
+pub fn check_switchable(agent: &str, display_name: &str) -> AccountResult<()> {
+    if crate::Agent::from_id(agent)?.supports_switch() {
+        return Ok(());
+    }
+    let unused = TokenSet::default();
+    let request = SwitchRequest {
+        agent,
+        tokens: &unused,
+        provider_state: None,
+        display_name,
+        account_id: None,
+        email: None,
+    };
+    match write(&request) {
+        Err(error) => Err(error),
+        Ok(_) => Err(AccountError::Client(format!(
+            "{agent} cannot be switched to, but its writer accepted a switch"
+        ))),
+    }
+}
+
 /// Read who the client for the agent is serving right now.
 pub fn live(agent: &str) -> AccountResult<LiveCredential> {
     live_with(&PathRoots::from_env(), agent)
+}
+
+/// The agents whose client can always be read in full: there is no identity to
+/// fall back to when a read fails.
+pub(crate) fn no_identity_without_tokens(_roots: &PathRoots) -> Option<crate::oauth::Identity> {
+    None
 }
 
 /// Read who the client is serving under an injected environment.
 pub fn live_with(roots: &PathRoots, agent: &str) -> AccountResult<LiveCredential> {
     let spec = crate::agents::spec(crate::Agent::from_id(agent)?);
     let source = (spec.switch.credential_path)(roots);
-    let Some(local) = (spec.switch.read)(roots)? else {
+    let read = match (spec.switch.read)(roots, ReadPurpose::Live) {
+        Ok(local) => local,
+        Err(error) => {
+            // 令牌读不出来，但客户端的存储里明文写着在服务谁（WorkBuddy 开着凭据保护、又读不到
+            // 主密钥时）：交出这一点身份，没有指纹。对账拿它给「当前」做记号，切号的回读也认它。
+            let Some(identity) = (spec.switch.identity_without_tokens)(roots) else {
+                return Err(error);
+            };
+            tracing::debug!(
+                target: "accounts",
+                agent,
+                error = %error,
+                "the client's tokens are unreadable; only the account it serves is known"
+            );
+            Some(LocalCredential {
+                tokens: TokenSet::default(),
+                identity,
+                provider_state: None,
+                source: source.display().to_string(),
+            })
+        }
+    };
+    let Some(local) = read else {
         return Ok(LiveCredential {
             identity: None,
             display_name: None,
@@ -233,15 +306,17 @@ pub fn live_with(roots: &PathRoots, agent: &str) -> AccountResult<LiveCredential
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .map(str::to_string);
+    // 令牌读不出来时没有指纹可给：空令牌不冒充一枚。
+    let token = |text: &str| (!text.is_empty()).then(|| crate::identity::fingerprint(text));
     Ok(LiveCredential {
         identity,
         display_name,
-        access_fingerprint: Some(crate::identity::fingerprint(&local.tokens.access_token)),
+        access_fingerprint: token(&local.tokens.access_token),
         refresh_fingerprint: local
             .tokens
             .refresh_token
             .as_deref()
-            .map(crate::identity::fingerprint),
+            .and_then(|refresh| token(refresh)),
         source: local.source,
     })
 }
@@ -272,7 +347,7 @@ fn read_optional_with(
     agent: &str,
 ) -> AccountResult<Option<LocalCredential>> {
     let spec = crate::agents::spec(crate::Agent::from_id(agent)?);
-    (spec.switch.read)(roots)
+    (spec.switch.read)(roots, ReadPurpose::Import)
 }
 
 /// Capture what the client holds now, so a failed write can be undone.
@@ -299,6 +374,7 @@ pub fn restore(snapshot: &ClientSnapshot) -> AccountResult<()> {
             Ok(())
         }
         ClientSnapshot::Antigravity(snapshot) => antigravity::restore(snapshot),
+        ClientSnapshot::Devin(snapshot) => devin::restore(snapshot),
     }
 }
 

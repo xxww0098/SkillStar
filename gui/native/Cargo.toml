@@ -27,8 +27,9 @@ ss-mcp-hub = { path = "../../crates/ss-mcp-hub" }
 ss-app = { path = "../../crates/ss-app" }
 # The bridge serializes domain DTOs over the nsh JSON boundary.
 serde_json.workspace = true
-# Bounded semaphore concurrency for background GitHub avatar downloads.
-tokio = { workspace = true, features = ["sync"] }
+# Bounded semaphore concurrency for background GitHub avatar downloads;
+# `time` for the share sheet's watchdog (`quota_shot.rs`).
+tokio = { workspace = true, features = ["sync", "time"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
@@ -37,5 +38,9 @@ tokio = { workspace = true, features = ["macros", "rt", "time"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSWindow"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSObject"] }
+# `quota_shot.rs` adds the long screenshot (NSView cacheDisplay + NSBitmapImageRep)
+# and the system share sheet (NSSharingServicePicker + NSImage).
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSImage", "NSImageRep", "NSResponder", "NSSharingService", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSObject", "NSString"] }
+# `CATransaction::flush()` before the in-process picture is taken.
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["CATransaction"] }

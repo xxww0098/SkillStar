@@ -1,0 +1,41 @@
+{
+  "displayMode": "qoder",
+  "qoderUsage": {
+    "user_id": "u-10003",
+    "user_type": "personal_professional",
+    "usageType": "credits",
+    "total_usage_percentage": 0.1,
+    "is_quota_exceeded": false,
+    "is_plan_quota_prorated": false,
+    "expires_at": 1815000000000,
+    "user_quota": {
+      "total": 1000,
+      "used": 100
+    },
+    "shared_quota": {
+      "used": 0,
+      "cap": 800,
+      "available": true
+    },
+    "dedicated_resource_packages": [
+      {
+        "id": "act-20261210-401",
+        "name": "QBot Credits",
+        "total": 400,
+        "used": 100,
+        "remaining": 300,
+        "unit": "credits",
+        "expires_at": 1812000000000,
+        "display_labels": [
+          {
+            "dimension": "Title",
+            "value": "QBot Credits",
+            "value_i18n": {
+              "zh-CN": "QBot 积分"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -213,6 +213,60 @@ fn apply_reinstalls_and_updates_lock_hash() {
 }
 
 #[test]
+fn restored_monorepo_skill_updates_the_selected_copy_on_its_pinned_branch() {
+    let sandbox = crate::test_sandbox::Sandbox::production();
+    let upstream = UpstreamFixture::new();
+    let default_branch = upstream.head_branch();
+    UpstreamFixture::git(upstream.dir.path(), &["checkout", "-qb", "release"]);
+    let remote = "https://example.invalid/team/monorepo.git";
+    std::fs::write(
+        sandbox.home().join(".gitconfig"),
+        format!("[url \"{}\"]\n\tinsteadOf = {remote}\n", upstream.url),
+    )
+    .unwrap();
+    let mut spec = Source::parse(remote).unwrap();
+    spec.git_ref = Some("release".into());
+    let checkout = fetch::fetch_source(&spec, &session()).unwrap();
+    let unit = InstallUnit {
+        id: "foo".into(),
+        folder_path: "skills/foo".into(),
+    };
+    installer::install_units(checkout.dir(), &spec, &[unit]).unwrap();
+    let before = skill_lock::load().skills["foo"].clone();
+    assert!(before.skill_folder_hash.is_some());
+    installer::uninstall_canonical("foo").unwrap();
+    let id = crate::backup::list_backups().unwrap().remove(0).id;
+    assert_eq!(crate::backup::restore_backup(&id).unwrap(), "foo");
+    let copy = crate::backup::restore_backup(&id).unwrap();
+    assert_eq!(copy, "foo-restored");
+    for name in ["foo", &copy] {
+        let restored = &skill_lock::load().skills[name];
+        assert_eq!(restored.git_ref, before.git_ref);
+        assert_eq!(restored.skill_path, before.skill_path);
+        assert_eq!(restored.skill_folder_hash, before.skill_folder_hash);
+    }
+    assert_eq!(crate::library::called_name(&copy).as_deref(), Some("foo"));
+    upstream.bump();
+    UpstreamFixture::git(upstream.dir.path(), &["checkout", "-q", &default_branch]);
+    let manifest = |name| {
+        std::fs::read_to_string(ss_core::infra::paths::agents_skill_dir(name).join("SKILL.md"))
+            .unwrap()
+    };
+    for name in ["foo", &copy] {
+        let result = apply_updates(&[name.to_string()], &session());
+        assert!(
+            matches!(result[0].result, UpdateResult::Updated { .. }),
+            "{result:?}"
+        );
+        assert!(manifest(name).contains("description: v2"));
+        if name == "foo" {
+            assert!(manifest(&copy).contains("description: v1"));
+        }
+    }
+    assert!(manifest(&copy).contains("name: foo-restored"));
+}
+
+#[test]
 fn apply_reports_removed_upstream() {
     let _guard = crate::lock_test_env();
     let sandbox = tempfile::tempdir().unwrap();
@@ -281,7 +335,8 @@ fn upstream_rename_reports_identity_change_without_installing() {
             upstream_name: "foo-renamed".into()
         })
     );
-    let snapshot = std::fs::read_to_string(ss_core::infra::paths::skill_updates_state_path()).unwrap();
+    let snapshot =
+        std::fs::read_to_string(ss_core::infra::paths::skill_updates_state_path()).unwrap();
     assert!(
         snapshot.contains("identity_changed") && snapshot.contains("foo-renamed"),
         "{snapshot}"
@@ -859,4 +914,33 @@ async fn check_clone_fallback_reads_trees_at_a_pinned_ref() {
             None => std::env::remove_var("SKILLSTAR_DATA_DIR"),
         }
     }
+}
+
+/// Names that never reach a fetch still settle on their own, in request order,
+/// so a card can stop spinning without waiting for a sibling that does fetch.
+#[test]
+fn each_rejected_name_settles_on_its_own() {
+    let _sandbox = crate::test_sandbox::Sandbox::new();
+    let settled = std::sync::Mutex::new(Vec::new());
+    let applied = apply_updates_admitting(
+        &["gone".into(), "also".into()],
+        &session(),
+        OverwriteAdmission::Overwrite,
+        &|name| {
+            settled
+                .lock()
+                .expect("settled names")
+                .push(name.to_string())
+        },
+    );
+    assert_eq!(
+        settled.lock().expect("settled names").as_slice(),
+        ["gone", "also"]
+    );
+    assert!(
+        applied
+            .iter()
+            .all(|row| matches!(row.result, UpdateResult::Failed(_))),
+        "{applied:?}"
+    );
 }

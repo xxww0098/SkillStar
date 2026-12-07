@@ -3,16 +3,20 @@
 
 use super::settings_file::SettingsFile;
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
+use nsh_core::prelude::*;
 
 use nsh_core::element::__private::JsonMap;
 
-static SKILL_UPDATES: SettingsFile<ss_core::config::skill_updates::SkillUpdateConfig> = SettingsFile::new(
-    "ss-gui-skill-updates-writer",
-    |path| ss_core::config::skill_updates::load_config_at(path).unwrap_or_default(),
-    |path, value| ss_core::config::skill_updates::write_config_at(path, value).map_err(|err| format!("{err:#}")),
-);
+static SKILL_UPDATES: SettingsFile<ss_core::config::skill_updates::SkillUpdateConfig> =
+    SettingsFile::new(
+        "ss-gui-skill-updates-writer",
+        |path| ss_core::config::skill_updates::load_config_at(path).unwrap_or_default(),
+        |path, value| {
+            ss_core::config::skill_updates::write_config_at(path, value)
+                .map_err(|err| format!("{err:#}"))
+        },
+    );
 
 /// The skill-updates + translation settings seam (`SettingsUpdates` in TSX).
 #[module]
@@ -61,8 +65,10 @@ impl SettingsUpdates {
             parsed.reader_theme = disk.reader_theme;
         }
         ss_core::translation::save_config(&parsed).map_err(|err| format!("{err:#}"))?;
-        Ok(serde_json::to_value(&ss_core::translation::load_config().unwrap_or_default())
-            .unwrap_or(JsonValue::Null))
+        Ok(
+            serde_json::to_value(&ss_core::translation::load_config().unwrap_or_default())
+                .unwrap_or(JsonValue::Null),
+        )
     }
 
     /// `TRANSLATION_LANGUAGES`: the five `{code, label}` rows (endonyms) the
@@ -132,19 +138,16 @@ impl SettingsUpdates {
                 Ok(JsonValue::Object(map))
             }
             Err(error) => {
-                let (kind, status) =
-                    match error.downcast_ref::<ss_core::translation::ModelListError>() {
-                        Some(ss_core::translation::ModelListError::MissingKey) => {
-                            ("missing_key", None)
-                        }
-                        Some(ss_core::translation::ModelListError::Empty) => ("empty", None),
-                        Some(ss_core::translation::ModelListError::Status(code)) => {
-                            ("status", Some(u64::from(*code)))
-                        }
-                        Some(ss_core::translation::ModelListError::Request) | None => {
-                            ("request", None)
-                        }
-                    };
+                let (kind, status) = match error
+                    .downcast_ref::<ss_core::translation::ModelListError>()
+                {
+                    Some(ss_core::translation::ModelListError::MissingKey) => ("missing_key", None),
+                    Some(ss_core::translation::ModelListError::Empty) => ("empty", None),
+                    Some(ss_core::translation::ModelListError::Status(code)) => {
+                        ("status", Some(u64::from(*code)))
+                    }
+                    Some(ss_core::translation::ModelListError::Request) | None => ("request", None),
+                };
                 Ok(pull_error(kind, status))
             }
         }
@@ -168,7 +171,10 @@ mod tests {
     use crate::test_support::IsolatedDataDir;
 
     fn str_field(value: &nsh_core::JsonValue, key: &str) -> Option<String> {
-        value.get(key).and_then(|item| item.as_str()).map(str::to_owned)
+        value
+            .get(key)
+            .and_then(|item| item.as_str())
+            .map(str::to_owned)
     }
 
     fn bool_field(value: &nsh_core::JsonValue, key: &str) -> Option<bool> {
@@ -215,9 +221,7 @@ mod tests {
         // plus a non-default reader style.
         let mut seeded = ss_core::translation::TranslationConfig::default();
         seeded.reader_theme = "wavy".into();
-        seeded
-            .description_choices
-            .insert("demo".to_owned(), true);
+        seeded.description_choices.insert("demo".to_owned(), true);
         ss_core::translation::save_config(&seeded).unwrap();
 
         // The page's in-memory copy knows nothing about either field.
@@ -293,5 +297,27 @@ mod tests {
         let status = super::pull_error("status", Some(429));
         assert_eq!(str_field(&status, "error").as_deref(), Some("status"));
         assert_eq!(status.get("status").and_then(|v| v.as_u64()), Some(429));
+    }
+
+    /// Model discovery takes the typed key only (D-126): an account holding a
+    /// live OAuth token in the store is not a translation key, so the pull
+    /// still reports `missing_key` before any network I/O.
+    #[test]
+    fn a_stored_account_is_not_a_translation_key() {
+        let _iso = IsolatedDataDir::new();
+        crate::test_support::store_oauth_account("acc-oauth", "zcode");
+        let mut config = ss_core::translation::TranslationConfig::default();
+        config.llm_base_url = "https://example.test/v1".into();
+        ss_core::translation::save_config(&config).unwrap();
+
+        let waker = std::task::Waker::noop();
+        let mut cx = std::task::Context::from_waker(waker);
+        let mut pull = std::pin::pin!(SettingsUpdates::pull_llm_models());
+        let report = match pull.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(value) => value.expect("pull over an isolated dir"),
+            std::task::Poll::Pending => unreachable!("a missing key resolves on first poll"),
+        };
+        assert_eq!(bool_field(&report, "ok"), Some(false));
+        assert_eq!(str_field(&report, "error").as_deref(), Some("missing_key"));
     }
 }

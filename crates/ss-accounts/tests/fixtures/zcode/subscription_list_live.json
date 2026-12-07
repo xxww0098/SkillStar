@@ -1,0 +1,39 @@
+{
+  "code": 200,
+  "msg": "操作成功",
+  "data": [
+    {
+      "id": "REDACTED",
+      "customerId": "REDACTED",
+      "agreementNo": "REDACTED",
+      "orderNo": "REDACTED",
+      "productId": "REDACTED",
+      "productName": "GLM Coding Max",
+      "productBigTitle": "GLM Coding Max",
+      "productSmallTitle": "GLM Coding Max",
+      "description": "GLM Coding Max",
+      "status": "VALID",
+      "purchaseTime": "2026-09-21 11:11:22",
+      "valid": "2027-09-21 10:00:00-2028-09-21 10:00:00",
+      "autoRenew": 0,
+      "initialPrice": 12936.0,
+      "standardPrice": 12936.0,
+      "useInitialPrice": false,
+      "actualPrice": 6338.64,
+      "renewPrice": 9055.2,
+      "currentPeriod": 2,
+      "currentRenewTime": "2026-09-21",
+      "nextRenewTime": "2027-09-21",
+      "paymentType": "WAIT_PAY",
+      "billingCycle": "annually",
+      "inCurrentPeriod": true,
+      "paymentChannel": "ALI",
+      "refundable": false,
+      "refundableReason": null,
+      "banStatus": 0,
+      "banExpireTime": null,
+      "version": "V3"
+    }
+  ],
+  "success": true
+}

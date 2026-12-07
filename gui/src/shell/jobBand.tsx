@@ -2,8 +2,8 @@ import { Text, View, cleanup, computed, effect, signal, type JSX, type Signal } 
 import { Icon } from "../chrome/icons";
 import { IconSpin } from "../chrome/feedback";
 import { SLOW_MS } from "../chrome/delayedFlag";
+import { glassSurface } from "../chrome/liquidGlass";
 import { createFloatMotion, progressBarTransition } from "../chrome/motion";
-import { TOOLBAR_H } from "../layout";
 import { paletteToken } from "../services/themeMode";
 import { t } from "../services/translation";
 import { dropJob, jobList, type Job } from "./jobBoard";
@@ -14,7 +14,7 @@ import { dropJob, jobList, type Job } from "./jobBoard";
 
 const CARD_W = 320;
 
-export function JobBand(): JSX.Element {
+export function JobBand(props: { top: number }): JSX.Element {
   const now = signal(Date.now());
   const hasActiveJob = computed(() => jobList().some((job) => !job.done));
   effect(() => {
@@ -29,7 +29,7 @@ export function JobBand(): JSX.Element {
         testID="job-band"
         style={{
           position: "absolute",
-          top: TOOLBAR_H + 12,
+          top: props.top,
           right: 12,
           width: CARD_W,
           display: "flex",
@@ -59,8 +59,7 @@ function JobCard(props: { job: () => Job; now: Signal<number> }): JSX.Element {
         width: CARD_W,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("pill"),
         padding: 12,
         display: "flex",
         flexDirection: "column",
@@ -86,12 +85,12 @@ function JobCard(props: { job: () => Job; now: Signal<number> }): JSX.Element {
           </If>
         </View>
         <View style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-          <Text style={{ fontSize: 14, color: paletteToken("fg") }}>{props.job().title}</Text>
+          <Text style={{ fontSize: 13, color: paletteToken("fg") }}>{props.job().title}</Text>
           <If when={props.job().detail !== undefined && props.job().detail !== ""}>
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{props.job().detail}</Text>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{props.job().detail}</Text>
           </If>
           <If when={!props.job().done && props.now() - props.job().startedAt >= SLOW_MS}>
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{t("wait.takingLonger")}</Text>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{t("wait.takingLonger")}</Text>
           </If>
         </View>
         <View

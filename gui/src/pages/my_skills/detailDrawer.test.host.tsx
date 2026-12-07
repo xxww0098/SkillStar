@@ -461,7 +461,9 @@ function App(): JSX.Element {
         skill={hostOpen() ? (skills().find((record) => record.name === scene()) ?? null) : null}
         agents={profiles()}
         busyToken={liveBusy()}
-        updatingBatch={new Set()}
+        updatingBatch={
+          liveBusy() === "drawer-demo" ? new Set(["drawer-demo"]) : new Set()
+        }
         descriptionChoices={descriptionChoices()}
         onClose={() => {
           closed.set(closed() + 1);

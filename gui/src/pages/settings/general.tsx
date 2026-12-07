@@ -1,3 +1,4 @@
+import { settingAnchor } from "./search";
 import { Text, View, cleanup, effect, type JSX } from "nsh";
 import {
   seedTrayQuotaPrefs,
@@ -8,6 +9,7 @@ import { Input } from "nsh/base";
 import { isLight, paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { createPopoverMotion, pressScaleStyle } from "../../chrome/motion";
 import { TextSlider } from "../../chrome/segmented";
 import {
@@ -143,8 +145,9 @@ export function NetworkSection(props: { state: SettingsState }): JSX.Element {
 
 function ProxyBlock(props: { state: SettingsState }): JSX.Element {
   const state = props.state;
+  const anchor = settingAnchor(() => t("settings.networkProxy"));
   return (
-    <View style={card({ display: "flex", flexDirection: "column" })}>
+    <View ref={anchor} style={card({ display: "flex", flexDirection: "column" })}>
       <View
         style={{
           width: "100%",
@@ -214,7 +217,7 @@ function ProxyBlock(props: { state: SettingsState }): JSX.Element {
                   minWidth: 0,
                 }}
               >
-                <Text style={{ fontSize: 14, fontWeight: "500", color: paletteToken("fg") }}>
+                <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("fg") }}>
                   {t("settings.networkProxy")}
                 </Text>
                 <If when={state.proxy().enabled && state.proxy().host.length > 0}>
@@ -227,7 +230,7 @@ function ProxyBlock(props: { state: SettingsState }): JSX.Element {
                   )}
                 </If>
               </View>
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
                 {t("settings.proxyHint")}
               </Text>
             </View>
@@ -330,7 +333,7 @@ function ProxyForm(props: { state: SettingsState }): JSX.Element {
               style={{
                 flex: 1,
                 minWidth: 0,
-                fontSize: 12,
+                fontSize: 11,
                 color: paletteToken("fg"),
                 lineHeight: 18,
               }}
@@ -407,7 +410,7 @@ function ProxyStatusRow(props: { state: SettingsState }): JSX.Element {
       />
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "500",
           color: isSaved() ? paletteToken("ok") : paletteToken("danger"),
         }}
@@ -451,7 +454,7 @@ function ProxyTypeMenu(props: { state: SettingsState }): JSX.Element {
       >
         <Text
           style={{
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: "500",
             fontFamily: MONO_FONT,
             color: paletteToken("fg"),
@@ -480,8 +483,7 @@ function ProxyTypeDropdown(props: { state: SettingsState }): JSX.Element {
         width: "100%",
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("elevated"),
         overflow: "hidden",
         ...menuMotion.style,
       }}
@@ -508,7 +510,7 @@ function ProxyTypeDropdown(props: { state: SettingsState }): JSX.Element {
           hoverStyle={
             state.proxy().proxy_type === scheme
               ? undefined
-              : { backgroundColor: paletteToken("panel_hover") }
+              : glassHover("ghost")
           }
           activeStyle={{ backgroundColor: paletteToken("panel_active") }}
           focusVisibleStyle={{
@@ -523,7 +525,7 @@ function ProxyTypeDropdown(props: { state: SettingsState }): JSX.Element {
         >
           <Text
             style={{
-              fontSize: 13,
+              fontSize: 12,
               fontFamily: MONO_FONT,
               fontWeight: state.proxy().proxy_type === scheme ? "600" : "400",
               color:
@@ -572,7 +574,7 @@ function ProxyInput(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          fontSize: 13,
+          fontSize: 12,
           color: paletteToken("fg"),
           ...(props.mono ? { fontFamily: MONO_FONT } : {}),
         }}

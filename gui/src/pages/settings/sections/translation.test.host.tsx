@@ -30,8 +30,6 @@ function defaultDisk(): TranslationConfigDto {
     // 预置一个模型：未拉取时 combobox 只有这一行（sync 的首行补位语义）。
     llm_model: "monkey",
     llm_model_pinned: false,
-    llm_account_id: "",
-    llm_account_catalog: "",
   };
 }
 

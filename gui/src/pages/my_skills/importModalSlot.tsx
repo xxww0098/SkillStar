@@ -1,8 +1,9 @@
 import { Overlay, Text, View, cleanup, type JSX } from "nsh";
 import { Icon } from "../../chrome/icons";
-import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
+import { promptVeil } from "../../chrome/dialog";
+import { glassSurface } from "../../chrome/liquidGlass";
 import { createModalMotion, createVeilMotion } from "../../chrome/motion";
-import { isLight, paletteToken } from "../../services/themeMode";
+import { paletteToken } from "../../services/themeMode";
 import {
   closeImportModal,
   importModalOpen,
@@ -73,11 +74,6 @@ export function ImportModalHost(props: {
 /** 卡宽（open_import builder 的 512.0）。 */
 const CARD_W = 512;
 
-/** 卡底：亮色 card / 暗色 panel（open_import 的 surface 选择）。 */
-function cardSurface(): string {
-  return isLight() ? paletteToken("card") : paletteToken("panel");
-}
-
 function ImportModalCard(): JSX.Element {
   const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
@@ -124,9 +120,7 @@ function ImportModalCard(): JSX.Element {
             width: CARD_W,
             borderRadius: 12,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: cardSurface(),
-            boxShadow: SHEET_SHADOW,
+            ...glassSurface("elevated"),
             overflow: "hidden",
             ...cardMotion.style,
           }}
@@ -201,7 +195,7 @@ function Header(): JSX.Element {
             <Icon name="download" size={16} color={paletteToken("accent")} />
           </View>
         </If>
-        <Text style={{ fontSize: 16, fontWeight: "600", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 15, fontWeight: "600", color: paletteToken("fg") }}>
           {headerTitle(phase())}
         </Text>
       </View>

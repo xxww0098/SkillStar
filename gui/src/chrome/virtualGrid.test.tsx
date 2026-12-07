@@ -1,6 +1,24 @@
 import { expect, open, test } from "nsh/test";
-import { CARD_ROW_W, DETAIL_COLUMN_W, PAGE_PAD, SKILL_CARD_W, WINDOW_H, WINDOW_W } from "../layout";
-import { cardTrackWidth, columnsFor, gridColumnsForPane, packCardRows } from "./cardShell";
+import {
+  CARD_GAP,
+  CARD_ROW_W,
+  DETAIL_COLUMN_W,
+  PAGE_PAD,
+  SKILL_CARD_H,
+  SKILL_CARD_W,
+  WINDOW_H,
+  WINDOW_W,
+} from "../layout";
+import {
+  cardBoardColumns,
+  cardBoardRowStride,
+  cardBoardRowStyle,
+  cardBoardTrackWidth,
+  cardTrackWidth,
+  columnsFor,
+  gridColumnsForPane,
+  packCardRows,
+} from "./cardShell";
 
 const HOST = "./virtualGrid.test.host.tsx";
 
@@ -23,6 +41,36 @@ test("columnsFor, gridColumnsForPane, cardTrackWidth, and packCardRows preserve 
 
   expect(packCardRows([1, 2, 3, 4, 5, 6, 7], 3)).toEqual([[1, 2, 3], [4, 5, 6], [7]]);
   expect(packCardRows([], 3)).toEqual([]);
+});
+
+test("card boards pack rows by grid columns in both views and only restyle on a switch", () => {
+  // 打包用的列数与卡宽只跟内容宽走：切网格/列表不重新打包
+  // （docs/errors.md 2026-12-06）。
+  expect(cardBoardColumns(CARD_ROW_W + PAGE_PAD * 2, PAGE_PAD)).toBe(3);
+  expect(cardBoardColumns(CARD_ROW_W - DETAIL_COLUMN_W + PAGE_PAD * 2, PAGE_PAD)).toBe(2);
+  expect(cardBoardColumns(960, PAGE_PAD)).toBe(2);
+  expect(cardBoardTrackWidth(CARD_ROW_W + PAGE_PAD * 2, PAGE_PAD)).toBe(SKILL_CARD_W);
+  expect(cardBoardTrackWidth(960, PAGE_PAD)).toBe(452);
+
+  // 网格一行 = 一行卡高加行距；列表一行 = 同一组卡竖排的总高。
+  expect(cardBoardRowStride(false, 3, 8)).toBe(SKILL_CARD_H + CARD_GAP);
+  expect(cardBoardRowStride(true, 3, 8)).toBe(3 * (SKILL_CARD_H + 8));
+  expect(cardBoardRowStride(true, 1, 8)).toBe(SKILL_CARD_H + 8);
+
+  const grid = cardBoardRowStyle({ listMode: false, columns: 3, listGap: 8 });
+  expect(grid.flexDirection).toBe("row");
+  expect(grid.alignItems).toBe("flex-start");
+  expect(grid.height).toBe(SKILL_CARD_H + CARD_GAP);
+  expect(grid.paddingBottom).toBe(CARD_GAP);
+
+  const list = cardBoardRowStyle({ listMode: true, columns: 3, listGap: 8 });
+  expect(list.flexDirection).toBe("column");
+  expect(list.alignItems).toBe("stretch");
+  expect(list.gap).toBe(8);
+  expect(list.height).toBe(3 * (SKILL_CARD_H + 8));
+  // 行高 = 三张卡 + 两个卡间 + 行底 8 = 3 × (卡高 + 8)：行边界处的间距
+  // 与卡间距一致，均匀行高成立。
+  expect(list.paddingBottom).toBe(8);
 });
 
 test("MarketBoard, PublisherBoardPane, and SkillCard/RepoAvatar virtualize 90-item datasets", async () => {

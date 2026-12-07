@@ -193,8 +193,7 @@ fn scan_canonical(
     let Ok(entries) = std::fs::read_dir(root) else {
         return installed;
     };
-    let legacy_local_root =
-        fs_ops::canonicalize_existing_prefix(&paths::legacy_local_skills_dir());
+    let legacy_local_root = fs_ops::canonicalize_existing_prefix(&paths::legacy_local_skills_dir());
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();

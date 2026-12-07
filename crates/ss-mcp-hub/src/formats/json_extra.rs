@@ -223,6 +223,7 @@ pub fn encode_json_project_snippet(
         }
     }
     let root_doc = match format {
+        McpFormat::Amp => serde_json::json!({ "amp.mcpServers": entries }),
         McpFormat::OpenCode => {
             let mut m = Map::new();
             m.insert("mcp".into(), Value::Object(entries));

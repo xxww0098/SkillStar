@@ -13,7 +13,7 @@
 
 use serde_json::Value;
 
-use crate::usage::snapshot::{UsageSnapshot, UsageUnit, UsageWindow};
+use crate::usage::snapshot::{ResetCardKind, UsageSnapshot, UsageUnit, UsageWindow};
 
 use super::parse;
 
@@ -162,6 +162,8 @@ fn balance_window(item: &Value, index: usize) -> Option<UsageWindow> {
             item,
             &["period_end", "expires_at", "periodEnd", "expiresAt"],
         ),
+        starts_at: None,
+        expiring: false,
     })
 }
 
@@ -206,6 +208,8 @@ pub(crate) fn limit_windows(limits: &Value) -> Vec<UsageWindow> {
         total,
         unit: UsageUnit::Count,
         resets_at: timestamp(doc, &["reset_at", "resetAt", "expires_at"]),
+        starts_at: None,
+        expiring: false,
     }]
 }
 
@@ -287,6 +291,81 @@ fn limit_item_window(item: &Value, index: usize) -> Option<UsageWindow> {
                 "expiresAt",
             ],
         ),
+        starts_at: None,
+        expiring: false,
+    })
+}
+
+/// 重置卡：上游 `coding-plan/reset/status` 的可用重置机会。
+///
+/// 官方客户端只认还没过期的那些（`expire_at` 晚于此刻）。`kinds` 按上游的两张表分开
+/// （5 小时在前、周在后），只列还有可用卡的那一类：两类的过期时刻差着量级，合成一句
+/// 「最快」会把周的那几张藏掉。每一类里每张卡自己的过期时刻都记下（最早的在前）：
+/// 同一类的几张也可以不同天到期，只留最早的那张会藏掉其余的。`count` 与 `expires_at`
+/// 是明细的合计与最早，给不分类的读数用。表里没有这两类数组时返回 None：数量未知，
+/// 不画成「0 张」。
+pub(crate) struct ResetCards {
+    pub(crate) count: u64,
+    pub(crate) expires_at: Option<i64>,
+    pub(crate) kinds: Vec<ResetCardKind>,
+}
+
+/// 可用重置卡：只数带得出过期时刻、且还没过期的那些（上游要求每条都有 `expire_at`）。
+pub(crate) fn reset_cards(status: &Value, now: i64) -> Option<ResetCards> {
+    /// 上游的两类重置表，键是它们重置的窗口（与 `UsageWindow::key` 同一套拼法）。
+    const LISTS: [(&str, [&str; 2]); 2] = [
+        (
+            "five_hour",
+            ["available_five_hour_resets", "availableFiveHourResets"],
+        ),
+        ("week", ["available_week_resets", "availableWeekResets"]),
+    ];
+    let doc = document(status);
+    let mut dated = false;
+    let mut kinds = Vec::new();
+    for (window, aliases) in LISTS {
+        let mut kind = ResetCardKind {
+            key: window.to_string(),
+            count: 0,
+            expires_at: None,
+            expires_at_per_card: Vec::new(),
+        };
+        for alias in aliases {
+            let Some(items) = doc.get(alias).and_then(Value::as_array) else {
+                continue;
+            };
+            dated = true;
+            for item in items {
+                let Some(expires_at) =
+                    timestamp(item, &["expire_at", "expireAt", "expires_at", "expiresAt"])
+                else {
+                    continue;
+                };
+                if expires_at <= now {
+                    continue;
+                }
+                kind.count += 1;
+                kind.expires_at_per_card.push(expires_at);
+            }
+        }
+        // 这一类一张能用的都没有就不列：明细只讲手里还有的卡。
+        if kind.count > 0 {
+            // 最早的在前，最早的那张就是这一类的 `expires_at`。
+            kind.expires_at_per_card.sort_unstable();
+            kind.expires_at = kind.expires_at_per_card.first().copied();
+            kinds.push(kind);
+        }
+    }
+    if !dated {
+        return None;
+    }
+    // 合计与最早都从明细折出来，两处读数不会对不上。
+    let count = kinds.iter().map(|kind| kind.count).sum();
+    let expires_at = kinds.iter().filter_map(|kind| kind.expires_at).min();
+    Some(ResetCards {
+        count,
+        expires_at,
+        kinds,
     })
 }
 
@@ -295,6 +374,7 @@ pub(crate) fn snapshot_from(
     profile: &Value,
     billing: Option<&Value>,
     limits: Option<&Value>,
+    resets: Option<&Value>,
     now: i64,
 ) -> UsageSnapshot {
     let plan = plan_name(Some(profile), billing, limits);
@@ -304,6 +384,7 @@ pub(crate) fn snapshot_from(
     {
         windows = limit_windows(limits);
     }
+    let cards = resets.and_then(|status| reset_cards(status, now));
     UsageSnapshot {
         fetched_at: now,
         windows,
@@ -311,8 +392,48 @@ pub(crate) fn snapshot_from(
         credits: None,
         error: None,
         gcp_tos: None,
-        reset_credits: None,
+        reset_credits: cards.as_ref().map(|cards| cards.count),
+        reset_credits_expires_at: cards.as_ref().and_then(|cards| cards.expires_at),
+        reset_credit_kinds: cards.map(|cards| cards.kinds),
+        subscription_expires_at: None,
     }
+}
+
+/// 订阅列表（`/api/biz/subscription/list`）里生效的那一条：`data[]` 中 `status` 是
+/// `VALID` 的第一条。
+fn valid_subscription(list: &Value) -> Option<&Value> {
+    list.get("data")?
+        .as_array()?
+        .iter()
+        .find(|subscription| {
+            subscription
+                .get("status")
+                .and_then(Value::as_str)
+                .is_some_and(|status| status.trim().eq_ignore_ascii_case("VALID"))
+        })
+}
+
+/// 本期付到何时：生效订阅的 `nextRenewTime`，自动续费的在这一刻续费，不续的到这里为止。
+///
+/// 上游给的是北京时间，真实回答写的是 `YYYY-MM-DD`（`2027-09-21`，就是那一天的零点）；
+/// 同一份回答里的 `purchaseTime` / `valid` 写到秒，所以也认 `YYYY-MM-DD HH:MM:SS`。
+///
+/// 不读 `valid` 区间：真实回答里它写的是**下一期**的起止
+/// （`2027-09-21 10:00:00-2028-09-21 10:00:00`，那一条 `paymentType` 还是 `WAIT_PAY`），
+/// 不是本期。没有生效订阅、或它没说何时续费，就没有到期日。
+pub(crate) fn subscription_expires_at(list: &Value) -> Option<i64> {
+    let renew = parse::text(valid_subscription(list)?.get("nextRenewTime"))?;
+    beijing_seconds(&renew)
+}
+
+/// 北京时间的 `YYYY-MM-DD HH:MM:SS` 或 `YYYY-MM-DD`（那一天的零点）→ Unix 秒。
+fn beijing_seconds(text: &str) -> Option<i64> {
+    let offset = chrono::FixedOffset::east_opt(8 * 3600)?;
+    let text = text.trim();
+    let naive = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S")
+        .ok()
+        .or_else(|| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?.and_hms_opt(0, 0, 0))?;
+    Some(naive.and_local_timezone(offset).single()?.timestamp())
 }
 
 #[cfg(test)]
@@ -395,11 +516,11 @@ mod tests {
         assert_eq!(limit_windows(&limits).len(), 1);
         assert_eq!(limit_windows(&limits)[0].remaining_percent, 75.0);
 
-        let snapshot = snapshot_from(&json!({}), Some(&billing()), Some(&limits), 7);
+        let snapshot = snapshot_from(&json!({}), Some(&billing()), Some(&limits), None, 7);
         assert_eq!(snapshot.windows.len(), 2, "billing wins");
         assert_eq!(snapshot.fetched_at, 7);
 
-        let fallback = snapshot_from(&json!({}), None, Some(&limits), 7);
+        let fallback = snapshot_from(&json!({}), None, Some(&limits), None, 7);
         assert_eq!(fallback.windows.len(), 1);
         assert_eq!(fallback.windows[0].key, "limit");
     }
@@ -444,7 +565,7 @@ mod tests {
             },
             "success": true
         });
-        let snapshot = snapshot_from(&json!({}), Some(&empty_billing), Some(&limits), 10);
+        let snapshot = snapshot_from(&json!({}), Some(&empty_billing), Some(&limits), None, 10);
         assert_eq!(snapshot.plan.as_deref(), Some("max"));
         assert_eq!(snapshot.windows.len(), 3);
 
@@ -468,6 +589,138 @@ mod tests {
         assert_eq!(snapshot.windows[2].total, Some(100.0));
     }
 
+    /// 上游 `coding-plan/reset/status` 的形状：两类可用重置，各带毫秒的 `expire_at`。
+    /// 5 小时那张先过期、周的两张晚得多（真机上两类就差着这个量级），断言才分得清
+    /// 哪张属于哪类。
+    fn reset_status() -> Value {
+        json!({
+            "code": 0,
+            "data": {
+                "available_five_hour_resets": [{ "expire_at": 1_797_955_199_000_i64 }],
+                "available_week_resets": [
+                    { "expire_at": 1_798_387_199_000_i64 },
+                    { "expire_at": 1_798_555_199_000_i64 },
+                    { "expire_at": 1_796_000_000_000_i64 }
+                ],
+                "latest_five_hour_reset_history": { "used_at": 1_795_792_675_000_i64 },
+                "has_unread_history": false
+            }
+        })
+    }
+
+    #[test]
+    fn the_reset_cards_count_the_unexpired_ones_and_date_the_soonest() {
+        // 过期的那张（早于 now）不算；毫秒的 expire_at 落成秒。
+        let cards = reset_cards(&reset_status(), 1_796_557_336).expect("a dated status");
+        assert_eq!(cards.count, 3);
+        assert_eq!(cards.expires_at, Some(1_797_955_199));
+
+        // 全部过期：数量是 0，没有过期时刻可提示，也没有哪一类可列。
+        let spent = reset_cards(&reset_status(), 1_799_000_000).expect("still a dated status");
+        assert_eq!(spent.count, 0);
+        assert_eq!(spent.expires_at, None);
+        assert!(spent.kinds.is_empty());
+
+        // 上游没给这两类数组：数量未知，不当成 0。
+        assert!(reset_cards(&json!({ "code": 0, "data": {} }), 1).is_none());
+        assert!(reset_cards(&json!({ "code": 0 }), 1).is_none());
+    }
+
+    #[test]
+    fn the_reset_cards_split_by_the_window_they_reset() {
+        // 一类一条，各自记数量与每张卡自己的时刻（最早的在前）；过期的那张不在里面。
+        let cards = reset_cards(&reset_status(), 1_796_557_336).expect("a dated status");
+        assert_eq!(
+            cards.kinds,
+            vec![
+                ResetCardKind {
+                    key: "five_hour".to_string(),
+                    count: 1,
+                    expires_at: Some(1_797_955_199),
+                    expires_at_per_card: vec![1_797_955_199],
+                },
+                ResetCardKind {
+                    key: "week".to_string(),
+                    count: 2,
+                    expires_at: Some(1_798_387_199),
+                    expires_at_per_card: vec![1_798_387_199, 1_798_555_199],
+                },
+            ]
+        );
+
+        // 5 小时那张过期了：这一类不再列，合计与最早跟着明细走。
+        let later = reset_cards(&reset_status(), 1_798_000_000).expect("still a dated status");
+        assert_eq!(later.kinds.len(), 1);
+        assert_eq!(later.kinds[0].key, "week");
+        assert_eq!(later.count, 2);
+        assert_eq!(later.expires_at, Some(1_798_387_199));
+
+        // 上游把晚到期的那张排在前面：明细按时刻排，不照抄上游的顺序。
+        let shuffled = json!({
+            "code": 0,
+            "data": {
+                "available_week_resets": [
+                    { "expire_at": 1_798_555_199_000_i64 },
+                    { "expire_at": 1_798_387_199_000_i64 }
+                ]
+            }
+        });
+        let cards = reset_cards(&shuffled, 1_796_557_336).expect("a dated status");
+        assert_eq!(cards.kinds[0].expires_at_per_card, vec![1_798_387_199, 1_798_555_199]);
+    }
+
+    /// 真机形状（2026-12-07）：4 张周卡里 3 张同一秒到期、1 张晚 5 天，5 小时表是空的。
+    #[test]
+    fn the_live_status_dates_each_weekly_card() {
+        let status: Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/zcode/reset_status_live.json"))
+                .expect("the fixture parses");
+        let server_time = status["data"]["server_time"]
+            .as_i64()
+            .expect("the upstream's own clock");
+        let cards = reset_cards(&status, server_time).expect("a dated status");
+        assert_eq!(cards.count, 4);
+        assert_eq!(cards.expires_at, Some(1_797_955_199));
+        assert_eq!(
+            cards.kinds,
+            vec![ResetCardKind {
+                key: "week".to_string(),
+                count: 4,
+                expires_at: Some(1_797_955_199),
+                expires_at_per_card: vec![
+                    1_797_955_199,
+                    1_797_955_199,
+                    1_797_955_199,
+                    1_798_387_199
+                ],
+            }],
+            "the three cards lapsing together each keep their own entry"
+        );
+    }
+
+    #[test]
+    fn the_snapshot_carries_the_reset_cards_when_the_status_was_read() {
+        let with_cards = snapshot_from(&json!({}), None, None, Some(&reset_status()), 1_796_557_336);
+        assert_eq!(with_cards.reset_credits, Some(3));
+        assert_eq!(with_cards.reset_credits_expires_at, Some(1_797_955_199));
+        let kinds = with_cards.reset_credit_kinds.as_deref().expect("the split");
+        let split: Vec<(&str, u64)> = kinds
+            .iter()
+            .map(|kind| (kind.key.as_str(), kind.count))
+            .collect();
+        assert_eq!(split, [("five_hour", 1), ("week", 2)]);
+
+        // 读到了、只是一张能用的都没有：数量是 0，明细是空表（不是「未知」）。
+        let spent = snapshot_from(&json!({}), None, None, Some(&reset_status()), 1_799_000_000);
+        assert_eq!(spent.reset_credits, Some(0));
+        assert_eq!(spent.reset_credit_kinds, Some(Vec::new()));
+
+        let without = snapshot_from(&json!({}), None, None, None, 1_796_557_336);
+        assert_eq!(without.reset_credits, None);
+        assert_eq!(without.reset_credits_expires_at, None);
+        assert_eq!(without.reset_credit_kinds, None);
+    }
+
     #[test]
     fn a_row_without_any_number_is_skipped() {
         let empty = json!({ "data": { "balances": [{ "show_name": "无数据" }] } });
@@ -477,5 +730,39 @@ mod tests {
         assert!(billing_windows(&remaining_only).is_empty(), "used is required");
         let empty_limit = json!({ "data": { "limits": [{ "type": "CREDIT_LIMIT", "unit": 3, "number": 5 }] } });
         assert!(limit_windows(&empty_limit).is_empty());
+    }
+
+    /// 订阅到期日是生效订阅的 `nextRenewTime`（北京时间）。真实回答（2026-12-07，
+    /// GLM Coding Max 年付、`autoRenew: 0`）写的是 `2027-09-21`；`valid` 区间写的是下一期
+    /// 的起止，不能拿来当本期到期。
+    #[test]
+    fn the_subscription_ends_when_the_valid_one_next_renews() {
+        const SUBSCRIPTIONS: &str =
+            include_str!("../../../tests/fixtures/zcode/subscription_list_live.json");
+        let list: Value = serde_json::from_str(SUBSCRIPTIONS).expect("fixture parses");
+        // 2027-09-21 00:00:00（北京时间）。
+        assert_eq!(subscription_expires_at(&list), Some(1_821_456_000));
+
+        // 写到秒的也认。
+        let dated = json!({ "data": [{ "status": "VALID", "nextRenewTime": "2027-09-21 10:00:00" }] });
+        assert_eq!(
+            subscription_expires_at(&dated),
+            Some(1_821_492_000),
+            "2027-09-21 10:00:00 Beijing"
+        );
+
+        // 只认生效的那一条；它没说何时续费就没有到期日，不拿别的字段推。
+        assert_eq!(
+            subscription_expires_at(&json!({ "data": [{ "status": "EXPIRED", "nextRenewTime": "2027-09-21" }] })),
+            None
+        );
+        for list in [
+            json!({ "data": [] }),
+            json!({ "data": [{ "status": "VALID", "valid": "2027-09-21 10:00:00-2028-09-21 10:00:00" }] }),
+            json!({ "data": [{ "status": "VALID", "nextRenewTime": "" }] }),
+            json!({}),
+        ] {
+            assert_eq!(subscription_expires_at(&list), None, "{list}");
+        }
     }
 }

@@ -1,0 +1,30 @@
+{
+  "code": 0,
+  "data": {
+    "available_five_hour_resets": [],
+    "available_week_resets": [
+      {
+        "expire_at": 1797955199000
+      },
+      {
+        "expire_at": 1797955199000
+      },
+      {
+        "expire_at": 1797955199000
+      },
+      {
+        "expire_at": 1798387199000
+      }
+    ],
+    "has_unread_history": false,
+    "latest_five_hour_reset_history": {
+      "used_at": 1795792675000
+    },
+    "latest_week_reset_history": {
+      "used_at": 1792480393000
+    },
+    "server_time": 1796606972
+  },
+  "logid": "redacted",
+  "msg": "success"
+}

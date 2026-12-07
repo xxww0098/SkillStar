@@ -11,6 +11,7 @@
 //    - 右键菜单提供「显示 SkillStar」「打开账号工作台」「刷新全部配额」「退出 SkillStar」。
 
 import {
+  batch,
   computed,
   effect,
   platform,
@@ -31,6 +32,7 @@ import {
 } from "nsh/desktop";
 import { Settings } from "skillstar-gui/native";
 import { sharedAccountsState } from "../pages/accounts";
+import type { AccountsState } from "../pages/accounts/state";
 import { computeTrayPopoverOrigin } from "../pages/accounts/quotaPopoverLogic";
 import { qt } from "../pages/accounts/quotaPopoverStrings";
 import { locale } from "../services/locale";
@@ -64,10 +66,16 @@ const TRAY_ICON_URI = resolveTrayIconUri();
 
 /** 防止弹出窗已聚焦时点击状态栏图标先触发失焦隐藏、数毫秒后又被 tray onClick 重新拉起。 */
 const BLUR_REOPEN_GUARD_MS = 180;
-/** 托盘展开与启动预热共享的最小对账/补刷冷却时间（毫秒），避免频繁开关托盘触发重对账风暴。 */
+/** 托盘展开时限制对账频率，启动校准也计入这段冷却时间。 */
 const TRAY_SYNC_COOLDOWN_MS = 15_000;
 
 export const trayPopoverOpen = signal(false);
+/**
+ * 分享长截图期间为 true：拦住失焦 / 外点 / Escape / 托盘切换的自动收起。系统分享面板是
+ * 锚在弹出窗上的另一个窗口，弹出窗一收它就跟着没了（出图本身在后台截图窗里，不靠这扇窗
+ * 撑到全高）。流程结束（`quotaLongShot.ts`）先放行再按结果决定收不收。
+ */
+export const trayPopoverPinned = signal(false);
 export const trayPopupWarm = signal(false);
 export const trayPopoverOrigin = signal<Point>({ x: 920, y: 36 });
 export const backgroundRunEnabled = signal(false);
@@ -184,6 +192,7 @@ export function bindPopupWindowRef(win: WindowRef | null): void {
 }
 
 export function closeTrayQuotaPopover(fromBlur = false): void {
+  if (trayPopoverPinned()) return;
   if (fromBlur && trayPopoverOpen()) {
     lastBlurDismissAt = Date.now();
   }
@@ -232,6 +241,7 @@ export function toggleTrayQuotaPopover(
   if (trayBounds !== null) {
     lastTrayBounds = trayBounds;
   }
+  if (trayPopoverPinned()) return;
   if (trayPopoverOpen()) {
     closeTrayQuotaPopover(false);
     return;
@@ -263,13 +273,26 @@ export function toggleTrayQuotaPopover(
   }, 16);
 }
 
-export function focusWorkbenchFromTray(agentId?: string): void {
+/**
+ * 从托盘跳进账号工作台：收起下拉窗、拉起主窗并切到账号页。给了 `agentId` 就选中那家 agent
+ * （搜索词与筛选一并清掉，不然它旗下的卡会被藏住）；再给了 `accountId` 就把那张卡滚进视口
+ * ——下拉窗顶栏的「N 项需关注」这么接，点了直接落到要处理的那一项。
+ */
+export function focusWorkbenchFromTray(
+  agentId?: string,
+  accountId?: string,
+  state: Pick<AccountsState, "start" | "selectAgent"> = sharedAccountsState,
+): void {
   closeTrayQuotaPopover(false);
-  sharedAccountsState.start();
-  if (agentId !== undefined && agentId.length > 0) {
-    sharedAccountsState.selectAgent(agentId);
-  }
-  setCurrentPage("accounts");
+  state.start();
+  // 选中与切页一起落地：账号页是保活页，藏在别的页面后面时它的行冻结在上次的 agent 上——
+  // 先选 agent、后切页地分两步写，视图就会按旧的 agent 去找那张卡，找不到便把这一跳丢掉。
+  batch(() => {
+    if (agentId !== undefined && agentId.length > 0) {
+      state.selectAgent(agentId, accountId);
+    }
+    setCurrentPage("accounts");
+  });
   showMainWindow();
 }
 
@@ -293,6 +316,10 @@ export function installResidentWindow(): void {
   }
 
   seedTrayQuotaPrefs();
+
+  // 关闭托盘、尚未打开账号页时，也要核对各客户端的当前账号。
+  lastTraySyncAt = Date.now();
+  sharedAccountsState.reconcileLive();
 
   installDesktopFeatures({
     window,
@@ -336,8 +363,6 @@ export function installResidentWindow(): void {
       residentBootScheduled = true;
       setTimeout(() => {
         sharedAccountsState.start();
-        lastTraySyncAt = Date.now();
-        sharedAccountsState.reconcileLive();
         if (trayQuotaEnabled()) {
           trayPopupWarm.set(true);
         }

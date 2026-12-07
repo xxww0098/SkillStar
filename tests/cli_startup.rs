@@ -1,8 +1,8 @@
 use std::{fs, path::Path, process::Command};
 
-fn version_in(home: &Path) {
-    let output = Command::new(env!("CARGO_BIN_EXE_skillstar"))
-        .arg("--version")
+fn cli_in(home: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_skillstar"));
+    command
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("SKILLSTAR_TOOL_SYNC_HOME", home)
@@ -12,9 +12,12 @@ fn version_in(home: &Path) {
         .env("LOCALAPPDATA", home.join("AppData/Local"))
         .env_remove("SKILLSTAR_DATA_DIR")
         .env_remove("SKILLSTAR_HUB_DIR")
-        .env_remove("SKILLSTAR_GIT_ASKPASS_MODE")
-        .output()
-        .unwrap();
+        .env_remove("SKILLSTAR_GIT_ASKPASS_MODE");
+    command
+}
+
+fn version_in(home: &Path) {
+    let output = cli_in(home).arg("--version").output().unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -23,6 +26,52 @@ fn version_in(home: &Path) {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
         concat!("skillstar ", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn backups_list_prints_a_restorable_id_for_legacy_snapshots() {
+    let home = tempfile::tempdir().unwrap();
+    let skills = home.path().join(".skillstar/data/skills");
+    let id = "0001700000000000-0001-long-skill-name";
+    let backup = skills.join("backups").join(id);
+    fs::create_dir_all(backup.join("content")).unwrap();
+    fs::write(backup.join("content/SKILL.md"), "legacy skill").unwrap();
+    fs::write(
+        backup.join("metadata.json"),
+        format!(r#"{{"id":"{id}","skillName":"long-skill-name","createdAt":"old","sizeBytes":12,"reason":"uninstall"}}"#),
+    )
+    .unwrap();
+    let list = cli_in(home.path())
+        .args(["backups", "list"])
+        .output()
+        .unwrap();
+    assert!(
+        list.status.success(),
+        "{}",
+        String::from_utf8_lossy(&list.stderr)
+    );
+    let stdout = String::from_utf8(list.stdout).unwrap();
+    let printed = stdout
+        .lines()
+        .find(|line| line.contains("uninstall"))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+    assert_eq!(printed, id);
+    let restore = cli_in(home.path())
+        .args(["backups", "restore", printed])
+        .output()
+        .unwrap();
+    assert!(
+        restore.status.success(),
+        "{}",
+        String::from_utf8_lossy(&restore.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(skills.join("installed/long-skill-name/SKILL.md")).unwrap(),
+        "legacy skill"
     );
 }
 

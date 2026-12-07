@@ -27,6 +27,13 @@ pub fn cmd_mcp_hub(command: McpCliCommand) {
 pub fn dispatch(command: McpCliCommand) -> Result<()> {
     match command {
         McpCliCommand::Approve { .. } => Ok(()),
+        McpCliCommand::Route(args) => super::mcp_router::cmd_mcp_route(args.port, args.enable),
+        McpCliCommand::Calls(args) => super::mcp_router::cmd_mcp_calls(
+            args.period.as_deref(),
+            args.server.as_deref(),
+            args.json,
+            args.clear,
+        ),
         McpCliCommand::List { json } => cmd_mcp_list(json),
         McpCliCommand::Agents { installed, json } => cmd_mcp_agents(installed, json),
         McpCliCommand::Store(McpStoreArgs {
@@ -48,6 +55,7 @@ pub fn dispatch(command: McpCliCommand) -> Result<()> {
             headers,
             agent,
             replace,
+            route,
             json,
         }) => cmd_mcp_add(
             &name,
@@ -59,6 +67,7 @@ pub fn dispatch(command: McpCliCommand) -> Result<()> {
             &headers,
             &agent,
             replace,
+            route,
             json,
         ),
         McpCliCommand::Import(McpImportArgs {
@@ -142,7 +151,13 @@ pub fn cmd_mcp_list(json: bool) -> Result<()> {
         println!("No managed external MCP servers configured.");
     } else {
         for srv in &snap.servers {
-            let status = if srv.paused { "paused" } else { "active" };
+            let status = if srv.paused {
+                "paused"
+            } else if srv.route {
+                "routed"
+            } else {
+                "active"
+            };
             let target = match srv.transport {
                 Transport::Stdio => format!("{} {}", srv.command, srv.args.join(" ")),
                 Transport::Http | Transport::Sse => srv.url.clone(),
@@ -233,6 +248,7 @@ pub fn cmd_mcp_add(
     headers: &[String],
     agents: &[String],
     replace: bool,
+    route: bool,
     json: bool,
 ) -> Result<()> {
     let parsed_transport = match transport.to_lowercase().as_str() {
@@ -274,6 +290,9 @@ pub fn cmd_mcp_add(
             .unwrap_or_default(),
         startup_timeout_sec: existing.as_ref().and_then(|s| s.startup_timeout_sec),
         paused: existing.as_ref().map(|s| s.paused).unwrap_or(false),
+        // Keeping the flag when --route is absent makes an edit of another
+        // field leave routing as the user left it.
+        route: route || existing.as_ref().is_some_and(|s| s.route),
         market_id: existing.as_ref().and_then(|s| s.market_id.clone()),
         agents: agents
             .iter()

@@ -141,7 +141,11 @@ fn read_legacy_baselines() -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-fn entry_from_lock(name: &str, lock_entry: &SkillLockEntry, baselines: &BTreeMap<String, String>) -> LibrarySkillEntry {
+fn entry_from_lock(
+    name: &str,
+    lock_entry: &SkillLockEntry,
+    baselines: &BTreeMap<String, String>,
+) -> LibrarySkillEntry {
     let called = lock_entry
         .extra
         .get("called")
@@ -247,7 +251,8 @@ pub fn mutate<T>(f: impl FnOnce(&mut SkillLibrary) -> T) -> Result<T> {
     };
     library.version = LIBRARY_VERSION;
     let out = f(&mut library);
-    let json = serde_json::to_string_pretty(&library).context("Failed to serialize library.json")?;
+    let json =
+        serde_json::to_string_pretty(&library).context("Failed to serialize library.json")?;
     fs_ops::atomic_write(&path, json.as_bytes())
         .with_context(|| format!("Failed to write {}", path.display()))?;
     Ok(out)
@@ -283,7 +288,8 @@ pub fn record_remote_install(
         entry.origin = origin;
         entry.called = called;
         entry.source = (!lock_entry.source.is_empty()).then(|| lock_entry.source.clone());
-        entry.source_url = (!lock_entry.source_url.is_empty()).then(|| lock_entry.source_url.clone());
+        entry.source_url =
+            (!lock_entry.source_url.is_empty()).then(|| lock_entry.source_url.clone());
         entry.git_ref = lock_entry.git_ref.clone();
         entry.subpath = lock_entry.skill_path.clone();
         entry.folder_hash = lock_entry.skill_folder_hash.clone();
@@ -327,7 +333,10 @@ pub fn called_name(name: &str) -> Option<String> {
 
 /// Return recorded baseline hash in `library.json`, if present.
 pub fn baseline_hash(name: &str) -> Option<String> {
-    load().skills.get(name).and_then(|e| e.baseline_hash.clone())
+    load()
+        .skills
+        .get(name)
+        .and_then(|e| e.baseline_hash.clone())
 }
 
 /// Batch-update `baseline_hash` entries in `library.json`.
@@ -390,11 +399,12 @@ pub fn reconcile_library_from_disk() -> Result<()> {
                     entry.baseline_hash = baselines.get(name).cloned();
                 }
             } else if !lib.skills.contains_key(name) {
-                let origin = if matches!(local_identity::read_local_identity(&skill_dir), Ok(Some(_))) {
-                    SkillOrigin::Local
-                } else {
-                    SkillOrigin::Unknown
-                };
+                let origin =
+                    if matches!(local_identity::read_local_identity(&skill_dir), Ok(Some(_))) {
+                        SkillOrigin::Local
+                    } else {
+                        SkillOrigin::Unknown
+                    };
                 lib.skills.insert(
                     name.clone(),
                     LibrarySkillEntry {
@@ -419,7 +429,11 @@ mod tests {
         let _sandbox = crate::test_sandbox::Sandbox::new();
         let canonical = paths::agents_skill_dir("alpha");
         std::fs::create_dir_all(&canonical).unwrap();
-        std::fs::write(canonical.join("SKILL.md"), "---\nname: alpha\ndescription: d\n---\n").unwrap();
+        std::fs::write(
+            canonical.join("SKILL.md"),
+            "---\nname: alpha\ndescription: d\n---\n",
+        )
+        .unwrap();
 
         let now = "2026-01-01T00:00:00Z".to_string();
         let lock_entry = SkillLockEntry {
@@ -469,7 +483,13 @@ mod tests {
         .unwrap();
 
         let persisted = load();
-        assert_eq!(persisted.skills["alpha"].desired_agents, vec!["claude-code"]);
-        assert_eq!(persisted.skills["alpha"].applied["claude-code"].mode, "copy");
+        assert_eq!(
+            persisted.skills["alpha"].desired_agents,
+            vec!["claude-code"]
+        );
+        assert_eq!(
+            persisted.skills["alpha"].applied["claude-code"].mode,
+            "copy"
+        );
     }
 }

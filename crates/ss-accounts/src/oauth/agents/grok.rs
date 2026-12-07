@@ -1,6 +1,6 @@
 //! Grok（xAI）登录：设备码为主，本机回调为兜底。
 //!
-//! 与 Cockpit Tools 一致的两条腿：
+//! 两条登录腿：
 //!
 //! 1. **设备码**（默认）：`POST https://auth.x.ai/oauth2/device/code` 拿
 //!    `device_code` + `user_code`，把验证页交给 UI（`RemotePoll`），然后按
@@ -22,7 +22,7 @@ use url::Url;
 
 use crate::oauth::agents::{Started, code_from_query};
 use crate::oauth::error::{OAuthError, OAuthResult};
-use crate::oauth::loopback::{CALLBACK_TIMEOUT, LoopbackServer, QueryMap};
+use crate::oauth::loopback::{CALLBACK_TIMEOUT, LoopbackCallback, LoopbackServer};
 use crate::oauth::session::{CancelSignal, LoginFlow, LoginStart, PendingLogin, StartOptions};
 use crate::oauth::token::{self, FormGrant, GrantKind};
 use crate::oauth::{Identity, LoginOutcome, TokenSet, pkce, rt};
@@ -109,10 +109,10 @@ pub(crate) enum DevicePoll {
 }
 
 fn begin_device_flow(client_id: &str) -> OAuthResult<DeviceBegin> {
-    let (status, body) = post_form(DEVICE_CODE_URL, &[
-        ("client_id", client_id),
-        ("scope", SCOPES),
-    ])?;
+    let (status, body) = post_form(
+        DEVICE_CODE_URL,
+        &[("client_id", client_id), ("scope", SCOPES)],
+    )?;
     classify_device_http(status, &body)
 }
 
@@ -142,9 +142,7 @@ pub(crate) fn parse_device_authorization(body: &str) -> OAuthResult<DeviceAuthor
     }
     let open_url = https_uri(text_field(&value, "verification_uri_complete").as_deref())
         .or_else(|| https_uri(text_field(&value, "verification_uri").as_deref()))
-        .ok_or_else(|| {
-            OAuthError::Rejected("Grok 设备授权响应缺少 https 验证地址".to_string())
-        })?;
+        .ok_or_else(|| OAuthError::Rejected("Grok 设备授权响应缺少 https 验证地址".to_string()))?;
     Ok(DeviceAuthorization {
         device_code,
         user_code,
@@ -193,11 +191,14 @@ fn poll_device_tokens(
                 "Grok 设备授权已过期，请重新发起登录".to_string(),
             ));
         }
-        let (status, body) = post_form(TOKEN_URL, &[
-            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-            ("device_code", session.device_code.as_str()),
-            ("client_id", client_id()),
-        ])?;
+        let (status, body) = post_form(
+            TOKEN_URL,
+            &[
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                ("device_code", session.device_code.as_str()),
+                ("client_id", client_id()),
+            ],
+        )?;
         match interpret_device_poll(status, &body, interval)? {
             DevicePoll::Pending { interval: next } => interval = next,
             DevicePoll::Tokens(tokens) => return Ok(tokens),
@@ -299,7 +300,7 @@ pub(crate) fn authorize_url(redirect_uri: &str, code_challenge: &str, state: &st
 
 fn receive_and_exchange(
     server: LoopbackServer,
-    callbacks: mpsc::Receiver<QueryMap>,
+    callbacks: mpsc::Receiver<LoopbackCallback>,
     state: &str,
     redirect_uri: &str,
     code_verifier: &str,
@@ -512,9 +513,8 @@ mod tests {
             assert!(error.to_string().contains(needle), "{body}: got {error}");
         }
 
-        let tokens =
-            interpret_device_poll(200, r#"{"access_token":"at","refresh_token":"rt"}"#, 5)
-                .expect("tokens");
+        let tokens = interpret_device_poll(200, r#"{"access_token":"at","refresh_token":"rt"}"#, 5)
+            .expect("tokens");
         match tokens {
             DevicePoll::Tokens(tokens) => {
                 assert_eq!(tokens.access_token, "at");
@@ -574,7 +574,10 @@ mod tests {
     #[test]
     fn refresh_without_a_refresh_token_requires_a_login() {
         let error = refresh(&TokenSet::default()).expect_err("no refresh token");
-        assert!(matches!(error, OAuthError::AuthRequired(_)), "got {error:?}");
+        assert!(
+            matches!(error, OAuthError::AuthRequired(_)),
+            "got {error:?}"
+        );
     }
 
     #[test]
@@ -586,10 +589,20 @@ mod tests {
             .query_pairs()
             .map(|(key, value)| (key.into_owned(), value.into_owned()))
             .collect();
-        assert_eq!(query.get("code_challenge_method").map(String::as_str), Some("S256"));
+        assert_eq!(
+            query.get("code_challenge_method").map(String::as_str),
+            Some("S256")
+        );
         assert_eq!(query.get("state").map(String::as_str), Some("state-1"));
-        assert_eq!(query.get("client_id").map(String::as_str), Some(client_id()));
-        assert!(query.get("scope").is_some_and(|scope| scope.contains("grok-cli:access")));
+        assert_eq!(
+            query.get("client_id").map(String::as_str),
+            Some(client_id())
+        );
+        assert!(
+            query
+                .get("scope")
+                .is_some_and(|scope| scope.contains("grok-cli:access"))
+        );
     }
 
     #[test]

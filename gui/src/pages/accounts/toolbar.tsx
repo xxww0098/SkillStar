@@ -4,9 +4,10 @@
 // 等其余五页逐像素一致。批量选择条见 selectionBar.tsx；下拉弹层复用
 // Overlay 锚定模式与共享的 BarMenuPanel / BarMenuRow。
 
-import { Overlay, Text, View, computed, signal, type JSX, type ViewRef } from "nsh";
+import { Overlay, Scroll, Text, View, computed, signal, type JSX, type ViewRef } from "nsh";
 import { BarMenuPanel, BarMenuRow, BarMenuTrigger } from "../../chrome/barMenu";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { motionTransition, pressScaleStyle } from "../../chrome/motion";
 import { Tip } from "../../chrome/tooltip";
 import {
@@ -20,11 +21,8 @@ import {
   BAR_SLOT_W,
   BarIconButton,
   BarSearchInput,
-  PAGE_BAR_CARD_H,
-  PAGE_BAR_PAD_X,
-  PAGE_BAR_RADIUS,
 } from "../../chrome/toolbar";
-import { paletteToken } from "../../services/themeMode";
+import { isLight, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import {
   planKind,
@@ -95,13 +93,7 @@ export function AccountsToolbar(props: {
         gap: 10,
         flex: 1,
         minWidth: 0,
-        minHeight: PAGE_BAR_CARD_H,
-        paddingHorizontal: PAGE_BAR_PAD_X,
-        paddingVertical: 6,
-        borderRadius: PAGE_BAR_RADIUS,
-        borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("toolbar"),
       }}
     >
       <View
@@ -227,8 +219,7 @@ function ViewModeSwitch(props: { state: AccountsState }): JSX.Element {
         height: BAR_H,
         borderRadius: BAR_RADIUS,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("bg"),
+        ...glassSurface("well"),
         padding: BAR_SLOT_PAD,
         gap: BAR_SLOT_GAP,
         flexShrink: 0,
@@ -243,8 +234,7 @@ function ViewModeSwitch(props: { state: AccountsState }): JSX.Element {
           height: BAR_SLOT_H,
           borderRadius: BAR_SLOT_RADIUS,
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("card"),
+          ...glassSurface("capsule"),
           pointerEvents: "none",
           transform: `translateX(${activeIndex() * thumbStride}px)`,
           ...motionTransition(),
@@ -293,11 +283,11 @@ function ViewModeSlot(props: {
         flexShrink: 0,
         backgroundColor: "transparent",
       }}
-      hoverStyle={props.selected ? undefined : { backgroundColor: paletteToken("panel_hover") }}
+      hoverStyle={props.selected ? undefined : glassHover("ghost")}
       activeStyle={
         props.selected
           ? undefined
-          : { backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.94) }
+          : { ...glassHover("ghost"), ...pressScaleStyle(0.94) }
       }
       focusVisibleStyle={{
         outlineWidth: 2,
@@ -309,7 +299,13 @@ function ViewModeSlot(props: {
       <Icon
         name={props.icon}
         size={BAR_ICON}
-        color={props.selected ? paletteToken("accent") : paletteToken("fg_muted")}
+        color={
+          props.selected
+            ? isLight()
+              ? paletteToken("accent")
+              : paletteToken("fg")
+            : paletteToken("fg_muted")
+        }
       />
     </View>
   );
@@ -486,9 +482,74 @@ function autoRefreshTriggerLabel(ms: number | null): string {
   return tf("accountsPage.autoRefreshLabel", { label: formatAutoRefreshOption(ms) });
 }
 
-function AutoRefreshMenuButton(props: { state: AccountsState }): JSX.Element {
+function TrayAutoRefreshTrigger(props: {
+  testID: string;
+  label: () => string;
+  tip: () => string;
+  active: () => boolean;
+  open: () => boolean;
+  onPress: () => void;
+}): JSX.Element {
+  const hovered = signal(false);
+  return (
+    <View
+      tooltip={hovered() && !props.open() ? <Tip text={props.tip()} /> : undefined}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+    >
+      <View
+        testID={props.testID}
+        role="button"
+        accessibilityLabel={props.label()}
+        accessibilityState={{ expanded: props.open() }}
+        desktop={{ windowDrag: false }}
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          height: 24,
+          paddingHorizontal: 7,
+          borderRadius: 6,
+          backgroundColor: props.open() ? paletteToken("panel_active") : "transparent",
+          cursor: "pointer",
+          flexShrink: 0,
+        }}
+        hoverStyle={props.open() ? { backgroundColor: paletteToken("panel_active") } : glassHover("ghost")}
+        activeStyle={{ backgroundColor: paletteToken("panel_active") }}
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineColor: paletteToken("accent"),
+          outlineOffset: 1,
+        }}
+        onPress={props.onPress}
+      >
+        <Icon
+          name="clock"
+          size={11}
+          color={props.active() ? paletteToken("fg_muted") : paletteToken("fg_faint")}
+        />
+        <Text
+          style={{
+            fontSize: 10,
+            fontWeight: "600",
+            fontVariant: "tabular-nums",
+            color: props.active() ? paletteToken("fg_muted") : paletteToken("fg_faint"),
+          }}
+        >
+          {props.label()}
+        </Text>
+        <Icon name="chevronDown" size={10} color={paletteToken("fg_faint")} />
+      </View>
+    </View>
+  );
+}
+
+export function AutoRefreshMenuButton(props: { state: AccountsState; inTray?: boolean }): JSX.Element {
   const menuOpen = signal(false);
   const triggerRef = signal<ViewRef | null>(null);
+  const availableHeight = signal<number | undefined>(undefined);
+  const id = () => (props.inTray ? "quota-popover-auto" : "acct-auto-refresh");
   return (
     <View style={{ position: "relative", flexShrink: 0, display: "flex" }}>
       <View
@@ -496,60 +557,82 @@ function AutoRefreshMenuButton(props: { state: AccountsState }): JSX.Element {
           triggerRef.set(node);
         }}
       >
-        <BarMenuTrigger
-          testID="acct-auto-refresh-trigger"
-          glyph="clock"
-          label={() => autoRefreshTriggerLabel(props.state.autoRefreshInterval())}
-          active={() => props.state.autoRefreshInterval() !== null}
-          onPress={() => menuOpen.update((open) => !open)}
-        />
+        <If
+          when={Boolean(props.inTray)}
+          else={
+            <BarMenuTrigger
+              testID={`${id()}-trigger`}
+              glyph="clock"
+              label={() => autoRefreshTriggerLabel(props.state.autoRefreshInterval())}
+              tip={() => t("accountsPage.autoRefreshMenuTip")}
+              active={() => props.state.autoRefreshInterval() !== null}
+              onPress={() => menuOpen.update((open) => !open)}
+            />
+          }
+        >
+          <TrayAutoRefreshTrigger
+            testID={`${id()}-trigger`}
+            label={() => autoRefreshTriggerLabel(props.state.autoRefreshInterval())}
+            tip={() => t("accountsPage.autoRefreshMenuTip")}
+            active={() => props.state.autoRefreshInterval() !== null}
+            open={() => menuOpen()}
+            onPress={() => menuOpen.update((open) => !open)}
+          />
+        </If>
       </View>
 
       <If when={menuOpen()}>
         <Overlay
           anchor={triggerRef()}
-          placement="bottom"
-          align="end"
+          placement={props.inTray ? "top" : "bottom"}
+          align={props.inTray ? "start" : "end"}
           offset={6}
+          onPosition={(position) => availableHeight.set(position.available.height)}
           onPressOutside={() => menuOpen.set(false)}
           onCancel={() => menuOpen.set(false)}
         >
-          <BarMenuPanel testID="acct-auto-refresh-panel">
-            <Each of={AUTO_REFRESH_OPTIONS} key={(opt) => String(opt ?? "off")}>
-              {(opt) => (
-                <BarMenuRow
-                  testID={`acct-auto-refresh-opt-${opt() ?? "off"}`}
-                  label={formatAutoRefreshOption(opt())}
-                  active={props.state.autoRefreshInterval() === opt()}
-                  onPress={() => {
-                    props.state.setAutoRefreshInterval(opt());
-                    menuOpen.set(false);
+          <BarMenuPanel testID={`${id()}-panel`} maxHeight={availableHeight()}>
+            <Scroll
+              testID={`${id()}-scroll`}
+              style={{ minHeight: 0, flexShrink: 1 }}
+              contentStyle={{ display: "flex", flexDirection: "column", gap: 2 }}
+            >
+              <Each of={AUTO_REFRESH_OPTIONS} key={(opt) => String(opt ?? "off")}>
+                {(opt) => (
+                  <BarMenuRow
+                    testID={`${id()}-opt-${opt() ?? "off"}`}
+                    label={formatAutoRefreshOption(opt())}
+                    active={props.state.autoRefreshInterval() === opt()}
+                    onPress={() => {
+                      props.state.setAutoRefreshInterval(opt());
+                      menuOpen.set(false);
+                    }}
+                  />
+                )}
+              </Each>
+              <If when={props.state.autoRefreshInterval() !== null}>
+                <View
+                  testID={`${id()}-preview`}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingTop: 6,
+                    paddingBottom: 4,
+                    borderTopWidth: 1,
+                    borderTopColor: paletteToken("border_soft"),
                   }}
-                />
-              )}
-            </Each>
-            <If when={props.state.autoRefreshInterval() !== null}>
-              <View
-                testID="acct-auto-refresh-preview"
-                style={{
-                  paddingHorizontal: 10,
-                  paddingTop: 6,
-                  paddingBottom: 4,
-                  borderTopWidth: 1,
-                  borderTopColor: paletteToken("border_soft"),
-                }}
-              >
-                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
-                  {(() => {
-                    const step = props.state.autoRefreshStepSeconds();
-                    const count = props.state.autoRefreshEligibleCount();
-                    return step !== null
-                      ? tf("accountsPage.autoRefreshPreview", { count, step })
-                      : t("accountsPage.autoRefreshNoneEligible");
-                  })()}
-                </Text>
-              </View>
-            </If>
+                >
+                  <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
+                    {(() => {
+                      const step = props.state.autoRefreshStepSeconds();
+                      const count = props.state.autoRefreshEligibleCount();
+                      return step !== null
+                        ? tf("accountsPage.autoRefreshPreview", { count, step })
+                        : t("accountsPage.autoRefreshNoneEligible");
+                    })()}
+                  </Text>
+                </View>
+              </If>
+            </Scroll>
           </BarMenuPanel>
         </Overlay>
       </If>

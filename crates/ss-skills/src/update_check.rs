@@ -159,16 +159,9 @@ async fn check_group<A: TreeApi>(
                 Ok(top) => {
                     let mut subtrees = HashMap::new();
                     for (name, path) in paths {
-                        let resolved = resolve_path(
-                            api,
-                            &owner,
-                            &repo,
-                            &top,
-                            &path,
-                            &mut subtrees,
-                            api_open,
-                        )
-                        .await;
+                        let resolved =
+                            resolve_path(api, &owner, &repo, &top, &path, &mut subtrees, api_open)
+                                .await;
                         match resolved {
                             Resolution::Hash { hash, siblings } => {
                                 if !siblings.is_empty() {

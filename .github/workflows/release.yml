@@ -250,6 +250,8 @@ jobs:
     needs: prepare-release
     strategy:
       fail-fast: false
+      # Desktop binaries only: Windows, macOS, and Linux. macOS keeps both
+      # Apple Silicon and Intel builds. Do not add installers or other targets.
       matrix:
         include:
           - platform: macos-latest

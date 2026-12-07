@@ -126,9 +126,27 @@ pub(crate) fn window_label(seconds: i64) -> String {
 }
 
 /// The head of a reply body, so an error message can name what arrived
-/// without dumping a whole page into a log line.
+/// without dumping a whole page into a log line. Collapses whitespace runs
+/// so pretty-printed JSON errors remain readable within the snippet budget.
 pub(crate) fn snippet(body: &str) -> String {
-    const SNIPPET_CHARS: usize = 200;
-    let head: String = body.chars().take(SNIPPET_CHARS).collect();
-    head.trim().to_string()
+    const SNIPPET_CHARS: usize = 400;
+    let compact = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    compact.chars().take(SNIPPET_CHARS).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::snippet;
+
+    #[test]
+    fn snippet_compacts_whitespace_and_bounds_length() {
+        let pretty = "{\n  \"error\": {\n    \"code\": 403,\n    \"message\": \"No license\"\n  }\n}";
+        assert_eq!(
+            snippet(pretty),
+            r#"{ "error": { "code": 403, "message": "No license" } }"#
+        );
+
+        let long = "a".repeat(500);
+        assert_eq!(snippet(&long).chars().count(), 400);
+    }
 }

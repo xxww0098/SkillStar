@@ -38,14 +38,23 @@ impl Sandbox {
             ("CODEX_HOME", None),
             ("CLAUDE_CONFIG_DIR", None),
             ("GROK_HOME", None),
+            // Qoder CN CLI 的配置目录覆盖：测试永远落在沙箱里。
+            ("QODERCN_CONFIG_DIR", None),
+            ("QODERCN_CLI_HOME", None),
+            ("QODERCN_CONFIG_DIR_NAME", None),
             ("SKILLSTAR_XAI_CLIENT_ID", None),
+            // Claude Code 浏览器登录借用的 CLI：指向一个不存在的文件，测试就永远不会
+            // 拉起开发机上真装着的 claude（清掉它反而会让登录腿去 PATH 上找真的）。
+            ("SKILLSTAR_CLAUDE_CLI", Some(temp.path().join("no-claude"))),
             ("XDG_CONFIG_HOME", None),
+            ("XDG_DATA_HOME", None),
             ("APPDATA", None),
             // Antigravity 的 OAuth client 与端点覆盖：测试永远用内置值。
             ("SKILLSTAR_ANTIGRAVITY_CLIENT_ID", None),
             ("SKILLSTAR_ANTIGRAVITY_CLIENT_SECRET", None),
             ("SKILLSTAR_ANTIGRAVITY_CLOUD_CODE_URL", None),
             ("ZCODE_CREDENTIAL_SECRET", None),
+            ("ZCODE_CREDENTIAL_SECRET_FILE", None),
         ];
         let previous = overrides
             .iter()
@@ -102,6 +111,39 @@ pub(crate) fn jwt_with_claims(claims: serde_json::Value) -> String {
     let header = URL_SAFE_NO_PAD.encode(b"{\"alg\":\"none\"}");
     let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).expect("claims json"));
     format!("{header}.{payload}.signature")
+}
+
+/// Write a row's name straight into its record and its index entry, past the
+/// store: the way a row an earlier build left behind reads on disk. The row
+/// must already be stored.
+pub(crate) fn set_disk_display_name(id: &str, name: &str) {
+    fn rewrite(path: &Path, patch: impl FnOnce(&mut serde_json::Value)) {
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap_or_else(|error| panic!(
+                "{}: {error}",
+                path.display()
+            )))
+            .unwrap_or_else(|error| panic!("{}: not JSON: {error}", path.display()));
+        patch(&mut document);
+        std::fs::write(
+            path,
+            serde_json::to_vec_pretty(&document).expect("pretty json"),
+        )
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    }
+
+    rewrite(&crate::store::record_path(id), |record| {
+        record["displayName"] = serde_json::json!(name);
+    });
+    rewrite(&crate::store::index_path(), |entries| {
+        let entry = entries
+            .as_array_mut()
+            .expect("the index is a list")
+            .iter_mut()
+            .find(|entry| entry["id"] == serde_json::json!(id))
+            .unwrap_or_else(|| panic!("no index entry for {id}"));
+        entry["displayName"] = serde_json::json!(name);
+    });
 }
 
 impl Sandbox {

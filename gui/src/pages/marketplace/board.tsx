@@ -14,14 +14,21 @@ import {
   CARD_ROW_W,
   DETAIL_COLUMN_W,
   PAGE_PAD,
-  SKILL_CARD_H,
   SKILL_SCROLL_PB,
   SKILL_SCROLL_PT,
 } from "../../layout";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
-import { cardTrackWidth, gridColumnsForPane, packCardRows } from "../../chrome/cardShell";
+import {
+  cardBoardColumns,
+  cardBoardRowStride,
+  cardBoardRowStyle,
+  cardBoardTrackWidth,
+  cardTrackWidth,
+  packCardRows,
+} from "../../chrome/cardShell";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { BackToTopButton, SHOW_AFTER_PX } from "../../chrome/scrollTop";
 import { createPaneWidth } from "../../shell/nav";
 import { t } from "../../services/translation";
@@ -274,7 +281,7 @@ function OfficialBoard(props: {
           }}
         >
           <View style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-            <Text style={{ fontSize: 14, color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 13, color: paletteToken("fg") }}>
               {mt("marketplace.officialPublishersTitle")}
             </Text>
           </View>
@@ -285,12 +292,11 @@ function OfficialBoard(props: {
               paddingHorizontal: 8,
               paddingVertical: 2,
               borderRadius: 999,
-              backgroundColor: paletteToken("card"),
               borderWidth: 1,
-              borderColor: paletteToken("border"),
+              ...glassSurface("capsule"),
             }}
           >
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {mtf("marketplace.publishersCount", { count: props.publishers.length })}
             </Text>
           </View>
@@ -343,7 +349,7 @@ export function EmptyBoard(props: {
       }}
     >
       <Icon name="search" size={32} color={paletteToken("fg_muted")} />
-      <Text style={{ fontSize: 16, fontWeight: "700", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 15, fontWeight: "700", color: paletteToken("fg") }}>
         {props.query.trim().length > 0
           ? mtf("marketplace.emptySearchTitle", { query: props.query.trim() })
           : mt("marketplace.emptySectionTitle")}
@@ -351,7 +357,7 @@ export function EmptyBoard(props: {
       <Text
         style={{
           maxWidth: 360,
-          fontSize: 12,
+          fontSize: 11,
           textAlign: "center",
           color: paletteToken("fg_muted"),
         }}
@@ -379,7 +385,7 @@ export function EmptyBoard(props: {
           hoverStyle={{ backgroundColor: paletteToken("accent_hover") }}
           onPress={props.onClearSearch}
         >
-          <Text style={{ fontSize: 12, color: paletteToken("on_accent"), fontWeight: "500" }}>
+          <Text style={{ fontSize: 11, color: paletteToken("on_accent"), fontWeight: "500" }}>
             {mt("marketplace.clearSearch")}
           </Text>
         </View>
@@ -410,7 +416,7 @@ export function EmptyBoard(props: {
             color={paletteToken("on_accent")}
             spin={props.refreshing}
           />
-          <Text style={{ fontSize: 12, color: paletteToken("on_accent"), fontWeight: "500" }}>
+          <Text style={{ fontSize: 11, color: paletteToken("on_accent"), fontWeight: "500" }}>
             {props.refreshing
               ? mt("marketplace.retrying")
               : props.snapshotStatus === "miss"
@@ -438,14 +444,12 @@ function SkillBoard(props: {
 }): JSX.Element {
   const fallbackW = (): number =>
     props.selectedName !== null ? CARD_ROW_W - DETAIL_COLUMN_W : CARD_ROW_W;
-  const packedRows = computed(() =>
-    packCardRows(
-      props.skills,
-      gridColumnsForPane(props.paneWidth, props.viewList, PAGE_PAD, fallbackW())
-    )
-  );
-  const trackW = (): number => cardTrackWidth(props.paneWidth, props.viewList, PAGE_PAD, fallbackW());
-  const stride = (): number => SKILL_CARD_H + (props.viewList ? LIST_GAP : CARD_GAP);
+  // 行数据只按网格列数打包：列表模式把同一行的卡竖排，切视图不换数据、
+  // 不换行键与卡槽键，卡节点原地复用（chrome/cardShell.ts）。
+  const columns = computed(() => cardBoardColumns(props.paneWidth, PAGE_PAD, fallbackW()));
+  const packedRows = computed(() => packCardRows(props.skills, columns()));
+  const trackW = (): number => cardBoardTrackWidth(props.paneWidth, PAGE_PAD, fallbackW());
+  const stride = (): number => cardBoardRowStride(props.viewList, columns(), LIST_GAP);
 
   return (
     <List
@@ -468,15 +472,11 @@ function SkillBoard(props: {
       {(row, index) => (
         <View
           testID={`mk-row-${index()}`}
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "flex-start",
-            gap: props.viewList ? 0 : CARD_GAP,
-            height: stride(),
-            paddingBottom: props.viewList ? LIST_GAP : CARD_GAP,
-            width: "100%",
-          }}
+          style={cardBoardRowStyle({
+            listMode: props.viewList,
+            columns: columns(),
+            listGap: LIST_GAP,
+          })}
         >
           <Each of={row()} key="index">
             {(skill) => (
@@ -580,7 +580,7 @@ export function SnapshotBanner(props: {
           />
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               color: isWarn() ? paletteToken("warn") : paletteToken("danger_fg"),
               numberOfLines: 1,
             }}
@@ -598,13 +598,12 @@ export function SnapshotBanner(props: {
                 borderRadius: 8,
                 cursor: "pointer",
                 borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: paletteToken("card"),
+                ...glassSurface("well"),
               }}
-              hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+              hoverStyle={glassHover("well")}
               onPress={() => detailOpen.set(!detailOpen())}
             >
-              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
                 {detailOpen() ? mt("marketplace.hideErrorDetails") : mt("marketplace.viewErrorDetails")}
               </Text>
             </View>
@@ -620,12 +619,11 @@ export function SnapshotBanner(props: {
               paddingVertical: 4,
               borderRadius: 8,
               cursor: "pointer",
-              backgroundColor: paletteToken("card"),
               borderWidth: 1,
-              borderColor: paletteToken("border"),
+              ...glassSurface("well"),
               flexShrink: 0,
             }}
-            hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+            hoverStyle={glassHover("well")}
             onPress={props.onRetry}
           >
             <IconSpin
@@ -634,7 +632,7 @@ export function SnapshotBanner(props: {
               color={paletteToken("fg")}
               spin={props.refreshing}
             />
-            <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
               {props.refreshing ? mt("marketplace.retrying") : mt("common.retry")}
             </Text>
           </View>
@@ -650,7 +648,7 @@ export function SnapshotBanner(props: {
             backgroundColor: paletteToken("well"),
           }}
         >
-          <Text style={{ fontSize: 11, fontFamily: "monospace", color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 10, fontFamily: "monospace", color: paletteToken("fg_muted") }}>
             {props.error.scope ? `[${props.error.scope}] ${props.error.detail}` : props.error.detail}
           </Text>
         </View>

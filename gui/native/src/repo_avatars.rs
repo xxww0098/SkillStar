@@ -110,7 +110,10 @@ pub fn read_cached_github_avatar_data_uri(owner: &str) -> Option<String> {
 }
 
 fn store_in_uri_cache(clean_owner: &str, uri: &str) {
-    let key = (ss_core::infra::paths::avatars_cache_dir(), clean_owner.to_owned());
+    let key = (
+        ss_core::infra::paths::avatars_cache_dir(),
+        clean_owner.to_owned(),
+    );
     uri_cache()
         .lock()
         .unwrap_or_else(|err| err.into_inner())
@@ -169,8 +172,7 @@ pub async fn load_github_avatar_data_uri(owner: &str) -> Option<String> {
     }
 
     let cached_owner = clean.clone();
-    if let Ok(Some(uri)) =
-        blocking(move || read_cached_github_avatar_data_uri(&cached_owner)).await
+    if let Ok(Some(uri)) = blocking(move || read_cached_github_avatar_data_uri(&cached_owner)).await
     {
         return Some(uri);
     }
@@ -230,7 +232,10 @@ mod tests {
 
     #[test]
     fn sanitize_accepts_github_handles_and_rejects_traversal() {
-        assert_eq!(sanitize_github_owner("@octocat").as_deref(), Some("octocat"));
+        assert_eq!(
+            sanitize_github_owner("@octocat").as_deref(),
+            Some("octocat")
+        );
         assert_eq!(
             sanitize_github_owner("  vercel-labs ").as_deref(),
             Some("vercel-labs")
@@ -267,7 +272,11 @@ mod tests {
             Some(jpeg_uri.as_str())
         );
 
-        std::fs::write(avatars_dir.join("corrupt.png"), b"not-an-image-at-all-really-long").unwrap();
+        std::fs::write(
+            avatars_dir.join("corrupt.png"),
+            b"not-an-image-at-all-really-long",
+        )
+        .unwrap();
         assert_eq!(read_cached_github_avatar_data_uri("corrupt"), None);
         assert_eq!(image_bytes_to_data_uri(b"short"), None);
     }

@@ -63,7 +63,7 @@ use ss_skills::repo_scanner::{DiscoveredSkill, ScanResult, SkillInstallTarget};
 use ss_skills::share_install::{self, ShareCodeKind};
 use ss_skills::skill_bundle::{self, AnyBundleImport};
 
-use super::bridge_task::{DomainJob, PROGRESS_TICK_MS, drain_latest, job_flag, JobFlag};
+use super::bridge_task::{DomainJob, JobFlag, PROGRESS_TICK_MS, drain_latest, job_flag};
 
 // ---- Wire shapes (JsObject) -------------------------------------------------
 
@@ -408,9 +408,8 @@ fn install_share_body(
     icon: String,
     skills: Vec<ss_skills::share_install::ShareCodeSkill>,
 ) -> Result<(share_install::ShareCodeInstallSummary, bool), String> {
-    let outcome =
-        share_install::install_share_and_deck(deck, name, description, icon, skills)
-            .map_err(|err| format!("{err:#}"))?;
+    let outcome = share_install::install_share_and_deck(deck, name, description, icon, skills)
+        .map_err(|err| format!("{err:#}"))?;
     Ok((
         outcome.summary,
         outcome.deck == ss_skills::skill_group::DeckAttach::Created,
@@ -595,10 +594,7 @@ impl MySkillsImport {
         if cancelled || flag.cancelled() {
             return Err("cancelled:".to_owned());
         }
-        Ok(InstallOutcome {
-            installed,
-            short,
-        })
+        Ok(InstallOutcome { installed, short })
     }
 
     /// Install a parsed share code's members and create the local deck for
@@ -681,11 +677,10 @@ impl MySkillsImport {
         job: Instance<DomainJob>,
     ) -> Result<BundleOutcomeInfo, String> {
         let flag = job_flag(&job);
-        let (installed, deck_created) = blocking(move || {
-            import_bundle_body(&path, &fallback_name, &count_label)
-        })
-        .await
-        .map_err(|join| format!("bundle job failed: {join}"))??;
+        let (installed, deck_created) =
+            blocking(move || import_bundle_body(&path, &fallback_name, &count_label))
+                .await
+                .map_err(|join| format!("bundle job failed: {join}"))??;
         if flag.cancelled() {
             return Err("cancelled:".to_owned());
         }
@@ -701,10 +696,7 @@ impl MySkillsImport {
     /// absence is not a pass, the TSX well hides on empty). Async HTTP —
     /// awaited inline, no pool (the GPUI job was a plain `spawn_domain`
     /// future, import_modal.rs:622-635). A failed lookup is an empty list.
-    pub async fn install_audits(
-        repo_url: String,
-        skill_names: Vec<String>,
-    ) -> Vec<AuditInfo> {
+    pub async fn install_audits(repo_url: String, skill_names: Vec<String>) -> Vec<AuditInfo> {
         if !ss_marketplace::may_query_install_audits(&repo_url) {
             return Vec::new();
         }

@@ -9,8 +9,8 @@
 
 #[cfg(any(target_os = "macos", test))]
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
     Mutex, OnceLock,
+    atomic::{AtomicU64, Ordering},
 };
 
 #[cfg(any(target_os = "macos", test))]
@@ -20,6 +20,17 @@ use tokio::sync::oneshot;
 /// without coupling pure classification tests to AppKit types.
 #[cfg(any(target_os = "macos", test))]
 const POPUP_MENU_WINDOW_LEVEL: isize = 101;
+
+/// How long a mouse-down inside the popover keeps a following blur from
+/// counting as "the user left". A click on a non-activating panel makes it
+/// key and then resigns in the same press; that blur is not an outside click.
+#[cfg(any(target_os = "macos", test))]
+const BLUR_GUARD_MS: u64 = 400;
+
+#[cfg(any(target_os = "macos", test))]
+fn blur_guarded(now_ms: u64, pressed_at_ms: u64) -> bool {
+    pressed_at_ms != 0 && now_ms.saturating_sub(pressed_at_ms) < BLUR_GUARD_MS
+}
 
 #[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -58,7 +69,8 @@ fn rect_contains(rect: ScreenRect, point: ScreenPoint) -> bool {
 
 #[cfg(any(target_os = "macos", test))]
 fn classify_window(class_name: &str, level: isize) -> WindowRole {
-    if class_name == "NshPanel" {
+    // objc may hand the class back with a prefix; the panel is still the panel.
+    if class_name.contains("NshPanel") {
         return WindowRole::PopoverPanel;
     }
     if class_name.contains("StatusBar") {
@@ -215,6 +227,19 @@ pub(crate) async fn wait_outside_click() -> bool {
     }
 }
 
+/// Whether a mouse-down inside the popover just happened, so a blur caused by
+/// that same press must not dismiss it. False off macOS.
+pub(crate) fn popover_press_guards_blur() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos::press_guards_blur()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 /// Cancel any pending outside-click watcher started by [`wait_outside_click`].
 pub(crate) fn cancel_outside_click() {
     #[cfg(target_os = "macos")]
@@ -227,17 +252,20 @@ pub(crate) fn cancel_outside_click() {
 mod macos {
     use std::cell::RefCell;
     use std::ptr::NonNull;
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Instant;
 
     use block2::RcBlock;
-    use objc2::{rc::Retained, runtime::AnyObject, MainThreadMarker};
+    use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
     use objc2_app_kit::{
         NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSWindow,
     };
     use objc2_foundation::NSRect;
 
     use super::{
-        classify_window, finish, is_active, rect_contains, should_dismiss_for_global_click,
-        should_dismiss_for_local_click, ScreenPoint, ScreenRect, WindowRole,
+        ScreenPoint, ScreenRect, WindowRole, classify_window, finish, is_active, rect_contains,
+        should_dismiss_for_global_click, should_dismiss_for_local_click,
     };
 
     struct ActiveMonitors {
@@ -248,6 +276,59 @@ mod macos {
 
     thread_local! {
         static MONITORS: RefCell<Option<ActiveMonitors>> = const { RefCell::new(None) };
+    }
+
+    static INSIDE_PRESS_AT_MS: AtomicU64 = AtomicU64::new(0);
+    static CLOCK: OnceLock<Instant> = OnceLock::new();
+
+    fn mono_ms() -> u64 {
+        CLOCK
+            .get_or_init(Instant::now)
+            .elapsed()
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64
+    }
+
+    fn note_inside_press() {
+        // `0` means "never". A press at the process start still has to count.
+        INSIDE_PRESS_AT_MS.store(mono_ms().max(1), Ordering::Relaxed);
+    }
+
+    pub(super) fn press_guards_blur() -> bool {
+        super::blur_guarded(mono_ms(), INSIDE_PRESS_AT_MS.load(Ordering::Relaxed))
+    }
+
+    fn remember_panel_press(role: Option<WindowRole>, inside_popover: bool) {
+        if inside_popover || matches!(role, Some(WindowRole::PopoverPanel)) {
+            note_inside_press();
+        }
+    }
+
+    /// Cursor position and, when the event already has a window, where the
+    /// click landed in that window. The two disagree for some inactive-app
+    /// and injected events; either one inside the panel is an inside click.
+    fn click_points(event: &NSEvent, mtm: MainThreadMarker) -> Vec<ScreenPoint> {
+        let loc = NSEvent::mouseLocation();
+        let mut points = vec![ScreenPoint { x: loc.x, y: loc.y }];
+        if let Some(window) = event.window(mtm) {
+            let aimed = window.convertPointToScreen(event.locationInWindow());
+            points.push(ScreenPoint {
+                x: aimed.x,
+                y: aimed.y,
+            });
+        }
+        points
+    }
+
+    fn flags_for_points(app: &NSApplication, points: &[ScreenPoint]) -> (bool, bool) {
+        let mut inside_popover = false;
+        let mut inside_status_bar = false;
+        for point in points {
+            let (pop, bar) = window_hit_flags(app, *point);
+            inside_popover |= pop;
+            inside_status_bar |= bar;
+        }
+        (inside_popover, inside_status_bar)
     }
 
     fn remove_monitors(monitors: ActiveMonitors) {
@@ -341,10 +422,10 @@ mod macos {
             // of the global monitor callback.
             let event = unsafe { event_ptr.as_ref() };
             let primary_left = is_primary_left_click(event);
-            let loc = NSEvent::mouseLocation();
-            let point = ScreenPoint { x: loc.x, y: loc.y };
             let app = NSApplication::sharedApplication(mtm);
-            let (inside_popover, inside_status_bar) = window_hit_flags(&app, point);
+            let (inside_popover, inside_status_bar) =
+                flags_for_points(&app, &click_points(event, mtm));
+            remember_panel_press(None, inside_popover);
             if should_dismiss_for_global_click(primary_left, inside_popover, inside_status_bar) {
                 // Never call `NSEvent::removeMonitor` inside the handler block itself;
                 // completing the channel triggers uninstall on a subsequent main-thread hop.
@@ -359,10 +440,10 @@ mod macos {
                 let event = unsafe { event_ptr.as_ref() };
                 let primary_left = is_primary_left_click(event);
                 let role = event.window(mtm).map(|w| classify_ns_window(&w));
-                let loc = NSEvent::mouseLocation();
-                let point = ScreenPoint { x: loc.x, y: loc.y };
                 let app = NSApplication::sharedApplication(mtm);
-                let (inside_popover, inside_status_bar) = window_hit_flags(&app, point);
+                let (inside_popover, inside_status_bar) =
+                    flags_for_points(&app, &click_points(event, mtm));
+                remember_panel_press(role, inside_popover);
                 if should_dismiss_for_local_click(
                     role,
                     primary_left,
@@ -378,7 +459,8 @@ mod macos {
         let global = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global_block);
         // SAFETY: `local_block` always returns the original non-null `NSEvent` pointer
         // unchanged, and `MONITORS` is removed on the main thread outside callbacks.
-        let local = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &local_block) };
+        let local =
+            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &local_block) };
 
         if global.is_none() && local.is_none() {
             finish(generation, false);
@@ -422,6 +504,7 @@ mod tests {
     #[test]
     fn classify_window_matches_panel_status_menu_and_other() {
         assert_eq!(classify_window("NshPanel", 25), WindowRole::PopoverPanel);
+        assert_eq!(classify_window("_NshPanel", 25), WindowRole::PopoverPanel);
         assert_eq!(
             classify_window("NSStatusBarWindow", 25),
             WindowRole::StatusBarItem
@@ -431,14 +514,28 @@ mod tests {
             WindowRole::PopupMenu
         );
         assert_eq!(classify_window("NSWindow", 101), WindowRole::PopupMenu);
-        assert_eq!(classify_window("NSPopupMenuWindow", 25), WindowRole::PopupMenu);
+        assert_eq!(
+            classify_window("NSPopupMenuWindow", 25),
+            WindowRole::PopupMenu
+        );
         assert_eq!(classify_window("NshWindow", 0), WindowRole::Other);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn popup_menu_window_level_matches_appkit() {
-        assert_eq!(POPUP_MENU_WINDOW_LEVEL, objc2_app_kit::NSPopUpMenuWindowLevel);
+        assert_eq!(
+            POPUP_MENU_WINDOW_LEVEL,
+            objc2_app_kit::NSPopUpMenuWindowLevel
+        );
+    }
+
+    #[test]
+    fn blur_guard_covers_the_press_and_then_expires() {
+        assert!(!blur_guarded(1_000, 0));
+        assert!(blur_guarded(1_000, 1_000));
+        assert!(blur_guarded(1_000 + BLUR_GUARD_MS - 1, 1_000));
+        assert!(!blur_guarded(1_000 + BLUR_GUARD_MS, 1_000));
     }
 
     #[test]
@@ -457,10 +554,7 @@ mod tests {
         assert!(!rect_contains(rect, ScreenPoint { x: 250.0, y: 199.9 }));
         assert!(!rect_contains(rect, ScreenPoint { x: 250.0, y: 668.1 }));
         assert!(!rect_contains(
-            ScreenRect {
-                width: 0.0,
-                ..rect
-            },
+            ScreenRect { width: 0.0, ..rect },
             ScreenPoint { x: 100.0, y: 200.0 }
         ));
     }

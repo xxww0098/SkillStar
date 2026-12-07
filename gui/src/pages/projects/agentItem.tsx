@@ -14,49 +14,12 @@ import { t, tf } from "../../services/translation";
 import { AgentBadge } from "../../chrome/agentRail";
 import { RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
-import { settleTransition } from "../../chrome/motion";
+import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { SlideSwitch } from "../../chrome/slideSwitch";
 import type { AgentProfileRecord } from "./bridge";
 import type { ProjectsState } from "./state";
 
 const EMPTY_SKILLS: string[] = [];
-
-/** agent_item.rs render_switch：开启态显式 ok 绿；滑块只用 transform 回弹
- * 到另一端（motion.ts settleTransition），降低动态效果时直接落位。 */
-function AgentSwitch(props: { state: ProjectsState; agentId: string; enabled: boolean }): JSX.Element {
-  return (
-    <View
-      testID={`switch-${props.agentId}`}
-      style={{
-        display: "flex",
-        width: 32,
-        height: 18,
-        borderRadius: 9,
-        borderWidth: 1,
-        borderColor: props.enabled ? paletteToken("ok") : paletteToken("edge"),
-        backgroundColor: props.enabled ? paletteToken("ok") : paletteToken("well"),
-        alignItems: "center",
-        padding: 2,
-        cursor: "pointer",
-        flexShrink: 0,
-      }}
-      hoverStyle={{
-        backgroundColor: props.enabled ? paletteToken("ok") : paletteToken("panel_hover"),
-      }}
-      onPress={() => props.state.toggleAgent(props.agentId)}
-    >
-      <View
-        style={{
-          width: 12,
-          height: 12,
-          borderRadius: 6,
-          backgroundColor: props.enabled ? paletteToken("panel") : paletteToken("fg_muted"),
-          transform: props.enabled ? "translateX(14px)" : "translateX(0px)",
-          ...settleTransition(),
-        }}
-      />
-    </View>
-  );
-}
 
 /** agent 品牌 SVG 徽标；未启用时压暗并去色。 */
 function BrandGlyph(props: { profile: AgentProfileRecord; enabled: boolean }): JSX.Element {
@@ -107,8 +70,8 @@ export function AgentItem(props: {
         width: "100%",
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: expanded() ? paletteToken("accent") : paletteToken("edge"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
+        ...(expanded() ? { borderColor: paletteToken("accent") } : {}),
         flexShrink: 0,
       }}
     >
@@ -124,7 +87,7 @@ export function AgentItem(props: {
           cursor: "pointer",
           gap: 12,
         }}
-        hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+        hoverStyle={glassHover("card")}
         onPress={() =>
           state.expandedAgent.set(expanded() ? null : agentId)
         }
@@ -147,7 +110,7 @@ export function AgentItem(props: {
           <BrandGlyph profile={profile} enabled={enabled()} />
           <Text
             style={{
-              fontSize: 14,
+              fontSize: 13,
               fontWeight: "600",
               color: enabled() ? paletteToken("fg") : paletteToken("fg_muted"),
               minWidth: 0,
@@ -168,7 +131,7 @@ export function AgentItem(props: {
               }}
             >
               <Text
-                style={{ fontSize: 12, fontWeight: "700", color: paletteToken("accent_fg") }}
+                style={{ fontSize: 11, fontWeight: "700", color: paletteToken("accent_fg") }}
               >
                 {tf("projects.skillsCount", {
                   count: assignedCount(),
@@ -188,7 +151,7 @@ export function AgentItem(props: {
           {/* 部署目标：识别泳道的安静 mono 文本（agent_item.rs:158-169）。 */}
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               maxWidth: 200,
               minWidth: 0,
               color: paletteToken("fg_muted"),
@@ -227,7 +190,7 @@ export function AgentItem(props: {
               />
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   color: isCopy() ? paletteToken("warn") : paletteToken("accent_fg"),
                 }}
               >
@@ -237,7 +200,12 @@ export function AgentItem(props: {
               </Text>
             </View>
           </If>
-          <AgentSwitch state={state} agentId={agentId} enabled={enabled()} />
+          <SlideSwitch
+            testID={`switch-${agentId}`}
+            checked={enabled()}
+            accessibilityLabel={profile.displayName}
+            onChange={() => state.toggleAgent(agentId)}
+          />
         </View>
       </View>
       {/* 展开体：已分配 chips + Hub 添加区（仅展开且启用）。 */}
@@ -250,15 +218,15 @@ export function AgentItem(props: {
             gap: 12,
             padding: 12,
             borderTopWidth: 1,
-            borderTopColor: paletteToken("edge"),
-            backgroundColor: paletteToken("panel"),
+            borderTopColor: glassDividerColor(),
+            backgroundColor: paletteToken("well"),
           }}
         >
           <If
             when={assignedCount() > 0}
             else={
               <Text
-                style={{ fontSize: 12, fontStyle: "italic", color: paletteToken("fg_muted") }}
+                style={{ fontSize: 11, fontStyle: "italic", color: paletteToken("fg_muted") }}
               >
                 {t("projects.noSkillsAssigned")}
               </Text>
@@ -278,12 +246,11 @@ export function AgentItem(props: {
                       paddingHorizontal: 8,
                       paddingVertical: 3,
                       borderRadius: 6,
-                      backgroundColor: paletteToken("card"),
                       borderWidth: 1,
-                      borderColor: paletteToken("border"),
+                      ...glassSurface("well"),
                     }}
                   >
-                    <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{skill()}</Text>
+                    <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{skill()}</Text>
                     <View
                       testID={`rem-btn-${agentId}-${skill()}`}
                       style={{
@@ -336,7 +303,7 @@ function AddFromHub(props: {
           justifyContent: "space-between",
         }}
       >
-        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted") }}>
           {t("projects.addFromHub")}
         </Text>
         <View
@@ -350,7 +317,7 @@ function AddFromHub(props: {
           hoverStyle={{ opacity: 0.8 }}
           onPress={() => state.addAllSkillsToAgent(agentId, props.available())}
         >
-          <Text style={{ fontSize: 12, color: paletteToken("accent_fg") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("accent_fg") }}>
             {t("projects.addAllAvailable")}
           </Text>
         </View>
@@ -368,15 +335,14 @@ function AddFromHub(props: {
                 paddingVertical: 2,
                 borderRadius: 6,
                 borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: paletteToken("card"),
+                ...glassSurface("well"),
                 cursor: "pointer",
               }}
-              hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+              hoverStyle={glassHover("well")}
               onPress={() => state.addSkillToAgent(agentId, skill())}
             >
               <Icon name="plus" size={10} color={paletteToken("accent")} />
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{skill()}</Text>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{skill()}</Text>
             </View>
           )}
         </Each>

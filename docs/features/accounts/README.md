@@ -3,24 +3,28 @@
 状态：active
 
 账号工作台按 agent 管理多份登录凭据，并把选中的那份写进本机客户端，让 CLI/IDE 真的换成它。
-界面只存在于 nsh 应用（`gui/`）。产品二进制直接启动 nsh 宿主，账号入口是侧栏顶部的模式胶囊「技能 / 账号」，切到账号后左栏列出 `ss_accounts::Agent::supported()` 中的 agent。
+界面只存在于 nsh 应用（`gui/`）。产品二进制直接启动 nsh 宿主，账号入口是侧栏顶部的模式胶囊「技能 / 账号」，切到账号后左栏列出 `ss_accounts::Agent::supported()` 中的 agent。默认按这份清单排，用户拖动后的顺序见下「拖动排序」。
 
 ## 范围
 
-- 受管清单与侧栏顺序以 [`crates/ss-accounts/src/lib.rs`](../../../crates/ss-accounts/src/lib.rs) 的 `Agent::supported()` 及 [`crates/ss-accounts/src/agents.rs`](../../../crates/ss-accounts/src/agents.rs) 的 `spec()` 为唯一代码真相；各家认证腿与落点见下「每家认证腿与落点」。
-- 登录令牌（`oauth`）、额度抓取（`usage`）、账号库与切号写回（`store` / `switch` / `service`）统一内聚在 `crates/ss-accounts`。
+- 受管清单以 [`crates/ss-accounts/src/lib.rs`](../../../crates/ss-accounts/src/lib.rs) 的 `Agent::supported()` 及 [`crates/ss-accounts/src/agents.rs`](../../../crates/ss-accounts/src/agents.rs) 的 `spec()` 为唯一代码真相；侧栏与额度下拉窗的展示顺序默认跟这份清单，用户拖动后改走偏好（见「拖动排序」）。各家认证腿与落点见下「每家认证腿与落点」。侧栏名称是产品当下的叫法（`display_name`），不跟着代码里的 id 走：Cursor 客户端已改名 **Grok Build**（本机装的是 `Grok Build.app`），agent id 仍是 `cursor`，客户端目录、凭据键名与切号落点都不变；原 Windsurf 编辑器在侧栏叫 **Devin**（不带 Desktop），agent id 仍是 `devin-desktop`，见 [Agents](../agents/README.md) 的 Devin 注册说明。
+- 登录令牌（`oauth`）、额度抓取（`usage`）、每日签到（`checkin`）与账号库、切号写回（`store` / `switch` / `service`）统一内聚在 `crates/ss-accounts`。
   UI（经 `ss-gui-bridge`）只面对 `ss-accounts` 的顶层 facade 与 `AccountView`，凭据不出 crate。
 - Gemini CLI 的账号管理（登录、额度、切号写回、本机导入）已移除（[D-119](../../decisions.md#d-119移除-gemini-cli-账号支持)）；其存量账号记录在下次读取列表时从磁盘删除（见下「存储与安全」），技能分发与 Antigravity 不受影响（Gemini CLI 的 MCP 支持亦已按 [D-122](../../decisions.md#d-122移除-gemini-cli-mcp-支持) 移除）。
 
 ## 页面
 
-主导航固定在应用左侧栏（`Sidebar.tsx` 的 `AccountsProviderMenu`），列账号域受管客户端（复用 `src/chrome/agentRail.tsx` 的 `AgentIcon` 品牌 SVG 图标 + 名称 + 该 agent 的账号数；与技能导航一致，选中行采用 `panel_active` 底色 + `1px accent` 边框 + `accent_fg` 文字，未选中无底色，由 `agent_icons.rs` 在浅深主题下统一处理单色/彩色 SVG 对比度）。账号页主面板顶部**不设独立页头栏，也不在页头或正文重复渲染切换胶囊或纵向窄栏**，直接以悬浮圆角工具栏起始；工具栏复用 `PageBar` 导出的同一组几何常量（`TOOLBAR_H` 带、顶端 10px、46px 卡片、14 圆角、12px 内边距），与其余五个页面同高同位。页面本身不画自己的底色，直接坐落在壳面板的 `panel` 表面上——和技能页同一底色，两侧留白不再比技能页深一档。卡片区仍受 `CARD_ROW_W`（三列 `SKILL_CARD_W`）宽度约束。
+账号工作台的左侧栏显示客户端图标、名称和账号数，支持拖动排序。右侧工具栏位于窗框上，圆角面板承载账号内容。面板内的卡片区居中，最大宽度为 `CARD_ROW_W`。[工作区与侧栏](../frontend/README.md#壳) · [卡片宽度与排列](#卡片)
+
+### 拖动排序
+
+侧栏每一行和额度下拉窗每一张卡片都可以上下拖动，改的是同一份 Agent 顺序。六点手柄不占位：鼠标停在这一行或这张卡片上才淡入，拖着的时候一直留着。拖动时手指 1:1 跟着走。侧栏被拖的那一行抬成卡片（放大到 1.1、阴影，其余行降到 0.55），邻居用 `settleTransition()` 的弹簧让位；额度卡片放大到 1.03，邻居用 `motionTransition()` 滑开。松手后顺序立刻写上，多出来的那几像素再用与 `EASE_SPRING` 相同的 `spring(1480, 46)` 收进槽里。下拉窗只画出有账号或正在登录的 Agent；拖其中一张时，没画出来的 Agent 留在原来的邻居旁边。松开后写入 `gui_prefs.json` 的 `accounts_agent_order`（缺这个键时顺序就是 `Agent::supported()`）。新加进注册表、用户还没排过的 Agent 接在已保存顺序的末尾。点一行仍然是选中；下拉窗里点卡片标题仍然是展开备选，按下或拖动都不会把这扇窗收起来。拖过大约 6px 才算排序，标题上的拖动不带动列表滚动——滚动仍从卡片正文拖（滚轮、触控板与正文拖动，见下「内容区始终可滚」）。异常胶囊落到的那一家按这份顺序取最靠前的。截长模式不挂拖动手势。
 
 主区由上至下依次为：
 
-1. **悬浮圆角工具栏**：每个控件都用 [界面约定](../frontend/README.md)的工具栏尺度（`chrome/toolbar.tsx` 的 `BAR_*`），页面不再自绘按钮：左侧含实时搜索框（`BarSearchInput`，匹配名称、邮箱、ID 与套餐）、三态视图切换分段（`BarSegmented`：紧凑 `compact` / 列表 `list` / 卡片网格 `grid`，当前模式用 `card` 底描边）、套餐与异常筛选下拉（`BarMenuTrigger` + `BarMenuPanel`：全部、各套餐档位、`需重新授权`、`额度异常`）以及排序菜单（默认当前优先 / 按综合配额 / 按最近使用 / 按添加时间）配升降序图标按钮；右侧含主色 `+` 添加账号按钮（该条唯一的主色动作）、全部刷新按钮（仅正在刷新的卡旋钮）、自动刷新周期菜单（见下「自动刷新（错峰轮询）」）与隐私打码开关（开启时走 `accent_soft` 激活态，对邮箱与显示名称脱敏，不影响搜索匹配）。
-2. **全选批量操作条**（当前 agent 存在账号时显示）：左侧全选复选框、已选计数与取消选择；居中显示「全部 N」计数胶囊与快捷 `+` 添加按钮；选中任意账号后右侧显现「刷新选中」与「删除选中」（走共享确认框）。
-3. **可关闭错误横幅**：动作出错时出现在列表上方，可手动关闭；单卡刷新的失败在横幅右侧给「重试」。成功一律不在正文里插提示：切换（「已切换至 <账号>」，开启隐私模式时同步脱敏）、添加账号、两种导入、删除与批量删除、刷新与批量刷新都只发页面顶部那条短 toast（约 3 秒自动消失），列表不被顶下去、布局不跳动。添加/导入的失败留在对话框内的行内文案上。
+1. **页面工具栏**：每个控件都用 [界面约定](../frontend/README.md)的工具栏尺度（`chrome/toolbar.tsx` 的 `BAR_*`），页面不再自绘按钮：左侧含实时搜索框（`BarSearchInput`，匹配名称、邮箱、ID 与套餐）、三态视图切换分段（`BarSegmented`：紧凑 `compact` / 列表 `list` / 卡片网格 `grid`，当前模式用 `card` 底描边）、套餐与异常筛选下拉（`BarMenuTrigger` + `BarMenuPanel`：全部、各套餐档位、`需重新授权`、`额度异常`）以及排序菜单（默认当前优先 / 按综合配额 / 按最近使用 / 按添加时间）配升降序图标按钮；右侧含主色 `+` 添加账号按钮（该条唯一的主色动作）、全部刷新按钮（仅正在刷新的卡旋钮）、自动刷新周期菜单（见下「自动刷新（错峰轮询）」）与隐私打码开关（开启时走 `accent_soft` 激活态，对邮箱与显示名称脱敏，不影响搜索匹配）。
+2. **全选批量操作条**（当前 agent 存在账号时显示）：左侧全选复选框与已选计数；再点一次全选会清掉当前可见账号的勾选。选中任意账号后右侧显现「刷新选中」与「删除选中」（走共享确认框）。
+3. **可关闭错误横幅**：动作出错时出现在列表上方，可手动关闭；单卡刷新的失败在横幅右侧给「重试」。成功一律不在正文里插提示：切换（「已切换至 <账号>」，开启隐私模式时同步脱敏）、添加账号、两种导入、删除与批量删除、刷新与批量刷新、签到（领到的那一下，与自动签到的开 / 关）都只发页面顶部那条短 toast（约 3 秒自动消失），列表不被顶下去、布局不跳动。添加/导入的失败留在对话框内的行内文案上；手动签到被上游拒绝（见下「签到」）走这条错误横幅。
 4. **多视图内容区**：首次加载且尚无数据时，按[界面约定的等待](../frontend/README.md#等待)展示与卡片网格同几何的 `AccountsSkeletonGrid`；已有卡片时刷新保留卡片。有数据时，网格（`AccountGridView`）、紧凑（`AccountCompactView`）与列表（`AccountListView`）视图均走 `<List>` 行虚拟化 + 按 index/id 复用的 `<Each>`，仅挂载视口附近行并用行级 `computed` 与 `ReadonlySet` 收窄刷新/勾选扇出；页面处于切走隐藏态（`currentPage() !== "accounts"`）时，`AccountsWorkbench` 通过 `pageActive()` 门控跳过后台账号与刷新队列推送，仅在重新切回工作台时恢复同步。无账号时居中展示空态引导与「添加账号」按钮（已有账号后不在网格末尾常驻虚线占位卡）；筛选无结果时展示无匹配提示与「清除筛选」按钮。
    空态的虚线面板**占满工具栏以下的整个窗口**：外层 `<Scroll>` 的 `contentStyle` 带 `flexGrow: 1`，页内容列与空态根节点随之 `flexGrow: 1`，`minHeight: 240` 只作极矮窗口的下限；引导图标、标题、说明与「添加账号」按钮始终在该面板内垂直居中，面板下方不再留空白带。
 
@@ -28,66 +32,79 @@
 
 | flow | 界面 |
 | --- | --- |
-| `LocalCallback` | 授权链接展示 + 「复制链接」+ 「在浏览器打开」+ 可粘贴回调链接或授权码的输入行 |
+| `LocalCallback` | 授权链接展示 + 「复制链接」+ 「在浏览器打开」+ 可粘贴回调链接或授权码的输入行。Claude Code 是这条的一个变体：监听与换票都是它官方 CLI 自己的，粘贴框收授权页给的 `授权码#state`，或浏览器落地后的 `http://localhost:<端口>/callback?…` 地址（见下「Claude Code 的登录」） |
 | `RemotePoll` | 设备码（支持复制）+ 验证地址 + 轮询等待（没有粘贴框）；支持 `oauthModes` 切换（如 Kiro 的 `portal` / `idc`，选 `idc` 时展示 `idcRegion` 与 `idcStartUrl` 输入项） |
 | `SchemePaste` | 提示粘贴 scheme 协议回调 URL；支持 `oauthModes` 切换（如 ZCode 的 `zai` / `bigmodel` 端点模式） |
-| `Immediate` | 无用户操作，立即完成（`supportsOauth = false` 的本地客户端走这条，如 Claude Code、Devin Desktop；页内默认落到「本地导入」Tab 并提示改用「本地导入」或「Token / JSON」） |
+| `Immediate` | 无用户操作，立即完成（`supportsOauth = false` 的本地客户端走这条；页内默认落到「本地导入」Tab 并提示改用「本地导入」或「Token / JSON」。目前没有一家走这条） |
 
-等待态显示旋转指示与「取消」。
+等待态显示旋转指示与「取消」。`start_login` 要等登录腿给出链接才回来：多数登录腿是立刻的，Claude Code 要等它自己的 CLI 起来，这段时间「开始浏览器授权」转着。迟到的结果只属于发起它的那一次打开——对话框关掉又为别的 agent 打开之后才回来的 `start`，当场取消，不落进新的对话框（[`addFlow.ts`](../../../gui/src/pages/accounts/addFlow.ts) 的 `generation`）。
 
 ## 卡片
 
-复刻 cockpit-tools 的账号卡解剖（D-109 及其后续修订），数字固定，颜色一律走 `paletteToken()`，兼容深色/浅色双主题：
+账号卡解剖（D-109 及其后续修订），数字固定，颜色一律走 `paletteToken()`，兼容深色/浅色双主题：
 
-- 卡根（网格视图）：纵向 flex、gap 10、padding 12 14、圆角 16、1px 描边、卡面底色、`min-height` 228、宽固定 `SKILL_CARD_W`。
+- 完整额度卡宽 512 pt（`QUOTA_CARD_W`），列间距 16 pt。1040 pt 的内容区正好并排两张，单张靠左。空间不足时排成一列，内容区窄于 512 pt 时随容器收窄。紧凑卡宽 336 pt（`SKILL_CARD_W`），同一区域可并排三张。[布局尺寸](../../../gui/src/layout.ts)
+- 网格卡片上下内边距 12 pt、左右 14 pt，内容间距 10 pt，圆角 16 pt、描边 1 pt。单卡自然高度由身份、额度窗口与签到行决定（不设固定死高）；同一视图列表内的卡片按当前可见行实测的最高卡统一等高（行容器设统一 `minHeight` + `alignItems: "stretch"`，切换 agent、筛选或改窗宽后按新列表重算，不残留旧高度），多余高度由中段额度内框（`QuotaArea` 的 `flexGrow: 1`）吸收，内框与底栏之间不留裸露空洞，无额度/报错提示在拉伸后的内框内垂直居中，各行卡片的签到行与底部操作栏齐平；紧凑视图同理。
   hover 只换底色与描边色——本仓库的状态切换零过渡契约继续有效，不做位移、半透明模糊与阴影过渡。
 - 身份行（`card-top`，横 flex，gap 8）：勾选复选框（18×18 热区）→ 账号名 14/600 单行省略（`flex:1`，受隐私开关脱敏）→ 当前生效胶囊（`ok` 底白字 11/600、padding 3 10、圆角 999）→ 错误胶囊（额度读取失败时 `danger` 软底、`danger` 图标/短标 + Tooltip 详述）→ 套餐徽标 `margin-left:auto` 靠右（11/600 大写、letter-spacing .05em、padding 4 10、圆角 999）。
   套餐配色按**等级**上色，不分厂商，同一等级在各家账号上同色：
 
   | 档位 | 认的词根（示例） | 配色 |
   | --- | --- | --- |
-  | 顶档 | `ultra` `max` `heavy`（Cursor/Antigravity Ultra、Claude Max、GLM Coding Max、SuperGrok Heavy） | 琥珀金 `amber_bg`/`amber_fg`/`amber_border` |
+  | 顶档 | `ultra` `max` `heavy` `promax`（Grok Build/Antigravity Ultra、Claude Max、Codex Pro Max、GLM Coding Max、SuperGrok Heavy） | 琥珀金 `amber_bg`/`amber_fg`/`amber_border` |
   | 次顶 | 顶档带 `lite` 或 `5x`（Ultra 5X、Max 5x）、pro 带加号（Pro+、PRO_PLUS） | 冷蓝 `info_bg`/`info`/`info_border` |
   | pro | `pro` `professional` `supergrok` | 主色实底白字 `accent`/`on_accent` |
-  | pro 降配 | `prolite` `pro lite` / pro 带 `5x`（Codex Pro Lite、legacy `pro 5x`） | 同色系软底 `accent_soft`/`accent_fg`/`accent_soft_edge` |
+  | pro 降配 | `prolite` `pro lite` / pro 带 `5x`（Codex Pro Lite 即 PRO 5X） | 同色系软底 `accent_soft`/`accent_fg`/`accent_soft_edge` |
   | plus | `plus` `premium`（含 `Premium+`） | 绿 `ok_bg`/`ok`/`ok_border` |
   | 入门付费 | `lite` `basic` `starter` `standard` `go`（GLM Coding Lite、standard-tier、ChatGPT Go） | 青 `cyan_bg`/`cyan`/`cyan_border` |
   | 团队 | `team` `business` | 紫 `violet`/`violet_fg` |
   | 企业 | `enterprise` | 暖黄 `warn_bg`/`warn`/`warn_border` |
   | 免费/未知 | `free` 与认不出的套餐名 | 中性灰 `well`/`fg_muted` |
 
-  词根表在 [logic.ts](../../../gui/src/pages/accounts/logic.ts) 的 `planKind`（按顶档到免费的顺序认词，先命中先定档；切词而非子串匹配，`elite` 不会被当成 `lite`），配色在 [card.tsx](../../../gui/src/pages/accounts/card.tsx) 的 `planColors`；一处一档一色由单测钉住。筛选下拉的 `ULTRA` 同时覆盖 20X 与 5X，`LITE` 只在有账号时出现。
+  词根表在 [logic.ts](../../../gui/src/pages/accounts/logic.ts) 的 `planKind`（按顶档到免费的顺序认词，先命中先定档；切词而非子串匹配，`elite` 不会被当成 `lite`），配色在 [card.tsx](../../../gui/src/pages/accounts/card.tsx) 的 `planColors`；一处一档一色由单测钉住。筛选下拉的 `ULTRA` 同时覆盖 20X 与 5X，`LITE` 只在有账号时出现；Codex Pro Max 按顶档归 `ULTRA`，Pro Lite 与认不出档位的账号一样只出现在「全部」里。
 
-  **能分到哪一层看上游给什么**：分档只吃套餐字符串。Codex 的 `plan_type`（wham/usage）与 JWT 的 `chatgpt_plan_type` 是同一个值，只给档位 slug（`plus` / `pro` / `prolite` / `team` / `business_*` / `go` / `free` …），**不含倍率**：Pro 的 20x 与 50x 若都报 `pro`，徽标只能是同一个 `PRO`；只有 slug 真的不同（`prolite` 即 Pro Lite / 5x）才分得出色。Antigravity 相反，代号带 `LITE`，所以 20X 与 5X 能分。
-- 所有视图的身份区统一以用户名为主标题、邮箱为副标题，并受隐私开关脱敏；没有用户名或邮箱时分别显示「暂无用户名」或「暂无邮箱」，不把客户端名或账号 ID 冒充身份。认证失效时在邮箱下另显示 `danger` 文案「登录已失效，需重新授权」及「重新授权」按钮。
-- 导入或刷新时尽力从凭据的用户资料中读取用户名和邮箱，保留用户自定义名称；仅有邮箱时不把邮箱当成用户名。
+  **代号换文案，能分到哪一层看上游给什么**：分档与文案都只吃套餐字符串。Codex 的 `plan_type`（wham/usage）与 JWT 的 `chatgpt_plan_type` 是同一个值，只给档位 slug（`plus` / `prolite` / `pro` / `promax` / `team` / `business_*` / `go` / `free` …），**不含倍率**。Pro 的三档是三个不同的 slug（官方 Codex 二进制 0.174.0 的 `PlanType` 枚举，`accounts/check` 的报价代号同为 `pro_lite` / `pro` / `pro_max`），所以分得出：`prolite` → `PRO 5X`、`pro` → `PRO 20X`、`promax` → `PRO 50X`，倍率按价位从低到高对应（官方叫 Pro 100 / Pro 200 / Pro 500，不写倍率）。`pro` 已在真机回复上核对（2026-12-06）；`prolite` / `promax` 只有枚举与报价代号为据，未在真实账号的回复上复验。换算表只对 Codex 生效，同一串代号在别家原样显示。Antigravity 的代号自带 `LITE`，20X 与 5X 同理分得出。
+- 所有视图的身份区都是固定两行，缺什么只换字、不增减行，网格、紧凑、列表因此同一套高度。主标题是用户名；拿不到时邮箱顶上（如 Kiro：上游不给用户名，库里 `display_name` 回写的就是邮箱）；再没有就写「暂无用户名」。副标题永远在：有独立邮箱就写邮箱，主标题已经是这串邮箱时写「暂无用户名」（不把同一串再写一遍），没有邮箱就写「暂无邮箱」。两行都受隐私开关脱敏。不把客户端名或账号 ID 冒充身份。认证失效时在身份区下另显示 `danger` 文案「登录已失效，需重新授权」及「重新授权」按钮。
+- 导入或刷新时尽力从凭据的用户资料中读取用户名和邮箱，保留用户自定义名称。算不算「有用户名」由 [logic.ts](../../../gui/src/pages/accounts/logic.ts) 的 `accountName` 定：`display_name` 为空，或只是邮箱、客户端名、账号 ID、内部 id 的回写，都按拿不到用户名处理、邮箱顶上。
 - Grok 从本机 CLI 凭据的 `first_name` / `last_name` 读取姓名；与当前 CLI 登录匹配的旧账号可立即显示，并在刷新时保存。单独存在且等于邮箱前缀的 `first_name` 不作为用户名。
+- Devin 的用户名、邮箱与组织 id 读自 `GetUserStatus`（登录换票后问一次，之后每次读额度都带回）。主标题是它给的 `name`，没给就邮箱。每个 Devin 账号都坐在一个组织里，个人账号的组织是上游自建的（实测叫 `My Team`）；组织不是身份，不进标题，只以 `orgId` 记为账号 id。早先把组织拼进名字的行（`邮箱 · My Team`）读到时改回邮箱，下一次读到用户名再换上（[store.rs](../../../crates/ss-accounts/src/store.rs) 的 `load_record_locked`）。真实形状由 [`get_user_status.json`](../../../crates/ss-accounts/tests/fixtures/devin-desktop/get_user_status.json)（2026-12-07 本机免费席位的只读抓取）的解析测试钉住。
 - Antigravity 导入或刷新时，缺少账号身份则尽力读取 Google 用户名和邮箱，保留用户自定义名称。套餐徽标按表把 tier 代号换成用户认得的那一层：`G1-ULTRA-TIER` → `ULTRA 20X`（琥珀）、`G1-ULTRA-LITE-TIER` → `ULTRA 5X`（冷蓝），两档不同色；表里没有的代号去掉世代前缀 `G1` 与后缀 `TIER`、分隔符换成空格再大写（`standard-tier` → `STANDARD`），已是人话的套餐名（如 `PRO`）与其他 Agent 的套餐名原样显示。归一在 `planLabel`（[logic.ts](../../../gui/src/pages/accounts/logic.ts)），徽标文案对所有 Antigravity 账号说同一套话。
-- 额度内框（`well` 软底圆角 10 容器，padding 10、1px `border_soft` 描边、纵向 gap 8）：当窗口数 >= 2 且相邻两项顶行文案紧凑时按**双列并排**布局（如 `5h` 与 `Weekly` 并列一行），长标签或带用量 chip 超宽的窗口自动占满单列，避免模型组长名截断丢掉周期后缀。每个窗口三层——顶行（label 11/600 次要色 + 可选 chip 10/600 + 右对齐剩余百分比 11/700 tabular-nums，按**剩余**率分段：>=80 `ok`、>=40 `warn`、>=10 橙 `amber`、<10 `danger`）、中行（轨道高 4px、圆角 999）、底行（10px 弱化色紧凑倒计时，如 `4h 54m`，已重置显示「已重置」；额度数据行不挂 Tooltip，避免悬停气泡盖住卡片读数）。顺序固定：`five_hour` -> `week` -> 其它窗口 -> 内框底部分隔后的 Credits 行（credits 无进度条，只显示数值或「无限」）-> 可选重置卡行（`resetCredits` 非空时显示剩余重置卡张数，如 Codex 的 `2 张` / `0 张`）。无可用窗口、点数与重置卡数据时，若 `usage.error` 非空则在槽内直接展示最多 2 行可读错误原因（完整信息挂在顶部错误角标 Tooltip），否则居中写 12px「暂无额度数据」。
-- 底部操作行：`margin-top:auto`，上方 1px 分隔线（`padding-top` 10），左侧展示最近使用/创建时间（`lastUsedAt ?? createdAt`），右侧排布 28×28 图标按钮（圆角 8、图标 14）：切换（非当前用 `play` 绿色图标；当前生效展示禁用 `checkCircle`）、单卡刷新（仅刷新中的卡旋钮）、删除。
-- 列表视图与紧凑视图：列表视图（`AccountListView`）固定表头下挂 `<List>` 行，展示复选框、身份与徽标、横向额度条、最近使用时间与操作按钮；紧凑视图（`AccountCompactView`）沿用按窗口自适应列数的 `<List>` 网格，展示勾选、脱敏身份、彩色圆点百分比胶囊与快速操作按钮。
-- 卡内只放 身份 / 套餐 / 额度 / 时间 / 操作。cockpit 卡内的代理、API 服务、速度档、会话、备注/2FA 等子系统不复刻。
+- Codex 的 Pro 三档徽标按表换成带倍率的短名：`prolite` → `PRO 5X`（主色软底）、`pro` → `PRO 20X`（主色实底）、`promax` → `PRO 50X`（琥珀，顶档，同 Claude Max），三档三色；表外的 slug（`plus`、`team` …）原样显示。换算表是 `planLabel` 的 `CODEX_TIER_LABELS`，三档 slug 原样进快照由 [`usage_pro_live.json`](../../../crates/ss-accounts/tests/fixtures/codex/usage_pro_live.json) 的解析测试钉住。
+- 额度内框（`well` 软底圆角 10 容器，padding 10、1px `border_soft` 描边、纵向 gap 8）：每个窗口独占一列，自上而下按 `five_hour` -> `week` -> 其它窗口排列（倒计时落在条内，并排放不下，不再双列）。窗口读数是 [`usageMeter.tsx`](../../../gui/src/pages/accounts/usageMeter.tsx) 的 `WindowMeter`，卡片、列表视图与额度下拉窗用同一枚：顶行（label 11/600 次要色 + 可选 chip 10 + 右对齐剩余百分比 11/700 tabular-nums，按**剩余**率分段：>=80 `ok`、>=40 `warn`、>=10 橙 `amber`、<10 `danger`）之下是统一进度条的三个要素。条本身是 chrome 的 [`Meter`](../frontend/README.md)（三要素各自的画法与几何只写在那里），这里只定用量语义：三件各自独立成层，层级自下而上是 条 → 匀速线 → 倒计时牌，**叠在上面的层都不改动条**——有的部分（填充）从左端一整条铺到剩余率处，空的部分（斜纹消耗区）从那里首尾相接、一整条铺到右端，倒计时牌浮在条上，不把消耗区截成小盒，匀速线落在哪条都不断开；每个窗口不论剩多少、线落在哪、牌底下是什么，画的都是同一条。
+  - **递减进度条**：填充宽度即剩余率，左端锚定、右端随消耗左退；填充取分档色的 58% 透明度，与百分比同一色系。
+  - **匀速进度线**：叠在条上的一条 2px `fg` 竖线（浅色主题下是黑线），比条高出一点——上下各探出条 2px，位置 = 剩余时间 ÷ 窗口时长（自左端量起）。窗口刚开在右端，随时间匀速左移，到了重置时刻回到右端重新走——下一窗已经开始。刷新带回新快照之前，剩余率与「已重置」牌都还是上一窗的，所以线不钉在左端（那会被读成「时间用完了」，和「已重置」自相矛盾）。到期类窗口（`expiring`，如 Kiro 的奖励额度与试用期）没有下一窗：到了到期时刻线不画了，等刷新带走这一行。线不切条：落在填充里还是斜纹区上都一样，填充与斜纹照常从线底下铺过去，条上不留缺口。窗口时长优先用上游给的**实际周期**：窗口同时带 `resetsAt` 与 `startsAt` 时就是两者之差（按月计费的周期 28 到 31 天不等；Grok Build 的三个额度窗口挂在同一个订阅周期上，全靠这一对时间，见 [Usage](../usage/README.md)）。没有起点时才按周期词推：key 或标签里的 `5h` / `Weekly` / `Monthly` 分别按 5 小时、7 天、30 天（[`windowPace.ts`](../../../gui/src/pages/accounts/windowPace.ts)）。周期认不出、或没有 `resetsAt` 的窗口不画线。真实位置落到倒计时牌底下时不贴牌、不让位：牌盖住它，只有探出条上下的那 2px 从牌的上方与下方露出来——线不认牌，牌也不让线。
+  - **斜纹消耗区与倒计时牌**：已耗部分从填充末端起铺 45° 斜纹，与填充首尾相接，一直铺到条右端；倒计时牌（`rotateCcw` 图标 + `4h 54m`，已重置显示「已重置」；到期类窗口换成 `clock` 图标 + 上游给的到期日——与此刻同年到期写到分 `12/09 10:18`，跨年只写到日 `2027/12/01`——过了到期时刻显示「已过期」）是条内的一枚小圆角矩形：四周缩进 2px，`card` 不透明底 + 1px `edge` 描边 + 圆角 4，贴在条右端。**不论消耗区多宽都是这一种**：牌浮在填充上还是压在斜纹上，差别只在它底下是什么——填充与斜纹照常从牌底下铺过去，在牌四周的缩进里透出一圈，不另做「标签」「并入斜纹」等变体；匀速线落在牌底下时同样由牌盖住（探出条上下的那 2px 露在牌外），不贴牌左缘。画法与几何是 chrome 的 `MeterBadge`（[界面](../frontend/README.md) 的统一进度条），账号页不另写。
+  - 倒计时与匀速线随墙钟走：读数绑定共享分钟钟（[`minuteClock.ts`](../../../gui/src/pages/accounts/minuteClock.ts)），每分钟整分重算一次，按在场的读数计数起停；刷新带回的快照只改剩余率。额度数据行不挂 Tooltip（避免悬停气泡盖住卡片读数），只有重置卡的「N 张」胶囊挂一个，见下。
 
-「当前生效」是磁盘真相，不是缓存 pin：list 渲染时读 `ss_accounts::reconcile()` 的客户端实况（D-109）。
+  内框底部依次是分隔后的 Credits 行（credits 无进度条，只显示数值或「无限」）-> 可选重置卡行（`resetCredits` 非空时显示剩余重置卡张数，如 Codex 的 `2 张` / `0 张`；ZCode 与 Codex 同款，ZCode 的数量来自 [`coding-plan/reset/status`](../usage/README.md)）。上游给了过期时刻时，网格卡片把 Tooltip 挂在「N 张」胶囊上（不是整行，悬停标签不冒气泡）：每张卡一行、从上往下，每行是「哪种重置卡：时刻（剩余时长）」，不写「最快」也不写「过期」——主语靠类别名里的「重置卡」点明，时刻是这张卡的期限，不是额度的重置时刻。上游按窗口分类给了卡（`resetCreditKinds`，ZCode）就用类名区分，如「5h重置卡：12/06 22:02（剩余 1h 43m）」；不分窗口的卡（Codex 只发一种，就是周额度的重置卡）跟周的那类同名，也叫「7d重置卡」，两张卡隔两周到期就是「7d重置卡：12/13 06:45（剩余 5d 21h）」「7d重置卡：12/26 14:20（剩余 19d 4h）」两行——只留最早的那张会把晚到期的藏掉。同一时刻到期的那几张并成一行，行尾写 `x` 加张数（不挪进行首的类别名里），如「7d重置卡：12/22 23:59（剩余 15d 14h）x3」「7d重置卡：12/27 23:59（剩余 20d 14h）」；哪张卡过期了哪一行就消失。文案是 [`resetCardTip.ts`](../../../gui/src/pages/accounts/resetCardTip.ts) 的 `resetCardTip`（纯逻辑，随共享分钟钟重算），气泡是 chrome 的 `TipLines`；紧凑视图的胶囊、列表视图与额度下拉窗的同一行挂同一个提示，没有可提示的过期时刻时不挂。无可用窗口、点数与重置卡数据时，若 `usage.error` 非空则在槽内合并空白后完整换行展示错误原因（不再截断到 2 行；完整原始信息仍挂在顶部错误角标 Tooltip），否则居中写 11px「暂无额度数据」。
+- 底部操作行：紧跟额度区（或签到行），上方 1px 分隔线（`padding-top` 10）。统一卡高拉伸的多余高度由中段额度内框吸收，这里不产生空隙，各行底栏与签到行自然齐平。左侧是订阅到期读数（没有就空着），右侧排布 28×28 图标按钮（圆角 8、图标 14）：切换（非当前用 `play` 绿色图标；当前生效展示禁用 `checkCircle`）、单卡刷新（仅刷新中的卡旋钮）、删除。切不了号的 agent（账号行的 `supportsSwitch` 为 `false`，按 agent 注册表派生；目前没有这样的 agent，这一位留作机制）切换键留在原位但禁用、转灰，不再拿绿色邀请点击：悬停提示点名这家客户端、说去它里面登录换账号（`accountsPage.switchUnsupported`）；它若正在在役，照旧是禁用的 `checkCircle`「当前」。右键菜单对它不列「切换」（原生菜单放不了原因），托盘下拉窗见下。
+- 订阅到期读数（三个视图同一枚 [`AccountFooterMeta`](../../../gui/src/pages/accounts/card.tsx)，文案在 [`windowPace.ts`](../../../gui/src/pages/accounts/windowPace.ts)）：上游给了订阅到期（快照的 `subscriptionExpiresAt`，哪家有、取自哪个字段见 [Usage](../usage/README.md#订阅到期subscription_expires_at)）就读它——`badgeCheck` 图标 +「到期 12/15 22:09」，日期与到期类窗口的牌同一写法（与此刻同年写到分、跨年只写到日 `2027/09/21`），过了到期时刻换成红色的「已过期」。这家上游不报套餐期限、或还没读到额度时，这一格**空着**，不拿登录时间或最近使用时间顶替（网格与紧凑卡片里留一个不占宽的占位，操作按钮照旧靠右）。读数随共享分钟钟重算；订阅到期在上次刷新之后过去的账号在自动刷新里插队（见下）——到期日没过时刷新不再为它多打接口（沿用已存的那个数），到期后的那次刷新才再向上游问新一期的日期（见 [Usage](../usage/README.md#订阅到期subscription_expires_at)）。
+- 签到行（只有 `supportsCheckIn` 的 agent 才有）：状态点 + 一句读数，右侧是「签到」与「自动签到」两枚小胶囊。三个视图都挂：网格卡片与紧凑卡挂在额度读数之下，列表行挂在身份栏里；额度下拉窗不挂。读数与胶囊见下「签到」，画法见[界面约定](../frontend/README.md)。
+- 列表视图与紧凑视图：列表视图（`AccountListView`）固定表头下挂 `<List>` 行，展示复选框、身份与徽标、窗口额度读数（同一枚 `WindowMeter`：每个窗口至少 180px 宽，放得下就并排，放不下换行）、订阅到期（表头「到期」，没有到期日的行空着）与操作按钮；紧凑视图（`AccountCompactView`）沿用按窗口自适应列数的 `<List>` 网格，展示勾选、脱敏身份、彩色圆点百分比胶囊、签到行（有签到的才有，矮一档的紧凑形态）与快速操作按钮。胶囊是文字读数，不是进度条：圆点 + 窗口名 + 百分比，色与条的分档色同源（[`usageMeter.tsx`](../../../gui/src/pages/accounts/usageMeter.tsx) 的 `toneColor`）；不换成整条进度条，换了会让紧凑卡片高出一倍。
+- 卡内只放 身份 / 套餐 / 额度 / 时间 / 操作。代理、API 服务、速度档、会话、备注/2FA 不放进卡片。
+
+SkillStar 每次启动都会在后台读取所有受支持客户端的本机登录状态，核对各自正在使用的账号（D-109）。关闭托盘或停在技能页也会校准。列表首次显示时可以先用账号行的读数。校准完成后，卡片和托盘只为匹配到的账号显示「当前」。客户端已退出登录、登录了尚未导入的账号或无法读取时，该客户端的所有卡片都撤下标记。校准只读取客户端的登录状态。
 
 ## 全局额度下拉窗（状态栏 / 托盘）
 
 为支持主窗口隐藏或处于「技能 / 市场 / 卡组 / 项目 / MCP」任意页面时快速查看配额与切号，[`gui/src/pages/accounts/quotaPopover.tsx`](../../../gui/src/pages/accounts/quotaPopover.tsx) 提供 `340pt` 宽的三段式紧凑面板 `QuotaPopoverPanel`，只挂在系统状态栏 / 托盘的弹出窗（[`gui/src/shell/residentWindow.ts`](../../../gui/src/shell/residentWindow.ts) + [`trayQuotaWindow.tsx`](../../../gui/src/shell/trayQuotaWindow.tsx)），与账号工作台共享同一份 `sharedAccountsState` 单例（零重复轮询、零跨进程状态同步）。侧栏底栏不设额度按钮：入口只有这个弹出窗与原生菜单的额度速览项（`⇧⌘U` / `Ctrl+Shift+U`）。
 
-- **系统状态栏 / 托盘弹出窗**：`tray_quota_enabled` 开启时，macOS 菜单栏挂载无底板单色系统模板图标（`assets/tray-icon.svg`，仅显示图标、不显示百分比数值），`Tray.set` 仅订阅布尔 `hasAccounts`（是否存在账号）而非整份 `accounts()` 快照；应用启动后装载本地快照、对账在役状态并静默预热 `<Window id="quota-popover" kind="popup">`（常驻保活，失焦或按 `Escape` 时仅 `hide()` 隐藏而不销毁重建），弹出窗通过 `active={trayPopoverOpen()}` 门控在隐藏期间冻结后台信号订阅与 `IconSpin` 动画；点击菜单栏/托盘图标先按屏幕边界夹紧坐标零延迟 `setBounds` + 呈现面板，再异步触发带 15 秒冷却节流的在役对账与过期账号静默补刷。
+- **系统状态栏 / 托盘弹出窗**：`tray_quota_enabled` 开启时，macOS 菜单栏挂载无底板单色系统模板图标（`assets/tray-icon.svg`，仅显示图标、不显示百分比数值），`Tray.set` 仅订阅布尔 `hasAccounts`（是否存在账号）而非整份 `accounts()` 快照；应用启动后装载本地快照并静默预热 `<Window id="quota-popover" kind="popup">`（常驻保活，失焦或按 `Escape` 时仅 `hide()` 隐藏而不销毁重建），弹出窗通过 `active={trayPopoverOpen()}` 门控在隐藏期间冻结后台信号订阅与 `IconSpin` 动画；点击菜单栏/托盘图标先按屏幕边界夹紧坐标零延迟 `setBounds` + 呈现面板，再异步触发带 15 秒冷却节流的在役对账与过期账号静默补刷。
 
 面板交互规则：
-- **仅展示已配置或在役 Agent**：按 `Agent::supported()` 顺序筛选至少存有 1 个账号或 `reconcile()` 探测到在役身份的客户端，未配置客户端不渲染空行；全库无账号时展示精简空态与「打开工作台添加」入口。
-- **手风琴单开备选切号**：每个 Agent 默认展示当前在役账号（或首张可用卡）的脱敏身份、套餐徽章与紧凑窗口剩余进度条（卡片头行在品牌图标右侧直接展示当前账号用户名/脱敏身份，不显示 Agent 名称；进度条遵循 `five_hour` → `week` → 其它 → `Credits` → `重置卡` 顺序，认证失效时原位展示「重新授权」入口）；拥有多个账号的 Agent 点击卡片展开按综合剩余配额降序排列的备选行，点右侧绿色 `play` 按钮即调 `activate` 写回客户端并回读校验。
-- **顶栏、错误条与底栏联动**：顶栏含异常计数胶囊、与账号页实时同步的隐私脱敏开关（`privacyMode`）、全库一键刷新与跳转工作台按钮；刷新或切号动作出错时在内容区上方渲染可手动关闭的紧凑错误条（`PopoverErrorStrip`，[`quotaPopover.tsx`](../../../gui/src/pages/accounts/quotaPopover.tsx)，支持 `dismissError()` 与可选单账号 `retryId` 重试）；底栏左侧可点击一键开启或切换错峰自动刷新周期（1 / 5 / 15 分钟 / 关），右侧提供「`+ 添加`」与「工作台」快捷唤起动作。
-- **只展开菜单，不激活应用**：macOS 上状态栏唤起时面板按 `presentTrayQuotaPopover()` 呈现——应用已在最前才 `focus()`；应用不在最前时只 `show()`，让面板浮在最前而不抢键盘，主窗口不会随之上浮。面板展开（`trayPopoverOpen()` 为 `true`）期间由 [`gui/native/src/popover_dismiss.rs`](../../../gui/native/src/popover_dismiss.rs) 挂载 macOS 全局与本地 `NSEvent` 鼠标按下监听，点击面板之外的任意位置（其它 App、桌面、Dock、其它菜单栏区域或 SkillStar 主窗口）立即收起面板，同时忽略面板自身、原生右键菜单以及主按钮点击 SkillStar 自身状态栏图标（交由其 `LeftMouseUp` 统一切换开关避免按下收起后松开重开）；用户回到 SkillStar（点主窗口 / Dock 图标）时 `installDesktopFeatures` 的 lifecycle 也会兜底收起。Windows 平台 `presentTrayQuotaPopover()` 直接走 `focus()` 并依赖原生失焦收起。
+- **仅展示已配置或在役 Agent**：按当前 Agent 顺序（默认 `Agent::supported()`，用户拖动后见「拖动排序」）筛选至少存有 1 个账号或 `reconcile()` 探测到在役身份的客户端，未配置客户端不渲染空行；全库无账号时展示精简空态与「打开工作台添加」入口。卡片标题行可上下拖动，改的是同一份顺序。
+- **手风琴单开备选切号**：每个 Agent 默认展示当前在役账号（或首张可用卡）的脱敏身份、套餐徽章与窗口额度读数（卡片头行在品牌图标右侧直接展示当前账号用户名/脱敏身份，不显示 Agent 名称；读数是卡片上同一枚 `WindowMeter`，单列通栏，遵循 `five_hour` → `week` → 其它 → `Credits` → `重置卡` 顺序，认证失效时原位展示「重新授权」入口）；拥有多个账号的 Agent 点击卡片展开按综合剩余配额降序排列的备选行，点右侧绿色 `play` 按钮即调 `activate` 写回客户端并回读校验。备选行不画进度条，用文字胶囊报前两个窗口的剩余百分比（圆点取同一套分档色），行高不随窗口数变。切不了号的 agent（`supportsSwitch` 为 `false`）没有「待切换」可言：主卡不在役时不出那枚「切换」胶囊，备选行的 `play` 留在原位但禁用、转灰，悬停提示同样说去它的客户端里登录换账号。
+- **顶栏、错误条与底栏联动**：顶栏含异常计数胶囊、与账号页实时同步的隐私脱敏开关（`privacyMode`）、全库一键刷新与分享长截图按钮（不带目标的「工作台」入口只在底栏，不在顶栏重复；顶栏的异常计数胶囊自己可点，见下一条）。异常计数胶囊（`quotaPopover.alertsCount`）**只数账号出了问题的异常**，按 Agent 计，一个 Agent 最多算 1 项：主账号需重新授权，或读不出读数的读取失败。**额度用完不算**（任一窗口剩多少、是不是归零都不看）：那是正常消耗，窗口一重置就回来，没有谁要去处理——卡片上的低额度配色照旧，只是不进这个计数。调度器会自己退避重试的瞬时失败（网络不通、限流，即 [`UsageError::Transient`](../../../crates/ss-accounts/src/usage/error.rs) 落盘的 `usage.error`）在卡片还显示着上次读数时**不算**——它自己会恢复，卡上只留读取失败的小角标（原因在悬停提示里），分享出去的长图不会因为一次网络抖动报「需关注」；瞬时失败而卡上没有读数可显示时照旧计入。判定在 [`quotaPopoverLogic.ts`](../../../gui/src/pages/accounts/quotaPopoverLogic.ts) 的 `accountNeedsAttention`；刷新或切号动作出错时在内容区上方渲染可手动关闭的紧凑错误条（`PopoverErrorStrip`，[`quotaPopover.tsx`](../../../gui/src/pages/accounts/quotaPopover.tsx)，支持 `dismissError()` 与可选单账号 `retryId` 重试）；底栏左侧向上展开与工作台共用的[自动刷新菜单](#自动刷新错峰轮询)，右侧提供「`+ 添加`」与「工作台」快捷唤起动作。
+- **异常计数胶囊可点，直接落到要处理的那一项**：点一下收起下拉窗、拉起主窗口并切到账号工作台，选中列表里第一个需关注的 Agent，把那张主账号卡滚进视口。胶囊按 Agent 计数，所以多项时落在当前 Agent 顺序里最靠前的那一家，悬停提示点名它并带上总数（`quotaPopover.alertsJump` / `alertsJumpMany`）；处理完这一项，下一次点胶囊自然轮到下一项。落地是三步，由 [`gui/src/shell/residentWindow.ts`](../../../gui/src/shell/residentWindow.ts) 的 `focusWorkbenchFromTray(agentId, accountId)` 在一次 `batch` 里写完：选中 Agent 与切页同时落地（账号页是保活页，藏在别的页面后面时行冻结在上次的 Agent 上；分两步写，视图就按旧的 Agent 找卡，找不到便把这一跳丢掉）；`selectAgent` 清掉搜索词并复位筛选——换 Agent 本来就会复位筛选，搜索词却会留着，不清目标卡就被「无匹配」挡住；`revealAccountId` 记下要落到的卡，三个视图共用的 `useListLanding`（[`views.tsx`](../../../gui/src/pages/accounts/views.tsx)）把它所在的行滚进视口后交回这一次请求，之后的刷新、排序不会再把列表拉回去。那张卡已经不在列表里（跳过来的路上被删了）时请求同样交回：换了 Agent 的一跳落在列表顶上，没换的停在原处。
+- **只展开菜单，不激活应用**：macOS 上状态栏唤起时面板按 `presentTrayQuotaPopover()` 呈现——应用已在最前才 `focus()`；应用不在最前时只 `show()`，让面板浮在最前而不抢键盘，主窗口不会随之上浮。面板展开（`trayPopoverOpen()` 为 `true`）期间由 [`gui/native/src/popover_dismiss.rs`](../../../gui/native/src/popover_dismiss.rs) 挂载 macOS 全局与本地 `NSEvent` 鼠标按下监听，点击面板之外的任意位置（其它 App、桌面、Dock、其它菜单栏区域或 SkillStar 主窗口）立即收起面板，同时忽略面板自身、原生右键菜单以及主按钮点击 SkillStar 自身状态栏图标。点在面板上会让这扇非激活窗短暂失焦，这一下不算点外面（`popoverPressGuardsBlur`，按下后约 400ms），否则卡片标题一按窗口就没了、拖动排序无法开始（交由其 `LeftMouseUp` 统一切换开关避免按下收起后松开重开）；用户回到 SkillStar（点主窗口 / Dock 图标）时 `installDesktopFeatures` 的 lifecycle 也会兜底收起。Windows 平台 `presentTrayQuotaPopover()` 直接走 `focus()` 并依赖原生失焦收起。
+- **分享长截图**（顶栏最右按钮）：把整张额度卡拍成一张长图交给系统分享面板，编排全在 [`gui/src/shell/quotaLongShot.ts`](../../../gui/src/shell/quotaLongShot.ts)。**出图在后台完成，用户正看着的弹出窗全程停在常态布局、不拉伸**：① 点下去按需挂起一扇从不显示的后台截图窗 `<Window id="quota-shot">`（[`gui/src/shell/trayQuotaShotWindow.tsx`](../../../gui/src/shell/trayQuotaShotWindow.tsx)；与弹出窗的静默预热同一做法，窗口一开就在 `ref` 里 `hide()`），拍完即卸载。窗里是同一枚 `QuotaPopoverPanel` 的截长模式（`capturing`：不画顶栏、底栏、错误条和弹出窗外框，外层不设 `maxHeight`、列表换成不裁切、不留内边距的普通列 `quota-popover-long`，卡缝用页面底色填上，截图窗靠 `sizeToContent` 收到卡片堆的整高）——不摊开就只能拍到滚动视口里的那一截；② 截长模式**一律按隐私模式画**：分享出去的图不带上账号身份（主卡、备选行、本机未入库的身份一律打码，与用户的隐私开关无关，开关本身不被改动）；展开的分组与弹出窗共用一份（`expandedAgent`），弹出窗里展开的备选账号也进长图（身份同样打码）；③ 就绪看尺寸、不数帧：面板量到的高度与原生回报的窗口内容区高度相等才拍（上限 250ms；无头环境或到点没等到照常放行，由截图报失败——没撑到位就拍，图会断在开头那一截，内容比窗口的初始高度矮时底部会多一截空白）；④ [`gui/native/src/quota_shot.rs`](../../../gui/native/src/quota_shot.rs) 按窗口标题找到截图窗，在主线程把它的 `contentView` 整块 bounds 用 `cacheDisplayInRect:toBitmapImageRep:` 进程内渲染成 PNG——`hide()` 只是 `orderOut`，视图树照常布局与绘制，所以拍得到；不经过窗口服务器，所以比屏幕高也拍得全（代价是背景模糊这类 Core Animation 效果不在图里，而面板挂在 `backdrop="none"` 的透明窗上本来就没有）；⑤ 图一拿到就收窗，并**无条件复制到剪贴板**（`Clipboard.writeImage`，面板内提示「已复制到剪贴板」），用户点完即可去别处粘贴；⑥ `NSSharingServicePicker` 锚在弹出窗的分享按钮处弹出，用户选定服务或关掉面板后收起弹出窗。出图失败、或剪贴板写不进去而分享面板又起不来才提示「长截图失败」。截图与分享期间 `trayPopoverPinned` 拦住失焦 / 外点 / `Escape` / 托盘切换的自动收起——分享面板是锚在弹出窗上的另一个窗口，弹出窗一收它就没了。长截图目前只有 macOS 实现（`QuotaShot.supported()`），其它平台直接提示「暂不支持」。
 - **内容区始终可滚**：卡片列表一律挂在 `<Scroll>` 里，视口框写明确上限 `QUOTA_POPOVER_BODY_MAX_H`（392pt），面板上限由常量推导 `QUOTA_POPOVER_MAX_H`（40 顶栏 + 392 + 34 底栏 + 2 描边 = 468pt）。组数少时视口收缩到内容高度、弹出窗不留空白；组数多时滚轮、触控板与拖动都在列表内翻阅。**不要按组数阈值决定挂不挂滚动容器**——组数少但单卡窗口多的列表会被面板 `overflow: hidden` 裁掉且无处可滚（[errors](../../errors.md)）。
 
 ## 自动刷新（错峰轮询）
 
-工具栏右侧的「自动」菜单按**单个可用账号的刷新周期** T 工作（关 / 30 秒 / 1 / 2 / 5 / 15 分钟，未配置时默认开启 **5 分钟**档），对全库所有受管 Agent 的可用账号统一调度（在役账号优先），实际步进按当前全局可用账号数 N 动态切分：
+工作台工具栏和托盘底栏的「自动」菜单显示同一组选项、当前勾选和轮询预估。点开只查看，选中后两处同步生效。该设置按**单个可用账号的刷新周期** T 工作（关 / 30 秒 / 1 / 2 / 5 / 15 分钟，未配置时默认开启 **5 分钟**档），对全库所有受管 Agent 的可用账号统一调度（在役账号优先），实际步进按当前全局可用账号数 N 动态切分：
 
-- 步进 `Δt = max(T / N, 2s) × (1 ± 15%)`，抖动让多实例不会在同一秒一起打接口（分母 `N` 按当前未冷却、未禁用的可用账号数计算，不扣除当次在途账号）；每次只挑**一个**账号发请求，选的是「最久未尝试或刷新」的那个（从未尝试且未刷新过的排最前，同批次内在役主账号优先，其次按 `max(lastAttemptedAt, lastRefreshedAt)`，最后回退到快照的 `fetchedAt`；失败尝试同样后移至队尾，防止单个异常账号霸占队首饿死其余账号）。
+- 步进 `Δt = max(T / N, 2s) × (1 ± 15%)`，抖动让多实例不会在同一秒一起打接口（分母 `N` 按当前未冷却、未禁用的可用账号数计算，不扣除当次在途账号）；每次只挑**一个**账号发请求，选的是「最久未尝试或刷新」的那个（从未尝试且未刷新过的排最前，同批次内在役主账号优先，其次按 `max(lastAttemptedAt, lastRefreshedAt)`，最后回退到快照的 `fetchedAt`；失败尝试同样后移至队尾，防止单个异常账号霸占队首饿死其余账号）。**有窗口在上次成功刷新之后才到期重置的账号插到最前**：它的剩余率还是上一窗的旧值，最该先换新；订阅到期（`subscriptionExpiresAt`）在上次刷新之后过去的同样插队，好把到期日换成新一期的；刷新时那个时刻本就已过去的不算（上游就这么报的），冷却与在途的照旧跳过。
 - 与手动刷新及展开补刷共享 `refreshingIds` 单飞锁：在途账号这一轮跳过，不重复请求。页面正文正在删除、或批量动作进行时整轮让路。
 - 失败保留旧配额并局部冷却，不把卡片清空：`429`（限流）按 60s 起指数退避、封顶 10 分钟；其它瞬时错误按 15s 起指数退避、封顶 10 分钟；当所有可用账号均在冷却中时，调度器定时在最早冷却到期时刻自动唤醒恢复、不永久停摆；仅 `401` / `AuthRequired`（需要重新授权）直接把该账号钉住，直到它下一次刷新成功（例如重新授权后手动刷新一次）才解除。`403` / `forbidden` 属于 `Unreadable` 读取失败，**不得**置 `requiresReauth`。错误匹配见 `classifyRefreshError`（[autoRefresh.ts](../../../gui/src/pages/accounts/autoRefresh.ts)）。
 - 菜单里的预览文案「N 个可用 · 约每 M 秒轮询 1 个」用的就是上面这两个数（`autoRefreshEligibleCount` / `autoRefreshStepSeconds`）。
@@ -96,17 +113,61 @@
 
 窗口隐藏不暂停轮询：nsh 的 JS 环境没有 DOM，且关闭主窗口只隐藏窗口、进程与后台唤醒继续（[D-115](../../decisions.md)）——自动刷新属于该继续跑的工作。
 
+## 签到（每日签到）
+
+有的客户端每天送一份额度，要人点一下才领（Qoder CN 是北京时间 10:00 翻页的 100 积分；Workbuddy CN 是「Buddy 加油站」按北京时间翻日的 100 积分）。账号工作台替用户问与领：卡上多一行读数，旁边一枚「自动签到」开关。它是账号域里唯一会改上游日常状态的请求，取舍见 [D-129](../../decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)。
+
+- **默认关、按账号开**（`Account.auto_check_in`）。打开时立刻签一次；关掉只清位，上一次的答案留在卡上。没有全局总开关。同一个账号重新登录（`upsert_replacing_identity`）保留开关与答案。
+- **只打上游自己的签到接口**：查是活动列表或今日状态，领是按活动号的领取或当天的领取，不发合成流量，不消耗、不重置额度窗口（[D-071](../../decisions.md#d-071不做-antigravity-语言服务唤醒网关) 拒绝的那条线不动）。
+- **「今天」由上游说**，不自己翻日历——Qoder 是 10:00 翻页，不是午夜；WorkBuddy 直接回答今天签没签。
+- **哪家有签到**以 [`agents.rs`](../../../crates/ss-accounts/src/agents.rs) 的 `AgentSpec.check_in` 为准（目前 Qoder CN 与 Workbuddy CN，`qoder_cn_and_workbuddy_have_a_check_in` 钉住）。`AccountView.supportsCheckIn` 由它派生，三个视图据此出行；页面不按客户端 id 分支。
+
+Qoder CN 的契约在 [`checkin/qoder_cn.rs`](../../../crates/ss-accounts/src/checkin/qoder_cn.rs)，活动列表的真实回答在 [`campaigns.json`](../../../crates/ss-accounts/tests/fixtures/qoder-cn/campaigns.json)：
+
+| 动作 | 请求 | 判读 |
+| --- | --- | --- |
+| 查 | `GET openapi.qoder.com.cn/sash/api/v1/me/campaigns`，设备令牌，请求头同额度读取 | 只认 `actionType == "CLAIM_BENEFIT"` 的活动。顶层 `claimable` 与 `VIEW_DETAILS` 活动上的 `CLAIMABLE` 都不是签到，别拿它们判 |
+| 领 | `POST …/sash/api/v1/me/campaigns/{campaignId}/claim`，体 `{}` | 成功是 `status == "CLAIMED"`（可能包在 `data` 里）；数额取领取回答的 `benefit.amount`，没有就取活动上写的。**领取的真实回答还没抓到过**，形状以 magpie 的实现为据 |
+
+Workbuddy CN 的契约在 [`checkin/workbuddy.rs`](../../../crates/ss-accounts/src/checkin/workbuddy.rs)，两份真实回答在 [`checkin_status.json`](../../../crates/ss-accounts/tests/fixtures/workbuddy/checkin_status.json)（已签那天的状态）与 [`checkin_already_claimed.json`](../../../crates/ss-accounts/tests/fixtures/workbuddy/checkin_already_claimed.json)（已签那天再领时的回答）：
+
+| 动作 | 请求 | 判读 |
+| --- | --- | --- |
+| 查 | `POST www.workbuddy.cn/v2/billing/meter/checkin-activity-status`，体 `{}`，请求头同额度读取 | 信封走额度读取那张表。`active` 为假是「没有签到」；`today_checked_in` 说今天的份领了没（已签读 `today_credit`，没签读 `daily_credit`）。两个都必须是真假值，缺了不猜——猜错会盲领。`streak_days` 是连签天数，照抄进答案的 `streak`（说了 0 也照留，卡上不写出来） |
+| 领 | `POST …/v2/billing/meter/daily-checkin`，体 `{}`（每天的签到没有活动号） | 成功是 2xx + `code 0`，数额取 `data.credit`，没有就取状态上写的。**`code 10001`「今天已签到，请明天再来」不算失败**：这一天的份有了（别的客户端抢在前面），编排随后的状态读取把它读成「已签」。其余拒绝带着上游的话记一次失败 |
+
+官方客户端只在这两个路径上另带设备令牌（图灵 SDK）；不带的请求在真实账号上照样进了业务逻辑。真遇上只拒签到、不拒登录的账号（magpie 见过免费版如此），`status` / `claim` 再读一次额度汇总分辨：读得到就只记一次失败，并说清去 WorkBuddy 客户端里签，不置 `requires_reauth`。
+
+一次询问的结果留在账号记录的 `checkIn`（`CheckInState`：`outcome` / `at` / `credit` / `askAgainAt`，失败时另有 `message`，已签时另有上游数了的 `streak`），旧记录没有这一栏照常读得回：
+
+| outcome | 什么时候 | 卡上读数 | `askAgainAt` |
+| --- | --- | --- | --- |
+| `claimed` | 这次领到了（一次最多连领 3 份，多出的等下一次） | 绿点「今日已签到 +100」，上游报了连签就接「 · 连续 N 天」 | 活动的收场时刻；活动没说就 6 小时后；WorkBuddy 是下一个北京时间零点 |
+| `done` | 进行中的活动已经领过（在官方客户端里领的也算） | 绿点「今日已签到 +100」，上游报了连签就接「 · 连续 N 天」 | 同上 |
+| `not_yet` | 有签到活动，但此刻没有开场中的 | 琥珀点「今日未签到」 | 下一场已经挂出来的开场时刻；否则 30 分钟后，正处在翻页窗口里则是 2 分钟后（见下） |
+| `unavailable` | 上游没有签到活动 | 灰点「暂无签到活动」 | 30 分钟后；正处在翻页窗口里则是 2 分钟后（见下） |
+| `failed` | 没问到（网络、限流）或上游拒绝 | 红 ×「签到失败」，原因在悬停提示里 | 30 分钟后 |
+
+怎么跑：
+
+- **连签天数只在上游报了的时候写**：WorkBuddy 的状态回答带 `streak_days`，随「已签」的答案留在 `streak` 里，卡上接在读数后面（「今日已签到 +100 · 连续 52 天」）。上游给 0、没这一项、或领到了但确认的那一次状态读取没回来，读数后面什么都不接，也不拿领之前的数顶。Qoder CN 的活动列表里没有连签这一说，不留。数只照上游的写，`streak_days` 算不算当天不去推。
+- **`askAgainAt` 是唯一的调度依据**：到点了才再问一遍，没到点不发请求。过了这个时刻，卡上的读数也不再作数——昨天签过不等于今天签过——一律读回「今日未签到」，由共享分钟钟翻面，不等刷新。
+- **翻页窗口**：上一场的答案一到期（Qoder 上一条 09:59 收场、下一条 10:00 开场），接下来 15 分钟内每 2 分钟问一次，问出开场中的活动为止；过了窗口回到 30 分钟一次。翻页那会儿列表有两种样子——一条签到活动都没挂，或只挂着刚收场的旧活动——都按这个走，新的一场晚挂几分钟也不会让签到晚半小时。
+- **WorkBuddy 的「今天」到北京时间零点为止**：上游不说今天的签到几点结束（`end_time` 是整期活动的），一份「已签」留到下一个北京时间零点。这只用来定何时再问——今天领没领仍由上游回答，零点后照例先问再领。零点后的头半小时里上游可能还按前一天回答（magpie 的 #3326），这期间读到的「已签」只留到 00:30 整再问一遍，所以至多多问一次，不会把今天漏掉。活动没开（`active` 为假）读作「暂无签到活动」。
+- **后台**：GUI 存活期间 `ss-app::checkin_wake` 每 60 秒调一次 `ss_accounts::run_due_check_ins()`，只问「自动签到开着、没被标记需重新授权、agent 有签到、答案已过期」的账号，其余账号一次请求都不发。主窗口只隐藏时照跑（[D-115](../../decisions.md)），电脑睡眠错过了醒来后一分钟内补签。它不发通知、不发 UI 事件，只打 `account_checkin` / `accounts` 的日志；卡上那一行在该账号下一次刷新或回到账号页时更新。
+- **编排**照额度刷新（`service::refresh_record_with`）：令牌临近过期先换新（轮换串行在每家的 `AgentRefreshLock` 里，HTTP 在锁外），结果经 `store::update` 窄写，不冲掉并发的改名。401 置 `requires_reauth`，之后自动签到不再碰这个账号，直到重新授权；403 与其它拒绝只记一次失败，不置 `requires_reauth`。
+- **手动**：卡上的「签到」每次都重问一遍（用户要的是此刻的事实），只在没有有效答案或上一次失败时出现。领到了发成功 toast（「今日已签到 +100」，上游报了连签就连着写）并静默刷一次额度，让新领的数额马上上卡；上游拒绝走错误横幅（「签到失败: 原因」）；没有活动或还没到点只补一声提示，不报错。它与切换、删除、自动开关共用同一把单动作锁：在途时这张卡的两枚胶囊都锁住，别的卡按下不发请求。
+
 ## 添加与登录
 
 - **OAuth**：`start_login` 返回 `LoginStart`（flow / auth_url / user_code / 验证地址 / 间隔 / 过期），
   页面按 flow 渲染；`submit_login_callback` 投递粘贴的回调；`finish_login` 阻塞拿到结果并落库。
   同一 agent + 同一身份的旧行**原地替换**，不产生重复卡。
-- **Antigravity OAuth**：默认使用 [Cockpit Tools 公开的桌面客户端配置](https://github.com/jlcodes99/cockpit-tools/blob/main/src-tauri/src/modules/oauth.rs)登录和刷新；需要时可通过 `SKILLSTAR_ANTIGRAVITY_CLIENT_ID` / `SKILLSTAR_ANTIGRAVITY_CLIENT_SECRET` 或 `config/antigravity_oauth.json` 覆盖。自定义客户端 ID 需要提供对应的 secret。
-- **Claude Code 没有浏览器登录腿**：`start_login` 返回 `Immediate`，`finish_login` 直接以 `AuthRequired` 拒绝并提示
-  「请用从本机导入或粘贴令牌」。这是如实能力，不是缺陷：Claude Code 的凭据只从本机存储或粘贴令牌进入账号库。
+- **Antigravity OAuth**：默认使用公开的安装型桌面客户端配置登录和刷新；需要时可通过 `SKILLSTAR_ANTIGRAVITY_CLIENT_ID` / `SKILLSTAR_ANTIGRAVITY_CLIENT_SECRET` 或 `config/antigravity_oauth.json` 覆盖。自定义客户端 ID 需要提供对应的 secret。
+- **Claude Code 的浏览器登录借它自己的 CLI**：`start_login` 跑的是本机的 `claude auth login --claudeai`，SkillStar 不讲它的 OAuth——授权链接、PKCE、环回监听与换票都是 CLI 的。弹窗是 `LocalCallback` 那一种，粘贴框收授权码或环回地址。前提、隔离方式与没验证的部分见下「Claude Code 的登录」。
 - **从本机导入**：读客户端当前凭据组装账号行。Codex 读 `~/.codex/auth.json`（尊重 `CODEX_HOME` 与
   `SKILLSTAR_TOOL_SYNC_HOME` 覆盖）。
-- **粘贴令牌**：接受裸 access token，或含 `access_token` / `refresh_token`（或 Cursor 混合存储的驼峰
+- **粘贴令牌**：接受裸 access token，或含 `access_token` / `refresh_token`（或 Grok Build 混合存储的驼峰
   `accessToken` / `refreshToken`）的 JSON。落库前尽力核对一次额度：`AuthRequired` 拒绝落库，
   `Transient` 允许落库但额度留空，`Unreadable`（如上游配额通道停服或缺 GCP 项目）允许落库并在 `usage.error` 记录诊断原因。
 
@@ -117,13 +178,15 @@
 | agent | v1 落点 | 说明 |
 | --- | --- | --- |
 | codex | `<codex home>/auth.json` | 写 `OPENAI_API_KEY: null` + `tokens{id_token,access_token,refresh_token,account_id}` + `last_refresh`；v1 **不写钥匙串**，macOS 上 Codex 可能优先读 `Codex Auth` 钥匙串条目，如实标注 |
-| claude-code | `<claude config dir>/.credentials.json` | 只读改写 `claudeAiOauth` 段（兄弟键如 `mcpOAuth` 原样保留），`expiresAt` 是**毫秒**；macOS 钥匙串 `Claude Code-credentials` 不桥接 |
-| cursor | `<Cursor userData>/User/globalStorage/state.vscdb` | `ItemTable` 单事务 upsert `cursorAuth/accessToken`、`cursorAuth/refreshToken`、`cursorAuth/cachedEmail`、`cursorAuth/authId`，并镜像 `cursor.accessToken` 与 `cursor.email`；写完回读校验（禁止写入 `cursor-safe-storage:v1:` 密文） |
+| claude-code | `<claude config dir>/.credentials.json` | 只读改写 `claudeAiOauth` 段（兄弟键如 `mcpOAuth` 原样保留），`expiresAt` 是**毫秒**；切号只写文件，不桥接 macOS 钥匙串条目 `Claude Code-credentials`（浏览器登录读的是 CLI 为 SkillStar 临时目录写的另一条条目，见下「Claude Code 的登录」） |
+| cursor | `<Cursor userData>/User/globalStorage/state.vscdb` | Grok Build 的本机会话要求 `cursorAuth/accessToken` 和 `cursorAuth/refreshToken` 同时非空。只有访问令牌时仍可导入和读取额度。切换需要可写的两枚令牌，凭据不全时提示重新授权。两枚令牌、`cursorAuth/cachedEmail`、`cursorAuth/authId` 和镜像 `cursor.accessToken`、`cursor.email` 在同一事务写入后回读校验。 |
 | antigravity | macOS 钥匙串 / Windows Credential Manager `gemini` / `antigravity`（权威）+ `~/.gemini/jetski-standalone-oauth-token`（+ `antigravity-cli/` 存在时同目录 token 文件）+ `<userData>/User/globalStorage/state.vscdb`（**旧版 IDE 才有**） | 2.x 桌面端只读系统凭据、不再创建 `state.vscdb`，因此投影按「文件在场」决定写不写：不在场既不是失败，也不由我们建库；系统凭据值带 `go-keyring-base64:` 前缀（Windows 经 [`antigravity_wincred.rs`](../../../crates/ss-accounts/src/switch/antigravity_wincred.rs) 调用 `advapi32` 读写 `gemini:antigravity`），并按客户端原载荷合并（保留 `writer_id` / `token.expires_in` 等客户端自有字段，`id_token_email` 指到这次写入的账号）；vscdb 在场时另写键 `antigravityUnifiedStateSync.oauthToken`（base64+protobuf，sentinel `oauthTokenInfoSentinelKey`）；写完回读同一 refresh_token 才成功（vscdb 不在场时以系统凭据回读为准），任一步失败按快照回滚（D-114） |
 | grok | `~/.grok/auth.json`（`GROK_HOME` 可覆盖）的 scope 条目 | xAI 设备码（`auth.x.ai`，404 时退回环 56121）；**不写钥匙串** |
 | kiro | `~/.aws/sso/cache/kiro-auth-token.json` + `<sha1(startUrl)>.json` + Kiro `profile.json` | 门户 PKCE 或 AWS IdC 设备码（注册信息进 `provider_state`）；**不写钥匙串** |
-| zcode | `~/.zcode/v2/credentials.json`（`enc:v1:` 自加密）+ `setting.json` 家族模式 | `zcode://` 深链粘贴（zai / bigmodel），换票 `zcode.z.ai/api/v1/oauth/token`；**不写钥匙串** |
-| devin-desktop | `state.vscdb`（`Devin`，回退 `Windsurf`）三行 | **没有浏览器登录腿**：只能从本机导入或粘贴 apiKey |
+| zcode | `~/.zcode/v2/credentials.json`（`enc:v1:` / `enc:v2:` 密文）+ `setting.json` 家族模式 | `zcode://` 深链粘贴（zai / bigmodel），换票 `zcode.z.ai/api/v1/oauth/token`；写入跟随这份存储当前的方案：已是官方 4.x 的 v2 且那把密钥读得到就按 v2 原样写回，否则写官方 4.x 仍认的 v1；切号会清掉上一个会话的 `oauth:linked_bigmodel`；**不写钥匙串**（v2 的密钥只读，[D-125](../../decisions.md)） |
+| devin-desktop | `~/.local/share/devin/credentials.toml`（macOS / Linux；`$XDG_DATA_HOME/devin/credentials.toml` 可覆盖。Windows `%APPDATA%\devin\credentials.toml`。`SKILLSTAR_TOOL_SYNC_HOME` 沙箱优先）+ 已存在的 `state.vscdb`（`Devin`，回退 `Windsurf`）三行 | 浏览器 PKCE 与 `devin auth login` 相同。切号写 CLI 的四行（`windsurf_api_key`、`api_server_url`、`devin_webapp_host`、`devin_api_url`），编辑器库已经存在时再更新三行，不存在不新建。文件和库一起回滚（`ClientSnapshot::Devin`）。不写钥匙串，也不读 `WINDSURF_API_SERVER_URL` |
+| workbuddy | `<本地数据根>/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info`（macOS `~/Library/Application Support`、Windows `%LOCALAPPDATA%`、Linux `~/.local/share`） | 照客户端自己登录后的形状写（[D-130](../../decisions.md#d-130workbuddy-的凭据保护信封用客户端自己的主密钥解切号照它的形状写回)）：`auth` 是令牌，`account` / `accounts` / `allAccounts` 来自读额度时带回来的账号资料（`provider_state.clientProfile`；还没有能用的资料就拒绝，说先刷新额度，文件不动）。走它的目录写锁，写完读回核对，换了登录撤掉它的 `.logged-out`。客户端开着「凭据保护」时令牌、昵称、手机号是 `{"$wbEncrypted":1,"envelope":"…"}` 信封：主密钥从用户自己装的客户端程序里读，读得到就开、也照它封；读不到就写明文，客户端读到明文会自己封好（目前只认得出 arm64 的 macOS 程序）。**不写钥匙串** |
+| qoder-cn | `~/.qoder-cn/qoder_oauth_creds.json`（`QODERCN_CONFIG_DIR` / `QODERCN_CLI_HOME` / `QODERCN_CONFIG_DIR_NAME` 可覆盖，按 CLI 自己的顺序）的 `accounts.cn` 条目 | 设备授权页 + 远程轮询（`openapi.qoder.com.cn`）。只换这一条，别的区域（国际站的 `global`）与未知键原样保留；同一个账号换新令牌时保留它的组织字段与首次登录时刻。条目必须过官方读取代码的校验（`userId` / `userName` / 两把令牌是非空字符串，`expiresAt` / `createdAt` / `updatedAt` 是数），所以缺账号 id 或 refresh token 的记录宁可拒绝，也不写一条官方会略过的「半登录」；上游没说寿命的令牌把 `expiresAt` 写成「现在」，CLI 启动即刷新。官方 CLI 另有一份加密存储 `~/.qoder-cn/.auth/user`（它自带的 `qoder_auth_wasm` 加解密）不读不写；**不写钥匙串** |
 
 ### 切号不碰客户端进程
 
@@ -151,29 +214,89 @@
 - 客户端的真实写回尚未全面验证。Antigravity 2.x 的写回已在本机按「同一账号再切一次」验证过：钥匙串写-回读、合并后保留 `writer_id`、两份 `~/.gemini` 文件都成功；切成另一个账号也已在真机切通（`target = gemini:antigravity (macOS Keychain)`、`lastUsedAt` 与钥匙串 `mdat` 对得上）。
 - 切号不碰客户端进程（D-121）：真机上切号只更新钥匙串与 `~/.gemini` 文件，`pgrep -x Antigravity` 的进程号在切号前后不变。
 - 仍未确认：运行中的客户端在用户重启它之前会不会把内存里的旧会话写回系统凭据（它自己刷新令牌时就会写回）——这正是切号后必须由用户手动重启客户端才生效的原因；Windows 平台 Antigravity 2.x 的 WinCred（`gemini:antigravity`，`advapi32`）读写、载荷合并、回读校验与失败回滚已通过跨平台 `WinCredStore` 抽象与单元测试落地，实际桌面重启联动待真机端完整验证。
+- Kiro 两条登录腿**没有做过真实登录的端到端验证**（开发机没装 Kiro）：门户腿按三份独立实现与 Kiro IDE 回调地址的一致口径落地，设备码腿只补了轮询请求体；哪些结论有端点实证、哪些只有口径佐证，记在 [errors.md](../../errors.md) 的 Kiro 条目里。首次真机验证请用 Google / GitHub 走一遍门户腿、用 Builder ID 走一遍 AWS IdC 腿。
+- Qoder CN **真机走过的是登录与额度读取**（2026-12-06，macOS，Pro 账号）：真实账号已入库并读回两个积分池与到期时刻，徽章的档位名与官方「套餐」接口给的一致；令牌带 30 天寿命，是登录响应自己给的（缺省的 1 天没用上）。哪些形状有实证，见 [Usage](../usage/README.md) 的 qoder-cn 行。**没有真机复验的**：刷新（令牌 30 天后才到期，刷新路径没被触发）、切号写回（本机没装官方 CLI）、团队共享池与专属包（账号里没有）。排查顺序与没验证的清单见 [errors.md](../../errors.md) 的 Qoder CN 条目。
+- Qoder CN 的签到**真机只验证到活动列表**（2026-12-06，macOS）：`GET /sash/api/v1/me/campaigns` 的真实回答里签到活动（`CLAIM_BENEFIT`）是「已领」状态，fixture 原样脱敏落盘，官方 CLI 的 `campaigns list` 读的是同一接口、只做列表。「今天已签时点『签到』直接读回『今日已签到 +100』、不发领取」是由这份真实列表钉住的测试，还没在真机上点过。**没有真机复验的**：领取接口（`POST …/claim`，真实回答没抓到过，成功帧按 magpie 的形状解析）、自动签到连跑一天、电脑睡眠后的补签。次日 10:00 后打开自动签到，就是领取接口的首次验证——回答形状有出入，按真实返回改解析并补 fixture。
+- WorkBuddy **真机走过的是登录、额度与只读解开**（2026-12-06 / 07，macOS arm64，WorkBuddy 5.12.3）：浏览器外链登录（用户确认后换到令牌与账号）、刷新（会轮换 refresh token）、刷新后再读额度、汇总里几池的数字与池名、资源包两个接口的查询、账号资料接口 `GET /v2/plugin/accounts` 的真实回答；用户当晚在应用里登录后，读回并存库的三池时间与官方客户端同一时刻的显示逐秒一致；开着凭据保护的真实登录文件，用从本机客户端程序里读出的主密钥只读解开、令牌读回（`#[ignore]` 的探针 `the_real_login_file_opens_with_the_key_read_from_the_real_client`）。**没有真机复验的**：切号写回（客户端开着时会不会跟上、要不要重启）、两边共用会话时刷新的交还与被拒后的顶替、读额度时补账号资料那一步、企业账号、国际版、Windows 与 Intel Mac。排查顺序见 [errors.md](../../errors.md) 的 WorkBuddy 条目。
+- Workbuddy CN 的签到**真机验证到状态与「已签到」时的领取回答**（2026-12-07，macOS）：`checkin-activity-status` 回 200（那天已签，`today_credit` 100），请求不带官方的设备令牌；已签那天调 `daily-checkin` 回 HTTP 400 + `code 10001`「今天已签到，请明天再来」。两份都原样落成 fixture；那份状态里 `streak_days` 是 0，非零的样子没见过，卡上「 · 连续 N 天」只在假数据上看过。**没有真机复验的**：领取成功那一帧（每天都被别的工具先签掉；成功帧按官方客户端与 magpie 的读法取 `data.credit`，读不到就取状态上的 `daily_credit`）、零点后上游滞后多久、只拒签到不拒登录的账号（分辨逻辑只有单测）。第一次真机领取就是它的验证——回答形状有出入，按真实返回改解析并补 fixture。
+- Claude Code 的浏览器登录**对着本机真装的 CLI（2.1.337，macOS）走到了拿链接为止**（2026-12-06）：SkillStar 接到 CLI 交给浏览器的环回链接、连上它自己的本机监听并得到应答、取消后 CLI 退出、登录目录收回，`~/.claude` 与用户自己的钥匙串条目没被碰。其余部分由一个照 2.1.337 的举止写的替身 CLI 钉住（截链、两条粘贴、读回、取消、超时、清场），真 CLI 那一条是 `#[ignore]` 的探针，手动跑。**没有做过真实账号的端到端登录**（开发机没有登录 Claude Code 的账号）：浏览器授权之后 CLI 实际存下的 `claudeAiOauth` 有哪些键、从应用的进程里读钥匙串会不会弹系统授权框、`auth status` 兜底有没有用上，都只有 CLI 源码与 magpie 的实现为据。Windows 没验证（接管浏览器的是 `.cmd` 脚本，CLI 在那里存文件不存钥匙串）。刷新要不要跟 CLI 2.1.337 一起换到 `platform.claude.com` 并带上 `scope` 也没有结论（探测时被限流）。
 
 ## 未覆盖（如实登记）
 
-- 多开实例、主动消耗重置卡、API-key 家族、GitHub Copilot、ChatGPT 登录：本版不做（D-108；Codex 仅只读展示重置卡数量）。
-- 其余 7 家客户端的系统钥匙串写回：不做，见上表与下述口径。
-- cockpit 的拖拽排序、账号备注/2FA、标签/分组持久化、明文凭据导出：不复刻。
-- **翻译独立于账号工作台**（刻意边界）：设置页「翻译」已为大模型翻译提供独立的端点（`llm_base_url`）、模型 ID 与手动 API Key（落盘至 `secrets/translation/api_key`）配置入口，不与 Accounts 工作台的订阅凭据耦合或互通。
+- 多开实例、主动消耗重置卡、API-key 家族、GitHub Copilot、ChatGPT 登录：本版不做（D-108；Codex 与 ZCode 仅只读展示重置卡数量与逐张的到期时刻；ZCode 的按类区分，Codex 只有 7d 一种）。
+- 其余客户端的系统钥匙串写回：不做，见上表与下述口径。
+- Qoder CN 的企业专属实例（`<instance>.vpc.qoder.com.cn`）与团队版（`qoder.com.cn`）：不做，只接公网的 `qoder.cn` / `openapi.qoder.com.cn`。
+- WorkBuddy 只接国内版（`www.workbuddy.cn`），国际版不接；企业账号没有账号可验。切号写回、解信封与令牌联动自 [D-130](../../decisions.md#d-130workbuddy-的凭据保护信封用客户端自己的主密钥解切号照它的形状写回) 起做了，没在真机上验证的部分见上「验证」。Windows 与 Intel Mac 上读不到客户端的主密钥（程序是另一种指令形状）：那一台上导入报错、对账只剩 uid、切号写明文。
+- 签到这一版只接 Qoder CN 与 Workbuddy CN，没有「每天几点签」的设置、按家总开关与桌面通知，也没有 CLI 入口；额度下拉窗里不放签到行（[D-129](../../decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)）。
+- 拖拽排序、账号备注/2FA、标签/分组持久化、明文凭据导出：不做。
+- **翻译独立于账号工作台**（刻意边界，[D-126](../../decisions.md#d-126翻译大模型只用手填接口与密钥不接账号-oauth)）：设置页「翻译」已为大模型翻译提供独立的端点（`llm_base_url`）、模型 ID 与手动 API Key（落盘至 `secrets/translation/api_key`）配置入口，不与 Accounts 工作台的订阅凭据耦合或互通。
 
 ## 每家认证腿与落点
 
 | agent | 登录腿 | 额度来源 | 导入 | 对账判据 |
 | --- | --- | --- | --- | --- |
 | codex | OpenAI 回环（可粘贴） | `chatgpt.com/backend-api/wham/usage` | 本机 `~/.codex/auth.json` / 粘贴令牌 | account id，其次指纹 |
-| claude-code | 无（只能导入/粘贴） | `api.anthropic.com/api/oauth/usage` | `~/.claude/.credentials.json` | 令牌指纹 |
-| cursor | 远程轮询 | `cursor.com/api/usage-summary` | `state.vscdb`（`cursorAuth/accessToken` 为 `cursor-safe-storage:v1:` 密文时回退明文镜像 `cursor.accessToken`，并忽略加密的 `cursorAuth/refreshToken`） | 指纹，其次 email |
+| claude-code | 官方 CLI 的回环：跑本机的 `claude auth login --claudeai`，可粘贴 `授权码#state` 或环回地址（见下「Claude Code 的登录」） | `api.anthropic.com/api/oauth/usage` | `~/.claude/.credentials.json` | 令牌指纹 |
+| cursor | 远程轮询 | `cursor.com/api/usage-summary` | `state.vscdb`（本机导入可读明文镜像 `cursor.accessToken`，加密的刷新令牌留在客户端） | 主会话的邮箱或账号 ID，其次为主会话可读令牌的指纹 |
 | antigravity | Google 回环（localhost:51121） | Cloud Code `loadCodeAssist` 系 | Keychain（只读优先）/ vscdb | email，其次指纹 |
 | grok | xAI 设备码（退回环 56121） | `cli-chat-proxy.grok.com` 的 `/v1/billing?format=credits` 与 `/v1/settings` | `~/.grok/auth.json` | user_id，其次 email |
-| kiro | 门户 PKCE 或 AWS IdC 设备码 | `q.{region}.amazonaws.com/getUsageLimits` | AWS SSO 缓存 token 文件 | userId / email，其次指纹 |
-| zcode | `zcode://` 深链粘贴 | `billing/balance`（JWT + `X-Device-Mid`）+ 上游 `quota/limit` | `~/.zcode/v2/credentials.json` | `customerNumber` / `userId` / `id`，其次 JWT `customer_id` / `sub`；显示名优先读取 `customerName` / `displayName` / `username` / `name` |
-| devin-desktop | **无**（只导入/粘贴） | `SeatManagementService/GetUserStatus` | `state.vscdb` | email |
+| kiro | 门户 PKCE（Google / GitHub）或 AWS 设备码（Builder ID / IAM Identity Center），见下「Kiro 两条登录腿的契约」 | `q.{region}.amazonaws.com/getUsageLimits` | AWS SSO 缓存 token 文件 | userId / email，其次指纹 |
+| zcode | `zcode://` 深链粘贴 | JWT 通道：`zcode.z.ai/api/v1/oauth/profile` + `billing/balance`（Start Plan）；业务通道：上游 `userinfo` / `getCustomerInfo` + `quota/limit`（Coding Plan） | `~/.zcode/v2/credentials.json`（`enc:v1` / `enc:v2` 都读；bigmodel 的业务令牌取关联账号 `oauth:linked_bigmodel` 那条，其次登录腿的），或粘贴单条 `enc:` 密文 | `customerNumber` / `userId` / `id`，其次 JWT `customer_id` / `sub`；显示名优先读取 `customerName` / `displayName` / `username` / `name` |
+| devin-desktop | 浏览器 PKCE（`https://app.devin.ai/auth/cli/continue`，回调 `http://127.0.0.1:<port>/callback`，`prompt=select_account`，`cli_pkce_marker=1`；换票 `ExchangeDevinCLIPKCECode`。session token 没有 refresh，401 要重新授权） | `SeatManagementService/GetUserStatus` | CLI `credentials.toml`（没有钥匙再读 `state.vscdb`）/ 粘贴 session token、apiKey 或 `cog_` key | email，其次指纹；显示名读它的 `name`，没给就邮箱，组织不进名字（见[卡片](#卡片)） |
+| workbuddy | 远程轮询：`POST www.workbuddy.cn/v2/plugin/auth/state?platform=workbuddy` 取授权链接，用户在浏览器里确认后每秒轮询 `GET /v2/plugin/auth/token?state=`（还没好是业务码 11217）与 `GET /v2/plugin/login/account?state=`（还没好是 12151），最多 5 分钟；刷新 `POST /v2/plugin/auth/token/refresh`（`X-Refresh-Token`，**会轮换 refresh token**） | `www.workbuddy.cn` 的 `billing/meter/get-user-resource-summary`，见 [Usage](../usage/README.md) | 本机登录文件（客户端开着凭据保护时，用从本机客户端程序里读出的主密钥解信封；读不到主密钥如实报错）/ 粘贴令牌（裸 access token，或登录回答、登录文件那样带 `accessToken` / `refreshToken` 的 JSON；信封同样解，解不开才拒） | uid（access token 是 JWT，`sub` 就是 uid），其次 email |
+| qoder-cn | 设备授权页（`qoder.cn/device/selectAccounts`，PKCE S256）+ 远程轮询设备令牌（`openapi.qoder.com.cn/api/v1/deviceToken/poll`，404 = 还没授权）；刷新 `POST …/api/v1/deviceToken/refresh`（400 / 401 = 登录作废） | `openapi.qoder.com.cn` 的 `/sash/api/v2/me/usage` | `~/.qoder-cn/qoder_oauth_creds.json`（只读 `accounts.cn`，条目须过官方校验） / 粘贴令牌（裸设备令牌，或含 `access_token` / `refresh_token` 的 JSON） | userId，其次 email |
 
-keychain 口径：只有 antigravity 写系统钥匙串（D-114，客户端只认钥匙串）；其余七家一律不写，读得到就读。
+keychain 口径：只有 antigravity 写系统钥匙串（D-114，客户端只认钥匙串）；其余一律不写，读得到就读。Claude Code 的浏览器登录也不写：macOS 上是它官方的 CLI 把登录写进一条按 SkillStar 临时目录命名的条目（`Claude Code-credentials-<8 位十六进制>`），SkillStar 读回之后删掉；用户自己的 `Claude Code-credentials` 条目不读、不写、不删（[D-128](../../decisions.md#d-128claude-code-的浏览器登录借官方-cli不自己讲它的-oauth)）。读侧另有两处要知道：ZCode 官方 4.x 的 `enc:v2:os` 密钥在系统钥匙串里（service `ZCode Credential Encryption`，账号 = credentials.json 绝对路径的 SHA-256），只读、按文件戳缓存、`SKILLSTAR_TOOL_SYNC_HOME` 沙箱内不读，macOS 上第一次读可能弹一次系统授权框（[D-125](../../decisions.md)）；读不到时 `enc:v2:os` 的值如实报错，不当作空会话。WorkBuddy 的登录文件在客户端开了凭据保护时也是加密信封，密钥不在钥匙串里——从用户自己装的客户端程序里读，按程序文件的戳缓存，读不到就如实报错（[D-130](../../decisions.md#d-130workbuddy-的凭据保护信封用客户端自己的主密钥解切号照它的形状写回)）。
 
+签到口径：qoder-cn 与 workbuddy 有每日签到（Qoder CN 是 `openapi.qoder.com.cn` 的 `/sash/api/v1/me/campaigns` 与按活动号的 `claim`，Workbuddy CN 是 `www.workbuddy.cn` 的 `/v2/billing/meter/checkin-activity-status` 与 `daily-checkin`，见上「签到」）；其余各家在 `AgentSpec.check_in` 填 `None`，卡上不出签到行，后台也不问。
+
+### ZCode 令牌被拒后的自愈
+
+ZCode 的令牌没有可走的刷新（没有过期时间），SkillStar 记的又是自己那份拷贝：官方客户端重新登录或换了关联账号的令牌之后，旧记录就被上游拒绝。额度读取被拒时（整次 `AuthRequired`，或只读回 JWT 那一半、`usage.error` 带着话），服务层读一次官方客户端的会话——属于同一个账号（`account_id` 或 email 对得上）且拿着**另一套**令牌，就拿它再读一次：读得回来才落库，上游（zai / bigmodel）跟着客户端的会话走；读不回来保持原样，绝不为了「可能更新」换掉手里这套（[`service.rs`](../../../crates/ss-accounts/src/service.rs) 的 `reread_with_the_clients_zcode_session`，先例是 Grok Build 的 `heal_cursor_tokens_from_local`）。
+
+已被标记 `requires_reauth` 的卡片不参与自动刷新（[`autoRefresh.ts`](../../../gui/src/pages/accounts/autoRefresh.ts) 的 `isEligibleForAutoRefresh`），所以官方升级前就红了的旧卡片要点一下卡片上的刷新，走这条自愈恢复；之后官方再换令牌，下一次刷新自己跟上。
+
+### Kiro 两条登录腿的契约
+
+两条腿都在 [`oauth/agents/kiro.rs`](../../../crates/ss-accounts/src/oauth/agents/kiro.rs)，添加弹窗里按「Kiro Portal / AWS IdC」切换（选项 `leg` = `portal` / `idc`）。门户腿有三处与别家的环回登录相反，改它之前先读 [errors.md](../../errors.md) 的 Kiro 条目。
+
+- **Kiro Portal（门户 PKCE）只走 Google / GitHub。**授权页是 `https://app.kiro.dev/signin`（PKCE S256、`redirect_from=KiroIDE`）。
+  - 回调监听只绑门户会回跳的十个端口之一（`CALLBACK_PORTS`：`3128、4649、6588、8008、9091、49153、50153、51153、52153、53153`），按序取第一个空闲的；全被占就拒绝并点名端口（多半是别处正在登录 Kiro IDE），**不退回 OS 随机端口**。`callbackPort` 选项只接受这十个之一，给别的端口直接拒绝。
+  - 授权请求的 `redirect_uri` 只报 origin（`http://localhost:<端口>`），落到哪个路径由门户决定。
+  - 换票（`POST prod.us-east-1.auth.desktop.kiro.dev/oauth/token`）的 `redirect_uri` 是浏览器**实际落地的地址**：origin + 回调路径（`/oauth/callback` 或 `/signin/callback`）+ `?login_option=<google|github>`。所以回调从监听到换票一路带着路径（`LoopbackCallback.path`），不是只有查询参数。
+  - 门户页上选 **AWS Builder ID / IAM Identity Center** 时回调不带授权码（只带 `issuer_url`、`idc_region`、`login_option`）：这条腿不接续 AWS 流程，报错并提示改选「AWS IdC」。选企业自有身份提供方（`login_option=external_idp`）同理，只能先用 Kiro 官方客户端登录再「从本机导入」。
+  - 粘贴兜底请贴**完整回调链接**：只贴授权码时没有路径和 `login_option`，换票地址只能按 `/oauth/callback` 拼，可能被拒。
+- **AWS IdC（设备码）覆盖 Builder ID 与 IAM Identity Center。**先 `POST oidc.<region>.amazonaws.com/client/register` 注册 public client（Start URL 留空即 Builder ID 的 `https://view.awsapps.com/start`），`/device_authorization` 取设备码，再**带着注册的 `clientId` / `clientSecret`** 轮询 `/token`；注册信息进 `provider_state`，刷新也要用。
+- 浏览器落地的回调不带授权码时（被拒绝，或上面两种登录方式），监听页不给「登录成功」，具体原因由登录流程报出。这条规则对全部环回登录生效（[`loopback.rs`](../../../crates/ss-accounts/src/oauth/loopback.rs) 的 `recv_callback`）。
+
+### WorkBuddy 的登录、凭据保护与切号
+
+登录、刷新与协议事实在 [`oauth/agents/workbuddy.rs`](../../../crates/ss-accounts/src/oauth/agents/workbuddy.rs)；客户端登录文件的读写在 [`switch/workbuddy.rs`](../../../crates/ss-accounts/src/switch/workbuddy.rs)，读主密钥的那一段在 [`workbuddy_build.rs`](../../../crates/ss-accounts/src/switch/workbuddy_build.rs)，信封、写锁与登出标记在 [`workbuddy_store.rs`](../../../crates/ss-accounts/src/switch/workbuddy_store.rs)。取舍见 [D-130](../../decisions.md#d-130workbuddy-的凭据保护信封用客户端自己的主密钥解切号照它的形状写回)。
+
+- **账号从哪进来**（按推荐顺序）：
+  1. 「OAuth 授权」：官方给插件用的登录腿。拿到的令牌是**独立的一套会话**，不动 WorkBuddy 客户端自己的登录；点了切换才写进它。没有本地监听、也没有可粘贴的回调，弹窗里是「授权链接 + 在浏览器打开 + 轮询等待」，等用户在浏览器里确认，最多 5 分钟。
+  2. 「粘贴令牌」：裸 access token（它是 JWT，`sub` 就是 uid，账号据此落行，与浏览器登录进来的同一个账号在同一行），或登录 / 刷新回答、客户端登录文件那样带 `accessToken` / `refreshToken` 的 JSON。贴客户端整份登录文件也认，信封同样解。
+  3. 「从本机导入」：读客户端登录文件 `CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info` 的 `auth` 与 `account`。开着「凭据保护」时文件里是信封，用本机客户端的主密钥解；读不到主密钥就如实报错并指向浏览器登录。
+- **凭据保护照客户端自己的方案解**：客户端开了保护后，文件里的 `accessToken` / `refreshToken` / 昵称 / 手机号 / 部门都是 `{"$wbEncrypted":1,"envelope":"…"}`（AES-256-GCM）。主密钥不在任何配置或钥匙串里——它是客户端程序里一段密钥包，启动时由一段固定的解码循环现场解出。SkillStar 按指令的形状在用户自己装的程序里找到那段循环，照它自己的寄存器与立即数解同一份密钥包：不写死常量，仓库里不出现任何版本的真实密钥。目前只认得出 arm64 的 macOS 程序；换平台、换架构或换了混淆方式就读不到，这时不猜、不硬解——导入如实报错，对账只拿文件里明文写的 uid 给「当前」做记号。
+- **切号照客户端的形状写回**：登录文件是 `{auth, account, accounts, allAccounts}`。令牌来自账号记录；`account` 是当前账号的资料，`accounts` 是其中开了插件的，`allAccounts` 是全部，都来自读额度时顺手带回来的那一份（客户端自己登录后向 `/v2/plugin/accounts` 取的也是它；只在还没有能用的资料时才问一次，存进 `provider_state.clientProfile`）。没有能用的资料就拒绝并说先刷新额度，文件一个字节不动。写入走它的目录写锁（等 2 秒）、原子写入 `0600`、写完读回核对；换了登录撤掉它的 `.logged-out`；写不上或核对不上，把原文件与标记一起放回去。受保护字段能封就封——读得到主密钥、并且这份文件现在就是它封的（或还没有文件）就写信封，否则写明文，客户端读到明文会自己封好。
+- **令牌各用各的，共用的一套才联动**：access token 28 天、refresh token 约 30 天（真实返回的 `expiresIn` / `refreshExpiresIn`），刷新会换出一把新的 refresh token，旧的作废。从客户端导入、或切换之后，SkillStar 与客户端拿着同一套会话；各自登录的则是两套。规则只有两条：记录自己的令牌能用时就只用自己的，不去动客户端的会话；SkillStar 刷新之后，客户端文件里若正是被换掉的那把，就把新令牌交还给它（挂在注册表的刷新上）。记录自己的刷新被拒时，客户端若在服务同一个账号，就拿它文件里的那一套顶上（能用就直接用，要刷新就刷它那一把），顶得上不算登录失效。交还不上只记日志——客户端下一次刷新会被拒、要重新登录。
+- **额度**：几池积分各一个窗口，时间怎么配见 [Usage](../usage/README.md)。池名是上游按请求语言给的，SkillStar 不带 `Accept-Language`，拿到的是默认的中文池名（实测带 `Accept-Language: en` 会换成英文）。
+
+### Claude Code 的登录：借官方 CLI，不讲它的 OAuth
+
+取舍见 [D-128](../../decisions.md#d-128claude-code-的浏览器登录借官方-cli不自己讲它的-oauth)。登录腿在 [`oauth/agents/claude_code_login.rs`](../../../crates/ss-accounts/src/oauth/agents/claude_code_login.rs)（怎么找 CLI、给它什么环境在同目录的 `claude_code_cli.rs`，链接与粘贴怎么读在 `claude_code_paste.rs`），读回在 [`switch/claude_code_store.rs`](../../../crates/ss-accounts/src/switch/claude_code_store.rs)。下面的事实读自 Claude Code 2.1.337 的 CLI，改这块之前先对着当时的 CLI 再核一遍。
+
+- **怎么跑**：找 `claude`（`SKILLSTAR_CLAUDE_CLI` 指定了可执行文件就用它，否则在桌面应用看得到的 PATH 上找），在系统临时目录下新建一个只属于这次登录的配置目录（`skillstar-claude-login-<随机>`，仅本人可读写执行），以 `CLAUDE_CONFIG_DIR=<该目录>` 跑 `claude auth login --claudeai`，标准输入输出都接着管道（CLI 不要求终端）。找不到 `claude`，或它太旧不认识 `--claudeai`，报错并指向「本地导入」或「Token / JSON」。
+- **环境隔离**：子进程的环境里剥掉会把登录指向别处的变量——`CLAUDE_CONFIG_DIR` / `CLAUDE_SECURESTORAGE_CONFIG_DIR`（用户自己的配置目录与钥匙串条目）、`CLAUDECODE` / `CLAUDE_CODE_ENTRYPOINT`、`BROWSER`、`ANTHROPIC_BASE_URL` 与两把 `ANTHROPIC_*` 令牌、`CLAUDE_CODE_OAUTH_*`、自定义 OAuth 端点与客户端、staging / local 开关。用户自己的 `~/.claude` 与 `Claude Code-credentials` 条目不读、不写、不删。
+- **拿链接**：CLI 会把授权链接交给它的「浏览器」。SkillStar 把 `BROWSER` 指成自己写进登录目录的一个小脚本，它只把链接记下来，不开任何东西。这条链接回到 CLI 自己起的本机监听（`redirect_uri=http://localhost:<端口>/callback`），是弹窗里打开的那条。CLI 在标准输出上另印一条手工登录的链接（落到 `platform.claude.com/oauth/code/callback`，不回本机），只在浏览器程序没被叫到时（印出链接 3 秒后）才退而用它。30 秒拿不到链接就停掉 CLI。
+- **两条粘贴**（浏览器没能自己回到本机时）：
+  1. 授权页最后显示的代码，形如 `<授权码>#<state>`：原样写进 CLI 的标准输入，就像有人坐在它的提示符前，由 CLI 自己换票；
+  2. 浏览器落地后的地址 `http://localhost:<端口>/callback?code=…&state=…`：替浏览器把它发给 CLI 的监听。
+
+  两条都先核对是不是这次登录的（`state` 相同，环回地址还要端口相同），不是就当场拒绝、登录继续等着。CLI 对 `state` 对不上的回调会整次作废，所以来路不明的粘贴不能递进去。4 到 10 位的纯数字验证码不收：那是另一种登录用的，CLI 也拒。
+- **读回**：CLI 以 0 退出后读它存下的登录，与「从本机导入」同一份解析（`claudeAiOauth` 段）。macOS 上 CLI 把登录存在钥匙串：service 是 `Claude Code-credentials-<目录路径 SHA-256 的前 8 位十六进制>`，账号是 `$USER`（名字不合它的规矩就用 `claude-code-user`）；SkillStar 把 `$USER` 直接告诉子进程，条目一定找得回来。别的平台是目录里的 `.credentials.json`。邮箱与套餐读 CLI 写在目录里的 `.claude.json`（`oauthAccount.emailAddress`），没有就问一次 `claude auth status --json`。
+- **清场**：登录结束（成功、失败、取消、超时都一样）先删掉这次登录的钥匙串条目，再删整个登录目录，所以账号库里那份是唯一的一份。取消与超时会先停掉 CLI、等一秒再清：它可能刚好起了一次钥匙串写入，等写入落地才删得掉。
+- **身份与去重**：身份是邮箱，与「从本机导入」进来的同一个账号落在同一行。刷新仍是 SkillStar 自己的请求（`console.anthropic.com/v1/oauth/token`），没跟着 CLI 2.1.337 的端点走，见下「验证」。
 
 ## 新增受管 Agent 统一配方（Recipe）
 
@@ -186,17 +309,17 @@ keychain 口径：只有 antigravity 写系统钥匙串（D-114，客户端只�
 | 1 | [`crates/ss-skills/src/agents/builtin.rs`](../../../crates/ss-skills/src/agents/builtin.rs) | `BUILTIN_AGENT_DEFS` | 若该客户端也支持技能同步，按 [`agents/README.md`](../agents/README.md) 注册对应 profile；仅管理账号的客户端不注册技能目标 |
 | 2 | `gui/assets/agents/<id>.svg` | 品牌 SVG 文件 | 放入紧凑居中的矢量图标（规范见下「图标规范」） |
 | 3 | [`gui/native/src/agent_icons.rs`](../../../gui/native/src/agent_icons.rs) | `agent_icon_svg` / `normalize_agent_icon_id` | 在 `agent_icon_svg` 的 `match` 增加 `"<id>" => include_bytes!("../../assets/agents/<id>.svg")`；仅当 SVG 文件名与技能 profile ID 不同时才在 `normalize_agent_icon_id` 增加别名映射（如 `"claude-code"` 共用 `"claude"`） |
-| 4 | [`crates/ss-accounts/src/lib.rs`](../../../crates/ss-accounts/src/lib.rs) | `pub enum Agent` / `Agent::supported()` | 新增枚举变体（如 `MyAgent`），并在 `Agent::supported()` 返回切片中的目标位置插入 `Self::MyAgent`（该切片决定侧栏展示顺序与 `reconcile` 遍历顺序） |
+| 4 | [`crates/ss-accounts/src/lib.rs`](../../../crates/ss-accounts/src/lib.rs) | `pub enum Agent` / `Agent::supported()` | 新增枚举变体（如 `MyAgent`），并在 `Agent::supported()` 返回切片中的目标位置插入 `Self::MyAgent`（该切片是侧栏与额度下拉窗的默认顺序，也是 `reconcile` 的遍历顺序；用户拖过之后新 Agent 接在已保存顺序的末尾） |
 | 5 | `crates/ss-accounts/src/oauth/agents/<snake>.rs` + [`mod.rs`](../../../crates/ss-accounts/src/oauth/agents/mod.rs) | `start` / `refresh`（或复用 `immediate_auth_required`） | 新建登录与令牌刷新模块，并在 `oauth/agents/mod.rs` 声明 `pub(crate) mod <snake>;` |
 | 6 | `crates/ss-accounts/src/usage/fetch/<snake>.rs` + [`mod.rs`](../../../crates/ss-accounts/src/usage/fetch/mod.rs) | `pub fn fetch(creds: &Credentials) -> UsageResult<UsageOutcome>` | 新建额度抓取与纯函数解析模块（响应复杂时拆 `<snake>_parse.rs`），并在 `usage/fetch/mod.rs` 声明 `pub mod <snake>;` |
-| 7 | [`crates/ss-accounts/src/switch/paths.rs`](../../../crates/ss-accounts/src/switch/paths.rs) + `crates/ss-accounts/src/switch/<snake>.rs` + [`mod.rs`](../../../crates/ss-accounts/src/switch/mod.rs) | 路径函数 + `credential_path` / `write` / `read` / `snapshot` / `live_identity` | 在 `paths.rs` 新增基于 `&PathRoots` 的路径解析；新建 `<snake>.rs` 与 `<snake>_tests.rs` 实现本机读取、切号写回与回滚，并在 `switch/mod.rs` 声明 `pub mod <snake>;` |
-| 8 | [`crates/ss-accounts/src/agents.rs`](../../../crates/ss-accounts/src/agents.rs) | `spec(agent: Agent) -> AgentSpec` / `SUPPORTED_IDS` | 在 `match agent` 的编译器穷尽分支补齐 `AgentSpec`，并同步更新同文件 `#[cfg(test)] pub(crate) const SUPPORTED_IDS` 长度与数组项 |
+| 7 | [`crates/ss-accounts/src/switch/paths.rs`](../../../crates/ss-accounts/src/switch/paths.rs) + `crates/ss-accounts/src/switch/<snake>.rs` + [`mod.rs`](../../../crates/ss-accounts/src/switch/mod.rs) | 路径函数 + `credential_path` / `write` / `read` / `snapshot` / `live_identity` | 在 `paths.rs` 新增基于 `&PathRoots` 的路径解析；新建 `<snake>.rs` 与 `<snake>_tests.rs` 实现本机读取、切号写回与回滚，并在 `switch/mod.rs` 声明 `pub mod <snake>;`。该客户端若有自己的环境变量覆盖，同时在 [`test_support.rs`](../../../crates/ss-accounts/src/test_support.rs) 的 `Sandbox::new()` 把它们登记成 `None`，并把新路径函数加进 `the_sandbox_root_wins_on_every_platform` |
+| 8 | [`crates/ss-accounts/src/agents.rs`](../../../crates/ss-accounts/src/agents.rs) | `spec(agent: Agent) -> AgentSpec` / `SUPPORTED_IDS` | 在 `match agent` 的编译器穷尽分支补齐 `AgentSpec`，并同步更新同文件 `#[cfg(test)] pub(crate) const SUPPORTED_IDS` 长度与数组项。切号那几个函数之外还填 `identity_without_tokens`（读不出客户端令牌时它还剩哪一点身份；没有就给 `switch::no_identity_without_tokens`）。这家切不了号（客户端的登录不由 SkillStar 写）时把 `SwitchDispatch.supported` 记 `false`，并把 `every_agent_can_be_switched` 改成点名它的清单：账号行的 `supportsSwitch`、界面的四处切换入口与 `activate` 的提前拒绝都从这一位派生，别在页面里按客户端 id 加分支 |
 | 9 | 文档速查表 | 本页两表 + [`usage/README.md`](../usage/README.md) | 在本文件「切号写回」「每家认证腿与落点」及 [`usage/README.md`](../usage/README.md)「每家端点与解析」各补一行协议事实 |
 
 ### 二、常规接入复用层
 
 - **域编排与存储层**：[`crates/ss-accounts/src/service.rs`](../../../crates/ss-accounts/src/service.rs)、[`reconcile.rs`](../../../crates/ss-accounts/src/reconcile.rs)、`store/`、`record.rs`、[`oauth/mod.rs`](../../../crates/ss-accounts/src/oauth/mod.rs)、[`usage/mod.rs`](../../../crates/ss-accounts/src/usage/mod.rs)、[`token_import.rs`](../../../crates/ss-accounts/src/token_import.rs) 全部通过 `Agent::supported()` 与 `agents::spec(agent)` 动态派发。
-  - *仅在两种特殊协议下才需扩展共用原语*：① 客户端粘贴格式不是裸 token 也不是 JSON、而是类似 `go-keyring-base64:` 的专有外层封装时，在 `token_import.rs` 扩展解码入口；② 单次切号需跨多种全新存储介质做原子回滚时，在 `switch/mod.rs` 的 `ClientSnapshot` 增加枚举变体（单文件 JSON 用 `ClientSnapshot::File`，多文件用 `ClientSnapshot::Files`，VS Code 系数据库用 `ClientSnapshot::Items`）。
+  - *仅在三种特殊协议下才需扩展共用原语*：① 客户端粘贴格式不是裸 token 也不是 JSON、而是类似 `go-keyring-base64:` 的专有外层封装时，在 `token_import.rs` 扩展解码入口；② 单次切号需跨多种全新存储介质做原子回滚时，在 `switch/mod.rs` 的 `ClientSnapshot` 增加枚举变体（单文件 JSON 用 `ClientSnapshot::File`，多文件用 `ClientSnapshot::Files`，VS Code 系数据库用 `ClientSnapshot::Items`；文件和库要一起回滚时单独加变体，Devin 的 `ClientSnapshot::Devin` 就是这一例）；③ 客户端自带一条登录命令、它的协议不值得复刻时，登录腿跑那条命令并把结果读回来，粘贴交给它处理——照 Claude Code 的做法（[`claude_code_login.rs`](../../../crates/ss-accounts/src/oauth/agents/claude_code_login.rs)），粘贴走会话注册表的原文门 `PendingLogin::pair_text`，别在页面里按客户端 id 加分支。
 - **原生 GUI 桥接**：[`gui/native/src/facades/accounts.rs`](../../../gui/native/src/facades/accounts.rs) 的 `Accounts::agents()` 自动透传展示名、登录能力和本地来源。
 - **前端账号页与文案**：[`gui/src/pages/accounts/`](../../../gui/src/pages/accounts/index.tsx) 默认复用通用组件；特殊登录方式以能力字段控制，勿在页面添加客户端 id 分支。
 
@@ -223,10 +346,10 @@ pub(crate) fn refresh(tokens: &TokenSet) -> OAuthResult<TokenSet> // 或带 Opti
 
 | 登录形态 | `AgentSpec.oauth.supported` | 复用基建与参考实现 |
 | --- | --- | --- |
-| `LoginFlow::LocalCallback` | `true` | `oauth::loopback`、`oauth::pkce`、`oauth::agents::code_from_query`；参考 [`codex.rs`](../../../crates/ss-accounts/src/oauth/agents/codex.rs) |
-| `LoginFlow::RemotePoll` | `true` | 轮询 / 设备码流程；参考 [`cursor.rs`](../../../crates/ss-accounts/src/oauth/agents/cursor.rs)、`grok.rs`、`kiro.rs` |
-| `LoginFlow::SchemePaste` | `true` | 自定义协议深链解析；参考 `zcode.rs` |
-| `LoginFlow::Immediate` | `false` | 直接调用 `oauth::agents::immediate_auth_required(login_id, OAuthError::AuthRequired(...))`；参考 [`claude_code.rs`](../../../crates/ss-accounts/src/oauth/agents/claude_code.rs)、`devin_desktop.rs` |
+| `LoginFlow::LocalCallback` | `true` | `oauth::loopback`、`oauth::pkce`、`oauth::agents::code_from_query`；参考 [`codex.rs`](../../../crates/ss-accounts/src/oauth/agents/codex.rs)。Devin 见 [`devin.rs`](../../../crates/ss-accounts/src/oauth/agents/devin.rs)：回调固定 `http://127.0.0.1:<port>/callback`，不用 loopback 默认的 localhost。客户端自带登录命令时监听与换票都交给它，SkillStar 只接链接、递粘贴、读结果：参考 [`claude_code_login.rs`](../../../crates/ss-accounts/src/oauth/agents/claude_code_login.rs)（[D-128](../../decisions.md#d-128claude-code-的浏览器登录借官方-cli不自己讲它的-oauth)） |
+| `LoginFlow::RemotePoll` | `true` | 轮询 / 设备码流程；参考 [`cursor.rs`](../../../crates/ss-accounts/src/oauth/agents/cursor.rs)、`grok.rs`、`kiro.rs`、[`qoder_cn.rs`](../../../crates/ss-accounts/src/oauth/agents/qoder_cn.rs)（设备授权页 + 轮询换设备令牌，404 = 还没授权）、[`workbuddy.rs`](../../../crates/ss-accounts/src/oauth/agents/workbuddy.rs)（没有设备码：向服务端要 `state` 与授权链接，浏览器确认后轮询换票，「还没好」是专门的业务码） |
+| `LoginFlow::SchemePaste` | `true` | 自定义协议深链解析；参考 `zcode.rs`（粘贴经会话注册表的原文门 `PendingLogin::pair_text`） |
+| `LoginFlow::Immediate` | `false` | 直接调用 `oauth::agents::immediate_auth_required(login_id, OAuthError::AuthRequired(...))`。目前没有一家走这条 |
 
 #### 3. Usage 额度模块（`crates/ss-accounts/src/usage/fetch/<snake>.rs`）
 
@@ -237,7 +360,7 @@ pub(crate) fn refresh(tokens: &TokenSet) -> OAuthResult<TokenSet> // 或带 Opti
 
 #### 4. Switch 切号与本机读取（`crates/ss-accounts/src/switch/paths.rs` + `switch/<snake>.rs`）
 
-- **路径解析（`switch/paths.rs`）**：路径函数只能基于注入的 `&PathRoots` 计算，且 `roots.sandbox_home`（由 `SKILLSTAR_TOOL_SYNC_HOME` 控制）必须永远优先于用户目录环境变量与真实 `$HOME`。若客户端自身支持专属环境变量（如 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`GROK_HOME`），在 `PathRoots` 中增加对应字段并在 `PathRoots::from_env()` 读取。
+- **路径解析（`switch/paths.rs`）**：路径函数只能基于注入的 `&PathRoots` 计算，且 `roots.sandbox_home`（由 `SKILLSTAR_TOOL_SYNC_HOME` 控制）必须永远优先于用户目录环境变量与真实 `$HOME`。若客户端自身支持专属环境变量（如 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`GROK_HOME`），在 `PathRoots` 中增加对应字段并在 `PathRoots::from_env()` 读取。变量不止一个、且有先后时，按客户端自己的顺序解析成一个字段（参考 `paths.rs` 的 `qoder_cn_config_dir_from_env`），解析写成吃参数的纯函数，不碰环境就能测。
 - **五个必需函数（对应 `SwitchDispatch`）**：
   ```rust
   pub fn credential_path(roots: &PathRoots) -> PathBuf
@@ -251,24 +374,44 @@ pub(crate) fn refresh(tokens: &TokenSet) -> OAuthResult<TokenSet> // 或带 Opti
   2. **多文件客户端**：快照按写入顺序记录多个 `(PathBuf, Option<Vec<u8>>)` 到 `ClientSnapshot::Files`，由 `switch::restore` 自动逆序放回；参考 [`kiro.rs`](../../../crates/ss-accounts/src/switch/kiro.rs)、[`zcode.rs`](../../../crates/ss-accounts/src/switch/zcode.rs)。
   3. **VS Code / Electron 系 `state.vscdb`（`ItemTable`）**：
      - 路径复用 `switch/paths.rs` 的 `ide_user_data_dir(roots, "<AppDir>")` 定位 `User/globalStorage/state.vscdb`。
-     - 数据库操作复用 [`switch/vscdb.rs`](../../../crates/ss-accounts/src/switch/vscdb.rs) 的 `open_existing`、`read_value`、`read_values`、`apply_rows`、`write_rows`（快照使用 `ClientSnapshot::Items`，`switch::restore` 自动通过 `vscdb::restore_items` 回滚）；参考 `cursor.rs`、[`devin_desktop.rs`](../../../crates/ss-accounts/src/switch/devin_desktop.rs)。
+     - 数据库操作复用 [`switch/vscdb.rs`](../../../crates/ss-accounts/src/switch/vscdb.rs) 的 `open_existing`、`read_value`、`read_values`、`apply_rows`、`write_rows`（快照使用 `ClientSnapshot::Items`，`switch::restore` 自动通过 `vscdb::restore_items` 回滚）；参考 `cursor.rs`、[`devin.rs`](../../../crates/ss-accounts/src/switch/devin.rs)。
+- **只读、不写回也是落得地的形态**：客户端的凭据存储 SkillStar 不写、或写不出它认的形状时，`write` 一律拒绝并说明去哪里登录，`snapshot` 给空的 `ClientSnapshot::Files`，`read` 读得到明文就导入、读不到如实报错。目前没有这样的 agent（WorkBuddy 自 [D-130](../../decisions.md#d-130workbuddy-的凭据保护信封用客户端自己的主密钥解切号照它的形状写回) 起能切）。同时在注册表把 `SwitchDispatch.supported` 记 `false`：**域里一律拒绝的动作，界面上就不能留一个可点的入口**——账号行带 `supportsSwitch: false`，卡片的切换键、右键菜单、下拉窗的备选行与主卡胶囊都读这一位；`activate` 经 `switch::check_switchable` 在刷新任何令牌之前就拒绝（拒绝的话还是 `write` 那一句，不在别处再写一份）。
+- **登录文件是加密信封、又要照客户端的形状写回**：参考 [`workbuddy.rs`](../../../crates/ss-accounts/src/switch/workbuddy.rs) 与它旁边的 [`workbuddy_build.rs`](../../../crates/ss-accounts/src/switch/workbuddy_build.rs) / [`workbuddy_store.rs`](../../../crates/ss-accounts/src/switch/workbuddy_store.rs)。密钥从用户自己装的客户端程序里按指令形状读（不写死常量，仓库里不放任何版本的真实密钥）；信封的实现用**对方实现的真实输出**做已知答案向量，连认证标签一起比；写回跟着客户端的规矩走（它的写锁、它的登出标记、它现在的文件封不封），读不到密钥就退回明文；两边可能共用一套会话、而刷新又会轮换时，令牌各用各的，只在共用的一套上联动（刷新后交还、被拒后顶替）。
 
 #### 5. 单表接线（`crates/ss-accounts/src/agents.rs`）
 
 在 `spec(agent: Agent) -> AgentSpec` 新增分支，填写：
 - `id`、`display_name`、`local_source`（添加到弹窗「本地导入」Tab 展示的客户端凭据位置说明）。
 - `oauth`（`supported`、`refresh_skew_seconds`、`start`、`refresh`）、`usage`、`switch` 三个子域分派器。
+- `check_in`（可选）：这家有每日签到时填 `Some(CheckInDispatch { status, claim })`，没有就填 `None`（见下「签到模块」）。
 - `provider_account_id`：粘贴令牌导入时从 token 提取上游账号 ID；不需要的可填模块私有函数 `no_account_id`，需要解 JWT 的可复用 [`identity.rs`](../../../crates/ss-accounts/src/identity.rs) 的 `jwt_subject_tail` / `jwt_nested_claim`。
 - 同步将新 `<id>` 加入 `#[cfg(test)] pub(crate) const SUPPORTED_IDS`。
 
 #### 6. GUI 自动装配与设计骨架（无需改前端代码）
 
 接入后端表后，GUI 的五层骨架会按 `Accounts.agents()` 下发的 `AgentRow` 能力字段呈现与现有 Agent 一致的外观与交互：
-1. **左侧品牌导航行**（[`rail.tsx`](../../../gui/src/pages/accounts/rail.tsx)）：`AccountsProviderMenu` 渲染 `<AgentIcon>` + `displayName` + 实时账号计数，选中态与 `SkillsNav` 统一为 `panel_active` 底色 + `1px accent` 边框 + `accent_fg` 文字。
-2. **悬浮工具栏**（[`index.tsx`](../../../gui/src/pages/accounts/index.tsx)）：复用 `chrome/toolbar.tsx` 的工具栏尺度（`PAGE_BAR_*` 卡片几何 + `BAR_*` 控件尺度）与 `CARD_ROW_W` 宽度，提供搜索、三态视图切换、筛选与排序。
+1. **左侧品牌导航行**（[`rail.tsx`](../../../gui/src/pages/accounts/rail.tsx)）：`AccountsProviderMenu` 渲染 `<AgentIcon>` + `displayName` + 实时账号计数，选中行随主题使用[侧栏配色](../frontend/README.md#色彩系统与排版)。
+2. **页面工具栏**提供搜索、视图切换、筛选与排序，使用[工作区间距](../frontend/README.md#间距)。[工具栏布局](../../../gui/src/pages/accounts/index.tsx)
 3. **三态数据视图**（[`views.tsx`](../../../gui/src/pages/accounts/views.tsx) + [`logic.ts`](../../../gui/src/pages/accounts/logic.ts)）：网格卡片（`AccountGridView`）、紧凑多列卡（`AccountCompactView`）与列表行（`AccountListView`），统一基于 `<List>` 虚拟化，自动复用 `planKind` 徽标配色、`remainingTone` 剩余百分比阈值着色与 `formatCreditValue` 额度格式化。
-4. **加载骨架与空态**（[`states.tsx`](../../../gui/src/pages/accounts/states.tsx)）：首次且列表还空时，按[界面约定的等待](../frontend/README.md#等待)渲染与三列卡片同尺寸的 `AccountsSkeletonGrid`；已有卡片的刷新不换骨架。空列表时在全高虚线容器内居中显示 `<AgentIcon>`、`displayName` 与「添加账号」按钮；筛选无匹配时显示 `AccountsNoMatchState`。
+4. **加载骨架与空态**（[`states.tsx`](../../../gui/src/pages/accounts/states.tsx)）：首次且列表还空时，按[界面约定的等待](../frontend/README.md#等待)展示 `AccountsSkeletonGrid`，网格和紧凑视图的占位卡沿用各自的列宽。刷新时保留已有卡片。空列表时在全高虚线容器内居中显示 `<AgentIcon>`、`displayName` 与「添加账号」按钮；筛选无匹配时显示 `AccountsNoMatchState`。
 5. **添加/重授权弹窗**（[`addDialog.tsx`](../../../gui/src/pages/accounts/addDialog.tsx) + [`state.ts`](../../../gui/src/pages/accounts/state.ts)）：根据 OAuth 能力选择默认 Tab，显示本地来源；本机导入自动识别账号。
+6. **签到行**（[`checkIn.tsx`](../../../gui/src/pages/accounts/checkIn.tsx)）：`AccountView.supportsCheckIn` 随 `AgentSpec.check_in` 派生，填了那一格的客户端在三个视图（网格卡片、紧凑卡、列表行）自动多出这一行，额度下拉窗不挂。
+
+#### 7. 签到模块（可选，`crates/ss-accounts/src/checkin/<snake>.rs`）
+
+这家有每日签到时才做（取舍见 [D-129](../../decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)）。签到怎么做全在账号域，`ss-app::checkin_wake` 只负责到点调用，页面不按客户端 id 分支。
+
+- 新建 `checkin/<snake>.rs` 与 `<snake>_tests.rs`，在 [`checkin/mod.rs`](../../../crates/ss-accounts/src/checkin/mod.rs) 里声明 `pub(crate) mod <snake>;`，暴露两个入口：
+  ```rust
+  pub(crate) fn status(creds: &Credentials) -> UsageResult<CheckInStatus>
+  pub(crate) fn claim(creds: &Credentials, offer: &CheckInOffer) -> UsageResult<Option<f64>>
+  ```
+  `status` 把上游的活动归成「现在能领 / 已经领了 / 还没开场 / 没有签到」四选一（`CheckInStatus`），`claim` 领一份并回报领到的数额（上游没说就给 `None`，编排会退回活动上写的）。判读写成吃 `(status, body, now)` 的纯函数，请求函数只负责收发。上游报连签天数的（WorkBuddy 的 `streak_days`）放进 `CheckInOffer.streak`，没有这一说的留 `None`；编排随「已签」的答案留档，页面照数写在读数后面，不替上游数。
+- HTTP 走 [`usage/fetch/mod.rs`](../../../crates/ss-accounts/src/usage/fetch/mod.rs) 的同一组 `http_get` / `http_post_json`，非 2xx 经 `classify_status`（401 → `AuthRequired`，429/5xx → `Transient`，其余 → `Unreadable`）；请求头复用那一家额度读取的（如 `fetch::qoder_cn::headers`）。
+- 「今天」由上游说，不自己翻日历：以上游活动的开场 / 收场时刻为准（Qoder CN 的 `startAt` / `endAt`），上游直接回答今日状态的就以它为准（WorkBuddy 的 `today_checked_in`）。活动列表里混着与签到无关的活动时只认签到那一种（Qoder CN 只认 `actionType == "CLAIM_BENEFIT"`）。时间字段秒与毫秒都认（`fetch::parse::epoch_seconds`）。
+- 上游不说今天几点结束时，「已签」的答案留到何时再问，由这一家的模块按上游的翻日规则定（WorkBuddy 按北京时间零点：[`checkin/workbuddy.rs`](../../../crates/ss-accounts/src/checkin/workbuddy.rs) 的 `hold_until`）。那只是何时再问，不是替上游判今天——领之前照例先问上游。
+- 在 `agents.rs` 的 `AgentSpec` 填 `check_in: Some(CheckInDispatch { status, claim })`，并更新 `qoder_cn_and_workbuddy_have_a_check_in`（它列出所有有签到的家）。
+- fixture 由真实返回脱敏落盘，不手抄，判读钉在上面（如 `tests/fixtures/qoder-cn/campaigns.json`、`tests/fixtures/workbuddy/checkin_*.json`）。编排（领取后留档、已签不重领、401 置 `requires_reauth`、`askAgainAt` 的各种落点）由 [`checkin/mod_tests.rs`](../../../crates/ss-accounts/src/checkin/mod_tests.rs) 用注入的假接口钉住，接第二家时不用重写。
 
 ### 四、必补测试与验证门禁
 

@@ -1,14 +1,17 @@
 //! ss-accounts - the accounts workbench capability: records, encrypted storage,
-//! login flows, quota reads, and switching what a client is actually serving.
+//! login flows, quota reads, daily check-ins, and switching what a client is
+//! actually serving.
 //!
 //! Owns the account record and its on-disk layout, OAuth login and token
-//! refresh (`oauth`), quota reads (`usage`), add/remove, the refresh
-//! orchestration, the per-agent switch writers, and the reconcile read.
+//! refresh (`oauth`), quota reads (`usage`), the daily check-in (`checkin`),
+//! add/remove, the refresh orchestration, the per-agent switch writers, and the
+//! reconcile read.
 //!
 //! Credentials never leave this crate: the UI only ever sees [AccountView], and
 //! no type here prints a plaintext token through Debug or Serialize.
 
 mod agents;
+mod checkin;
 mod identity;
 pub(crate) mod oauth;
 mod service;
@@ -22,11 +25,12 @@ pub mod record;
 pub mod store;
 pub mod switch;
 
+pub use checkin::{CheckInOutcome, CheckInState};
 pub use error::{AccountError, AccountResult};
 pub use oauth::{LoginFlow, LoginStart, StartOptions};
 pub use reconcile::AgentLive;
 pub use switch::SwitchOutcome;
-pub use usage::{Credits, UsageSnapshot, UsageUnit, UsageWindow};
+pub use usage::{Credits, ResetCardKind, UsageSnapshot, UsageUnit, UsageWindow};
 
 /// The agents this crate manages accounts for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -39,6 +43,8 @@ pub enum Agent {
     Kiro,
     Zcode,
     DevinDesktop,
+    Workbuddy,
+    QoderCn,
 }
 
 impl Agent {
@@ -53,6 +59,8 @@ impl Agent {
             Self::Kiro,
             Self::Zcode,
             Self::DevinDesktop,
+            Self::Workbuddy,
+            Self::QoderCn,
         ]
     }
 
@@ -74,6 +82,18 @@ impl Agent {
     /// 本机登录凭据的存储位置提示，供添加弹窗「本地导入」引导使用。
     pub fn local_source(self) -> &'static str {
         agents::spec(self).local_source
+    }
+
+    /// 有没有每日签到：没有的 agent 不出签到行，也不能被打开自动签到。
+    pub fn supports_check_in(self) -> bool {
+        agents::spec(self).check_in.is_some()
+    }
+
+    /// 切号写回做不做：客户端的登录不由 SkillStar 写的 agent 为 `false`，它的账号只能登录
+    /// 与读额度，`activate` 一律拒绝。目前每一家都能切（WorkBuddy 自 D-130 起也是）；这一位
+    /// 与它派生出的界面入口留作机制。
+    pub fn supports_switch(self) -> bool {
+        agents::spec(self).switch.supported
     }
 
     /// Parse an agent id; unknown ids are an error, not a default.
@@ -111,6 +131,23 @@ pub struct AccountView {
     pub is_active: bool,
     #[serde(default)]
     pub usage: Option<UsageSnapshot>,
+    /// Whether the wake checks this account in by itself. Off until the user
+    /// turns it on.
+    pub auto_check_in: bool,
+    /// The last check-in answer, when the provider was ever asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_in: Option<CheckInState>,
+    /// Whether the account's agent has a daily check-in at all: the card
+    /// shows its check-in row only then.
+    #[serde(default)]
+    pub supports_check_in: bool,
+    /// Whether the account's agent can be switched into its client at all:
+    /// derived from the agent registry, never stored. `false` means the
+    /// client keeps its own login and `activate` refuses, so the page offers
+    /// no switch for it. No agent is in that state today; the bit stays as
+    /// the mechanism (D-130 made WorkBuddy switchable).
+    #[serde(default)]
+    pub supports_switch: bool,
 }
 
 /// The result of switching a client to one account.
@@ -145,6 +182,26 @@ pub fn activate(id: &str) -> AccountResult<ActivateOutcome> {
 /// Forget one account (the client is left as it is).
 pub fn remove(id: &str) -> AccountResult<()> {
     service::remove(id)
+}
+
+/// Claim the account's daily check-in now and return its fresh view. How it
+/// came out is the view's `check_in`: a provider that was reached and refused
+/// is a failed check-in, not an error here.
+pub fn check_in(id: &str) -> AccountResult<AccountView> {
+    checkin::check_in(id)
+}
+
+/// Turn the account's automatic check-in on or off. Turning it on checks in at
+/// once unless the last answer still holds.
+pub fn set_auto_check_in(id: &str, enabled: bool) -> AccountResult<AccountView> {
+    checkin::set_auto_check_in(id, enabled)
+}
+
+/// Check in every account whose automatic check-in is on and whose last answer
+/// has run out; returns how many were asked. The GUI process's wake calls this
+/// once a minute; nothing here notifies.
+pub fn run_due_check_ins() -> AccountResult<usize> {
+    checkin::run_due_check_ins()
 }
 
 /// What each client is serving right now.

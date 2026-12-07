@@ -62,7 +62,11 @@ pub fn should_ignore_skill_entry(name: &OsStr, is_dir: bool) -> bool {
 
 /// Recursively copy `src` to `dst`, skipping `.git`, `.skillstar-deploy.json`,
 /// OS junk, and [`RUNTIME_ARTIFACT_DIRS`].
-pub fn copy_dir_excluding_runtime(src: &Path, dst: &Path, skip_names: &[&str]) -> anyhow::Result<()> {
+pub fn copy_dir_excluding_runtime(
+    src: &Path,
+    dst: &Path,
+    skip_names: &[&str],
+) -> anyhow::Result<()> {
     copy_dir_recursive(src, dst, skip_names, false)
 }
 
@@ -97,7 +101,9 @@ fn copy_dir_recursive(
         let target = dst.join(&name);
         if fs_ops::is_link(&path) {
             let link_target = std::fs::read_link(&path)?;
-            let target_is_dir = std::fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false);
+            let target_is_dir = std::fs::metadata(&path)
+                .map(|m| m.is_dir())
+                .unwrap_or(false);
             fs_ops::create_preserved_symlink(&link_target, &target, target_is_dir)?;
         } else if is_dir {
             copy_dir_recursive(&path, &target, skip_names, include_runtime_artifacts)?;

@@ -88,8 +88,8 @@ fn str(value: &str) -> JsonValue {
 /// (github_sign_in.rs:30-41). Reads (`MySkills::github_status`) build
 /// their own per call; the sign-in flow shares THIS one so a close-click
 /// cancel always reaches the runtime its poll loop uses.
-fn shared_facade(
-) -> &'static GitHubAuthFacade<ProductionGitHubGateway, FileCredentialStore, SystemClock> {
+fn shared_facade()
+-> &'static GitHubAuthFacade<ProductionGitHubGateway, FileCredentialStore, SystemClock> {
     static FACADE: OnceLock<
         GitHubAuthFacade<ProductionGitHubGateway, FileCredentialStore, SystemClock>,
     > = OnceLock::new();
@@ -175,9 +175,11 @@ impl MySkillsGitHub {
         is_private: bool,
         description: String,
     ) -> Result<JsonValue, String> {
-        blocking(move || publish::publish_skill_sync(&skill_name, &repo_name, is_private, &description))
-            .await
-            .map_err(|join| format!("publish task failed: {join}"))?
+        blocking(move || {
+            publish::publish_skill_sync(&skill_name, &repo_name, is_private, &description)
+        })
+        .await
+        .map_err(|join| format!("publish task failed: {join}"))?
     }
 }
 
@@ -337,10 +339,10 @@ mod tests {
         }
 
         fn record(&self, url: &str, fields: &[(String, String)]) {
-            self.requests.lock().unwrap().push((
-                url.to_owned(),
-                fields.iter().cloned().collect::<Vec<_>>(),
-            ));
+            self.requests
+                .lock()
+                .unwrap()
+                .push((url.to_owned(), fields.iter().cloned().collect::<Vec<_>>()));
         }
 
         fn next_reply(&self) -> Result<GitHubHttpResponse, GitHubAuthError> {
@@ -436,7 +438,9 @@ mod tests {
     }
 
     fn authorized() -> Reply {
-        ok("{\"access_token\":\"gho_token\",\"refresh_token\":\"ghr_refresh\",\"expires_in\":28800}")
+        ok(
+            "{\"access_token\":\"gho_token\",\"refresh_token\":\"ghr_refresh\",\"expires_in\":28800}",
+        )
     }
 
     fn current_user() -> Reply {
@@ -448,8 +452,11 @@ mod tests {
     /// collected so the assertions read them as sequences.
     struct Fixture {
         _iso: IsolatedDataDir,
-        facade:
-            GitHubAuthFacade<GitHubHttpGateway<ScriptedTransport>, FileCredentialStore, SystemClock>,
+        facade: GitHubAuthFacade<
+            GitHubHttpGateway<ScriptedTransport>,
+            FileCredentialStore,
+            SystemClock,
+        >,
         requests: Arc<Mutex<Vec<(String, Vec<(String, String)>)>>>,
         events: Mutex<Vec<JsonValue>>,
         delays: Mutex<Vec<u64>>,
@@ -738,12 +745,20 @@ mod tests {
             device_code("ABCD-1234", 1),
         ]);
         let live = live_job("login");
-        let signed_in = fixture.run(&live.flag).expect("device sign-in stores credential");
+        let signed_in = fixture
+            .run(&live.flag)
+            .expect("device sign-in stores credential");
         assert_eq!(signed_in["state"].as_str(), Some("connected"));
         let refreshed = spin(fixture.facade.refresh()).expect("refresh succeeds");
-        assert_eq!(connection_json(&refreshed)["login"].as_str(), Some("octocat"));
+        assert_eq!(
+            connection_json(&refreshed)["login"].as_str(),
+            Some("octocat")
+        );
         fixture.facade.logout().expect("logout clears store");
         let after = spin(fixture.facade.status()).expect("status after logout");
-        assert_eq!(connection_json(&after)["state"].as_str(), Some("signed_out"));
+        assert_eq!(
+            connection_json(&after)["state"].as_str(),
+            Some("signed_out")
+        );
     }
 }

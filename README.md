@@ -24,10 +24,10 @@ SkillStar 将桌面 GUI（`nsh` 原生 AppView 宿主）与 CLI 收敛在同一�
   - **技能市场（Marketplace）**：基于 SQLite + FTS 的本地优先索引，离线即可检索，并支持按需联网回填与在线种子补充。
   - **技能卡组（Decks / Skill Cards）**：将常用 Skill 组合打包为 `.ags` / `.agd` 或 Share Code，方便跨设备与团队分享。
   - **项目管理（Projects）**：声明项目级 Skill 并执行 reconciliation，识别多 Agent 共享路径冲突，并在桌面页或终端批准本机 MCP（`skillstar mcp serve`）推荐的应用计划。
-  - **外部 MCP（MCP）**：无损纳管外部 MCP 服务、浏览内置商店与项目片段，并按工具级精细禁用与跨 35 个 Agent 同步配置。
+  - **外部 MCP（MCP）**：无损纳管外部 MCP 服务、浏览内置商店与项目片段，并按工具禁用并同步到[支持的客户端](./docs/features/mcp/README.md#1-支持的-mcp-客户端)；可让 Agent 经本机路由器统一访问（密钥不进客户端配置），并在「调用监控」页签查看每个服务的调用数、失败与耗时。
 - **Accounts 工作台（Accounts）**：
   - 按 Agent 管理多登录账号（OAuth、本机导入、令牌导入），实时对账客户端磁盘生效状态，事务化切号并在写回失败时自动回滚。
-  - 支持的账号客户端以 [账号工作台](./docs/features/accounts/README.md)为准。
+  - 支持的账号客户端以 [账号工作台](./docs/features/accounts/README.md)为准。Claude Code 的浏览器登录借本机的 `claude auth login`，需要先安装 Claude Code（`claude` 在 PATH 里）；没装时用「本地导入」或粘贴令牌。
 
 > 内置同步 [vercel-labs/skills](https://github.com/vercel-labs/skills) 全部支持目标（外加自有扩展与品牌图标资源），并提供零代码扩展的自定义 Agent 规则。SkillStar 不主动扫描探测本机安装软件来擅自开启集成——始终在「设置」中按需手动启用目标 Agent。
 
@@ -50,6 +50,7 @@ SkillStar 将桌面 GUI（`nsh` 原生 AppView 宿主）与 CLI 收敛在同一�
 - **本地加密凭证库**：账号秘密以 AES-256-GCM 加密保存在 `~/.skillstar/secrets/accounts/`。
 - **实况对账与可回滚切号**：通过客户端真实磁盘凭证判定当前生效账号；切换失败时保持索引不变并自动还原旧凭据。
 - **配额窗口与重置倒计时**：卡片聚焦展示剩余额度、重置倒计时与套餐信息，清晰区分鉴权失效与临时网络异常。
+- **每日签到**（目前 Qoder CN 与 Workbuddy CN）：账号卡上多一行「今日已签到 +100 / 今日未签到」，按一下「签到」立刻领；打开卡上的「自动签到」后应用运行期间替你领，错过时间醒来后一分钟内补签。按账号单独开启，默认关闭；只调用官方的签到接口。
 
 ---
 
@@ -60,7 +61,7 @@ SkillStar 将桌面 GUI（`nsh` 原生 AppView 宿主）与 CLI 收敛在同一�
 - **无参数运行 `skillstar`**（或 `skillstar gui`）：启动桌面 GUI（当前提供 **macOS AppKit** 与 **Windows Win32** 宿主；Linux 请使用 CLI）。
 - **传入子命令运行 `skillstar <cmd>`**：在同一二进制内直接执行 CLI，也可作为本机 MCP Server 运行。
 - **状态栏额度窗与后台运行**：macOS 菜单栏与 Windows 系统托盘支持常驻图标及快捷键（`⌥⇧Q` / `Alt+Shift+Q`）一键呼出独立额度速览窗；「设置 → 常规」的「后台运行」开关（默认关闭）开启后，关闭主窗口仅隐藏而不退出进程，后台检查与定时唤醒继续保持（macOS 点击 Dock 图标恢复，Windows 点击系统托盘图标或再次启动恢复；通过退出菜单或 `⌘Q` 彻底结束进程）。
-- **版本检查**：应用每日最多检查一次 GitHub Releases 并在「设置」提示更新，升级由用户手动替换二进制完成。
+- **版本检查**：应用每日最多检查一次 GitHub Releases。有新版本时，「设置 → 关于」写出说明，并打开 Windows、macOS 或 Linux 里对应当前系统的安装包；替换二进制由用户自己完成。
 
 ---
 
@@ -68,7 +69,7 @@ SkillStar 将桌面 GUI（`nsh` 原生 AppView 宿主）与 CLI 收敛在同一�
 
 1. 启动桌面端后，进入 **「设置 → Agents」** 手动启用你要使用的内置 Agent（或添加自定义 Agent）。
 2. 在 **「技能市场」** 检索或从仓库导入需要的 Skill，并在 **「我的技能」** 中按 Agent 勾选启用。
-3. 在 **「MCP」** 页面或 `skillstar mcp` 命令中管理外部 MCP 服务、从内置商店一键安装，并无损同步到兼容的 Coding Agent。
+3. 在 **「MCP」** 页面或 `skillstar mcp` 命令中管理外部 MCP 服务、从内置商店一键安装，并无损同步到兼容的 Coding Agent；需要统一入口与调用视角时，在「调用监控」页签打开路由器开关，并把服务标为「经 SkillStar 路由」。
 4. 在 **「项目管理」** 添加代码仓库，对项目级 Skill 进行规划与同步，或为 Coding Agent 配置 `skillstar mcp serve --stdio`。
 5. 在 **「账号工作台」** 导入或登录对应 Agent 的多份订阅账号，查看实时剩余额度并一键切换。
 
@@ -109,7 +110,7 @@ skillstar remove --all [--yes]
 skillstar package-skills [--project PATH] [--json]
 skillstar init [name]                  # 在当前目录初始化 Skill 模板（别名 create）
 skillstar publish                      # 打包并发布 Skill
-skillstar backups list [--json]
+skillstar backups list [--json]       # 列出可直接传给 restore 的完整 ID
 skillstar backups restore <id>
 skillstar backups clear [--yes]
 ```
@@ -162,7 +163,7 @@ skillstar mcp agents [--installed] [--json]
 skillstar mcp list [--json]
 skillstar mcp store [query] [--online] [--limit N] [--json]
 skillstar mcp store-install <item> [--name <name>] [--input K=V] [--agent claude,codex] [--online] [--json]
-skillstar mcp add <name> ... [--agent claude,codex] [--replace] [--json]
+skillstar mcp add <name> ... [--agent claude,codex] [--route] [--replace] [--json]
 skillstar mcp import [agent] [--name server] [--all] [--replace] [--json]
 skillstar mcp paste <raw|-> [--agent claude,codex] [--replace] [--json]
 skillstar mcp remove <name> [--json]
@@ -174,6 +175,8 @@ skillstar mcp tools <name> [--disable a,b] [--enable c] [--enable-all] [--json]
 skillstar mcp snippets [--project DIR] [--agent claude,codex] [--json]
 skillstar mcp check <name> [--json]
 skillstar mcp sync [--json]
+skillstar mcp route [--port N] [--enable]
+skillstar mcp calls [--period 24h|7d|30d] [--server NAME] [--clear] [--json]
 skillstar mcp backups list [--limit N] [--json]
 skillstar mcp backups restore <backup_id> [--target PATH] [--json]
 
@@ -271,7 +274,7 @@ SkillStar 默认将数据存放在 `~/.skillstar`（支持通过 `SKILLSTAR_DATA
 - 存储分类规范：[docs/storage-layout.md](./docs/storage-layout.md)
 - 关键架构决策（ADR）：[docs/decisions.md](./docs/decisions.md)
 - 故障排查与教训录：[docs/errors.md](./docs/errors.md)
-- 各领域功能契约：[docs/features/](./docs/features/)（含 [MCP 管理与内置商店](./docs/features/mcp/README.md)）
+- 各领域功能契约：[docs/features/](./docs/features/)（含 [MCP 管理与内置商店](./docs/features/mcp/README.md) 与 [MCP 路由与调用监控](./docs/features/mcp-router/README.md)）
 
 ---
 

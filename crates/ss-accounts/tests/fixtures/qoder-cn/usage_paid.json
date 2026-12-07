@@ -1,0 +1,87 @@
+{
+  "displayMode": "qoder",
+  "qoderUsage": {
+    "userId": "u-10001",
+    "userType": "personal_professional",
+    "usageType": "credits",
+    "totalUsagePercentage": 0.4516,
+    "isQuotaExceeded": false,
+    "isHighestTier": false,
+    "isPlanQuotaProrated": false,
+    "expiresAt": 1815000000,
+    "upgradeUrl": "https://qoder.cn/pricing",
+    "userQuota": {
+      "total": 2000,
+      "used": 1830,
+      "remaining": 170,
+      "percentage": 0.915,
+      "unit": "credits"
+    },
+    "addOnQuota": {
+      "total": 1000,
+      "used": 450,
+      "remaining": 550,
+      "percentage": 0.45,
+      "unit": "credits",
+      "detailUrl": "https://qoder.cn/account/credits"
+    },
+    "orgResourcePackage": {
+      "used": 100,
+      "cap": 500,
+      "remaining": 400,
+      "percentage": 0.2,
+      "available": true,
+      "unit": "credits"
+    },
+    "dedicatedResourcePackages": [
+      {
+        "id": "act-20261203-307",
+        "name": "act-20261203-307",
+        "total": 600,
+        "used": 120,
+        "remaining": 480,
+        "percentage": 0.2,
+        "unit": "credits",
+        "expiresAt": 1812000000,
+        "available": true,
+        "displayLabels": [
+          {
+            "dimension": "title",
+            "value": "SOTA Credits",
+            "valueI18n": {
+              "zh-CN": "SOTA 积分",
+              "en-US": "SOTA Credits"
+            }
+          }
+        ]
+      },
+      {
+        "id": "act-20261203-308",
+        "name": "act-20261203-308",
+        "total": 300,
+        "used": 300,
+        "remaining": 0,
+        "percentage": 1,
+        "expiresAt": 1810000000,
+        "available": false,
+        "displayLabels": [
+          {
+            "dimension": "title",
+            "value": "SOTA Credits",
+            "valueI18n": {
+              "en-US": "SOTA Credits"
+            }
+          }
+        ]
+      },
+      {
+        "id": "act-20261101-101",
+        "name": "expired-one",
+        "total": 300,
+        "used": 100,
+        "remaining": 200,
+        "expiresAt": 1790000000
+      }
+    ]
+  }
+}

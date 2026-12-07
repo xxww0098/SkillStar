@@ -186,11 +186,11 @@ export function DetailDrawerExtras(props: {
               style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}
             >
               <Icon name="alertTriangle" size={14} color={paletteToken("warn")} />
-              <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
                 {et("mySkills.unmanagedEntriesTitle")}
               </Text>
             </View>
-            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
               {et("mySkills.unmanagedEntriesHint")}
             </Text>
             <Each of={unmanaged()} key={(item) => item.agentId}>
@@ -208,12 +208,12 @@ export function DetailDrawerExtras(props: {
                     backgroundColor: paletteToken("card"),
                   }}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
                     {item().agentDisplayName || item().agentId}
                   </Text>
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: 10,
                       color: paletteToken("fg_muted"),
                       numberOfLines: 1,
                     }}
@@ -282,11 +282,11 @@ export function DetailDrawerExtras(props: {
               style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}
             >
               <Icon name="alertTriangle" size={14} color={paletteToken("warn")} />
-              <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
                 {et("mySkills.modifiedCopiesTitle")}
               </Text>
             </View>
-            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
               {et("mySkills.modifiedCopiesHint")}
             </Text>
             <Each of={modified()} key={(item) => item.agentId}>
@@ -304,12 +304,12 @@ export function DetailDrawerExtras(props: {
                     backgroundColor: paletteToken("card"),
                   }}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
                     {item().agentDisplayName || item().agentId}
                   </Text>
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: 10,
                       color: paletteToken("fg_muted"),
                       numberOfLines: 1,
                     }}
@@ -363,11 +363,11 @@ export function DetailDrawerExtras(props: {
               style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}
             >
               <Icon name="packageOpen" size={14} color={paletteToken("accent_fg")} />
-              <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
                 {et("mySkills.besideSkillsTitle")}
               </Text>
             </View>
-            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
               {et("mySkills.besideSkillsHint")}
             </Text>
             <Each of={beside()} key={(sib) => sib.name}>
@@ -391,7 +391,7 @@ export function DetailDrawerExtras(props: {
                   <View style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
                     <Text
                       style={{
-                        fontSize: 12,
+                        fontSize: 11,
                         fontWeight: "600",
                         color: paletteToken("fg"),
                         numberOfLines: 1,
@@ -401,7 +401,7 @@ export function DetailDrawerExtras(props: {
                     </Text>
                     <Text
                       style={{
-                        fontSize: 11,
+                        fontSize: 10,
                         color: paletteToken("fg_muted"),
                         numberOfLines: 1,
                       }}
@@ -472,7 +472,7 @@ function ActionChip(props: {
     >
       <Text
         style={{
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: "600",
           color: textColor,
         }}

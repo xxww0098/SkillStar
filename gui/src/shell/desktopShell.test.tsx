@@ -5,11 +5,13 @@ import { activeCancellableJobs, quitConfirmCopy } from "./desktopShell";
 import type { Job } from "./jobBoard";
 import {
   backgroundRunEnabled,
+  focusWorkbenchFromTray,
   handleApplicationReopen,
   handleMainWindowClosePress,
   seedBackgroundRunPrefs,
   setBackgroundRunEnabled,
 } from "./residentWindow";
+import { currentPage, railMode } from "./nav";
 
 const HOST = "./desktopShell.test.host.tsx";
 
@@ -188,4 +190,32 @@ test("application reopen focuses the main window and ignores a missing one", () 
   expect(focused).toBe(1);
   handleApplicationReopen(null);
   expect(focused).toBe(1);
+});
+
+test("focusWorkbenchFromTray opens the accounts page on the agent, and on one card when told which", () => {
+  const calls: string[] = [];
+  const state = {
+    start: () => calls.push("start"),
+    selectAgent: (agent: string, reveal?: string) =>
+      calls.push(`select:${agent}:${reveal ?? "-"}`),
+  };
+
+  // 没点名 agent（托盘菜单的「打开账号工作台」）只切页；空串等于没点名。
+  focusWorkbenchFromTray(undefined, undefined, state);
+  focusWorkbenchFromTray("", "kiro-9", state);
+  focusWorkbenchFromTray("kiro", undefined, state);
+  // 胶囊点下来带着要处理的那张卡：agent 与卡 id 原样交给账号页去落地。
+  focusWorkbenchFromTray("kiro", "kiro-9", state);
+
+  // 每次跳转都先 start()（重复调用是空操作），再按有没有点名 agent 决定选不选。
+  expect(calls).toEqual([
+    "start",
+    "start",
+    "start",
+    "select:kiro:-",
+    "start",
+    "select:kiro:kiro-9",
+  ]);
+  expect(currentPage()).toBe("accounts");
+  expect(railMode()).toBe("accounts");
 });

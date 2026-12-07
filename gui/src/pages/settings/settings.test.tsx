@@ -10,6 +10,7 @@ import { t } from "../../services/translation";
 import { activeSectionFromScroll, createSettingsState } from "./state";
 import type { PrefsDto, ProxyDto, SettingsBridge } from "./bridge";
 import { SETTINGS_SECTIONS } from "./sections";
+import { st } from "./settingsStrings";
 
 const HOST = "./settings.test.host.tsx";
 
@@ -142,17 +143,16 @@ test("proxy toggle and type pick save immediately with the form values", () => {
 
 // ---- host UI（假桥装置；渲染期同步与 JSX 绑定） ------------------------------
 
-test("the settings page mounts every section in order with its rail", async () => {
+test("the rail and breadcrumb identify every section without a duplicate title block", async () => {
   const app = await openSettings();
-  expect(app.shows("id:settings-window-drag")).toBe(true);
-  expect(app.shows("id:settings-toolbar-drag")).toBe(false);
   for (const section of SETTINGS_SECTIONS) {
-    await app.waitUntil(() => app.shows(`id:${section.domId}`), { timeout: 2000 });
+    const title = t(section.labelKey);
+    await app.press(`id:${section.domId}`);
+    expect(app.accessibility("id:settings-breadcrumb-current")?.label).toBe(title);
+    expect(app.shows(`role:region[${title}]`)).toBe(true);
+    expect(app.texts().filter((text) => text === title).length).toBe(2);
+    expect(app.texts()).not.toContain(st(section.subtitleKey));
   }
-  // rail 标签态露出 6 大精简分区标题；标题文案来自 locales。
-  expect(app.texts()).toContain(t("settings.general"));
-  expect(app.texts()).toContain(t("settings.network"));
-  expect(app.texts()).toContain(t("settings.translation"));
 });
 
 test("sliders and switches persist through the bridge on press", async () => {

@@ -206,22 +206,16 @@ test("edit, share and close report back to the page", async () => {
 
 // ---- the virtualized member list ----------------------------------------
 
-// Virtualization parity (long_deck_only_lays_out_the_visible_members):
-// fifty members, only the window around the viewport is laid out — the far
-// rows never exist. The scroll-to-tail / back-to-top half of the GPUI test
-// rides the List's own scroller, which the headless engine's drag cannot
-// drive (each scroll step advances the window by ~one row); the return-to-
-// top rule is the drawer's deck-change effect (scrollToOffset(0) in
-// detailDrawer.tsx) and is noted in the port result's gaps.
 test("long decks lay out only the members near the viewport", async () => {
   const app = await open(HOST);
   await app.setViewport(1280, 900);
-  await app.press("id:host-scene-fifty");
+  await app.press("id:host-scene-long");
   // The window starts at the list head (the label slot above it reserves
   // the first rows' space, so the first painted row may be a row or two in).
   await app.waitUntil(() => app.shows("id:deck-member-member-02"));
-  expect(app.shows("id:deck-member-member-44")).toBe(false);
-  expect(app.count("text:member-")).toBeLessThan(50);
+  expect(app.shows("id:deck-member-member-99")).toBe(false);
+  await app.scroll("id:deck-detail-scroll", 5000);
+  await app.waitFor("id:deck-member-member-99");
 });
 
 test("mixed deck agent shows mixed badge and clicking completes links instead of unlinking", async () => {

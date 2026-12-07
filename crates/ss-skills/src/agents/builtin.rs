@@ -189,7 +189,7 @@ const BUILTIN_AGENT_DEFS: &[BuiltinAgentDef] = &[
     ),
     (
         "cursor",
-        "Cursor",
+        "Grok Build",
         home(&[".cursor", "skills"]),
         ".agents/skills",
     ),
@@ -265,7 +265,7 @@ const BUILTIN_AGENT_DEFS: &[BuiltinAgentDef] = &[
     ),
     (
         "grok",
-        "Grok Build",
+        "Grok",
         env_or_home("GROK_HOME", &[".grok"], &["skills"]),
         ".grok/skills",
     ),
@@ -412,12 +412,7 @@ const BUILTIN_AGENT_DEFS: &[BuiltinAgentDef] = &[
         config(&["agents", "skills"]),
         ".agents/skills",
     ),
-    (
-        "reasonix",
-        "Reasonix",
-        reasonix(),
-        ".reasonix/skills",
-    ),
+    ("reasonix", "Reasonix", reasonix(), ".reasonix/skills"),
     ("roo", "Roo Code", home(&[".roo", "skills"]), ".roo/skills"),
     (
         "sarvam-code",
@@ -464,7 +459,7 @@ const BUILTIN_AGENT_DEFS: &[BuiltinAgentDef] = &[
     ),
     (
         "devin-desktop",
-        "Devin Desktop",
+        "Devin",
         home(&[".codeium", "windsurf", "skills"]),
         ".windsurf/skills",
     ),
@@ -526,7 +521,7 @@ const BUILTIN_AGENT_DEFS: &[BuiltinAgentDef] = &[
     // ~/.workbuddy/skills, project .workbuddy/skills.
     (
         "workbuddy",
-        "WorkBuddy",
+        "Workbuddy CN",
         home(&[".workbuddy", "skills"]),
         ".workbuddy/skills",
     ),

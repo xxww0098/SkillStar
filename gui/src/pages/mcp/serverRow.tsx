@@ -1,8 +1,9 @@
 import { Text, View, computed, type JSX } from "nsh";
-import { Switch } from "nsh/base";
 import { AgentIcon } from "../../chrome/agentRail";
 import { Icon } from "../../chrome/icons";
-import { settleTransition } from "../../chrome/motion";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { pressScaleStyle } from "../../chrome/motion";
+import { SlideSwitch } from "../../chrome/slideSwitch";
 import { Tip } from "../../chrome/tooltip";
 import { PAGE_PAD } from "../../layout";
 import { paletteToken } from "../../services/themeMode";
@@ -10,12 +11,13 @@ import { ms } from "./mcpStrings";
 import type { McpState } from "./state";
 import type { McpAgentTarget, McpServerRecord } from "./types";
 
-/** Agent chips the row spends on coverage before it falls back to "+N". */
-const COVERAGE_SLOTS = 4;
+/** Maximum inline agent toggle buttons shown on a server row. */
+const QUICK_SLOTS = 4;
 
 /**
- * One library row (58px detached 12px-radius card). Identity, status,
- * agent coverage, power — left to right, one line of secondary text.
+ * One managed server row (68px detached 14px-radius card).
+ * Shows identity + semantic badges on the left, and one-click inline agent
+ * toggles + master power switch on the right.
  */
 export function McpServerRow(props: {
   state: McpState;
@@ -28,6 +30,7 @@ export function McpServerRow(props: {
   const checked = computed(() => props.state.selectedSet().has(name()));
   const probeRes = computed(() => props.state.probeResults()[name()]);
   const isProbing = computed(() => props.state.isProbing(name()));
+  const enabledSet = computed(() => new Set(props.server().agents));
 
   const endpoint = computed(() => {
     const cur = props.server();
@@ -36,23 +39,34 @@ export function McpServerRow(props: {
       : cur.url;
   });
 
-  const enabledAgents = computed<McpAgentTarget[]>(() => {
+  const allQuickCandidates = computed<McpAgentTarget[]>(() => {
+    const quick = props.state.quickAgents();
     const byId = props.state.agentById();
-    const out: McpAgentTarget[] = [];
+    const seen = new Set(quick.map((a) => a.id));
+    const extras: McpAgentTarget[] = [];
     for (const id of props.server().agents) {
+      if (seen.has(id)) continue;
       const target = byId.get(id);
-      if (target) out.push(target);
+      if (target) {
+        seen.add(id);
+        extras.push(target);
+      }
     }
-    return out;
+    const merged = [...quick, ...extras];
+    if (merged.length <= QUICK_SLOTS) return merged;
+    const enabled = enabledSet();
+    return [
+      ...merged.filter((a) => enabled.has(a.id)),
+      ...merged.filter((a) => !enabled.has(a.id)),
+    ];
   });
 
-  const onStatusPress = () => {
-    if (!probeRes() && !isProbing()) {
-      void props.state.runCheck(name());
-    } else {
-      props.state.selectServer(name());
-    }
-  };
+  const visibleSlots = computed<McpAgentTarget[]>(() =>
+    allQuickCandidates().slice(0, QUICK_SLOTS),
+  );
+  const overflowCount = computed(() =>
+    Math.max(0, allQuickCandidates().length - visibleSlots().length),
+  );
 
   const statusLabel = () => {
     if (isProbing()) return ms().probingShort;
@@ -71,23 +85,17 @@ export function McpServerRow(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 12,
-        height: 58,
+        height: 68,
         marginHorizontal: PAGE_PAD,
-        marginBottom: props.isLast() ? 0 : 8,
+        marginBottom: props.isLast() ? 0 : 10,
         paddingHorizontal: 14,
-        borderRadius: 12,
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: selected() ? paletteToken("accent") : paletteToken("border"),
-        backgroundColor: selected() ? paletteToken("card_active") : paletteToken("card"),
+        ...glassSurface(selected() ? "cardSelected" : "card"),
         overflow: "hidden",
         cursor: "pointer",
       }}
-      hoverStyle={{
-        backgroundColor: selected()
-          ? paletteToken("card_active_hover")
-          : paletteToken("card_hover"),
-        borderColor: selected() ? paletteToken("accent") : paletteToken("edge"),
-      }}
+      hoverStyle={glassHover(selected() ? "cardSelected" : "card")}
       onPress={() => {
         if (props.state.selectionMode()) {
           props.state.toggleSelectServer(name());
@@ -106,15 +114,15 @@ export function McpServerRow(props: {
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            width: 16,
-            height: 16,
+            width: 18,
+            height: 18,
             flexShrink: 0,
             cursor: "pointer",
           }}
         >
           <Icon
             name={checked() ? "squareCheck" : "square"}
-            size={15}
+            size={16}
             color={checked() ? paletteToken("accent") : paletteToken("fg_muted")}
           />
         </View>
@@ -122,9 +130,9 @@ export function McpServerRow(props: {
 
       <View
         style={{
-          width: 32,
-          height: 32,
-          borderRadius: 9,
+          width: 36,
+          height: 36,
+          borderRadius: 10,
           borderWidth: 1,
           borderColor:
             props.server().transport === "stdio"
@@ -136,26 +144,26 @@ export function McpServerRow(props: {
           alignItems: "center",
           justifyContent: "center",
           flexShrink: 0,
-          opacity: props.server().paused ? 0.55 : 1,
+          opacity: props.server().paused ? 0.5 : 1,
         }}
       >
         <Icon
           name={props.server().transport === "stdio" ? "terminal" : "globe"}
-          size={14}
+          size={15}
           color={
             props.server().transport === "stdio" ? paletteToken("fg_muted") : paletteToken("accent_fg")
           }
         />
       </View>
 
-      <View style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, gap: 2 }}>
+      <View style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, gap: 3 }}>
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
           <Text
             style={{
               fontSize: 13,
               fontWeight: "600",
               fontFamily: "monospace",
-              color: paletteToken("fg"),
+              color: props.server().paused ? paletteToken("fg_muted") : paletteToken("fg"),
               numberOfLines: 1,
               textOverflow: "ellipsis",
               flexShrink: 1,
@@ -164,20 +172,48 @@ export function McpServerRow(props: {
           >
             {name()}
           </Text>
-          <StatusChip
-            name={name()}
-            label={statusLabel()}
-            probing={isProbing()}
-            probed={probeRes() !== undefined}
-            ok={probeRes()?.ok === true}
-            onPress={onStatusPress}
-          />
+
+          <If when={props.server().route}>
+            <View
+              testID={`mcp-route-badge-${name()}`}
+              tooltip={<Tip text={ms().callsRouteBadgeTip} />}
+              style={{
+                display: "flex",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                height: 20,
+                paddingHorizontal: 6,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: paletteToken("accent_soft_edge"),
+                backgroundColor: paletteToken("accent_soft"),
+                flexShrink: 0,
+              }}
+            >
+              <Icon name="server" size={10} color={paletteToken("accent_fg")} />
+              <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("accent_fg") }}>
+                {ms().callsRouteBadge}
+              </Text>
+            </View>
+          </If>
+
+          <If when={isProbing() || probeRes() !== undefined}>
+            <StatusChip
+              name={name()}
+              label={statusLabel()}
+              probing={isProbing()}
+              ok={probeRes()?.ok === true}
+              onPress={() => props.state.selectServer(name())}
+            />
+          </If>
+
           <If when={props.server().paused === true}>
             <View
               style={{
                 paddingHorizontal: 6,
-                height: 18,
-                borderRadius: 5,
+                height: 20,
+                borderRadius: 6,
                 borderWidth: 1,
                 borderColor: paletteToken("warn_border"),
                 backgroundColor: paletteToken("warn_bg"),
@@ -193,6 +229,7 @@ export function McpServerRow(props: {
             </View>
           </If>
         </View>
+
         <Text
           style={{
             fontSize: 11,
@@ -206,60 +243,36 @@ export function McpServerRow(props: {
         </Text>
       </View>
 
-      <AgentCoverage
-        name={name()}
-        agents={enabledAgents}
-        total={() => props.server().agents.length}
+      <RowAgentToggles
+        state={props.state}
+        serverName={name}
+        slots={visibleSlots}
+        enabledSet={enabledSet}
+        overflow={overflowCount}
       />
 
-      <View style={{ flexShrink: 0 }}>
-        <Switch
-          testID={`mcp-pause-${name()}`}
-          checked={!props.server().paused}
-          accessibilityLabel={name()}
-          trackStyle={{
-            width: 34,
-            height: 18,
-            borderRadius: 9,
-            borderWidth: 1,
-            backgroundColor: !props.server().paused ? paletteToken("ok") : paletteToken("well"),
-            borderColor: !props.server().paused ? paletteToken("ok") : paletteToken("edge"),
-          }}
-          thumbStyle={{
-            width: 12,
-            height: 12,
-            borderRadius: 6,
-            backgroundColor: !props.server().paused ? paletteToken("panel") : paletteToken("fg_muted"),
-            transform: !props.server().paused ? "translateX(17px)" : "translateX(2px)",
-            ...settleTransition(),
-          }}
-          onChange={(e: { checked: boolean }) =>
-            void props.state.togglePaused(name(), !e.checked)
-          }
-        />
-      </View>
+      <SlideSwitch
+        testID={`mcp-pause-${name()}`}
+        checked={!props.server().paused}
+        accessibilityLabel={name()}
+        onChange={(checked) => void props.state.togglePaused(name(), !checked)}
+      />
     </View>
   );
 }
 
-/**
- * Probe state pill inline behind the name: hollow ring until checked, then
- * status-toned pill with tool count or failure label. Clicking starts a probe.
- */
+/** Probe verdict pill shown inline once probed or while probing. */
 function StatusChip(props: {
   name: string;
   label: string;
   probing: boolean;
-  probed: boolean;
   ok: boolean;
   onPress: () => void;
 }): JSX.Element {
   const dotColor = () => {
     if (props.probing) return paletteToken("warn");
-    if (!props.probed) return paletteToken("fg_faint");
     return props.ok ? paletteToken("ok") : paletteToken("danger");
   };
-  const showPill = () => props.probing || props.probed;
   const pillBg = () => {
     if (props.probing) return paletteToken("warn_bg");
     return props.ok ? paletteToken("ok_bg") : paletteToken("danger_bg");
@@ -277,19 +290,18 @@ function StatusChip(props: {
     <View
       testID={`mcp-status-${props.name}`}
       role="button"
-      accessibilityLabel={props.label.length > 0 ? props.label : ms().unprobedLabel}
-      tooltip={<Tip text={ms().btnProbe} />}
+      accessibilityLabel={props.label}
       style={{
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
-        gap: 4,
-        height: 18,
-        paddingHorizontal: showPill() ? 6 : 4,
-        borderRadius: 5,
-        borderWidth: showPill() ? 1 : 0,
-        borderColor: showPill() ? pillBorder() : "transparent",
-        backgroundColor: showPill() ? pillBg() : "transparent",
+        gap: 5,
+        height: 20,
+        paddingHorizontal: 7,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: pillBorder(),
+        backgroundColor: pillBg(),
         cursor: "pointer",
         flexShrink: 0,
       }}
@@ -301,64 +313,54 @@ function StatusChip(props: {
           width: 6,
           height: 6,
           borderRadius: 3,
-          borderWidth: showPill() ? 0 : 1,
-          borderColor: dotColor(),
-          backgroundColor: showPill() ? dotColor() : "transparent",
+          backgroundColor: dotColor(),
           flexShrink: 0,
         }}
       />
-      <If when={props.label.length > 0}>
-        <Text
-          style={{
-            fontSize: 10,
-            fontWeight: "500",
-            fontVariant: ["tabular-nums"],
-            color: textColor(),
-            numberOfLines: 1,
-          }}
-        >
-          {props.label}
-        </Text>
-      </If>
+      <Text
+        style={{
+          fontSize: 10,
+          fontWeight: "500",
+          fontVariant: ["tabular-nums"],
+          color: textColor(),
+          numberOfLines: 1,
+        }}
+      >
+        {props.label}
+      </Text>
     </View>
   );
 }
 
-/** Which agents already receive this server: up to 4 22×22 squircles, "+N", or a dash. */
-function AgentCoverage(props: {
-  name: string;
-  agents: () => McpAgentTarget[];
-  /** Enabled targets, including ids this build does not know (they only count). */
-  total: () => number;
+/**
+ * Interactive one-click agent sync toggles right on the row (up to 4 slots + "+N").
+ * Active agents use warm accent highlight; inactive agents stay muted until clicked.
+ */
+function RowAgentToggles(props: {
+  state: McpState;
+  serverName: () => string;
+  slots: () => McpAgentTarget[];
+  enabledSet: () => ReadonlySet<string>;
+  overflow: () => number;
 }): JSX.Element {
-  const overflow = () => props.total() - Math.min(props.agents().length, COVERAGE_SLOTS);
   return (
     <If
-      when={props.agents().length > 0}
+      when={props.slots().length > 0}
       else={
-        <View
-          tooltip={<Tip text={ms().rowAgentsNone} />}
+        <Text
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
+            fontSize: 10,
+            color: paletteToken("fg_faint"),
             paddingHorizontal: 6,
             flexShrink: 0,
           }}
         >
-          <Text
-            style={{
-              fontSize: 11,
-              color: paletteToken("fg_faint"),
-            }}
-          >
-            —
-          </Text>
-        </View>
+          {ms().rowAgentsNone}
+        </Text>
       }
     >
       <View
-        testID={`mcp-row-agents-${props.name}`}
+        testID={`mcp-row-agents-${props.serverName()}`}
         style={{
           display: "flex",
           flexDirection: "row",
@@ -367,46 +369,99 @@ function AgentCoverage(props: {
           flexShrink: 0,
         }}
       >
-        <Each of={props.agents().slice(0, COVERAGE_SLOTS)} key={(a: McpAgentTarget) => a.id}>
+        <Each of={props.slots()} key={(a: McpAgentTarget) => a.id}>
           {(agent: () => McpAgentTarget) => (
-            <View
-              testID={`mcp-card-${props.name}-agent-${agent().id}`}
-              tooltip={<Tip text={agent().name} />}
-              style={{
-                width: 22,
-                height: 22,
-                borderRadius: 6,
-                borderWidth: 1,
-                borderColor: paletteToken("border_soft"),
-                backgroundColor: paletteToken("well"),
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              <AgentIcon
-                id={agent().id}
-                size={15}
-                testID={`mcp-row-agent-icon-${props.name}-${agent().id}`}
-              />
-            </View>
+            <RowAgentSlot
+              state={props.state}
+              serverName={props.serverName}
+              agent={agent}
+              enabled={() => props.enabledSet().has(agent().id)}
+            />
           )}
         </Each>
-        <If when={overflow() > 0}>
-          <Text
+        <If when={props.overflow() > 0}>
+          <View
+            role="button"
             style={{
-              fontSize: 10,
-              fontWeight: "600",
-              fontFamily: "monospace",
-              fontVariant: ["tabular-nums"],
-              color: paletteToken("fg_muted"),
+              height: 24,
+              paddingHorizontal: 6,
+              borderRadius: 6,
+              borderWidth: 1,
+              borderColor: paletteToken("border_soft"),
+              backgroundColor: paletteToken("well"),
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              flexShrink: 0,
             }}
+            hoverStyle={{ backgroundColor: paletteToken("panel_hover"), borderColor: paletteToken("edge") }}
+            onPress={() => props.state.selectServer(props.serverName())}
           >
-            {`+${overflow()}`}
-          </Text>
+            <Text
+              style={{
+                fontSize: 10,
+                fontWeight: "600",
+                fontFamily: "monospace",
+                fontVariant: ["tabular-nums"],
+                color: paletteToken("fg_muted"),
+              }}
+            >
+              {`+${props.overflow()}`}
+            </Text>
+          </View>
         </If>
       </View>
     </If>
+  );
+}
+
+function RowAgentSlot(props: {
+  state: McpState;
+  serverName: () => string;
+  agent: () => McpAgentTarget;
+  enabled: () => boolean;
+}): JSX.Element {
+  return (
+    <View
+      testID={`mcp-row-agent-${props.serverName()}-${props.agent().id}`}
+      role="checkbox"
+      accessibilityLabel={ms().rowAgentToggleTip.replace("{name}", props.agent().name)}
+      accessibilityState={{ checked: props.enabled() }}
+      tooltip={<Tip text={ms().rowAgentToggleTip.replace("{name}", props.agent().name)} />}
+      style={{
+        width: 28,
+        height: 28,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: props.enabled() ? paletteToken("accent_soft_edge") : "transparent",
+        backgroundColor: props.enabled() ? paletteToken("accent_soft") : "transparent",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: "pointer",
+        flexShrink: 0,
+      }}
+      hoverStyle={
+        props.enabled()
+          ? { borderColor: paletteToken("accent") }
+          : {
+              backgroundColor: paletteToken("panel_hover"),
+              borderColor: paletteToken("border_soft"),
+            }
+      }
+      activeStyle={pressScaleStyle(0.92)}
+      onPress={() =>
+        void props.state.toggleAgent(props.serverName(), props.agent().id, !props.enabled())
+      }
+    >
+      <AgentIcon
+        id={props.agent().id}
+        size={16}
+        grayscale={!props.enabled()}
+        opacity={props.enabled() ? 1 : 0.42}
+        testID={`mcp-row-agent-icon-${props.serverName()}-${props.agent().id}`}
+      />
+    </View>
   );
 }

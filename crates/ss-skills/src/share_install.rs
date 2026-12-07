@@ -465,7 +465,9 @@ mod tests {
         let code = format!("agd-{}", "A".repeat(64));
         assert!(looks_like_share_code(&code));
         // A pasted share message carries the token mid-text.
-        assert!(looks_like_share_code(&format!("Deck: pack\nsee {code} thanks")));
+        assert!(looks_like_share_code(&format!(
+            "Deck: pack\nsee {code} thanks"
+        )));
         // Short prefixes and plain inputs are not codes.
         assert!(!looks_like_share_code("ags-short"));
         assert!(!looks_like_share_code("anthropics/skills"));

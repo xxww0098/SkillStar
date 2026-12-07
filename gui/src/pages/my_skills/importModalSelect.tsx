@@ -1,6 +1,7 @@
 import { List, Text, View, computed, type Accessor, type JSX } from "nsh";
 import { Checkbox, Input } from "nsh/base";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
@@ -81,14 +82,14 @@ function AuditWell(): JSX.Element | null {
         <Icon name="info" size={14} color={paletteToken("fg_muted")} />
         <View style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
           <If when={pending()}>
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {t("githubImportModal.checkingAudits")}
             </Text>
           </If>
           <If when={!pending() && rows().length > 0}>
             <View style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
               <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+                <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
                   {t("marketplace.detailAudits")}
                 </Text>
                 <If when={rows().length > 4}>
@@ -99,7 +100,7 @@ function AuditWell(): JSX.Element | null {
                 {(row: () => { attention: boolean; text: string }) => (
                   <Text
                     style={{
-                      fontSize: 12,
+                      fontSize: 11,
                       color: row().attention ? paletteToken("danger") : paletteToken("fg_muted"),
                     }}
                   >
@@ -167,7 +168,7 @@ export function SelectBody(): JSX.Element {
             <Icon name="gitBranch" size={14} color={paletteToken("fg_muted")} />
             <Text
               style={{
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: "500",
                 color: paletteToken("fg_muted"),
                 overflow: "hidden",
@@ -197,7 +198,7 @@ export function SelectBody(): JSX.Element {
                 onPress={() => installSelected(true)}
               >
                 <Icon name="package" size={14} color={paletteToken("warn")} />
-                <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("warn") }}>
+                <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("warn") }}>
                   {t("githubImportModal.quickPack")}
                 </Text>
               </View>
@@ -207,7 +208,7 @@ export function SelectBody(): JSX.Element {
               style={{ cursor: "pointer" }}
               onPress={() => toggleSelectAll()}
             >
-              <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("accent") }}>
+              <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("accent") }}>
                 {allSelected() ? t("common.deselectAll") : t("common.selectAll")}
               </Text>
             </View>
@@ -226,7 +227,7 @@ export function SelectBody(): JSX.Element {
               borderWidth: 1,
               borderColor: paletteToken("border"),
               backgroundColor: paletteToken("input"),
-              fontSize: 14,
+              fontSize: 13,
               color: paletteToken("fg"),
               placeholderColor: paletteToken("fg_muted"),
             }}
@@ -247,13 +248,13 @@ export function SelectBody(): JSX.Element {
             justifyContent: "space-between",
           }}
         >
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {tf(cacheHit() ? "githubImportModal.cachedSource" : "githubImportModal.fetchedSource", {
               time: cachedAt() ?? "",
             })}
           </Text>
           <View testID="import-refresh-upstream" style={{ cursor: "pointer" }} onPress={() => refreshUpstream()}>
-            <Text style={{ fontSize: 12, color: paletteToken("accent") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("accent") }}>
               {t("githubImportModal.refreshUpstream")}
             </Text>
           </View>
@@ -276,7 +277,7 @@ export function SelectBody(): JSX.Element {
             }}
           >
             <Icon name="info" size={14} color={paletteToken("fg_muted")} />
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {t("githubImportModal.claudePluginHint")}
             </Text>
           </View>
@@ -292,7 +293,7 @@ export function SelectBody(): JSX.Element {
         <View style={{ paddingHorizontal: 24, paddingBottom: 8 }}>
           <Text
             testID="import-select-empty"
-            style={{ paddingVertical: 32, textAlign: "center", fontSize: 12, color: paletteToken("fg_muted") }}
+            style={{ paddingVertical: 32, textAlign: "center", fontSize: 11, color: paletteToken("fg_muted") }}
           >
             {t(emptyScan() ? "githubImportModal.noSkillsFound" : "common.noResults")}
           </Text>
@@ -334,7 +335,7 @@ export function SelectBody(): JSX.Element {
           flexShrink: 0,
         }}
       >
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {tf("githubImportModal.selected", { count: selectedCount() })}
         </Text>
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -357,7 +358,7 @@ export function SelectBody(): JSX.Element {
             onPress={() => deepScan()}
           >
             <Icon name="layers" size={14} color={paletteToken("fg_muted")} />
-            <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
               {fullDepth() ? t("githubImportModal.rescanFullDepth") : t("githubImportModal.fullDepthLabel")}
             </Text>
           </View>
@@ -378,7 +379,7 @@ export function SelectBody(): JSX.Element {
               onPress={() => selectAllInstallable()}
             >
               <Icon name="rotateCcw" size={12} color={paletteToken("fg_muted")} />
-              <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
                 {t("githubImportModal.reinstallAll")}
               </Text>
             </View>
@@ -392,22 +393,20 @@ export function SelectBody(): JSX.Element {
               gap: 6,
               height: 28,
               paddingHorizontal: 20,
-              borderRadius: 6,
-              backgroundColor: paletteToken("accent"),
+              borderRadius: 7,
+              borderWidth: 1,
+              ...glassSurface("primary"),
               cursor: "pointer",
               opacity: selectedCount() === 0 ? 0.5 : 1,
             }}
-            hoverStyle={{
-              backgroundColor:
-                selectedCount() > 0 ? paletteToken("accent_hover") : paletteToken("accent"),
-            }}
+            hoverStyle={selectedCount() > 0 ? glassHover("primary") : undefined}
             onPress={() => {
               if (selectedCount() === 0) return;
               installSelected(false);
             }}
           >
             <Icon name="download" size={14} color={paletteToken("on_accent")} />
-            <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("on_accent") }}>
+            <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("on_accent") }}>
               {t("githubImportModal.install")}
             </Text>
           </View>
@@ -481,7 +480,7 @@ function SkillRowView(props: { skill: Accessor<SkillRow> }): JSX.Element {
           <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text
               style={{
-                fontSize: 14,
+                fontSize: 13,
                 fontWeight: "500",
                 color: picked() ? paletteToken("accent") : paletteToken("fg"),
                 overflow: "hidden",
@@ -499,7 +498,7 @@ function SkillRowView(props: { skill: Accessor<SkillRow> }): JSX.Element {
                   backgroundColor: paletteToken("border_soft"),
                 }}
               >
-                <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+                <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
                   {t("githubImportModal.internal")}
                 </Text>
               </View>
@@ -513,7 +512,7 @@ function SkillRowView(props: { skill: Accessor<SkillRow> }): JSX.Element {
                   backgroundColor: paletteToken("ok_bg"),
                 }}
               >
-                <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("ok") }}>
+                <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("ok") }}>
                   {t("githubImportModal.installed")}
                 </Text>
               </View>
@@ -527,7 +526,7 @@ function SkillRowView(props: { skill: Accessor<SkillRow> }): JSX.Element {
                   backgroundColor: paletteToken("warn_bg"),
                 }}
               >
-                <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("warn") }}>
+                <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("warn") }}>
                   {t("detailPanel.reinstall")}
                 </Text>
               </View>
@@ -555,7 +554,7 @@ function SkillRowView(props: { skill: Accessor<SkillRow> }): JSX.Element {
                 />
                 <Text
                   style={{
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: "500",
                     color: blocking() ? paletteToken("danger") : paletteToken("warn"),
                   }}
@@ -568,7 +567,7 @@ function SkillRowView(props: { skill: Accessor<SkillRow> }): JSX.Element {
           <If when={props.skill().description.length > 0}>
             <Text
               style={{
-                fontSize: 12,
+                fontSize: 11,
                 color: paletteToken("fg_muted"),
                 marginTop: 2,
                 overflow: "hidden",

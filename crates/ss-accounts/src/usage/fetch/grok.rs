@@ -9,9 +9,9 @@
 //! 每次代理调用都发它。解析全在 [super::grok_parse]（纯函数），这里只管网络与
 //! 三态分类。
 //!
-//! 没搬过来的两件：Cockpit Tools 的 gRPC-Web 重置额度兑换（reset.rs）与
-//! auth.json.lock 的刷新托管——前者是"花掉一次重置"，不属于账号域的五个动作；
-//! 后者的目的（同一次刷新不被花两次）在这里由 store 的按 agent 刷新锁承担。
+//! 没搬过来的两件：gRPC-Web 重置额度兑换，以及 auth.json.lock 的刷新托管。
+//! 前者是花掉一次重置，不属于账号域的五个动作；后者要避免同一次刷新被花两次，
+//! 这里由 store 的按 agent 刷新锁承担。
 
 use serde_json::Value;
 

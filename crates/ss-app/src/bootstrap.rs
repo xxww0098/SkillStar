@@ -58,9 +58,14 @@ pub fn spawn_gui_background(handle: &tokio::runtime::Handle, product_version: &'
             tracing::error!(target: "marketplace_snapshot", "startup refresh failed: {err}");
         }
     });
+    // The MCP router serves only while the preference says so; an agent's
+    // routed entries stop answering when the app quits, which is why the shell
+    // stays resident after its window closes (D-115).
+    crate::mcp_router::spawn(handle);
     crate::channel_wake::spawn(handle);
     crate::skill_wake::spawn(handle);
     crate::release_check_wake::spawn(handle, product_version);
+    crate::checkin_wake::spawn(handle);
 }
 
 #[cfg(test)]

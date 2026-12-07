@@ -1,0 +1,74 @@
+{
+  "code": 0,
+  "msg": "OK",
+  "data": {
+    "Accounts": [
+      {
+        "AccountId": "redacted",
+        "Uin": "redacted",
+        "AppId": 0,
+        "DealName": "redacted",
+        "CapacityType": 2,
+        "CapacityUnit": "credits",
+        "CreateTime": 1792128080000,
+        "CycleStartTime": "2026-11-16 13:21:19",
+        "CycleEndTime": "2026-12-16 13:21:18",
+        "DeductionStartTime": 1792128079000,
+        "DeductionEndTime": 1823664078000,
+        "FeeType": 2,
+        "Region": "ap-others",
+        "Zone": "ap-others-4",
+        "OriginUnit": "credits",
+        "PackageCode": "TCACA_code_026_BaESVICNoi",
+        "PackageName": "Buddy AI个人高级版",
+        "PackageType": "",
+        "PkgSourceType": 0,
+        "ProductCode": "p_tcaca",
+        "ProductName": "腾讯云代码助手",
+        "SubProductCode": "sp_tcaca_codebuddy_ide",
+        "SubProductName": "腾讯云代码助手 (IDE)",
+        "CapacityRemain": 0,
+        "CapacityUsed": 0,
+        "CapacitySize": 0,
+        "CycleCapacityRemain": 3474,
+        "CycleCapacitySize": 4000,
+        "CycleCapacityUsed": 525,
+        "RemainCycles": 10,
+        "TotalCycles": 0,
+        "ResourceCycleId": 0,
+        "ResourceId": "redacted",
+        "ResourceType": "2",
+        "Status": 0,
+        "Threshold": 0,
+        "SupportAutoRenew": 0,
+        "SupportManualRenew": 0,
+        "AutoRenewFlag": 0,
+        "ExpiredTime": "",
+        "DeductionProperties": null,
+        "AutoRenewTimeUnit": "m",
+        "AutoRenewTimeSpan": 12,
+        "RegionId": 47,
+        "ZoneId": "redacted",
+        "CapacitySizePrecise": "",
+        "CapacityRemainPrecise": "",
+        "CapacityUsedPrecise": "",
+        "CycleCapacitySizePrecise": "4000",
+        "CycleCapacityRemainPrecise": "3474.44000022",
+        "CycleCapacityUsedPrecise": "525.55999978",
+        "AccountAttributes": [
+          {
+            "Key": "payerType",
+            "Value": "0",
+            "Type": 5
+          },
+          {
+            "Key": "payerUin",
+            "Value": "redacted",
+            "Type": 5
+          }
+        ]
+      }
+    ],
+    "TotalCount": 1
+  }
+}

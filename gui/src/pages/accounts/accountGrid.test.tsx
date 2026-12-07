@@ -1,0 +1,141 @@
+import { expect, open, test } from "nsh/test";
+import { CARD_GAP, QUOTA_CARD_W, SKILL_CARD_W } from "../../layout";
+
+test("full quota cards fit two per row and compact cards fit three", async () => {
+  const app = await open("./accounts.test.host.tsx", { width: 1298, height: 800 });
+  await app.waitFor("id:acct-card-codex-main");
+  await app.host.send("harness", { action: "many-devin-accounts" });
+  await app.press("rail-devin-desktop");
+  await app.waitFor("id:acct-card-devin-28");
+  const card = (n: number) => app.layout(`id:acct-card-devin-${n}`)!;
+
+  expect(card(30).width).toBe(QUOTA_CARD_W);
+  expect(card(29).y).toBe(card(30).y);
+  expect(card(29).x - card(30).x).toBe(QUOTA_CARD_W + CARD_GAP);
+  expect(card(28).x).toBe(card(30).x);
+  expect(card(28).y).toBeGreaterThan(card(30).y);
+
+  await app.setViewport(960, 800);
+  await app.waitUntil(() => card(29).x === card(30).x);
+  expect(card(30).width).toBe(QUOTA_CARD_W);
+  expect(card(29).y).toBeGreaterThan(card(30).y);
+  await app.setViewport(700, 800);
+  await app.waitUntil(() => card(30).width < QUOTA_CARD_W);
+  expect(card(30).width).toBe(app.layout("id:acct-grid-view")!.width);
+
+  await app.setViewport(1298, 800);
+  await app.press("acct-view-compact");
+  await app.waitFor("id:acct-compact-view");
+  expect(card(30).width).toBe(SKILL_CARD_W);
+  expect(card(28).y).toBe(card(30).y);
+  expect(card(28).x - card(30).x).toBe(2 * (SKILL_CARD_W + CARD_GAP));
+});
+
+test("loading cards use the same spacing as the selected grid", async () => {
+  const app = await open("./accounts.test.host.tsx", { width: 1298, height: 800 });
+  await app.waitFor("id:rail-devin-desktop");
+  await app.press("rail-devin-desktop");
+  await app.waitFor("id:acct-empty");
+  await app.host.send("harness", { action: "loading-on" });
+  await app.waitFor("id:acct-skel-1-title");
+  const title = (n: number) => app.layout(`id:acct-skel-${n}-title`)!;
+  expect(title(1).x - title(0).x).toBe(QUOTA_CARD_W + CARD_GAP);
+  expect(app.shows("id:acct-skel-2-title")).toBe(false);
+
+  await app.press("acct-view-compact");
+  await app.waitFor("id:acct-skel-2-title");
+  expect(title(2).x - title(0).x).toBe(2 * (SKILL_CARD_W + CARD_GAP));
+});
+
+test("cards across all rows share the tallest card height and reset cleanly when the set shrinks", async () => {
+  const app = await open("./accounts.test.host.tsx", { width: 1298, height: 1000 });
+  await app.waitFor("id:acct-card-codex-main");
+  await app.host.send("harness", { action: "many-devin-accounts" });
+  await app.press("rail-devin-desktop");
+  await app.waitFor("id:acct-card-devin-25");
+  const card = (n: number) => app.layout(`id:acct-card-devin-${n}`)!;
+  const quota = (n: number) => app.layout(`id:acct-quota-devin-${n}`)!;
+  const del = (n: number) => app.layout(`id:acct-delete-devin-${n}`)!;
+
+  await app.waitUntil(() => card(28).height === card(30).height);
+
+  // 网格第 0 / 1 / 2 行全部与最高卡（devin-30，4 窗口）统一等高，且行间不重叠。
+  expect(card(29).height).toBe(card(30).height);
+  expect(card(28).height).toBe(card(30).height);
+  expect(card(27).height).toBe(card(30).height);
+  expect(card(26).height).toBe(card(30).height);
+  expect(card(25).height).toBe(card(30).height);
+  expect(Math.abs(card(28).y - (card(30).y + card(30).height + CARD_GAP))).toBeLessThan(2);
+  expect(Math.abs(card(26).y - (card(28).y + card(28).height + CARD_GAP))).toBeLessThan(2);
+
+  expect(quota(29).height).toBe(quota(30).height);
+  expect(quota(28).height).toBe(quota(30).height);
+  expect(del(29).y).toBe(del(30).y);
+  expect(del(27).y).toBe(del(28).y);
+  expect(del(26).y).toBe(del(25).y);
+
+  // 空态文案在拉伸后的内框中垂直居中。
+  const emptyText = app.layout("id:acct-card-devin-26 >> id:acct-quota-empty")!;
+  const emptyQuota = quota(26);
+  const textCenter = emptyText.y + emptyText.height / 2;
+  const quotaCenter = emptyQuota.y + emptyQuota.height / 2;
+  expect(Math.abs(textCenter - quotaCenter)).toBeLessThan(2);
+
+  // 紧凑视图三列同行与跨行等高，底部操作对齐。
+  await app.press("acct-view-compact");
+  await app.waitFor("id:acct-compact-view");
+  await app.waitFor("id:acct-card-devin-25");
+  await app.waitUntil(() => card(26).height === card(30).height);
+  expect(card(29).height).toBe(card(30).height);
+  expect(card(28).height).toBe(card(30).height);
+  expect(card(27).height).toBe(card(30).height);
+  expect(card(26).height).toBe(card(30).height);
+  expect(card(25).height).toBe(card(30).height);
+  expect(del(29).y).toBe(del(30).y);
+  expect(del(28).y).toBe(del(30).y);
+  expect(del(26).y).toBe(del(27).y);
+  expect(del(25).y).toBe(del(27).y);
+
+  // 切换到只有矮卡的 agent 时，高度上限重置，不残留之前的高卡尺寸。
+  await app.press("acct-view-grid");
+  await app.waitFor("id:acct-grid-view");
+  await app.press("rail-kiro");
+  await app.waitFor("id:acct-card-kiro-credits");
+  expect(app.layout("id:acct-card-kiro-credits")!.height).toBeLessThan(200);
+});
+
+test("antigravity mixed rows match the tallest card and show full multi-line error text", async () => {
+  const app = await open("./accounts.test.host.tsx", { width: 1298, height: 1000 });
+  await app.waitFor("id:acct-card-codex-main");
+  await app.host.send("harness", { action: "antigravity-mixed-heights" });
+  await app.press("rail-antigravity");
+  await app.waitFor("id:acct-card-ag-pro");
+
+  const card = (id: string) => app.layout(`id:acct-card-${id}`)!;
+  const quota = (id: string) => app.layout(`id:acct-quota-${id}`)!;
+
+  await app.waitUntil(() => card("ag-pro").height === card("ag-ultra").height);
+  const ultraHeight = card("ag-ultra").height;
+  expect(card("ag-err-1").height).toBe(ultraHeight);
+  expect(card("ag-err-2").height).toBe(ultraHeight);
+  expect(card("ag-pro").height).toBe(ultraHeight);
+
+  const ultraQuotaHeight = quota("ag-ultra").height;
+  expect(quota("ag-err-1").height).toBe(ultraQuotaHeight);
+  expect(quota("ag-err-2").height).toBe(ultraQuotaHeight);
+  expect(quota("ag-pro").height).toBe(ultraQuotaHeight);
+
+  // 报错框不再截断到 2 行，且连续空白已合并为单空格并完整展示。
+  const errTextBox = app.layout("id:acct-card-ag-err-1 >> id:acct-quota-empty")!;
+  expect(errTextBox.height).toBeGreaterThan(60);
+  const compacted =
+    'usage unavailable: antigravity retrieveUserQuotaSummary: HTTP 403 { "error": { "code": 403, "message": "You do not have a valid license of this product. Please contact your administrator or upgrade your plan to continue using this service.", "status": "PERMISSION_DENIED" } }';
+  expect(app.texts()).toContain(compacted);
+
+  // 筛选只剩矮卡时，取消高卡带来的拉伸并回到自身自然高度。
+  await app.press("acct-filter-trigger");
+  await app.waitFor("id:acct-filter-opt-pro");
+  await app.press("acct-filter-opt-pro");
+  await app.waitUntil(() => !app.shows("id:acct-card-ag-ultra"));
+  await app.waitUntil(() => card("ag-pro").height < ultraHeight);
+});

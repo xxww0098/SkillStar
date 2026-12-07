@@ -140,8 +140,7 @@ fn copy_if_hash_matches(target: &Path, marker: &DeployMarker) -> Ownership {
     if marker.content_hash.is_empty() {
         return Ownership::Foreign;
     }
-    if let (Some(expected_ms), Some(expected_count)) =
-        (marker.tree_max_mtime_ms, marker.file_count)
+    if let (Some(expected_ms), Some(expected_count)) = (marker.tree_max_mtime_ms, marker.file_count)
         && let Ok(stats) = dir_tree_stats(target)
         && now_unix_ms().saturating_sub(stats.max_mtime_ms) >= 2_000
         && stats.max_mtime_ms == expected_ms

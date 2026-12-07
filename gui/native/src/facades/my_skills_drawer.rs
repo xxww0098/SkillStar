@@ -18,9 +18,7 @@ use std::time::Duration;
 use nsh_core::JsonValue;
 use nsh_core::prelude::*;
 
-use ss_skills::deployment::{
-    self, SKIP_CANONICAL_ROOT_AGENT, ToggleSkillOutcome,
-};
+use ss_skills::deployment::{self, SKIP_CANONICAL_ROOT_AGENT, ToggleSkillOutcome};
 use ss_skills::{library, skill_update::try_acquire_update_transaction_lock, update_state};
 // The manifest stays frozen for the parallel waves, so the JSON builders go
 // through nsh-core's re-exports (the deck and my-skills facades' trick).
@@ -108,12 +106,12 @@ impl MySkillsDrawer {
                     ("upstreamName", str(upstream_name)),
                 ])
             }
-            Some(ss_core::types::skill::UpstreamChange::LocalChanges {
-                baseline_missing,
-            }) => obj(vec![
-                ("kind", str("local_changes")),
-                ("baselineMissing", JsonValue::Bool(*baseline_missing)),
-            ]),
+            Some(ss_core::types::skill::UpstreamChange::LocalChanges { baseline_missing }) => {
+                obj(vec![
+                    ("kind", str("local_changes")),
+                    ("baselineMissing", JsonValue::Bool(*baseline_missing)),
+                ])
+            }
         }
     }
 
@@ -218,14 +216,14 @@ fn inspect_drawer_extras_job(skill: &str) -> Result<JsonValue, String> {
 }
 
 fn take_agent_copy_edits_job(skill: &str, agent_id: &str) -> Result<(), String> {
-    let _guard = try_acquire_update_transaction_lock(Duration::ZERO)
-        .map_err(|err| format!("{err:#}"))?;
+    let _guard =
+        try_acquire_update_transaction_lock(Duration::ZERO).map_err(|err| format!("{err:#}"))?;
     deployment::take_agent_copy_edits(skill, agent_id).map_err(|err| format!("{err:#}"))
 }
 
 fn overwrite_agent_copy_with_backup_job(skill: &str, agent_id: &str) -> Result<JsonValue, String> {
-    let _guard = try_acquire_update_transaction_lock(Duration::ZERO)
-        .map_err(|err| format!("{err:#}"))?;
+    let _guard =
+        try_acquire_update_transaction_lock(Duration::ZERO).map_err(|err| format!("{err:#}"))?;
     let entry = deployment::overwrite_agent_copy_with_backup(skill, agent_id)
         .map_err(|err| format!("{err:#}"))?;
     Ok(obj(vec![
@@ -235,8 +233,8 @@ fn overwrite_agent_copy_with_backup_job(skill: &str, agent_id: &str) -> Result<J
 }
 
 fn take_over_unmanaged_agent_entry_job(skill: &str, agent_id: &str) -> Result<JsonValue, String> {
-    let _guard = try_acquire_update_transaction_lock(Duration::ZERO)
-        .map_err(|err| format!("{err:#}"))?;
+    let _guard =
+        try_acquire_update_transaction_lock(Duration::ZERO).map_err(|err| format!("{err:#}"))?;
     let entry = deployment::take_over_unmanaged_agent_entry(skill, agent_id)
         .map_err(|err| format!("{err:#}"))?;
     Ok(match entry {
@@ -252,8 +250,8 @@ fn take_over_unmanaged_agent_entry_job(skill: &str, agent_id: &str) -> Result<Js
 }
 
 fn adopt_unmanaged_agent_entry_job(skill: &str, agent_id: &str) -> Result<(), String> {
-    let _guard = try_acquire_update_transaction_lock(Duration::ZERO)
-        .map_err(|err| format!("{err:#}"))?;
+    let _guard =
+        try_acquire_update_transaction_lock(Duration::ZERO).map_err(|err| format!("{err:#}"))?;
     deployment::adopt_unmanaged_agent_entry(skill, agent_id).map_err(|err| format!("{err:#}"))
 }
 
@@ -261,8 +259,8 @@ fn adopt_unmanaged_agent_entry_job(skill: &str, agent_id: &str) -> Result<(), St
 /// method; called directly by the tests, which have no runtime to park on —
 /// `blocking` is `tokio::task::spawn_blocking`).
 fn toggle_one(skill: &str, agent_id: &str, enable: bool) -> Result<JsonValue, String> {
-    let _guard = try_acquire_update_transaction_lock(Duration::ZERO)
-        .map_err(|err| format!("{err:#}"))?;
+    let _guard =
+        try_acquire_update_transaction_lock(Duration::ZERO).map_err(|err| format!("{err:#}"))?;
     match ss_skills::deployment::toggle_skill_for_agent(skill, agent_id, enable) {
         Ok(ToggleSkillOutcome::Applied) => Ok(obj(vec![("kind", str("applied"))])),
         Ok(ToggleSkillOutcome::Skipped { code, path, reason }) => Ok(obj(vec![
@@ -280,8 +278,8 @@ fn toggle_one(skill: &str, agent_id: &str, enable: bool) -> Result<JsonValue, St
 /// fatal; the first error is logged by the GPUI side, which this crate's
 /// frozen manifest cannot link a tracing subscriber into).
 fn toggle_listed(skill: &str, agent_ids: &[String], enable: bool) -> Result<JsonValue, String> {
-    let _guard = try_acquire_update_transaction_lock(Duration::ZERO)
-        .map_err(|err| format!("{err:#}"))?;
+    let _guard =
+        try_acquire_update_transaction_lock(Duration::ZERO).map_err(|err| format!("{err:#}"))?;
     let total = agent_ids.len();
     let mut failed = 0usize;
     let mut skipped = 0usize;
@@ -353,8 +351,9 @@ mod tests {
     #[test]
     fn an_unknown_skill_has_no_upstream_note() {
         let _iso = IsolatedDataDir::new();
-        let mut future =
-            std::pin::pin!(MySkillsDrawer::upstream_note("definitely-not-installed".to_owned()));
+        let mut future = std::pin::pin!(MySkillsDrawer::upstream_note(
+            "definitely-not-installed".to_owned()
+        ));
         let waker = std::task::Waker::noop();
         let mut cx = std::task::Context::from_waker(waker);
         let value = match future.as_mut().poll(&mut cx) {

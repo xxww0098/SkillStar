@@ -16,9 +16,10 @@ import {
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
-import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
+import { promptVeil } from "../../chrome/dialog";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { createModalMotion, createVeilMotion } from "../../chrome/motion";
-import { isLight, paletteToken } from "../../services/themeMode";
+import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { startJob, type JobRun } from "../../services/domainJob";
 import { DomainJob, MySkillsGitHub } from "skillstar-gui/native";
@@ -253,11 +254,6 @@ export function GitHubSignInHost(props: { bridge?: SignInBridge }): JSX.Element 
 /** 卡宽（open_sign_in 的 420.0）。 */
 const CARD_W = 420;
 
-/** 卡底：亮色 card / 暗色 panel（open_sign_in 的 surface 选择）。 */
-function cardSurface(): string {
-  return isLight() ? paletteToken("card") : paletteToken("panel");
-}
-
 function SignInCard(): JSX.Element {
   const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
@@ -304,9 +300,7 @@ function SignInCard(): JSX.Element {
             width: CARD_W,
             borderRadius: 12,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: cardSurface(),
-            boxShadow: SHEET_SHADOW,
+            ...glassSurface("elevated"),
             ...cardMotion.style,
           }}
           onPress={() => {
@@ -352,7 +346,7 @@ function Header(): JSX.Element {
       >
         <Icon name="gitBranch" size={16} color={paletteToken("accent")} />
       </View>
-      <Text style={{ fontSize: 16, fontWeight: "600", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 15, fontWeight: "600", color: paletteToken("fg") }}>
         {t("sharedChannels.signInTitle")}
       </Text>
     </View>
@@ -418,7 +412,7 @@ function StartingBody(): JSX.Element {
       <If when={show()}>
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
           <IconSpin name="loader" size={14} color={paletteToken("fg_muted")} spin defer={false} />
-          <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
             {t("common.loading")}
           </Text>
         </View>
@@ -444,10 +438,10 @@ function WaitingBody(props: {
   return (
     <View style={bodyStyle()}>
       <View style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
           {t("settings.githubAuthStepOpen")}
         </Text>
-        <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
           {t("settings.githubAuthStepApprove")}
         </Text>
       </View>
@@ -470,7 +464,7 @@ function WaitingBody(props: {
         <Text
           testID="github-sign-in-code"
           style={{
-            fontSize: 20,
+            fontSize: 19,
             fontWeight: "600",
             fontFamily: "monospace",
             color: paletteToken("fg"),
@@ -492,7 +486,7 @@ function WaitingBody(props: {
           hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
           onPress={() => void copyCode(props.event.userCode)}
         >
-          <Text style={{ fontSize: 14, color: paletteToken("fg") }}>{copyLabel()}</Text>
+          <Text style={{ fontSize: 13, color: paletteToken("fg") }}>{copyLabel()}</Text>
         </View>
       </View>
       {/* 打开 GitHub（open_external → openUrl；悬停降透明度）。 */}
@@ -507,22 +501,23 @@ function WaitingBody(props: {
           width: "100%",
           paddingVertical: 8,
           borderRadius: 8,
-          backgroundColor: paletteToken("accent"),
+          borderWidth: 1,
+          ...glassSurface("primary"),
           cursor: "pointer",
         }}
-        hoverStyle={{ opacity: 0.9 }}
+        hoverStyle={glassHover("primary")}
         onPress={() => void openUrl(props.event.verificationUri)}
       >
         <Icon name="gitBranch" size={14} color={paletteToken("on_accent")} />
-        <Text style={{ fontSize: 14, fontWeight: "500", color: paletteToken("on_accent") }}>
+        <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("on_accent") }}>
           {t("settings.githubAuthStart")}
         </Text>
       </View>
       <View style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-        <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
           {t("settings.githubAuthWaiting")}
         </Text>
-        <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
           {expiryLine(props.event.remainingSecs)}
         </Text>
       </View>
@@ -551,7 +546,7 @@ function CancelAuthButton(): JSX.Element {
       hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
       onPress={cancelGitHubSignIn}
     >
-      <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
         {et("githubSignIn.cancelAuth")}
       </Text>
     </View>
@@ -572,7 +567,7 @@ async function copyCode(code: string): Promise<void> {
 function FailedBody(props: { message: string }): JSX.Element {
   return (
     <View style={bodyStyle()}>
-      <Text testID="github-sign-in-error" style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+      <Text testID="github-sign-in-error" style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
         {props.message}
       </Text>
       <View
@@ -585,13 +580,14 @@ function FailedBody(props: { message: string }): JSX.Element {
           width: "100%",
           paddingVertical: 8,
           borderRadius: 8,
-          backgroundColor: paletteToken("accent"),
+          borderWidth: 1,
+          ...glassSurface("primary"),
           cursor: "pointer",
         }}
-        hoverStyle={{ opacity: 0.9 }}
+        hoverStyle={glassHover("primary")}
         onPress={retryFlow}
       >
-        <Text style={{ fontSize: 14, fontWeight: "500", color: paletteToken("on_accent") }}>
+        <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("on_accent") }}>
           {t("common.retry")}
         </Text>
       </View>

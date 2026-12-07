@@ -14,7 +14,15 @@ import { Pulse } from "../../chrome/feedback";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { crossfadeTransition } from "../../chrome/motion";
 import { BackToTopButton, SHOW_AFTER_PX } from "../../chrome/scrollTop";
-import { cardTrackWidth, gridColumnsForPane, packCardRows } from "../../chrome/cardShell";
+import {
+  cardBoardColumns,
+  cardBoardRowStride,
+  cardBoardRowStyle,
+  cardBoardTrackWidth,
+  cardTrackWidth,
+  packCardRows,
+} from "../../chrome/cardShell";
+import { glassSurface } from "../../chrome/liquidGlass";
 import { createPaneWidth, shellPanelInnerWidth } from "../../shell/nav";
 import {
   CARD_GAP,
@@ -30,7 +38,6 @@ import {
   ChannelsScope,
   EmptyInstalled,
   EmptySearch,
-  EmptyUpdates,
   ErrorBanner,
 } from "./emptyStates";
 import { SelectionBarSlot } from "./selectionBarSlot";
@@ -39,7 +46,6 @@ import {
   currentFiltered,
   error,
   loading,
-  onlyUpdates,
   pageActive,
   scope,
   searchQuery,
@@ -52,13 +58,22 @@ import {
 //
 // 网格/列表都走 nsh List 虚拟化（uniform_list 对位）：只建视口附近的行。
 // 网格模式把过滤集按 columnsFor(内容宽) 打包成「一行 N 卡」的行数组
-// （grid.rs 固定 336 轨道：卡不随窗宽拉伸，剩余宽度留在行尾），列表模
-// 式一行一卡全宽。列数由 onLayout 实测宽度驱动（GPUI 读 viewport 的对
-// 位）——详情列开在同一行时让出 DETAIL_COLUMN_W 轨道，列数同帧退一
-//（布局硬关系：默认窗宽关 3 列 / 开 2 列，layout 测试锁）。
+// （grid.rs 固定 336 轨道：卡不随窗宽拉伸，剩余宽度留在行尾）；列表模
+// 式**沿用同一份行数据**，只是把这一行的卡在同一行里竖排、每槽铺满内容
+// 宽。列数由 onLayout 实测宽度驱动（GPUI 读 viewport 的对位）——详情列
+// 开在同一行时让出 DETAIL_COLUMN_W 轨道，列数同帧退一（布局硬关系：默
+// 认窗宽关 3 列 / 开 2 列，layout 测试锁）。
+//
+// 两种视图共用一个数据集是有意为之：各自打包会让每行的槽位与卡数都变
+// （网格 21 行 × 3 槽 vs 列表 61 行 × 1 槽），List 的数据、行键与卡槽键
+// 全部换掉，整块卡板销毁重建——实测一次切换 5603 个 mount op、4744 个
+// mount item，39 张卡连同头像 Image 与 78 段文本重新挂载，提交压在滑块
+// 200ms 的滑行上就是掉帧。共用数据集后切换只改样式与行高，卡节点原地
+// 复用（见 docs/errors.md 2026-12-06）。代价是列表模式的视口窗口按行
+// 计，一屏 3 卡一行，挂载量与网格模式相同。
 //
 // 骨架 pulse 六片与真实卡同轨道；滚动偏移不进 render（onScroll 只写
-// backTop 信号）；视图切换换新数据集开顶（reset_list_scroll）。
+// backTop 信号）；视图切换开新偏移开顶（reset_list_scroll）。
 
 export const LIST_GAP = 8;
 
@@ -159,9 +174,7 @@ export function SkillsCanvas(): JSX.Element {
             currentFiltered().length === 0
           }
         >
-          <If when={onlyUpdates()} else={<EmptySearch query={searchQuery()} />}>
-            <EmptyUpdates />
-          </If>
+          <EmptySearch query={searchQuery()} />
         </If>
         <If
           when={
@@ -245,7 +258,10 @@ function Pane(props: { children: JSX.Element }): JSX.Element {
 }
 
 /** 卡板：虚拟化网格/列表（canvas.rs skill_list）。无 props：过滤集、列
- * 数、行距全部在 List 的属性表达式里现读（组件体只执行一次）。 */
+ * 数、行距全部在 List 的属性表达式里现读（组件体只执行一次）。
+ *
+ * 行数据只按网格列数打包，列表模式不改它：两条视图共用同一份行、同一批
+ * 行键与卡槽键，切视图只重算样式与行高，卡节点原地复用。 */
 function CardPane(): JSX.Element {
   const localActive = (): boolean => pageActive() && scope() === "local";
   const listMode = computed<boolean>((prev) =>
@@ -254,15 +270,22 @@ function CardPane(): JSX.Element {
   const trackWidth = computed<number>((prev) =>
     !localActive() && prev !== undefined ? prev : gridTrackWidthNow(),
   );
+  // 列数只跟内容宽走（列表模式也按网格列数打包）：切视图不触发重新打包。
+  const columns = computed<number>((prev) =>
+    !localActive() && prev !== undefined ? prev : gridColumnsNow(),
+  );
+  // 一行有多高：网格一行一卡高；列表把这一行的卡竖排，行高是整组卡的总
+  // 高（每卡 SKILL_CARD_H、卡间 LIST_GAP）。行高按最大卡数算，尾行短也
+  // 留同样高度，List 的均匀行高成立。
   const rowStride = computed<number>((prev) =>
     !localActive() && prev !== undefined
       ? prev
-      : SKILL_CARD_H + (listMode() ? LIST_GAP : CARD_GAP),
+      : cardBoardRowStride(listMode(), columns(), LIST_GAP),
   );
   const packedRows = computed<SkillRecord[][]>((prev) =>
     !localActive() && prev !== undefined
       ? prev
-      : packCardRows(currentFiltered(), gridColumnsNow()),
+      : packCardRows(currentFiltered(), columns()),
   );
   return (
     <View
@@ -301,15 +324,11 @@ function CardPane(): JSX.Element {
         {(row, index) => (
           <View
             testID={`skills-row-${index()}`}
-            style={{
-              display: "flex",
-              flexDirection: "row",
-              alignItems: "flex-start",
-              gap: listMode() ? 0 : CARD_GAP,
-              height: rowStride(),
-              paddingBottom: listMode() ? LIST_GAP : CARD_GAP,
-              width: "100%",
-            }}
+            style={cardBoardRowStyle({
+              listMode: listMode(),
+              columns: columns(),
+              listGap: LIST_GAP,
+            })}
           >
             <Each of={row()} key="index">
               {(skill) => (
@@ -337,16 +356,18 @@ function CardPane(): JSX.Element {
   );
 }
 
-/** 当前列数：列表模式 1 列；网格按内容宽（onLayout 实测，减页内边距）。 */
+/** 当前列数：按内容宽（onLayout 实测，减页内边距），与视图无关——列表
+ * 模式沿用网格列数打包同一份行数据（见文件头注释）。 */
 function gridColumnsNow(): number {
   const fallbackW = selectedSkill() !== null ? CARD_ROW_W - DETAIL_COLUMN_W : CARD_ROW_W;
-  return gridColumnsForPane(paneWidth(), viewList(), PAGE_PAD, fallbackW);
+  return cardBoardColumns(paneWidth(), PAGE_PAD, fallbackW);
 }
 
-/** 当前卡片列宽：最小 SKILL_CARD_W（336px），有剩余空间时与 PageBar 左右齐平。 */
+/** 网格卡片列宽：最小 SKILL_CARD_W（336px），有剩余空间时与 PageBar 左右
+ * 齐平。列表模式每槽铺满内容宽，不读这个值。 */
 function gridTrackWidthNow(): number {
   const fallbackW = selectedSkill() !== null ? CARD_ROW_W - DETAIL_COLUMN_W : CARD_ROW_W;
-  return cardTrackWidth(paneWidth(), viewList(), PAGE_PAD, fallbackW);
+  return cardBoardTrackWidth(paneWidth(), PAGE_PAD, fallbackW);
 }
 
 /** 骨架六片（view.rs render_loading_grid）：与真实卡同轨道的 pulse。 */
@@ -389,8 +410,7 @@ export function SkeletonGrid(props: { viewList: boolean }): JSX.Element {
               padding: 14,
               borderRadius: 16,
               borderWidth: 1,
-              borderColor: paletteToken("border"),
-              backgroundColor: paletteToken("card"),
+              ...glassSurface("card"),
               display: "flex",
               flexDirection: "column",
               gap: 8,

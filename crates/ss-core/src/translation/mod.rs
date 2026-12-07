@@ -5,6 +5,10 @@
 //! endpoint (`llm_base_url`), model id (`llm_model`), and manually entered API
 //! key (`secrets/translation/api_key`) configured in Settings → Translation.
 //! The shell asks for missing strings; it does not call the network itself.
+//!
+//! That key is the only bearer the LLM path ever sends. Translation never
+//! borrows an account's OAuth token: this crate has no account dependency, and
+//! the GUI bridge does not ask `ss-accounts` for an LLM credential (D-126).
 
 mod cache;
 mod config;

@@ -1,11 +1,13 @@
 // 「关于」分区 UI — 状态机与桥接在 ./aboutState.ts（保持单文件 < 800 行）。
 
+import { settingAnchor } from "../search";
 import { Image, Text, View, computed, effect, openUrl, platform, type JSX } from "nsh";
 import os from "os";
 import { Settings } from "skillstar-gui/native";
 import { paletteToken, type PaletteToken } from "../../../services/themeMode";
 import { t, tf } from "../../../services/translation";
 import { Icon, type IconName } from "../../../chrome/icons";
+import { glassHover, glassSurface } from "../../../chrome/liquidGlass";
 import {
   card,
   MONO_FONT,
@@ -16,6 +18,7 @@ import {
 } from "../parts";
 import { SETTINGS_SECTIONS } from "../sections";
 import { st } from "../settingsStrings";
+import { UpgradePanel, UpdateFailureNote } from "./aboutUpgrade";
 import {
   GH_INSTALL_PAGE_URL,
   RELEASES_PAGE_URL,
@@ -70,6 +73,8 @@ export function AboutWorkbench(props: { state: AboutState }): JSX.Element {
       <>
         <View style={card()}>
           <VersionRow state={state} />
+          <UpgradePanel state={state} />
+          <UpdateFailureNote state={state} />
         </View>
         <SettingsGroup title={st("settings.group.toolchain")}>
           <View style={{ display: "flex", flexDirection: "column", width: "100%" }}>
@@ -87,8 +92,9 @@ export function AboutWorkbench(props: { state: AboutState }): JSX.Element {
 
 function VersionRow(props: { state: AboutState }): JSX.Element {
   const state = props.state;
+  const anchor = settingAnchor(() => t("settings.checkUpdate"));
   return (
-    <View
+    <View ref={anchor}
       style={{
         paddingHorizontal: 18,
         paddingVertical: 18,
@@ -144,12 +150,12 @@ function VersionRow(props: { state: AboutState }): JSX.Element {
               flexWrap: "wrap",
             }}
           >
-            <Text style={{ fontSize: 18, fontWeight: "600", color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 17, fontWeight: "600", color: paletteToken("fg") }}>
               SkillStar
             </Text>
             <StatusPill text={`v${state.snapshot()?.version ?? ""}`} tone="accent" mono />
           </View>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
             {t("sidebar.tagline")}
           </Text>
         </View>
@@ -176,11 +182,10 @@ function VersionRow(props: { state: AboutState }): JSX.Element {
             justifyContent: "center",
             borderRadius: 9,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("card"),
+            ...glassSurface("well"),
             cursor: "pointer",
           }}
-          hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+          hoverStyle={glassHover("well")}
           activeStyle={{ backgroundColor: paletteToken("well") }}
           onPress={() => {
             void openUrl(RELEASES_PAGE_URL);
@@ -219,41 +224,6 @@ function ReleaseChip(props: { state: AboutState }): JSX.Element {
       </If>
       <If when={outcome()?.kind === "failed"}>
         <StatusPill text={t("settings.updateCheckFailed")} tone="danger" />
-      </If>
-      <If when={outcome()?.kind === "available"}>
-        <View
-          testID="about-update-available"
-          role="button"
-          style={{
-            height: 24,
-            paddingHorizontal: 9,
-            borderRadius: 999,
-            borderWidth: 1,
-            borderColor: paletteToken("accent_soft_edge"),
-            backgroundColor: paletteToken("accent_soft"),
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 5,
-            cursor: "pointer",
-          }}
-          hoverStyle={{ backgroundColor: paletteToken("card_active_hover") }}
-          activeStyle={{ backgroundColor: paletteToken("panel_active") }}
-          onPress={() => {
-            const current = outcome();
-            if (current?.kind === "available") void openUrl(current.url);
-          }}
-        >
-          <Icon name="download" size={12} color={paletteToken("accent_fg")} />
-          <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("accent_fg") }}>
-            {(() => {
-              const current = outcome();
-              return current?.kind === "available"
-                ? tf("settings.updateFoundDesc", { version: current.tag })
-                : "";
-            })()}
-          </Text>
-        </View>
       </If>
     </>
   );
@@ -333,14 +303,14 @@ function GitRow(props: { state: AboutState }): JSX.Element {
       >
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 12 }}>
           <ToolIconBox icon="gitBranch" stateTone={tone()} />
-          <Text style={{ fontSize: 14, fontWeight: "500", color: paletteToken("fg") }}>Git</Text>
+          <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("fg") }}>Git</Text>
         </View>
         <If when={status()?.status === "Installed"}>
           <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
             <If when={installedVersion() !== ""}>
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   fontFamily: MONO_FONT,
                   fontVariant: ["tabular-nums"],
                   color: paletteToken("fg_muted"),
@@ -381,7 +351,7 @@ function GitRow(props: { state: AboutState }): JSX.Element {
         >
           <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Icon name="terminal" size={14} color={paletteToken("fg_muted")} />
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {tf("settings.gitInstallCommandLabel", { os: installOs() })}
             </Text>
           </View>
@@ -431,7 +401,7 @@ function GhRow(props: { state: AboutState }): JSX.Element {
       >
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 12 }}>
           <ToolIconBox icon="terminal" stateTone={tone()} />
-          <Text style={{ fontSize: 14, fontWeight: "500", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("fg") }}>
             GitHub CLI
           </Text>
         </View>
@@ -468,7 +438,7 @@ function GhRow(props: { state: AboutState }): JSX.Element {
         >
           <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Icon name="terminal" size={14} color={paletteToken("fg_muted")} />
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {tf("settings.ghInstallCommandLabel", {
                 platform: t(`settings.ghInstallPlatform_${key}`),
               })}
@@ -477,7 +447,7 @@ function GhRow(props: { state: AboutState }): JSX.Element {
           <If
             when={command() !== null}
             else={
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                 {t("settings.ghInstallCommandUnavailable")}
               </Text>
             }
@@ -503,8 +473,7 @@ function CommandRow(props: {
       style={{
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: paletteToken("border_soft"),
-        backgroundColor: paletteToken("panel"),
+        ...glassSurface("well"),
         paddingHorizontal: 12,
         paddingVertical: 8,
         display: "flex",
@@ -515,7 +484,7 @@ function CommandRow(props: {
     >
       <View style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
         <If when={props.label !== ""}>
-          <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 10, fontWeight: "500", color: paletteToken("fg_muted") }}>
             {props.label}
           </Text>
         </If>
@@ -530,7 +499,7 @@ function CommandRow(props: {
         >
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               fontFamily: MONO_FONT,
               color: paletteToken("fg_faint"),
               flexShrink: 0,
@@ -540,7 +509,7 @@ function CommandRow(props: {
           </Text>
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               fontFamily: MONO_FONT,
               color: paletteToken("fg"),
               flex: 1,
@@ -610,7 +579,7 @@ function DataPathRow(props: { state: AboutState }): JSX.Element {
           style={{
             flex: 1,
             minWidth: 0,
-            fontSize: 12,
+            fontSize: 11,
             fontFamily: MONO_FONT,
             color: paletteToken("fg"),
             numberOfLines: 1,

@@ -1,0 +1,41 @@
+{
+  "code": 0,
+  "msg": "<msg>",
+  "requestId": "<requestId>",
+  "data": {
+    "accounts": [
+      {
+        "uid": "<uid>",
+        "nickname": "<nickname>",
+        "avatarUrl": "<avatarUrl>",
+        "uin": "<uin>",
+        "type": "personal",
+        "lastLogin": true,
+        "isCreator": false,
+        "isAdmin": false,
+        "pluginEnabled": true,
+        "deployStatus": {
+          "statusCode": 0,
+          "statusMsg": "",
+          "detailMsg": ""
+        },
+        "accountType": "",
+        "sso": {
+          "domain": "",
+          "domainModifiedTimes": 0
+        },
+        "idp": "",
+        "areaInfoComplete": false,
+        "oneidAccountId": "",
+        "uniqueUserId": "",
+        "isCurrentOneIdEnterprise": false,
+        "isCurrentOneIdPersonal": false,
+        "isFirstLogin": false,
+        "phoneNumber": "<phoneNumber>",
+        "wechatOpenId": "<wechatOpenId>",
+        "mpOpenId": "<mpOpenId>",
+        "logOutEnable": false
+      }
+    ]
+  }
+}

@@ -338,7 +338,12 @@ fn sync_one_with_options(
 
 #[cfg(test)]
 fn sync_one(mirror: &Path, wanted: &BTreeMap<String, PathBuf>) -> Result<MirrorChanges> {
-    sync_one_with_options(mirror, wanted, crate::agents::AgentDeployMode::Symlink, false)
+    sync_one_with_options(
+        mirror,
+        wanted,
+        crate::agents::AgentDeployMode::Symlink,
+        false,
+    )
 }
 
 #[cfg(test)]

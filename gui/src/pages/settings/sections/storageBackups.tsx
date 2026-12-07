@@ -86,7 +86,7 @@ export function StorageBackupsCard(props: { state: StorageState }): JSX.Element 
             backgroundColor: paletteToken("well"),
           }}
         >
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {st("settings.backupsSubtitle")}
           </Text>
         </View>
@@ -108,7 +108,7 @@ export function StorageBackupsCard(props: { state: StorageState }): JSX.Element 
           }
         >
           <View style={{ paddingHorizontal: 18, paddingVertical: 16 }}>
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {st("settings.backupsEmpty")}
             </Text>
           </View>
@@ -154,7 +154,7 @@ function BackupRow(props: {
             gap: 6,
           }}
         >
-          <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
             {props.entry.skillName}
           </Text>
           <If when={Boolean(props.entry.called && props.entry.called !== props.entry.skillName)}>
@@ -176,7 +176,7 @@ function BackupRow(props: {
         >
           <Text
             style={{
-              fontSize: 11,
+              fontSize: 10,
               fontFamily: MONO_FONT,
               color: paletteToken("fg_muted"),
             }}
@@ -185,7 +185,7 @@ function BackupRow(props: {
           </Text>
           <Text
             style={{
-              fontSize: 11,
+              fontSize: 10,
               fontFamily: MONO_FONT,
               color: paletteToken("fg_muted"),
             }}
@@ -193,7 +193,7 @@ function BackupRow(props: {
             {formatBytes(props.entry.sizeBytes)}
           </Text>
           <If when={Boolean(props.entry.source)}>
-            <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), numberOfLines: 1 }}>
+            <Text style={{ fontSize: 10, color: paletteToken("fg_muted"), numberOfLines: 1 }}>
               {props.entry.source ?? ""}
             </Text>
           </If>

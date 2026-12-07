@@ -18,9 +18,9 @@ export interface SettingsSectionEntry {
   domId: string;
   /** label i18n key（settings.*）。 */
   labelKey: string;
-  /** 分区导语副标题 i18n key（settings.sub.*）。 */
+  /** 分区的无障碍说明 i18n key（settings.sub.*）。 */
   subtitleKey: string;
-  /** 导航与 SectionShell icon。 */
+  /** 导航与搜索结果图标。 */
   icon: IconName;
 }
 

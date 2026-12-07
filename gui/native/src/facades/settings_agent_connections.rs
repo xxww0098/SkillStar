@@ -29,9 +29,9 @@
 //! reads run inline. Unit tests drive the plain `_job` bodies — never a
 //! blocking-pool future (the facade-test precedent).
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
 use nsh_core::element::__private::JsonMap;
+use nsh_core::prelude::*;
 
 use ss_skills::agents;
 use ss_skills::deployment;
@@ -311,8 +311,7 @@ mod tests {
         }
 
         fn skill(&self, name: &str) {
-            let target =
-                ss_core::infra::paths::hub_skills_dir().join(name);
+            let target = ss_core::infra::paths::hub_skills_dir().join(name);
             std::fs::create_dir_all(&target).unwrap();
             std::fs::write(
                 target.join("SKILL.md"),
@@ -321,7 +320,6 @@ mod tests {
             .unwrap();
         }
     }
-
 
     fn str_vec(value: &JsonValue, key: &str) -> Vec<String> {
         value
@@ -362,10 +360,18 @@ mod tests {
             );
         }
         assert_eq!(custom.get("enabled").and_then(|v| v.as_bool()), Some(true));
-        assert!(custom.get("synced_count").and_then(|v| v.as_u64()).is_some());
+        assert!(
+            custom
+                .get("synced_count")
+                .and_then(|v| v.as_u64())
+                .is_some()
+        );
         assert!(custom.get("installed").and_then(|v| v.as_bool()).is_some());
         // The custom directory resolves inside the sandbox, never real $HOME.
-        let dir = custom.get("global_skills_dir").and_then(|v| v.as_str()).unwrap();
+        let dir = custom
+            .get("global_skills_dir")
+            .and_then(|v| v.as_str())
+            .unwrap();
         assert!(dir.starts_with(sandbox.0.root().to_str().unwrap()));
     }
 
@@ -412,8 +418,14 @@ mod tests {
         assert_eq!(str_vec(&state, "active_skill_names"), ["writer"]);
 
         let report = toggle_managed_job("custom_a").unwrap();
-        assert_eq!(report.get("action").and_then(|v| v.as_str()), Some("paused"));
-        assert_eq!(str_vec(&report.get("state").unwrap(), "suspended_skill_names"), ["writer"]);
+        assert_eq!(
+            report.get("action").and_then(|v| v.as_str()),
+            Some("paused")
+        );
+        assert_eq!(
+            str_vec(&report.get("state").unwrap(), "suspended_skill_names"),
+            ["writer"]
+        );
         assert!(!target.join("writer").exists());
         // The sibling profile reads the same journal through its own id.
         let sibling = managed_state_job("custom_b").unwrap();
@@ -425,7 +437,10 @@ mod tests {
             restored.get("action").and_then(|v| v.as_str()),
             Some("restored")
         );
-        assert_eq!(str_vec(&restored.get("state").unwrap(), "active_skill_names"), ["writer"]);
+        assert_eq!(
+            str_vec(&restored.get("state").unwrap(), "active_skill_names"),
+            ["writer"]
+        );
         assert!(target.join("writer/SKILL.md").is_file());
         assert!(
             !target.join("never-linked").exists(),
@@ -484,7 +499,10 @@ mod tests {
 
         let report = agent_managed_skills::toggle_agent_managed_skills("custom_skip").unwrap();
         let wire = serde_json::to_value(&report).unwrap();
-        assert_eq!(wire.get("action").and_then(|v| v.as_str()), Some("restored"));
+        assert_eq!(
+            wire.get("action").and_then(|v| v.as_str()),
+            Some("restored")
+        );
         let skipped = wire
             .get("skipped")
             .and_then(|v| v.as_array())

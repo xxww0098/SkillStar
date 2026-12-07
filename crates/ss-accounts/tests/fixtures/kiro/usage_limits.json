@@ -1,0 +1,66 @@
+{
+  "daysUntilReset": 0,
+  "limits": [],
+  "nextDateReset": 1798761600.0,
+  "overageConfiguration": {
+    "overageLimit": null,
+    "overageStatus": "DISABLED"
+  },
+  "subscriptionInfo": {
+    "overageCapability": "OVERAGE_CAPABLE",
+    "subscriptionManagementTarget": "MANAGE",
+    "subscriptionTitle": "KIRO PRO",
+    "type": "Q_DEVELOPER_STANDALONE_PRO",
+    "upgradeCapability": "UPGRADE_CAPABLE"
+  },
+  "totalUsage": null,
+  "usageBreakdown": null,
+  "usageBreakdownList": [
+    {
+      "addOnMetadata": null,
+      "bonuses": [
+        {
+          "bonusCode": "REDACTED",
+          "bonusType": "FIRST_UPGRADE_TRIAL",
+          "currentUsage": 0.0,
+          "description": "Trial credits from your first upgrade",
+          "displayName": "Trial credits",
+          "expiresAt": 1827627514.801,
+          "redeemedAt": 1796091543.976,
+          "status": "ACTIVE",
+          "usageLimit": 500.0
+        }
+      ],
+      "currency": "USD",
+      "currentOverages": 0,
+      "currentOveragesWithPrecision": 0.0,
+      "currentUsage": 0,
+      "currentUsageWithPrecision": 0.0,
+      "dimensionType": null,
+      "displayName": "Credit",
+      "displayNamePlural": "Credits",
+      "freeTrialInfo": {
+        "currentUsage": 0,
+        "currentUsageWithPrecision": 0.0,
+        "freeTrialExpiry": 1772205303.338,
+        "freeTrialStatus": "EXPIRED",
+        "usageLimit": 500,
+        "usageLimitWithPrecision": 500.0
+      },
+      "nextDateReset": 1798761600.0,
+      "overageCap": 10000,
+      "overageCapWithPrecision": 10000.0,
+      "overageCharges": 0.0,
+      "overageCredits": [],
+      "overageRate": 0.04,
+      "resourceType": "CREDIT",
+      "unit": "INVOCATIONS",
+      "usageLimit": 997,
+      "usageLimitWithPrecision": 997.0
+    }
+  ],
+  "userInfo": {
+    "email": "redacted@example.com",
+    "userId": "redacted-user"
+  }
+}

@@ -11,6 +11,8 @@
 import { Text, View, effect, host, mount, signal, type JSX } from "nsh";
 import { DialogHost } from "../../chrome/dialog";
 import { subscribeNotify } from "../../shell/events";
+import { setCurrentPage } from "../../shell/nav";
+import { focusWorkbenchFromTray } from "../../shell/residentWindow";
 import { AccountsWorkbench } from "./index";
 import { AccountsProviderMenu } from "./rail";
 import { createAccountsState } from "./state";
@@ -22,6 +24,7 @@ import type {
   AgentLive,
   AgentRow,
   LoginStart,
+  UsageWindow,
 } from "./types";
 
 // ---- 假域件 ---------------------------------------------------------------------
@@ -31,7 +34,7 @@ const AGENTS: AgentRow[] = [
   {
     id: "claude-code",
     displayName: "Claude Code",
-    supportsOauth: false,
+    supportsOauth: true,
     localSource: "~/.claude/.credentials.json",
   },
   { id: "cursor", displayName: "Cursor", supportsOauth: true, localSource: "Cursor state.vscdb" },
@@ -75,6 +78,9 @@ const AGENTS: AgentRow[] = [
 ];
 
 const NOW = 1763200000;
+/** 按类拆开的重置卡两类的过期时刻：固定的未来时刻（2100-01-01 起），真墙钟下才算得出提示。 */
+const SPLIT_FIVE_HOUR_AT = 4_102_444_800;
+const SPLIT_WEEK_AT = SPLIT_FIVE_HOUR_AT + 16 * 86400 + 3 * 3600;
 
 function account(over: Partial<AccountView>): AccountView {
   return {
@@ -124,6 +130,17 @@ function seed(): FakeDomain {
           ],
           credits: { label: "Credits", remaining: 12.5, unlimited: false, unit: "count" },
           resetCredits: 2,
+          // 固定的未来时刻（2100-01-01）：提示文案要在真墙钟下才算得出来。
+          resetCreditsExpiresAt: 4_102_444_800,
+          // 逐张带时刻（真机形状：Codex 的两张隔两周到期），不分窗口，记在空 key 下。
+          resetCreditKinds: [
+            {
+              key: "",
+              count: 2,
+              expiresAt: 4_102_444_800,
+              expiresAtPerCard: [4_102_444_800, 4_102_444_800 + 13 * 86400 + 3600],
+            },
+          ],
         },
       }),
       account({
@@ -166,7 +183,8 @@ function seed(): FakeDomain {
       account({
         id: "kiro-credits",
         agent: "kiro",
-        displayName: "Kiro Credits",
+        // Kiro 的真实落库形状：上游不给用户名，display_name 回写的就是邮箱。
+        displayName: "kiro@example.com",
         email: "kiro@example.com",
         plan: "pro",
         createdAt: 4,
@@ -236,6 +254,68 @@ function seed(): FakeDomain {
 
 const domain = seed();
 
+/**
+ * Devin 的一整屏放不下的账号（32 张）：默认排序「当前优先」下按创建时间从新到旧排，
+ * 两张要处理的卡创建得最早，都落在列表末尾——托盘跳过来时得把它们滚进视口。
+ * 卡高参差不齐（四个窗口 / 一个窗口 / 只有「暂无额度数据」）：列表只能按估高滚到没量过的行。
+ */
+function manyDevinRows(): AccountView[] {
+  const win = (key: string, label: string): UsageWindow => ({
+    key,
+    label,
+    remainingPercent: 50,
+    unit: "percent",
+  });
+  const tall = {
+    fetchedAt: NOW,
+    plan: "pro" as const,
+    windows: [win("five_hour", "5h"), win("week", "Weekly"), win("auto", "Auto"), win("api", "API")],
+  };
+  const plain = { fetchedAt: NOW, plan: "pro" as const, windows: [win("five_hour", "5h")] };
+  const bare = { fetchedAt: NOW, plan: "pro" as const, windows: [] };
+  const rows: AccountView[] = [];
+  for (let i = 1; i <= 30; i += 1) {
+    rows.push(
+      account({
+        id: `devin-${String(i).padStart(2, "0")}`,
+        agent: "devin-desktop",
+        displayName: `Devin ${i}`,
+        email: `devin${i}@example.com`,
+        plan: "pro",
+        createdAt: i + 1,
+        usage: i % 5 === 0 ? tall : i % 5 === 1 ? bare : plain,
+      }),
+    );
+  }
+  rows.push(
+    account({
+      id: "devin-reauth",
+      agent: "devin-desktop",
+      displayName: "Devin Expired",
+      email: "expired@devin.example",
+      plan: "pro",
+      createdAt: 1,
+      requiresReauth: true,
+    }),
+    // 第二张不是额度见底而是读不出读数：额度用完是正常消耗，不算要处理的事（2026-12-07 用户规则）。
+    account({
+      id: "devin-broken",
+      agent: "devin-desktop",
+      displayName: "Devin Unreadable",
+      email: "unreadable@devin.example",
+      plan: "pro",
+      createdAt: 0,
+      usage: {
+        fetchedAt: NOW,
+        plan: "pro",
+        windows: [],
+        error: "usage unavailable: devin loadQuota: HTTP 500",
+      },
+    }),
+  );
+  return rows;
+}
+
 const calls: Record<string, number> = {
   list: 0,
   reconcile: 0,
@@ -263,6 +343,13 @@ let lastCallback = "";
 let lastToken = "";
 let lastStartLogin = "";
 let nextRefreshError: string | null = null;
+/** 扣住 start 不放：有的登录（Claude Code）要等几秒才拿得到链接。 */
+let holdStart = false;
+let startQueued: {
+  start: LoginStart;
+  resolve: (start: LoginStart) => void;
+  reject: (err: string) => void;
+} | null = null;
 
 function bump(): void {
   pulse.set(pulse() + 1);
@@ -347,8 +434,12 @@ const fakeBridge: AccountsBridge = {
     calls.start += 1;
     bump();
     lastStartLogin = `${agent}|${JSON.stringify(options ?? null)}`;
-    pendingLogin = startInfo();
-    return Promise.resolve(clone(pendingLogin));
+    const start = startInfo();
+    pendingLogin = start;
+    if (!holdStart) return Promise.resolve(clone(start));
+    return new Promise<LoginStart>((resolve, reject) => {
+      startQueued = { start: clone(start), resolve, reject };
+    });
   },
   submitOAuthCallback(loginId, text) {
     calls.callback += 1;
@@ -409,6 +500,13 @@ const fakeBridge: AccountsBridge = {
     domain.rows = [...domain.rows, clone(row)];
     return row;
   },
+  // 签到行与动作在 checkIn.test.host.tsx 有自己的装置：这里的账号都没有签到。
+  async checkIn() {
+    throw new Error("check-in is not part of this fixture");
+  },
+  async setAutoCheckIn() {
+    throw new Error("check-in is not part of this fixture");
+  },
 };
 
 // ---- 装置动作（host 事件通道） ---------------------------------------------------
@@ -416,8 +514,31 @@ const fakeBridge: AccountsBridge = {
 const harnessActions: Record<string, () => void> = {
   "activate-ok": () => activateQueued?.(true),
   "activate-err": () => activateQueued?.(false),
+  "cursor-logout": () => {
+    domain.rows = domain.rows.map((row) =>
+      row.agent === "cursor" ? { ...row, isActive: false } : row,
+    );
+    domain.live = domain.live.map((row) =>
+      row.agent === "cursor" ? { ...row, identity: null, accountId: null } : row,
+    );
+  },
   "finish-ok": () => finishQueued?.(true),
   "finish-err": () => finishQueued?.(false),
+  "start-hold": () => {
+    holdStart = true;
+  },
+  "start-release": () => {
+    holdStart = false;
+    const queued = startQueued;
+    startQueued = null;
+    queued?.resolve(queued.start);
+  },
+  "start-fail": () => {
+    holdStart = false;
+    const queued = startQueued;
+    startQueued = null;
+    queued?.reject("no claude command on this machine");
+  },
   "loading-on": () => {
     state.loading.set(true);
   },
@@ -432,6 +553,144 @@ const harnessActions: Record<string, () => void> = {
   },
   "refresh-err-403": () => {
     nextRefreshError = "usage unavailable: HTTP 403 Forbidden";
+  },
+  "zcode-reset-kinds": () => {
+    // 一个按类拆开的 ZCode 账号（5 小时 1 张 + 周 4 张）：提示每张卡一行。
+    domain.rows = [
+      ...domain.rows,
+      account({
+        id: "zcode-kinds",
+        agent: "zcode",
+        displayName: "Split Resets",
+        email: "split@zcode.example",
+        plan: "GLM Coding Max",
+        createdAt: 9,
+        usage: {
+          fetchedAt: NOW,
+          plan: "GLM Coding Max",
+          windows: [
+            { key: "five_hour", label: "5h", remainingPercent: 45, unit: "percent" },
+            { key: "week", label: "Weekly", remainingPercent: 88, unit: "percent" },
+          ],
+          resetCredits: 5,
+          resetCreditsExpiresAt: SPLIT_FIVE_HOUR_AT,
+          resetCreditKinds: [
+            { key: "five_hour", count: 1, expiresAt: SPLIT_FIVE_HOUR_AT, expiresAtPerCard: [SPLIT_FIVE_HOUR_AT] },
+            // 真机形状：4 张周卡里 3 张同一秒到期、1 张晚 5 天（同一时刻的并成一行、注明张数）。
+            {
+              key: "week",
+              count: 4,
+              expiresAt: SPLIT_WEEK_AT,
+              expiresAtPerCard: [
+                SPLIT_WEEK_AT,
+                SPLIT_WEEK_AT,
+                SPLIT_WEEK_AT,
+                SPLIT_WEEK_AT + 5 * 86400,
+              ],
+            },
+          ],
+        },
+      }),
+    ];
+    void state.load();
+  },
+  "subscription-expiry": () => {
+    // 两个带订阅到期的账号：一个还早（2100-01-01，跨年只写日），一个早已过期（装置 NOW 之后一分钟）。
+    const dated = (id: string, subscriptionExpiresAt: number): void => {
+      const row = domain.rows.find((entry) => entry.id === id);
+      if (row?.usage) row.usage = { ...row.usage, subscriptionExpiresAt };
+    };
+    dated("codex-main", SPLIT_FIVE_HOUR_AT);
+    dated("codex-ultra", NOW + 60);
+    void state.load();
+  },
+  "nameless-account": () => {
+    // 一个连邮箱都没拿到的 Kiro 账号：display_name 是 from_login 兜底写的 agent id。
+    domain.rows = [
+      ...domain.rows,
+      account({
+        id: "kiro-nameless",
+        agent: "kiro",
+        displayName: "kiro",
+        email: null,
+        plan: "pro",
+        createdAt: 10,
+        usage: { fetchedAt: NOW, plan: "pro", windows: [] },
+      }),
+    ];
+    void state.load();
+  },
+  "many-devin-accounts": () => {
+    domain.rows = [...domain.rows, ...manyDevinRows()];
+    void state.load();
+  },
+  "antigravity-mixed-heights": () => {
+    const agErr =
+      'usage unavailable: antigravity retrieveUserQuotaSummary: HTTP 403 {\n  "error": {\n    "code": 403,\n    "message": "You do not have a valid license of this product. Please contact your administrator or upgrade your plan to continue using this service.",\n    "status": "PERMISSION_DENIED"\n  }\n}';
+    domain.rows = [
+      ...domain.rows,
+      account({
+        id: "ag-err-1",
+        agent: "antigravity",
+        displayName: "Kodram Dritken",
+        email: "dritkenkodram5580@gmail.com",
+        createdAt: 4,
+        usage: { fetchedAt: NOW, windows: [], error: agErr },
+      }),
+      account({
+        id: "ag-err-2",
+        agent: "antigravity",
+        displayName: "Dmitri Amran",
+        email: "amrandmitri921@gmail.com",
+        createdAt: 3,
+        usage: { fetchedAt: NOW, windows: [], error: agErr },
+      }),
+      account({
+        id: "ag-pro",
+        agent: "antigravity",
+        displayName: "Girendar Mukhiya",
+        email: "mukhiyagirendar@gmail.com",
+        plan: "PRO",
+        createdAt: 2,
+        usage: {
+          fetchedAt: NOW,
+          plan: "PRO",
+          windows: [
+            {
+              key: "gemini-weekly",
+              label: "Gemini Models · Weekly Limit",
+              remainingPercent: 100,
+              unit: "percent",
+              resetsAt: NOW + 7 * 86400,
+            },
+            {
+              key: "gemini-5h",
+              label: "Gemini Models · Five Hour Limit",
+              remainingPercent: 100,
+              unit: "percent",
+              resetsAt: NOW + 5 * 3600,
+            },
+          ],
+        },
+      }),
+    ];
+    void state.load();
+  },
+  // 托盘跳进账号页（下拉窗顶栏的「N 项需关注」就是这条路）：装置把壳层那一步直接走一遍。
+  "jump-devin-reauth": () => {
+    focusWorkbenchFromTray("devin-desktop", "devin-reauth", state);
+  },
+  "jump-devin-broken": () => {
+    focusWorkbenchFromTray("devin-desktop", "devin-broken", state);
+  },
+  // 跳过来的路上那张卡已经没了。
+  "jump-devin-gone": () => {
+    focusWorkbenchFromTray("devin-desktop", "devin-gone", state);
+  },
+  // 壳正显示着别的页面：账号页从此按保活页的方式挂（lazy），行冻结在隐藏前的样子。
+  "leave-accounts-page": () => {
+    lazyPage.set(true);
+    setCurrentPage("my_skills");
   },
   "last-call": () => {
     lastCall.set(
@@ -454,6 +713,8 @@ const harnessActions: Record<string, () => void> = {
     pendingLogin = null;
     activateQueued = null;
     finishQueued = null;
+    holdStart = false;
+    startQueued = null;
     lastCall.set("none");
     bump();
   },
@@ -475,6 +736,8 @@ const autoRefreshPrefs: AutoRefreshPrefs = {
 };
 
 const state = createAccountsState(fakeBridge, autoRefreshPrefs);
+/** 账号页是不是保活页：true 时只有 currentPage 是 accounts 才跟着状态走（同真壳）。 */
+const lazyPage = signal(false);
 
 /** 读数行：计数（借 pulse 重算）+ 对话框切面（直接读 state 的 signal）。 */
 function Readout(): JSX.Element {
@@ -508,6 +771,9 @@ function App(): JSX.Element {
         {`prefs:${savedAutoRefreshMs() ?? "off"}`}
       </Text>
       <NoticeMirror />
+      <Text testID="host-landing" style={{ fontSize: 10 }}>
+        {`reveal:${state.revealAccountId() ?? "-"} agent:${state.selected() ?? "-"} query:${state.searchQuery()} filter:${state.filter()}`}
+      </Text>
       <Text testID="host-last" style={{ fontSize: 10 }}>
         {lastCall()}
       </Text>
@@ -516,7 +782,7 @@ function App(): JSX.Element {
           <AccountsProviderMenu collapsed={false} />
         </View>
         <View style={{ display: "flex", flex: 1, minWidth: 0, minHeight: 0 }}>
-          <AccountsWorkbench state={state} />
+          <AccountsWorkbench state={state} lazy={lazyPage()} />
         </View>
       </View>
       <DialogHost />

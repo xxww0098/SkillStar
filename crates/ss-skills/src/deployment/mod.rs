@@ -14,8 +14,8 @@ pub use ownership::{Ownership, owned_deployment, targets_canonical_root};
 pub use recovery::{
     ModifiedAgentCopyInfo, ReconcileModeReport, UnmanagedAgentEntryInfo,
     adopt_unmanaged_agent_entry, inspect_modified_agent_copies, inspect_unmanaged_agent_entries,
-    overwrite_agent_copy_with_backup, reconcile_deployments_for_mode_change,
-    take_agent_copy_edits, take_over_unmanaged_agent_entry,
+    overwrite_agent_copy_with_backup, reconcile_deployments_for_mode_change, take_agent_copy_edits,
+    take_over_unmanaged_agent_entry,
 };
 pub use shared_coord::reconcile_shared_agents_on_profile_toggle;
 
@@ -266,7 +266,12 @@ pub fn toggle_skill_for_agent(
         let mode = agent_profile::effective_deploy_mode(&profile.id);
         let disallow_junction = agent_profile::agent_disallows_junction(&profile.id);
         let deployed = if current.is_owned() {
-            shared_coord::swap_in_deployment_for_agent(&skill_path, &target, skill_name, &profile.id)
+            shared_coord::swap_in_deployment_for_agent(
+                &skill_path,
+                &target,
+                skill_name,
+                &profile.id,
+            )
         } else {
             ownership::deploy_for_agent(&skill_path, &target, skill_name, mode, disallow_junction)
         };

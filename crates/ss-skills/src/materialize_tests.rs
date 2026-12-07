@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn renaming_preserves_nested_yaml_body_bom_and_line_endings() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("SKILL.md");
+    let body = "---\r\n# Markdown\r\n---not-a-fence\nlast line";
+    for yaml in [
+        "metadata:\r\n  name: nested\r\nname: old # comment\r\n",
+        "'name': |-\r\n  old\r\nmetadata: {name: nested}\r\n",
+        "metadata: {name: nested}\r\n",
+    ] {
+        let raw = format!("\u{feff}---\r\n{yaml}description: \"a---b\"\r\n{body}");
+        std::fs::write(&file, raw).unwrap();
+        rewrite_frontmatter_skill_name(dir.path(), "42").unwrap();
+        let result = std::fs::read_to_string(&file).unwrap();
+        assert!(result.starts_with("\u{feff}---\r\n"));
+        assert!(result.ends_with(body));
+        let SkillFrontmatter::Yaml(range) = skill_frontmatter(&result) else {
+            panic!()
+        };
+        assert!(!result[range.clone()].replace("\r\n", "").contains('\n'));
+        if yaml.contains("# comment") {
+            assert!(result[range.clone()].contains("# comment"));
+        }
+        let map: serde_yaml::Value = serde_yaml::from_str(&result[range]).unwrap();
+        assert_eq!(map["name"].as_str(), Some("42"));
+        assert_eq!(map["metadata"]["name"].as_str(), Some("nested"));
+        assert_eq!(map["description"].as_str(), Some("a---b"));
+    }
+}
+
+#[test]
 fn canonical_names_follow_vercel_mapping_and_refuse_lossy_identities() {
     assert_eq!(canonical_skill_name("../etc/passwd").unwrap(), "etc-passwd");
     assert_eq!(canonical_skill_name("My Skill").unwrap(), "my-skill");

@@ -8,6 +8,7 @@
 mod agent_icons;
 mod facades;
 mod popover_dismiss;
+mod quota_shot;
 mod repo_avatars;
 #[cfg(test)]
 mod test_support;
@@ -56,6 +57,9 @@ fn native(registry: &mut Registry) {
     registry.module::<facades::mcp_hub::McpHub>();
     registry.module::<facades::settings_agent_connections::SettingsAgentConnections>();
     registry.module::<facades::settings_storage::SettingsStorage>();
+    // The tray quota popover's long screenshot and the system share sheet
+    // (platform capability, not a domain facade).
+    registry.module::<facades::quota_shot::QuotaShot>();
 }
 
 /// Product version of the repository root package (`Cargo.toml`
@@ -98,8 +102,16 @@ pub(crate) fn encode_data_uri(prefix: &str, bytes: &[u8]) -> String {
         let n = (b0 << 16) | (b1 << 8) | b2;
         out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
         out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
-        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 0x3f) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { TABLE[(n & 0x3f) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 0x3f) as usize] as char
+        } else {
+            '='
+        });
     }
     out
 }

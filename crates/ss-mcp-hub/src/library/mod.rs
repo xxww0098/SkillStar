@@ -6,6 +6,7 @@ use crate::error::{McpHubError, McpHubResult};
 use crate::model::{
     ConflictStrategy, FoundServer, LibraryDelta, LibraryFile, LibrarySnapshot, McpServer,
 };
+use crate::targets::paths::{is_app_owned_internal, is_supported_agent};
 use crate::targets::{McpPathRoots, canonical_agent_id, detect_agent_targets};
 use chrono::Utc;
 use ss_core::infra::paths::{mcp_data_dir, mcp_library_path, mcp_lock_path};
@@ -78,10 +79,6 @@ fn read_library_unlocked_inner() -> McpHubResult<(LibraryFile, bool)> {
     }
 }
 
-fn is_removed_mcp_agent(id: &str) -> bool {
-    id.eq_ignore_ascii_case("gemini") || id.eq_ignore_ascii_case("gemini-cli")
-}
-
 fn canonicalize_library_agents(lib: &mut LibraryFile) -> bool {
     let mut changed = false;
     for srv in &mut lib.servers {
@@ -89,7 +86,7 @@ fn canonicalize_library_agents(lib: &mut LibraryFile) -> bool {
             .agents
             .iter()
             .map(|id| canonical_agent_id(id).to_string())
-            .filter(|id| !is_removed_mcp_agent(id))
+            .filter(|id| is_supported_agent(id))
             .collect();
         next.sort();
         next.dedup();
@@ -98,21 +95,24 @@ fn canonicalize_library_agents(lib: &mut LibraryFile) -> bool {
             changed = true;
         }
     }
-    // Migrate legacy `agy` applied key into `antigravity` in-memory if present.
-    if let Some(legacy) = lib.applied.remove("agy") {
+    // An alias owns the same file as its canonical ID. Retired IDs relinquish ownership.
+    let old_ids: Vec<_> = lib
+        .applied
+        .keys()
+        .filter(|id| !is_supported_agent(id))
+        .cloned()
+        .collect();
+    for old in old_ids {
         changed = true;
-        let entry = lib.applied.entry("antigravity".to_string()).or_default();
-        entry.mcp.extend(legacy.mcp);
-        for (srv, tools) in legacy.tools_off {
-            entry.tools_off.entry(srv).or_default().extend(tools);
+        let legacy = lib.applied.remove(&old).expect("collected ledger key");
+        let id = canonical_agent_id(&old);
+        if is_supported_agent(id) {
+            let entry = lib.applied.entry(id.to_owned()).or_default();
+            entry.mcp.extend(legacy.mcp);
+            for (server, tools) in legacy.tools_off {
+                entry.tools_off.entry(server).or_default().extend(tools);
+            }
         }
-    }
-    // Purge retired Gemini CLI ledger entries (D-122) without touching ~/.gemini/settings.json.
-    if lib.applied.remove("gemini").is_some() {
-        changed = true;
-    }
-    if lib.applied.remove("gemini-cli").is_some() {
-        changed = true;
     }
     changed
 }
@@ -140,14 +140,17 @@ fn write_atomic_json(path: &Path, bytes: &[u8]) -> McpHubResult<()> {
     Ok(())
 }
 
-/// Return current library servers, live 35 agent states, and discovered unmanaged servers (read-only).
+/// Return current library servers, supported client states, and discovered unmanaged servers (read-only).
 pub fn get_snapshot() -> McpHubResult<LibrarySnapshot> {
     let _guard = acquire_library_lock()?;
-    let (lib, changed) = read_library_unlocked_inner()?;
+    let (mut lib, changed) = read_library_unlocked_inner()?;
     if changed {
         write_library_unlocked(&lib)?;
     }
     let roots = McpPathRoots::from_env();
+    // What an agent bundles itself is left out of the view, as the next sync lets
+    // go of it. Nothing is written: a snapshot only reads.
+    sync::release_agent_owned(&roots, &mut lib.servers, |_, _| true);
     let agents = detect_agent_targets(&roots);
     let (found, warnings) = discover::discover_found_servers(&roots, &lib);
     Ok(LibrarySnapshot {
@@ -182,14 +185,41 @@ fn finish_snapshot(roots: &McpPathRoots, mut lib: LibraryFile) -> McpHubResult<L
     })
 }
 
+fn checked_agent_id(raw: &str) -> McpHubResult<String> {
+    let id = canonical_agent_id(raw);
+    if is_supported_agent(id) {
+        Ok(id.to_owned())
+    } else {
+        Err(McpHubError::UnknownAgent(raw.to_owned()))
+    }
+}
+
+/// Refuse to hand `agents` a server they bundle themselves: that entry is the agent's own.
+fn reject_agent_owned(
+    roots: &McpPathRoots,
+    srv: &McpServer,
+    agents: &[String],
+) -> McpHubResult<()> {
+    for agent_id in agents {
+        if is_app_owned_internal(roots, agent_id, srv) {
+            return Err(McpHubError::AgentOwnedInternal {
+                agent: agent_id.clone(),
+                server: srv.name.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn prepare_server_for_upsert(mut server: McpServer, now: &str) -> McpHubResult<McpServer> {
     server.agents = server
         .agents
         .iter()
-        .map(|id| canonical_agent_id(id).to_string())
-        .collect();
+        .map(|id| checked_agent_id(id))
+        .collect::<McpHubResult<_>>()?;
     server = normalize_server(server);
     validate_server(&server)?;
+    reject_agent_owned(&McpPathRoots::from_env(), &server, &server.agents)?;
     server.updated_at = Some(now.to_string());
     Ok(server)
 }
@@ -243,13 +273,6 @@ fn upsert_server_in_lib(
     Ok(())
 }
 
-fn validate_agent_ids(roots: &McpPathRoots, agents: &[String]) -> McpHubResult<()> {
-    for id in agents {
-        let _ = crate::targets::resolve_target_spec(roots, id)?;
-    }
-    Ok(())
-}
-
 fn save_server_core(
     server: McpServer,
     original_name: Option<&str>,
@@ -260,7 +283,6 @@ fn save_server_core(
     let _guard = acquire_library_lock()?;
     let mut lib = read_library_unlocked()?;
     let roots = McpPathRoots::from_env();
-    validate_agent_ids(&roots, &server.agents)?;
     upsert_server_in_lib(&mut lib, server, original_name, conflict)?;
     Ok((roots, lib))
 }
@@ -299,9 +321,6 @@ pub fn save_servers_batch(
     let _guard = acquire_library_lock()?;
     let mut lib = read_library_unlocked()?;
     let roots = McpPathRoots::from_env();
-    for srv in &prepared {
-        validate_agent_ids(&roots, &srv.agents)?;
-    }
     for srv in prepared {
         upsert_server_in_lib(&mut lib, srv, None, conflict)?;
     }
@@ -313,11 +332,10 @@ fn toggle_server_agent_core(
     agent_id: &str,
     enabled: bool,
 ) -> McpHubResult<(McpPathRoots, LibraryFile)> {
-    let canon = canonical_agent_id(agent_id).to_string();
+    let canon = checked_agent_id(agent_id)?;
     let _guard = acquire_library_lock()?;
     let mut lib = read_library_unlocked()?;
     let roots = McpPathRoots::from_env();
-    let _ = crate::targets::resolve_target_spec(&roots, &canon)?;
 
     let srv = lib
         .servers
@@ -326,6 +344,7 @@ fn toggle_server_agent_core(
         .ok_or_else(|| McpHubError::NotFound(server_name.to_string()))?;
 
     if enabled {
+        reject_agent_owned(&roots, srv, std::slice::from_ref(&canon))?;
         if !srv.agents.contains(&canon) {
             srv.agents.push(canon);
             srv.agents.sort();
@@ -367,19 +386,21 @@ fn set_server_agents_core(
 
     let mut clean_agents = Vec::new();
     for raw in agent_ids {
-        let canon = canonical_agent_id(&raw).to_string();
-        let _ = crate::targets::resolve_target_spec(&roots, &canon)?;
+        let canon = checked_agent_id(&raw)?;
         if !clean_agents.contains(&canon) {
             clean_agents.push(canon);
         }
     }
     clean_agents.sort();
 
-    let srv = lib
+    let idx = lib
         .servers
-        .iter_mut()
-        .find(|s| s.name == server_name)
+        .iter()
+        .position(|s| s.name == server_name)
         .ok_or_else(|| McpHubError::NotFound(server_name.to_string()))?;
+    reject_agent_owned(&roots, &lib.servers[idx], &clean_agents)?;
+
+    let srv = &mut lib.servers[idx];
     srv.agents = clean_agents;
     srv.updated_at = Some(Utc::now().to_string());
     Ok((roots, lib))
@@ -506,6 +527,18 @@ pub fn import_found_server(
     candidate.updated_at = Some(Utc::now().to_string());
 
     if let Some(existing_idx) = lib.servers.iter().position(|s| s.name == candidate.name) {
+        // Keeping the library's definition hands this agent that definition, so it
+        // must not be one the agent bundles itself.
+        let keeps_library_definition = conflict == ConflictStrategy::Keep
+            || (conflict == ConflictStrategy::Rename
+                && same_server_spec(&lib.servers[existing_idx], &candidate));
+        if keeps_library_definition {
+            reject_agent_owned(
+                &roots,
+                &lib.servers[existing_idx],
+                std::slice::from_ref(&canon),
+            )?;
+        }
         match conflict {
             ConflictStrategy::Keep => {
                 // Keep library definition, but enroll this agent into it!

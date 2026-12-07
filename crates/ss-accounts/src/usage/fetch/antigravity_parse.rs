@@ -13,8 +13,8 @@ use super::parse;
 /// 项目 id 里唯一要排除的值：它是 Google 内部占位项目，不是用户的资源项目。
 const EXCLUDED_PROJECT_ID: &str = "aicode-consumers";
 
-/// 默认套餐：provider 没说 tier 时卡片上的字样。
-const FREE_PLAN: &str = "FREE";
+/// 我们曾经在响应没给档位时写进快照的占位字样。它不是 provider 确认过的套餐。
+const INVENTED_FREE_PLAN: &str = "FREE";
 
 /// 一个额度窗口：组/桶或单个模型。
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +29,8 @@ pub(crate) struct BucketWindow {
 /// loadCodeAssist 一次响应里能读到的全部信息。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PlanInfo {
-    pub(crate) plan: String,
+    /// `None` 表示这次响应没有档位，调用方沿用上次确认的套餐。
+    pub(crate) plan: Option<String>,
     pub(crate) gcp_tos: Option<bool>,
     pub(crate) credits: Option<Credits>,
     pub(crate) project: Option<String>,
@@ -91,13 +92,23 @@ pub(crate) fn response_project(value: &Value) -> Option<String> {
 // 套餐 / ToS / 积分
 // ---------------------------------------------------------------------------
 
-/// 套餐名：`paidTier.id` → `currentTier.id` → 默认 allowedTier → `FREE`。
-/// 原样保留 provider 的大小写，UI 直接显示。
-pub(crate) fn plan_name(value: &Value) -> String {
+/// 套餐名：`paidTier.id` → `currentTier.id` → 默认 allowedTier。
+/// 三者都缺时返回 `None`，不发明 `FREE`。原样保留 provider 的大小写。
+pub(crate) fn plan_name(value: &Value) -> Option<String> {
     tier_id(value.get("paidTier"))
         .or_else(|| tier_id(value.get("currentTier")))
         .or_else(|| default_tier_id(value))
-        .unwrap_or_else(|| FREE_PLAN.to_string())
+}
+
+/// 这次没读到档位时沿用上次确认的套餐。占位 `FREE` 不算确认过。
+pub(crate) fn confirmed_plan(reported: Option<String>, previous: Option<&str>) -> Option<String> {
+    if let Some(reported) = reported.filter(|plan| !plan.trim().is_empty()) {
+        return Some(reported);
+    }
+    previous
+        .map(str::trim)
+        .filter(|plan| !plan.is_empty() && *plan != INVENTED_FREE_PLAN)
+        .map(str::to_string)
 }
 
 fn tier_id(tier: Option<&Value>) -> Option<String> {
@@ -229,29 +240,40 @@ pub(crate) fn summary_windows(summary: &Value) -> Vec<BucketWindow> {
 }
 
 /// 桶名去掉末尾冗余状态词并归一常见周期短名：`Gemini Models remaining` → `Gemini Models`、
-/// `Five Hour Limit` → `5h`、`Weekly Limit` → `Weekly`。
+/// `Five Hour Limit` → `5h`、`Weekly Limit Remaining` → `Weekly`。
+///
+/// 状态词会叠着出现（真机响应是 `Weekly Limit Remaining`），剥到不再以状态词结尾为止。
 fn bucket_label(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let lower = trimmed.to_ascii_lowercase();
-    let stripped = [" remaining", " left", " available", " limit"]
-        .into_iter()
-        .find_map(|suffix| {
-            lower
-                .ends_with(suffix)
-                .then(|| trimmed[..trimmed.len() - suffix.len()].trim())
-        })
-        .unwrap_or(trimmed);
-    if stripped.is_empty() {
-        return None;
+    let mut stripped = trimmed;
+    loop {
+        let next = trim_status_suffix(stripped);
+        if next.len() == stripped.len() {
+            break;
+        }
+        stripped = next;
     }
     Some(match stripped.to_ascii_lowercase().as_str() {
         "five hour" | "five-hour" | "5 hour" | "5-hour" | "5 hours" => "5h".to_string(),
         "weekly" | "week" | "7 day" | "7-day" | "7 days" => "Weekly".to_string(),
         _ => stripped.to_string(),
     })
+}
+
+/// 剥掉**一个**末尾状态词；没有可剥的原样返回。
+fn trim_status_suffix(value: &str) -> &str {
+    let lower = value.to_ascii_lowercase();
+    [" remaining", " left", " available", " limit"]
+        .into_iter()
+        .find_map(|suffix| {
+            lower
+                .ends_with(suffix)
+                .then(|| value[..value.len() - suffix.len()].trim())
+        })
+        .unwrap_or(value)
 }
 
 // ---------------------------------------------------------------------------
@@ -365,6 +387,8 @@ pub(crate) fn usage_window(window: &BucketWindow) -> UsageWindow {
         total: Some(100.0),
         unit: UsageUnit::Percent,
         resets_at: window.resets_at,
+        starts_at: None,
+        expiring: false,
     }
 }
 

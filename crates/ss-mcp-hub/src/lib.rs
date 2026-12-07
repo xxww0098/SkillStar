@@ -1,8 +1,9 @@
 //! External MCP server management, 3-layer lossless agent config synchronization,
 //! health/tool probing, and built-in MCP store (`featured` + embedded snapshot + MCP Registry).
 //!
-//! Aligned with magpie's MCP agents excluding Gemini CLI (35 agents; `agy` converged to `antigravity`).
+//! Supported clients and their configuration paths are defined in [`targets`].
 
+pub mod calls;
 pub mod edit;
 pub mod env_refs;
 pub mod error;
@@ -10,9 +11,15 @@ pub mod formats;
 pub mod library;
 pub mod model;
 pub mod probe;
+pub mod router;
 pub mod store;
 pub mod targets;
 
+pub use calls::{
+    DEFAULT_PERIOD, McpActivity, McpAgentCalls, McpCallPoint, McpCallRecord, McpFailure,
+    McpServerActivity, McpToolActivity, PERIODS, activity_at, activity_now, clear_calls,
+    record_call,
+};
 pub use edit::file::{BackupEntry, BackupRestoreResult, list_backups, restore_backup};
 pub use error::{McpHubError, McpHubResult};
 pub use formats::{ParsedPasteResult, parse_pasted_config};

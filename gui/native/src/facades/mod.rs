@@ -31,16 +31,17 @@ pub mod my_skills;
 pub mod my_skills_drawer;
 pub mod my_skills_reader;
 pub mod my_skills_selection;
-mod skill_row;
 pub mod skill_cards;
 pub mod skill_cards_create_group;
 pub mod skill_cards_drawer;
 pub mod skill_cards_import;
 pub mod skill_cards_share;
+mod skill_row;
 pub mod translation;
 // Projects page (projects/ mod+detail+agent_item+actions+upkeep+dialogs):
 // the registered-project master-detail seam.
 pub mod projects;
+pub mod quota_shot;
 pub mod settings;
 mod settings_file;
 pub mod settings_network;

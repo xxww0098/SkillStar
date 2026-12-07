@@ -3,8 +3,8 @@
 
 use super::settings_file::SettingsFile;
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
+use nsh_core::prelude::*;
 
 use ss_core::config::github_mirror::{self, GitHubMirrorConfig, MirrorFiles};
 use ss_core::config::network_doctor::{self, NetworkDiagnosis};
@@ -112,7 +112,10 @@ mod tests {
     fn mirror_defaults_load_the_raw_domain_default() {
         let _iso = IsolatedDataDir::new();
         let config = SettingsNetwork::load_mirror_config();
-        assert_eq!(config.get("enabled").and_then(|item| item.as_bool()), Some(false));
+        assert_eq!(
+            config.get("enabled").and_then(|item| item.as_bool()),
+            Some(false)
+        );
         assert_eq!(str_field(&config, "preset_id"), Some("ghproxy_vip"));
         assert_eq!(
             config.get("custom_url").map(|item| item.is_null()),
@@ -140,7 +143,10 @@ mod tests {
         SettingsNetwork::save_mirror_config(config).unwrap();
 
         let loaded = SettingsNetwork::load_mirror_config();
-        assert_eq!(loaded.get("enabled").and_then(|item| item.as_bool()), Some(true));
+        assert_eq!(
+            loaded.get("enabled").and_then(|item| item.as_bool()),
+            Some(true)
+        );
         assert_eq!(
             str_field(&loaded, "preset_id"),
             Some("gh_proxy_com"),
@@ -192,17 +198,23 @@ mod tests {
         let edit = mirror_edit(serde_json::json!({
             "enabled": true, "preset_id": null, "custom_url": null,
             "order": ["gh_llkk", "unknown", "gh_llkk"]
-        })).unwrap();
+        }))
+        .unwrap();
         QUEUE.enqueue(first.clone(), edit).unwrap();
         let pending = QUEUE.read(first.as_ref());
         assert_eq!(pending.preset_id.as_deref(), Some("gh_llkk"));
-        assert_eq!(pending.order.as_ref().unwrap().len(), github_mirror::builtin_presets().len() + 1);
+        assert_eq!(
+            pending.order.as_ref().unwrap().len(),
+            github_mirror::builtin_presets().len() + 1
+        );
 
         // A probe finished after acceptance and before the queued config reached disk.
         github_health::record_failure("https://mirror.example/");
         assert!(!github_health::load().mirrors.is_empty());
         let second = tempfile::tempdir().unwrap();
-        unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", second.path()); }
+        unsafe {
+            std::env::set_var("SKILLSTAR_DATA_DIR", second.path());
+        }
         github_health::record_failure("https://second.example/");
         RELEASE.wait();
         SAVED.wait();
@@ -212,7 +224,11 @@ mod tests {
         let health: github_health::MirrorHealthStore =
             serde_json::from_slice(&std::fs::read(first_health).unwrap()).unwrap();
         assert!(health.mirrors.is_empty());
-        assert!(github_health::load().mirrors.contains_key("https://second.example/"));
+        assert!(
+            github_health::load()
+                .mirrors
+                .contains_key("https://second.example/")
+        );
         assert!(!paths::github_mirror_config_path().exists());
     }
 
@@ -229,17 +245,22 @@ mod tests {
     #[test]
     fn mirror_presets_wire_lists_the_builtin_hosts() {
         let presets = SettingsNetwork::mirror_presets();
-        let rows = presets
-            .as_array()
-            .expect("presets serialize as an array");
+        let rows = presets.as_array().expect("presets serialize as an array");
         assert_eq!(rows.len(), 4);
         for row in rows {
             let id = str_field(row, "id").unwrap_or_default();
             assert_ne!(id, "custom");
-            assert!(str_field(row, "url").unwrap_or_default().starts_with("https://"));
+            assert!(
+                str_field(row, "url")
+                    .unwrap_or_default()
+                    .starts_with("https://")
+            );
             assert!(str_field(row, "url").unwrap_or_default().ends_with('/'));
             assert!(!str_field(row, "name").unwrap_or_default().is_empty());
-            assert_eq!(row.get("supports_clone").and_then(|v| v.as_bool()), Some(true));
+            assert_eq!(
+                row.get("supports_clone").and_then(|v| v.as_bool()),
+                Some(true)
+            );
         }
     }
 
@@ -272,7 +293,10 @@ mod tests {
             recommendations: vec!["enable_github_mirrors".into()],
         };
         let wire = diagnosis_wire(&stub);
-        assert_eq!(wire.get("proxy_enabled").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            wire.get("proxy_enabled").and_then(|v| v.as_bool()),
+            Some(true)
+        );
         assert_eq!(str_field(&wire, "proxy_type"), Some("socks5"));
         let checks = wire
             .get("checks")
@@ -287,7 +311,10 @@ mod tests {
         let second = &checks[1];
         assert_eq!(str_field(second, "status"), Some("skip"));
         assert!(
-            second.get("latency_ms").map(|v| v.is_null()).unwrap_or(false),
+            second
+                .get("latency_ms")
+                .map(|v| v.is_null())
+                .unwrap_or(false),
             "an absent latency serializes as JSON null"
         );
         let recs = wire

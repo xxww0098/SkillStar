@@ -18,10 +18,10 @@
 //! answers after the open skill changed is dropped — keep an epoch per
 //! open, the same pattern the base page's read side uses.
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
-use ss_marketplace::snapshot::{LocalFirstResult, get_skill_detail_local};
+use nsh_core::prelude::*;
 use ss_marketplace::MarketplaceSkillDetails;
+use ss_marketplace::snapshot::{LocalFirstResult, get_skill_detail_local};
 
 /// The market detail-drawer seam (`MarketplaceDrawer` in TSX).
 #[module]

@@ -40,14 +40,14 @@ function DialogFeedback(props: {
   return (
     <>
       <If when={props.local.running()}>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {t("projects.operationRunning")}
         </Text>
       </If>
       <If when={props.local.error()}>
         <Text
           testID={props.errorTestId}
-          style={{ fontSize: 12, color: paletteToken("danger") }}
+          style={{ fontSize: 11, color: paletteToken("danger") }}
         >
           {props.local.error()}
         </Text>
@@ -81,7 +81,7 @@ function PathDialogBody(props: {
   };
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
-      <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
         {t(props.promptKey)}
       </Text>
       <View
@@ -102,7 +102,7 @@ function PathDialogBody(props: {
           style={{
             flex: 1,
             minWidth: 0,
-            fontSize: 12,
+            fontSize: 11,
             color: paletteToken("fg"),
             padding: 8,
             backgroundColor: paletteToken("input"),

@@ -83,7 +83,7 @@ export function SaveStatus(props: { id: string }): JSX.Element {
       >
         <Text
           style={{
-            fontSize: 12,
+            fontSize: 11,
             color:
               saveMark(props.id)?.phase === "failed"
                 ? paletteToken("danger_fg")
@@ -98,7 +98,7 @@ export function SaveStatus(props: { id: string }): JSX.Element {
             onPress={() => retrySave(props.id)}
             style={{ cursor: "pointer" }}
           >
-            <Text style={{ fontSize: 12, color: paletteToken("accent_fg") }}>{t("common.retry")}</Text>
+            <Text style={{ fontSize: 11, color: paletteToken("accent_fg") }}>{t("common.retry")}</Text>
           </View>
         </If>
       </View>

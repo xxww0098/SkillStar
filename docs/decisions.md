@@ -191,7 +191,7 @@
 
 ## D-072：密钥纯本地加密 JSON 存储为主，仅对官方硬要求目标定点豁免钥匙串
 
-- 日期：2026-09-22（结合 D-083 与 [D-114](#d-114antigravity-的切号按-cockpit-复刻macos-需要写系统钥匙串) 定点豁免）
+- 日期：2026-09-22（结合 D-083 与 [D-114](#d-114antigravity-切号在-macos-写入系统钥匙串) 定点豁免；读取侧的只读豁免见 [D-125](#d-125zcode-的凭据密钥只读系统钥匙串写入跟随存储方案令牌口径以官方客户端为准)）
 - 状态：accepted
 - 决策：SkillStar 自身保存的账号库与凭据默认全部保存在 `secrets/` 目录下按权限限制的 AES-256-GCM 加密文件，不写入系统钥匙串。唯二的定点例外为官方客户端本身强制依赖系统钥匙串读凭据的场景：macOS 下 Claude Code 的 `Claude Code-credentials`（仅替换 `claudeAiOauth` 键、保留兄弟键）以及 Antigravity 的 `gemini/antigravity` 项（见 D-114），二者均经 `/usr/bin/security` 操作并在 `SKILLSTAR_TOOL_SYNC_HOME` 测试沙箱内严格禁止写入。
 - 后果：最大限度减少系统钥匙串弹窗与凭据外溢，同时确保受支持的客户端真实切换生效。
@@ -304,7 +304,7 @@
 
 - 日期：2026-10-08
 - 状态：accepted
-- 决策：应用发布版为未内置签名的桌面可执行程序，因此版本检查（`ss-core::infra::release_check` + `ss-app::release_check_wake`）严格为 check-only：匿名请求 `/releases/latest` 做 `MAJOR.MINOR.PATCH` 比较，每 24 小时评估一次并与技能更新检查共用 `state/skills/github_api_cooldown.json` 限流冷却；仅在「设置 → 关于」提示新版并引导打开 Releases 页面，永不自动下载或替换二进制。
+- 决策：应用发布版为未内置签名的桌面可执行程序，因此版本检查（`ss-core::infra::release_check` + `ss-app::release_check_wake`）严格为 check-only：匿名请求 `/releases/latest` 做 `MAJOR.MINOR.PATCH` 比较，每 24 小时评估一次并与技能更新检查共用 `state/skills/github_api_cooldown.json` 限流冷却；仅在「设置 → 关于」展示新版本、说明摘录，并用系统浏览器打开 Windows / macOS / Linux 里对应当前系统的安装包（没有对应包时打开 Releases 页面）。应用永不下载或替换二进制。
 - 后果：避免自动替换未签名二进制的安全风险，同时避免多处后台唤醒抢占匿名 GitHub 配额。
 - 证据：`crates/ss-core/src/infra/{release_check,github_api_cooldown}.rs`、`crates/ss-app/src/release_check_wake.rs`。
 
@@ -316,7 +316,7 @@
 - 后果：格式演化与导出逻辑在同一编译单元内紧耦合验证。
 - 证据：`crates/ss-channels/src/plugin_market_format/`。
 
-## D-108：账号管理重建与以 cockpit-tools 为视觉参照的 nsh 页面设计
+## D-108：账号管理重建与 nsh 账号页
 
 - 日期：2026-11-15（整合 D-108 / D-109 核心设计）
 - 状态：accepted
@@ -353,7 +353,7 @@
 - 后果：存储语义严谨清晰、多 Agent 共用目录零互损、用户对已部署副本的现场微调支持无损回流，误覆盖可从备份回退。
 - 证据：[storage-layout.md](./storage-layout.md)、[architecture.md](./architecture.md)、`crates/ss-core/src/infra/{paths,migration}.rs`、`crates/ss-skills/src/{library,backup,runtime_ignore,storage_migration}.rs`。
 
-## D-114：Antigravity 的切号按 cockpit 复刻，macOS 需要写系统钥匙串
+## D-114：Antigravity 切号在 macOS 写入系统钥匙串
 
 - 日期：2026-11-16
 - 状态：accepted
@@ -401,7 +401,7 @@
 ## D-118：外部 MCP 管理域拆分到 `ss-mcp-hub`，实施三层无损入侵并与 magpie 对齐 35 个 MCP Agent
 
 - 日期：2026-11-16（Gemini CLI 于 [D-122](#d-122移除-gemini-cli-mcp-支持) 移除）
-- 状态：accepted
+- 状态：accepted。客户端范围已调整，当前名单见 [MCP 客户端注册表](../crates/ss-mcp-hub/src/targets/paths_ext.rs)。
 - 决策：
   1. 在 `crates/ss-mcp-hub` 独立承载外部 MCP 服务管理、内置商店与内置 MCP Agent 配置同步（原对齐 magpie 的 36 个目标在 D-122 移除 `gemini` 后收敛为 35 个）；保留 `crates/ss-mcp` 独占 `rmcp` 与项目技能 stdio 热路径（`skillstar mcp serve --stdio`），二者不耦合。
   2. 支持的 MCP Agent 以 magpie `targets.go`（`t.MCP != nil`）为基线并排除 `gemini`（Gemini CLI，[D-122](#d-122移除-gemini-cli-mcp-支持)），同时将历史别名 `agy` 统一收敛到 `antigravity`（共用 `~/.gemini/config/mcp_config.json`），排除 magpie 内部代理路由 `claude-magpie-3p` 与全部仅限 Skills 而无 MCP 适配的客户端。
@@ -439,6 +439,111 @@
   6. 已纳管的服务若仍被不是 SkillStar 写的行注册（例如 magpie 启动时写回），快照产出 `managed_row_shadowed` 告警，一次同步即可再次接管。SkillStar 不阻止别的工具写 DSH。
 - 后果：每个受管服务在 DSH 只有一行，且自动覆盖之后新建的 profile；不再写 DSH 不读的 `config.yaml`；纳管来自任意一层的行都只留下一条注册。代价与边界：假定 DSH 读取家目录层（依据 0.2.2-rc.5 的应用包），没有这一层的旧版 DSH 看不到受管服务；原先只住在某个 profile patch 里的服务被纳管后对全部 profile 生效；接管把用户原行的文本换成 SkillStar 的渲染，行内注释随之丢失，滚动备份保留原文件；两个工具同时管 DSH 时仍会互相写回，只能靠告警与「同步全部」收敛。
 - 证据：`crates/ss-mcp-hub/src/edit/{dsh_patch.rs,dsh_row.rs}`、`crates/ss-mcp-hub/src/{targets/paths_ext.rs,library/sync.rs,library/discover.rs,formats/toml_yaml_formats.rs}`、`crates/ss-mcp-hub/tests/dsh_layers.rs`、[MCP 文档](./features/mcp/README.md)。
+
+## D-124：MCP 环回路由器与调用监控
+
+- 日期：2026-12-06
+- 状态：accepted
+- 背景：外部 MCP 服务此前只有「每个 Agent 各写一条直连配置」一种形态：密钥头要写进每个客户端文件；stdio 服务由每个客户端各自拉起；没有任何地方能看到某个工具被调用了多少次、失败在哪。magpie 的 `/mcp/magpie/hub/<agent>`（MCP 路由器）与 `usage.MCPActivityOf`（调用活动）证明了另一种形态：Agent 只认识本机一个端点，服务定义与密钥留在管理域，调用经过该端点留下记录。
+- 决策：
+  1. 路由器落在 `ss-mcp-hub::router`：仅绑 `127.0.0.1` 的 Streamable HTTP 端点（`POST /mcp/<agent>`、`POST /mcp`），只接受 JSON-RPC 的 JSON 应答，`GET`/`DELETE` 返回 405，带 `Origin` 的请求 403；工具按 `<server>__<tool>` 命名，`tools/list` 聚合与 `tools/call` 路由按最长服务名前缀匹配（对齐 magpie `hubNamed`）。
+  2. 路由逐服务可选：`McpServer.route`。同步层在「全局开关打开 + `route` + 非 SSE + 目标支持远程」时写 `http://127.0.0.1:<port>/mcp/<agent>`，并清空命令/参数/环境变量/请求头；否则保持直连。开关与端口在 `config/mcp_router.json`（`ss-core::config::mcp_router`），默认关闭。
+  3. 会话按服务懒启动：stdio 首次使用才拉起，闲置 15 分钟关闭；远程保留 `mcp-session-id`，会话过期重新初始化一次；服务定义变化即刻换新会话。
+  4. 调用监控落在 `ss-mcp-hub::calls`：每次 `tools/call` 追加一行 JSON 到 `data/mcp/calls.jsonl`（8 MiB 滚动，保留两代），聚合为 24h/7d/30d 活动视图（周期桶、P50/P95、前一周期对比、按服务/工具/Agent/失败归组）。只记录工具名、耗时与错误，不保留参数。
+  5. 运行位置：GUI 进程经 `ss_app::mcp_router` 守护（跟随配置热切换，关窗后台保活依赖 D-115），终端前台为 `skillstar mcp route`；CLI 的 `mcp calls` 与 GUI「调用监控」页签读同一份日志。
+- 后果：开启路由后密钥只存在 `library.json`；Agent 配置从「每家一条」变成「指向本机一个端点」，SSE 服务与 `claude-desktop` 仍直连。路由器的可用性随 SkillStar 进程：进程退出时已路由服务对 Agent 不可用（与 magpie 相同）；用户可随时关掉开关回退直连，一次同步完成。监控只能看到经过路由器的调用，直连服务显示 0 调用不代表没有失败；历史只保留两代日志。
+- 证据：`crates/ss-mcp-hub/src/router/`、`crates/ss-mcp-hub/src/calls/`、`crates/ss-mcp-hub/src/library/sync.rs`、`crates/ss-core/src/config/mcp_router.rs`、`crates/ss-app/src/{mcp_router.rs,cli/mcp_router.rs}`、`crates/ss-mcp-hub/tests/router_sync.rs`、[MCP 路由与调用监控](./features/mcp-router/README.md)。
+
+## D-125：ZCode 的凭据密钥只读系统钥匙串，写入跟随存储方案，令牌口径以官方客户端为准
+
+- 日期：2026-12-06
+- 状态：accepted
+- 背景：官方 ZCode 4.x 把 `~/.zcode/v2/credentials.json` 的加密从 `enc:v1`（密钥由回退材料推出来）换成 `enc:v2`：随机主密钥另存在系统钥匙串（service `ZCode Credential Encryption`，账号 = 文件绝对路径的 SHA-256），或由 `ZCODE_CREDENTIAL_SECRET` 托管。不读钥匙串就读不了本机凭据，本地导入、切号对账与粘贴导入自升级之日起全部失效。同一份文件里，bigmodel 的业务令牌也换了口径：关联账号（`oauth:linked_bigmodel`）那条优先于登录腿的，登录腿那条会被上游判过期。而 SkillStar 存的是自己那份令牌拷贝，ZCode 令牌又没有可走的刷新。
+- 决策：
+  1. 读取读两代格式。v2 `os` 源的密钥**只读**系统钥匙串（macOS `/usr/bin/security`、Windows Credential Manager、Linux Secret Service），按 credentials.json 的文件戳在进程内缓存，读不到也缓存；v2 `env` 源读托管密钥；v1 仍按官方的候选顺序试。`SKILLSTAR_TOOL_SYNC_HOME` 沙箱内连读也不做。
+  2. 写入不创建、不修改钥匙串条目：这份存储已是 v2 且那把密钥读得到，就按 v2 原样写回；否则写官方 4.x 仍认的 v1。D-072 的「不写钥匙串」不变。
+  3. 业务令牌的口径以官方客户端为准：读会话与粘贴导入都取关联账号那条；额度读取分 JWT / 业务两条通道各管各的，一条被拒不连累另一条读回的身份。
+  4. 读取被拒后的自愈：官方客户端里是同一个账号、却另有一套令牌时，拿它再读一次，读得回来才落库。不为了「可能更新」换掉手里这套。
+- 后果：官方升级后 SkillStar 不再掉队，用户不必为了 SkillStar 去改官方客户端的加密配置；官方客户端换了令牌，下一次刷新自己跟上。代价：macOS 上第一次读会弹一次系统钥匙串授权框（与 Antigravity 读取同类）；Windows 与 Linux 的条目命名按官方自带的 keyring 库约定实现，尚未在真实官方客户端上验证；`os` 源的密文换机器或换路径就解不开，粘贴到别处导入会如实报错。已被标记需要重新登录的旧卡片不参与自动刷新，要点一次卡片上的刷新。
+- 证据：`crates/ss-accounts/src/switch/{zcode_store.rs,zcode_store_tests.rs,zcode.rs,zcode_tests.rs}`、`crates/ss-accounts/src/usage/fetch/zcode.rs`、`crates/ss-accounts/src/service.rs`、`crates/ss-accounts/src/service_zcode_tests.rs`、[Accounts 文档](./features/accounts/README.md)、[errors.md](./errors.md)。
+
+## D-126：翻译大模型只用手填接口与密钥，不接账号 OAuth
+
+- 日期：2026-12-06
+- 状态：accepted
+- 背景：大模型翻译曾可绑定 Accounts 工作台里的账号，用该账号的凭据鉴权，`llm_account_id` / `llm_account_catalog` 就是那时留下的配置字段。绑定让两个域纠缠：翻译能否使用取决于某个账号的登录是否仍有效，账号的增删、令牌过期与刷新都会波及翻译。负责人定下的规则是翻译的大模型只能用「接口地址 + 密钥」，不能用账号里的 OAuth。
+- 决策：
+  1. 大模型翻译与模型列表只接受三样输入：接口地址（`llm_base_url`，OpenAI 兼容的 chat completions 根地址）、手填密钥（`secrets/translation/api_key`）与模型 id。请求的 bearer 只能是这把密钥。
+  2. 翻译不读账号库。`ss-core::translation` 不依赖 `ss-accounts`，桥接层也不为翻译查询账号。没有密钥就是未配置：描述与 `SKILL.md` 的翻译入口按「引擎未配置完整」处理（`descriptions_blocked` 与阅读器的 `blocked` 为真），拉取模型返回 `missing_key`，即使账号页里有带有效令牌的账号。
+  3. 配置里没有账号绑定字段。旧 `translation.json` 残留的 `llm_account_id` / `llm_account_catalog` 读取时忽略，下次保存即消失。
+- 后果：翻译与账号互不影响，删账号、令牌过期、切号都不会改变翻译，账号域的凭据不会流入翻译请求。代价是用户要为翻译单独准备一把密钥，订阅登录不能顺带给翻译用。以后若要让翻译复用订阅额度，须新写一条决定撤销本条，不得在桥接层加账号回退。
+- 证据：`crates/ss-core/src/translation/`（`config.rs` 的 `a_legacy_account_binding_never_loads`、`engine.rs` 的 `llm_translation_without_a_key_or_model_is_refused_before_any_request`）、`gui/native/src/facades/{translation.rs,my_skills_reader.rs,settings_updates.rs}` 的 `a_stored_account_*` 测试、[界面](./features/frontend/README.md)、[Accounts](./features/accounts/README.md)。
+
+## D-127：WorkBuddy 的凭据保护信封不解密，切号不写回，账号走官方浏览器外链登录
+
+- 日期：2026-12-06
+- 状态：superseded（第 1、2 条，以及第 3 条里「不动客户端自己的登录」和后果里对应的句子，由 [D-130](#d-130workbuddy-的凭据保护信封用客户端自己的主密钥解切号照它的形状写回) 于 2026-12-07 撤销；第 4、5 条继续有效。以下保留当时的记录）
+- 背景：WorkBuddy（腾讯，国内版 `www.workbuddy.cn`）桌面客户端把登录存在 `CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info`。客户端开着「凭据保护」时（本机实测就是开着），`accessToken` / `refreshToken` / 昵称 / 手机号都是 `{"$wbEncrypted":1,"envelope":"…"}`：解开它要客户端安装时生成的主密钥，主密钥又由一把藏在客户端内部、按版本更换的密钥包着。官方客户端另有给插件用的登录腿（`/v2/plugin/auth/state` 发授权链接，浏览器确认后轮询换票），刷新与额度都是公开的 HTTP 接口；刷新会轮换 refresh token（真机核对）。
+- 决策：
+  1. 不解凭据保护的信封，不提取客户端的构建密钥。本机导入与粘贴导入读到信封如实报错，指引改走浏览器登录或粘贴明文；客户端没开保护时文件是明文，照常只读导入。
+  2. 切号不写回。要写出客户端认的文件就得按它的方案加密，而第 1 条不做这件事；往里写明文或别的形状，轻则客户端不认，重则弄坏它已有的登录。`switch::workbuddy::write` 一律拒绝，文件一个字节都不动；要换客户端里的账号，在 WorkBuddy 里登录。
+  3. 账号经官方的插件登录腿进来，拿到的是独立的一套会话，不动客户端自己的登录。轮换后的整套令牌经 `RefreshOutcome` / `UsageOutcome` 回传落库。
+  4. 额度以 `billing/meter` 的汇总为准，一池积分一个窗口；池与资源包的对应照官方客户端的代码表，不按数字去对。窗口的时间与是不是到期型也照官方：按期刷新的池读「下次刷新时间」，按份到期的池读「最近到期时间」并记成到期型窗口（取法见 [Usage](./features/usage/README.md) 的 workbuddy 行）。
+  5. agent id 取 `workbuddy`，只接国内版；国际版不接。
+- 后果：用户的凭据保护设置不被绕过，SkillStar 侧不出现能解客户端存储的代码。代价：这一家在账号工作台里只是「多账号的登录与额度看板」——切不了号记在注册表的 `SwitchDispatch.supported`（账号行的 `supports_switch`），界面的四处切换入口对它一律禁用或不出，`activate` 在刷新任何令牌之前就拒绝（2026-12-07 补：此前卡片照样给一枚可点的播放键，点了先白跑一轮刷新再报错）；开了凭据保护的用户用不了本机导入，要走浏览器登录或粘贴；刷新会轮换 refresh token，本机导入复制的是客户端那套会话，两边各自刷新时旧的那把是否随即作废没有验证，所以推荐浏览器登录；窗口时间已对过真实应用读回的三池与官方客户端的显示（2026-12-06）；企业账号没有验证。以后要给这一家做切号，须新写一条决定撤销第 2 条，不得在 `write` 里悄悄放开。
+- 证据：`crates/ss-accounts/src/oauth/agents/{workbuddy.rs,workbuddy_tests.rs}`、`crates/ss-accounts/src/switch/{workbuddy.rs,workbuddy_tests.rs,paths.rs}`、`crates/ss-accounts/src/usage/fetch/{workbuddy.rs,workbuddy_parse.rs,workbuddy_tests.rs}`、`crates/ss-accounts/src/{agents.rs,token_import.rs}`、`crates/ss-accounts/tests/fixtures/workbuddy/`、[Accounts](./features/accounts/README.md)、[Usage](./features/usage/README.md)、[errors.md](./errors.md)。
+
+## D-128：Claude Code 的浏览器登录借官方 CLI，不自己讲它的 OAuth
+
+- 日期：2026-12-06
+- 状态：accepted
+- 背景：账号工作台此前对 Claude Code 只开「本机导入」与「粘贴令牌」，浏览器登录按钮是灰的，理由是「CLI 没有可供第三方驱动的授权端点」。实际上 `claude auth login --claudeai` 自己就是一条完整的登录腿：授权链接、PKCE、本机环回监听与换票都在它里面，不要求终端，浏览器回不到本机时还接受手贴的授权码。与此同时，复刻它的协议是追不上的：2.1.286 到 2.1.337 之间授权与换票的域名就从 `console.anthropic.com` 换到了 `platform.claude.com`，scope 也变了。magpie 也这样走（它仓库里的记录写明，把 Claude 登录改成直接用 `claude /login` 是用户提的）。
+- 决策：
+  1. 不在 `ss-accounts` 里写 Claude Code 的授权、换票与回调校验。登录腿是跑官方 CLI：在一个只为这次登录建的配置目录里以 `CLAUDE_CONFIG_DIR` 指过去，跑 `claude auth login --claudeai`，读完它存下的登录再把目录清掉。登录这一步里 SkillStar 自己不向 Anthropic 发任何请求；登录之后的额度读取与刷新照旧是原有的实现。
+  2. 不动用户的环境。子进程的环境里剥掉会把登录指向别处的变量（用户自己的配置目录、令牌、端点、浏览器）；用户自己的 `~/.claude` 与 `Claude Code-credentials` 条目不读、不写、不删。macOS 上 CLI 把登录存进钥匙串时，条目按 SkillStar 的临时目录命名，`$USER` 由 SkillStar 定，读完即删。
+  3. 链接从 CLI 的「浏览器」手里接：`BROWSER` 指成 SkillStar 写的、只把链接记下来的小脚本，拿到的是回到 CLI 自己监听的那条；CLI 印出来的手工登录链接只作后备。
+  4. 粘贴交给 CLI 去做（`授权码#state` 写进它的标准输入，或把环回地址发给它的监听）。SkillStar 只在递进去之前核对这次登录的 `state` 与端口，核对不过当场拒绝、登录继续等。为此会话注册表多了一种「原文粘贴 + 同步校验」的门（`PendingLogin::pair_text`），ZCode 的 scheme 粘贴也改走它。
+  5. 登录要的 CLI 不在就如实报错并指向另外两条路，不为它内置任何回退的协议实现。`SKILLSTAR_CLAUDE_CLI` 可以指定可执行文件；测试沙箱把它指向一个不存在的文件，测试永远不会拉起开发机上真装的那个（清掉这个变量反而会让登录腿去 PATH 上找真的）。
+- 后果：CLI 改协议不再需要 SkillStar 跟着改，登录页与授权流程都是官方客户端自己的。代价与没验证的部分：登录要等 CLI 起来，「开始浏览器授权」会转一会儿，迟到的结果按对话框的打开批次丢弃；CLI 的输出、钥匙串条目命名与粘贴规矩是读 2.1.337 的二进制得来的，CLI 改了就得跟着对。真机只验证到「拿到链接、连上它的监听、取消后清场」；真实账号的端到端登录、CLI 实际存回的 `claudeAiOauth` 有哪些键、Windows 都没有验证。刷新仍打 `console.anthropic.com`，要不要跟 CLI 一起换端点并带 `scope` 没有结论。弹窗的粘贴框对这一家仍是通用的回调地址占位符：按账号页的约定不给客户端加 id 分支，要改得先给 `LoginStart` 加能力字段。
+- 证据：`crates/ss-accounts/src/oauth/agents/{claude_code_login.rs,claude_code_cli.rs,claude_code_paste.rs,claude_code_login_tests.rs,claude_code.rs}`、`crates/ss-accounts/src/oauth/{session.rs,mod.rs}`、`crates/ss-accounts/src/switch/{claude_code_store.rs,claude_code_store_tests.rs,claude_code.rs}`、`crates/ss-accounts/src/{agents.rs,test_support.rs}`、`gui/src/pages/accounts/{addFlow.ts,accounts.test.tsx,accounts.test.host.tsx}`、[Accounts](./features/accounts/README.md)；参照 magpie 的 `internal/provider/claude_signin.go`。
+
+## D-129：自动签到按账号显式开启，只打上游自己的签到接口
+
+- 日期：2026-12-07
+- 状态：accepted
+- 背景：Qoder CN 每天送一份 100 积分的签到（北京时间 10:00 翻页），此前只能去官方客户端里领。magpie 的做法是账号卡上一行「今日已签到 +100」加一枚「自动签到」开关，后台替用户领。SkillStar 的账号域此前对上游只读：[D-071](#d-071不做-antigravity-语言服务唤醒网关) 拒绝的是伪装网关与合成请求，账号管理与额度刷新严格只读官方或本机额度状态。签到是账号域第一个会改上游日常状态的请求，要么不做，要么先说清它与 D-071 的界线。
+- 决策：
+  1. 签到只打上游自己的签到接口（查活动列表、按活动号领取），不发任何合成流量，不消耗、不重置额度窗口，D-071 拒绝的那条线不动。D-071 的「严格只读」从此只约束额度；签到是它唯一的例外，别的会改上游状态的日常动作要另写决定。
+  2. 按账号显式开启，默认关（`Account.auto_check_in`）。不设全局总开关，也不替用户做「都开着」的决定：领到的东西进的是用户在上游的账号。打开时立刻签一次；关掉只清位，上一次的答案留在卡上。
+  3. 「今天」以上游的活动为准（`startAt` / `endAt`），不自己翻日历——Qoder 是 10:00 翻页，不是午夜。留档只有一份 `CheckInState`，带 `ask_again_at`（这份答案到什么时候不再作数）；后台唤醒只看它，没到点不发请求。上游直接回答今日状态的（WorkBuddy 的 `today_checked_in`）同样以它为准；它不说今天几点结束，那份答案留到下一个北京时间零点——只用来定何时再问，不是替上游判今天。零点后上游可能还按前一天回答，头半小时里读到的「已签」只留到 00:30 再问一次。
+  4. 调度放 Rust 唤醒（`ss-app::checkin_wake`，60 秒一拍），不在壳里另计时；主窗口只隐藏时照跑（[D-115](#d-115桌面宿主扩到-windows关闭窗口改为应用层隐藏两平台一致的常驻)）。为此新增 `ss-app → ss-accounts` 这条依赖边：它与 `skill_wake` 调 `ss-skills` 同形，只为一件事存在，签到怎么做、哪些账号开着全在账号域。
+  5. 上游说登录作废（401）就置 `requires_reauth`，自动签到不再碰这个账号；403 与其它拒绝只记一次失败，不置 `requires_reauth`（与额度刷新同一口径）。签到被 401、而同一份凭据还读得到额度（WorkBuddy：只有签到不认第三方的请求，官方客户端的签到带设备令牌）也一样只记一次失败，并说清去官方客户端里签——登录没坏，标成要重新登录是误报。
+  6. 自动签到的结果不出通知，卡上那一行在该账号下一次刷新或回到账号页时更新；用户手动按的那一下才有提示。
+  7. 首批接 Qoder CN，第二家是 Workbuddy（2026-12-07）。能力是 `AgentSpec` 上的一格（`check_in: Option<CheckInDispatch>`），别家以后填表接入，页面不按客户端 id 分支。
+- 后果：用户的账号多了一件每天自己会发生的事，所以它必须是 opt-in 的，而且只碰签到接口。代价与没验证的部分：领取接口（`POST …/me/campaigns/{campaignId}/claim`）只有 magpie 的实现为据，真实回答没抓到过，成功帧按 magpie 的形状解析（`status == "CLAIMED"`，可能包在 `data` 里）；活动列表是真实回答（2026-12-06，已签状态），fixture 原样脱敏落盘。第一次真机领取就是它的验证，回答形状有出入就按真实返回改解析并补 fixture。WorkBuddy 的签到（2026-12-07）真机验证到状态接口与「已签到」时的领取回答——后者是 HTTP 400 + `code 10001`，官方客户端与 magpie 里写的 `1001` 是旧版口的码，照它判会把「已签到」当成失败重试一整天；它的领取成功那一帧同样没抓到过。电脑睡眠错过了，醒来后一分钟内补签。这版没有签到时间设置、桌面通知与 CLI 入口。连签天数只在上游报了的时候写（WorkBuddy 状态回答的 `streak_days`，随「已签」的答案留在 `CheckInState.streak`）：不在本机从签到记录里累加——签到多半发生在官方客户端或别的工具里，本机的记录数不出真实的连签；上游没数、或数的是 0，读数后面什么都不接。
+- 证据：`crates/ss-accounts/src/checkin/{mod.rs,qoder_cn.rs,qoder_cn_tests.rs,workbuddy.rs,workbuddy_tests.rs,mod_tests.rs}`、`crates/ss-accounts/tests/fixtures/{qoder-cn/campaigns.json,workbuddy/checkin_status.json,workbuddy/checkin_already_claimed.json}`、`crates/ss-accounts/src/{agents.rs,lib.rs,record.rs,store.rs}`、`crates/ss-app/src/{checkin_wake.rs,bootstrap.rs}`、`gui/native/src/facades/accounts.rs`、`gui/src/pages/accounts/{checkIn.tsx,checkInFlow.ts,checkIn.test.tsx,checkIn.test.host.tsx}`、[Accounts](./features/accounts/README.md)、[boundaries](./boundaries.md)；参照 magpie 的 `internal/provider/{qoder_checkin.go,workbuddy_checkin.go}`。
+
+## D-130：WorkBuddy 的凭据保护信封用客户端自己的主密钥解，切号照它的形状写回
+
+- 日期：2026-12-07
+- 状态：accepted（撤销 [D-127](#d-127workbuddy-的凭据保护信封不解密切号不写回账号走官方浏览器外链登录) 的第 1、2 条）
+- 背景：D-127 把 WorkBuddy 定成「只读看板」——信封不解、切号不写回，理由是不抠客户端的构建密钥。负责人要的是真正能切（2026-12-07：「要做做真正的能切好」）。对着本机 WorkBuddy 5.12.3（macOS arm64）的源码、程序与登录文件取证（只读），弄清了三件事：
+  1. 信封是 AES-256-GCM（`sym-v1`），密钥是一把主密钥的 SHA-256。主密钥不在任何配置或钥匙串里：它是一段编译进 `Electron Framework` 的密钥包，客户端启动时用一段固定的解码循环现场解出来。所以解信封**不需要抠出任何常量**——按指令的形状在用户自己装的程序里找到那段循环，照它自己的寄存器与立即数把同一份密钥包解一遍就行。程序换了版本，读到的就是新版本的密钥；SkillStar 里不出现任何版本的真实主密钥或密钥包。
+  2. 客户端的登录是一个文件 `auth/workbuddy-desktop.info`：`{auth, account, accounts, allAccounts}`。`account` 是当前账号的资料，来自客户端登录后向 `/v2/plugin/accounts` 取的那一份（`accounts` 是其中开了插件的，`allAccounts` 是全部）。写入走一个目录锁 `.<文件名>.workbuddy.lock`（等 2 秒、50 毫秒一试、10 秒没动算过期）；它自己登出时留下 `<文件名>.logged-out`。受保护字段里读到明文它照样认，并会自己封好再写回；它还监听登录目录，外部改了文件会应用（后两条读的是源码，没在运行中的客户端上验证）。
+  3. 刷新即轮换 refresh token（D-127 时已核对）。切号之后两边拿着同一套会话，谁刷新了，另一边手里的就作废——这才是切号真正的难点，不是加密。
+- 决策：
+  1. **主密钥从用户自己装的客户端程序里读**（[`switch/workbuddy_build.rs`](../crates/ss-accounts/src/switch/workbuddy_build.rs)）。按 AArch64 指令的形状认出解码循环，寄存器分配、轮数、密钥包的地址与长度都从指令里读，不写死常量；按程序文件的戳记结果，升级才重读。只认得出 arm64 的 macOS 程序；别的平台，或形状变了（换架构、换混淆方式），就读不到——不猜，不硬解，仓库里不放任何版本的真实密钥。
+  2. **读**（[`switch/workbuddy_store.rs`](../crates/ss-accounts/src/switch/workbuddy_store.rs)、[`workbuddy.rs`](../crates/ss-accounts/src/switch/workbuddy.rs)）：读得到主密钥就开信封，本机导入、粘贴导入、对账照常。实现与客户端自己的输出逐字节对过（已知答案向量由客户端的实现在同一输入上产出）。读不到主密钥时导入如实报错、指向浏览器登录，不交出半个登录；对账只拿文件里明文写的 uid 给「当前」做记号，没有名字也没有指纹。
+  3. **写**：切号照客户端自己登录后的形状写登录文件。账号资料来自读额度时顺手带回来的那一份（`provider_state.clientProfile`，只在还没有能用的资料时才问一次 `/v2/plugin/accounts`；问不到，切号就拒绝并说先刷新额度，文件一个字节不动）。受保护字段能封就封：读得到主密钥、并且这份文件现在就是它封的（或还没有文件）就写信封；读不到、或文件现在是明文，就写明文——客户端读到明文会自己封好。走客户端同一把写锁，原子写入、`0600`，写完读回核对，换了登录就撤掉它的登出标记；写完核对不上，把原文件与标记一起放回去。
+  4. **令牌各用各的，共用的一套才联动**。记录自己的令牌能用时就只用自己的，不去动客户端的会话。两种情况联动：SkillStar 刷新之后，客户端文件里若正是被换掉的那把 refresh token，就把新令牌交还给它（挂在注册表的刷新上，每条刷新 WorkBuddy 令牌的路径都从这里过）；记录自己的刷新被拒、而客户端在服务同一个账号时，拿它文件里的那一套顶上——能用就直接用，要刷新就刷它那一把。交还不上只记日志（新令牌在 SkillStar 这边已经生效，客户端下一次刷新会被拒、要重新登录）。
+  5. WorkBuddy 能切号：注册表的 `SwitchDispatch.supported` 记回 `true`。这一位与它派生出的界面入口留作机制（域里一律拒绝的动作，界面上不留可点的入口），现在没有记 `false` 的 agent。
+- 后果：macOS arm64 上 WorkBuddy 与其余几家一样能切、能导入、能对账；本机真实的登录文件（开着凭据保护）已用从本机程序读出的主密钥只读解开核对过（2026-12-07）。代价与没验证的部分：
+  - 读不读得到主密钥取决于客户端程序的样子。它换平台、换架构或换了混淆方式，这一家就退回去：信封解不开（导入报错、对账只剩 uid），切号只写明文——客户端认明文并自己封好，所以切号仍成立，只是 SkillStar 这边读不回它的令牌与指纹。Windows 与 Intel Mac 的客户端程序是另一种指令形状，没有做识别，也**未验证**。
+  - 客户端开着时点切换，它会不会把外部写入的登录应用到当前会话，是读源码得出的，**没有在运行中的客户端上验证**；没应用的话要重启客户端才换账号（与 D-121 一致：SkillStar 不动客户端进程）。
+  - 两边共用一套会话时，客户端正在刷新的同一刻 SkillStar 也去刷新，后到的那个会被拒。SkillStar 这一侧下一次读会拿客户端文件里的新令牌顶上并自行恢复，但那一次的读会失败，记录短暂标成需要重新授权。
+  - 从客户端导入、或切换之后，两边共用一套会话是常态；交还失败时客户端要重新登录。这条链路的每一步都有测试，但没有在真实的一对客户端与 SkillStar 上跑过。
+  - 客户端升级后若读不出主密钥，报错里带上「认不出这一版 WorkBuddy 的凭据保护」与程序路径；真机只读探针 `cargo test -p ss-accounts --locked --lib the_real_login_file_opens -- --ignored --nocapture` 一次验掉读密钥与开信封两段。
+- 证据：`crates/ss-accounts/src/switch/{workbuddy.rs,workbuddy_tests.rs,workbuddy_build.rs,workbuddy_build_tests.rs,workbuddy_store.rs,workbuddy_store_tests.rs,paths.rs}`、`crates/ss-accounts/src/{agents.rs,service.rs,service_sessions.rs,service_tests.rs,token_import.rs}`、`crates/ss-accounts/src/oauth/agents/workbuddy.rs`、`crates/ss-accounts/src/usage/fetch/{workbuddy.rs,workbuddy_tests.rs}` 与 `tests/fixtures/workbuddy/accounts.json`（真实回答脱敏原样落盘）、[Accounts](./features/accounts/README.md)、[Usage](./features/usage/README.md)、[errors.md](./errors.md)。
 
 ## 新增记录格式
 

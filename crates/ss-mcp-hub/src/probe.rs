@@ -300,7 +300,10 @@ async fn probe_streamable_http(
         .get("mcp-session-id")
         .and_then(|h| h.to_str().ok())
         .map(str::to_string);
-    let body_text = resp.text().await.map_err(|e| McpHubError::Probe(e.to_string()))?;
+    let body_text = resp
+        .text()
+        .await
+        .map_err(|e| McpHubError::Probe(e.to_string()))?;
     let init_val = parse_http_or_sse_jsonrpc(&body_text, 1)?;
     let (server_name, server_version) = extract_server_info(&init_val);
 
@@ -686,7 +689,7 @@ fn append_tools_from_result(resp: &Value, dst: &mut Vec<DiscoveredTool>) {
     }
 }
 
-fn resolve_executable_for_probe(cmd: &str, path_env: &str) -> String {
+pub(crate) fn resolve_executable_for_probe(cmd: &str, path_env: &str) -> String {
     if cmd.contains('/') || cmd.contains('\\') {
         return cmd.to_string();
     }
@@ -815,7 +818,9 @@ mod tests {
             url: format!("http://{fail_addr}/mcp"),
             ..Default::default()
         };
-        let err = probe_remote_with_client(&fail_srv, &client).await.unwrap_err();
+        let err = probe_remote_with_client(&fail_srv, &client)
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("500"), "{err}");
         server_task.abort();
         fail_task.abort();

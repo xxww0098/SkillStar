@@ -5,9 +5,10 @@
 
 import type {
   AccountView,
-  ActivateOutcome,
   AgentLive,
+  CheckInState,
   Credits,
+  ResetCardKind,
   UsageSnapshot,
   UsageWindow,
 } from "./types";
@@ -22,7 +23,7 @@ export function withAlpha(hex: string, alpha: number): string {
 
 /**
  * 套餐徽标的色档（配色在 card.tsx 落 paletteToken，这里只做分类）。
- * 分档只认**等级**，不分厂商：Claude 的 Max、Cursor / Antigravity 的 Ultra、
+ * 分档只认**等级**，不分厂商：Claude 的 Max、Grok Build / Antigravity 的 Ultra、
  * Grok 的 Heavy 同属顶档，因此同色。色档名沿用最初的两档叫法——
  * `ultra` 是顶档、`ultra_lite` 是次顶档，都不代表某家厂商的套餐名。
  */
@@ -42,7 +43,8 @@ export type PlanKind =
 const PLAN_LEVEL_WORDS: { kind: PlanKind; words: readonly string[] }[] = [
   { kind: "enterprise", words: ["enterprise"] },
   { kind: "team", words: ["team", "business"] },
-  { kind: "ultra", words: ["ultra", "max", "heavy"] },
+  // `promax` 是拼接词（Codex Pro Max），切词切不出 `max`，单独列出才归得了顶档。
+  { kind: "ultra", words: ["ultra", "max", "heavy", "promax"] },
   { kind: "pro", words: ["pro", "prolite", "professional", "supergrok"] },
   { kind: "plus", words: ["plus", "premium"] },
   { kind: "lite", words: ["lite", "basic", "starter", "standard", "go"] },
@@ -107,7 +109,7 @@ export function planKind(plan: string | null | undefined): PlanKind {
         resolved = "ultra_lite";
         break;
       }
-      // pro 的降配（Pro Lite / pro 5x）：同色系软底，和满档 Pro 的实底分得开。
+      // pro 的降配（Pro Lite / PRO 5X）：同色系软底，和满档 Pro 的实底分得开。
       if (level.kind === "pro" && (word("prolite") || word(...LOW_TOP_WORDS))) {
         resolved = "pro_lite";
         break;
@@ -313,25 +315,31 @@ export function sortAccounts(rows: AccountView[], servingId: string | null): Acc
     .map((entry) => entry.row);
 }
 
-/** 某个 agent 此刻在服务的账号 id（reconcile 的读法；读不到给 null）。 */
-export function liveAccountId(live: AgentLive[], agent: string): string | null {
-  const row = live.find((entry) => entry.agent === agent);
-  const id = row?.accountId ?? null;
-  return id === null || id.trim().length === 0 ? null : id;
+/** 对账前用列表读数。收到该客户端的对账结果后，空账号表示没有匹配的登录。 */
+export function isServing(account: AccountView, live: AgentLive | undefined): boolean {
+  return live === undefined ? account.isActive : live.accountId === account.id;
 }
 
 /**
- * 卡片的「当前」判定：账号行的 isActive（写入时的磁盘真相）优先，reconcile
- * 的表作为第二读数（客户端被外部改过时仍能标出真正在服务的那张）。
+ * 这张卡能不能切号：读按 agent 注册表派生的 supportsSwitch——客户端的登录不由
+ * SkillStar 写入的 agent 为 false，它的切换入口一律禁用（目前没有这样的 agent，
+ * 这一位留作机制）。没带这一项的读数（旧桥、手写夹具）按能切算。
  */
-export function isServing(account: AccountView, reconcileId: string | null): boolean {
-  return account.isActive || (reconcileId !== null && reconcileId === account.id);
+export function canSwitch(account: AccountView): boolean {
+  return account.supportsSwitch !== false;
 }
 
-/** 可用重置卡数量（如 Codex rate_limit_reset_credits.available_count）；未知时返回 null。 */
+/** 可用重置卡数量（Codex rate_limit_reset_credits.available_count、ZCode 未过期的重置机会）；未知时返回 null。 */
 export function resetCardCount(usage: UsageSnapshot | null | undefined): number | null {
   const raw = usage?.resetCredits;
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) return null;
+  return Math.floor(raw);
+}
+
+/** 可用重置卡里最快过期的那张（Unix 秒）；上游没给过期时刻时返回 null。 */
+export function resetCardExpiry(usage: UsageSnapshot | null | undefined): number | null {
+  const raw = usage?.resetCreditsExpiresAt;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return null;
   return Math.floor(raw);
 }
 
@@ -345,12 +353,37 @@ export function hasQuota(usage: UsageSnapshot | null | undefined): boolean {
   );
 }
 
-/** 用户名缺失时不把邮箱、客户端名或账号 ID 当作用户名。 */
+/**
+ * 主标题上的名字：用户名优先，拿不到时用邮箱顶上（如 Kiro，上游不给用户名）。
+ * 没有用户名 = `display_name` 为空，或只是邮箱、客户端名、账号 ID、内部 id 的回写；
+ * 邮箱也没有时返回空串。
+ */
 export function accountName(account: AccountView): string {
   const name = account.displayName.trim();
-  if (!name) return "";
-  const placeholders = [account.agent, account.email, account.accountId, account.id];
-  return placeholders.some((value) => value?.trim().toLowerCase() === name.toLowerCase()) ? "" : name;
+  const email = (account.email ?? "").trim();
+  if (!name) return email;
+  const placeholders = [account.agent, account.accountId, account.id, email];
+  return placeholders.some((value) => value?.trim().toLowerCase() === name.toLowerCase()) ? email : name;
+}
+
+/**
+ * 副标题始终占一行，缺什么只换字：
+ * 有独立邮箱就写邮箱；主标题已经是这串邮箱（没有用户名）时标明缺用户名，不把邮箱再写一遍；
+ * 没有邮箱就标明缺邮箱。
+ */
+export type AccountSubtitle =
+  | { kind: "email"; text: string }
+  | { kind: "missing-username" }
+  | { kind: "missing-email" };
+
+export function accountSubtitle(account: AccountView): AccountSubtitle {
+  const email = (account.email ?? "").trim();
+  const title = accountName(account);
+  if (email.length > 0 && title.toLowerCase() !== email.toLowerCase()) {
+    return { kind: "email", text: email };
+  }
+  if (email.length === 0) return { kind: "missing-email" };
+  return { kind: "missing-username" };
 }
 
 /** 操作提示中的账号标识：email 优先，其次上游 accountId，最后退回内部 id。 */
@@ -382,23 +415,38 @@ const AG_TIER_LABELS: Record<string, string> = {
 };
 
 /**
- * 套餐徽标文案：Antigravity 的 tier 代号按 {@link AG_TIER_LABELS} 换成同一套短名
- * （`G1-ULTRA-TIER` → `ULTRA 20X`、`G1-ULTRA-LITE-TIER` → `ULTRA 5X`）；
- * 表里没有的代号去掉世代前缀 `G1` 和后缀 `TIER`、分隔符转空格再大写
- * （`standard-tier` → `STANDARD`）；其余账号与已是人话的套餐名原样返回。
+ * Codex Pro 三档的 slug → 徽标文案。`plan_type` 只给档位代号、不给倍率，三档各是一个
+ * slug，倍率按价位从低到高：Pro Lite 是 5 倍、Pro 是 20 倍、Pro Max 是 50 倍
+ * （官方按价位叫 Pro 100 / 200 / 500）。键是大写代号。
+ */
+const CODEX_TIER_LABELS: Record<string, string> = {
+  PROLITE: "PRO 5X",
+  PRO: "PRO 20X",
+  PROMAX: "PRO 50X",
+};
+
+/**
+ * 套餐徽标文案：代号型的套餐名换成用户认得的那一层，其余账号与已是人话的套餐名原样返回。
+ * - Codex 的 Pro 三档 slug 按 {@link CODEX_TIER_LABELS}（`prolite` → `PRO 5X`、
+ *   `pro` → `PRO 20X`、`promax` → `PRO 50X`），大小写不敏感。
+ * - Antigravity 的 tier 代号按 {@link AG_TIER_LABELS} 换成同一套短名
+ *   （`G1-ULTRA-TIER` → `ULTRA 20X`、`G1-ULTRA-LITE-TIER` → `ULTRA 5X`）；
+ *   表里没有的代号去掉世代前缀 `G1` 和后缀 `TIER`、分隔符转空格再大写
+ *   （`standard-tier` → `STANDARD`）。
  */
 export function planLabel(account: AccountView): string {
   const plan = planOf(account);
   if (plan.length === 0) return plan;
+  const isCodex = account.agent === "codex";
   const isAntigravity = account.agent === "antigravity";
-  const cacheKey = `${isAntigravity ? "1" : "0"}:${plan}`;
+  const cacheKey = `${isCodex ? "c" : isAntigravity ? "a" : "-"}:${plan}`;
   const cached = planLabelCache.get(cacheKey);
   if (cached !== undefined) return cached;
 
   let formatted = plan;
-  // 上游 slug 里的拼接词补个空格，徽标不读成 "PROLITE"。
-  if (/^prolite$/i.test(plan)) {
-    formatted = "PRO LITE";
+  const codexTier = isCodex ? CODEX_TIER_LABELS[plan.toUpperCase()] : undefined;
+  if (codexTier !== undefined) {
+    formatted = codexTier;
   } else if (isAntigravity) {
     const known = AG_TIER_LABELS[plan.toUpperCase()];
     if (known) {
@@ -510,7 +558,7 @@ export function filterAndSortAccounts(
   const decorated = filtered.map((row, index) => ({
     row,
     index,
-    servingRank: isServing(row, opts.servingId) ? 0 : 1,
+    servingRank: row.id === opts.servingId ? 0 : 1,
     quota: needQuota ? overallQuota(row) : 0,
   }));
 
@@ -543,41 +591,6 @@ export function filterAndSortAccounts(
   return decorated.map((entry) => entry.row);
 }
 
-/** 336px 卡片双列半宽下，顶行（标签+chip）不截断周期后缀的字符预算。 */
-export const MAX_PAIRED_HEAD_CHARS = 16;
-
-/** 窗口顶行左侧文案总字符长度（标签 + 可选 chip 及其间距）。 */
-export function windowHeadLength(window: UsageWindow): number {
-  const chip = windowChip(window);
-  return windowLabel(window).length + (chip === null ? 0 : chip.length + 2);
-}
-
-/**
- * 卡片内框窗口分组：先按 five_hour → week → 其它排序；相邻两项均紧凑时并排
- * 双列，长标签或带超宽 chip 的窗口独占单列，避免半宽下把周期后缀截掉。
- */
-export function windowRows(windows: UsageWindow[]): UsageWindow[][] {
-  if (windows.length === 0) return [];
-  if (windows.length === 1) return [[windows[0]]];
-  const ordered = windowOrder(windows);
-  const rows: UsageWindow[][] = [];
-  for (let i = 0; i < ordered.length; i += 1) {
-    const current = ordered[i];
-    const next = ordered[i + 1];
-    if (
-      next !== undefined &&
-      windowHeadLength(current) <= MAX_PAIRED_HEAD_CHARS &&
-      windowHeadLength(next) <= MAX_PAIRED_HEAD_CHARS
-    ) {
-      rows.push([current, next]);
-      i += 1;
-    } else {
-      rows.push([current]);
-    }
-  }
-  return rows;
-}
-
 export function countsEqual(a: Record<string, number>, b: Record<string, number>): boolean {
   const keysA = Object.keys(a);
   const keysB = Object.keys(b);
@@ -588,6 +601,31 @@ export function countsEqual(a: Record<string, number>, b: Record<string, number>
   return true;
 }
 
+/** 两份按类拆开的重置卡是否相同：桥每次都给新数组，只能逐项比。 */
+function resetCardKindsEqual(
+  a: ResetCardKind[] | null | undefined,
+  b: ResetCardKind[] | null | undefined
+): boolean {
+  if ((a ?? null) === (b ?? null)) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every(
+    (kind, index) =>
+      kind.key === b[index].key &&
+      kind.count === b[index].count &&
+      (kind.expiresAt ?? null) === (b[index].expiresAt ?? null) &&
+      numberListEqual(kind.expiresAtPerCard, b[index].expiresAtPerCard)
+  );
+}
+
+function numberListEqual(
+  a: number[] | null | undefined,
+  b: number[] | null | undefined
+): boolean {
+  if ((a ?? null) === (b ?? null)) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((value, index) => value === b[index]);
+}
+
 function usageEqual(a: UsageSnapshot | null | undefined, b: UsageSnapshot | null | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -595,7 +633,10 @@ function usageEqual(a: UsageSnapshot | null | undefined, b: UsageSnapshot | null
     a.fetchedAt !== b.fetchedAt ||
     a.plan !== b.plan ||
     a.error !== b.error ||
-    (a.resetCredits ?? null) !== (b.resetCredits ?? null)
+    (a.resetCredits ?? null) !== (b.resetCredits ?? null) ||
+    (a.resetCreditsExpiresAt ?? null) !== (b.resetCreditsExpiresAt ?? null) ||
+    (a.subscriptionExpiresAt ?? null) !== (b.subscriptionExpiresAt ?? null) ||
+    !resetCardKindsEqual(a.resetCreditKinds, b.resetCreditKinds)
   ) {
     return false;
   }
@@ -610,7 +651,9 @@ function usageEqual(a: UsageSnapshot | null | undefined, b: UsageSnapshot | null
       wa.used !== wb.used ||
       wa.total !== wb.total ||
       wa.unit !== wb.unit ||
-      wa.resetsAt !== wb.resetsAt
+      wa.resetsAt !== wb.resetsAt ||
+      wa.startsAt !== wb.startsAt ||
+      wa.expiring !== wb.expiring
     ) {
       return false;
     }
@@ -627,6 +670,24 @@ function usageEqual(a: UsageSnapshot | null | undefined, b: UsageSnapshot | null
   );
 }
 
+function checkInStateEqual(
+  a: CheckInState | null | undefined,
+  b: CheckInState | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.outcome === b.outcome &&
+    a.at === b.at &&
+    a.askAgainAt === b.askAgainAt &&
+    (a.credit ?? null) === (b.credit ?? null) &&
+    (a.message ?? null) === (b.message ?? null) &&
+    (a.streak ?? null) === (b.streak ?? null)
+  );
+}
+
+/** 账号视图逐列比较：签到答案与自动开关也在内——只换了签到答案的落地同样算一次变化，
+ * 否则会被唯一写口当成「没变」丢掉，卡上的读数停在上一份答案。 */
 export function accountViewEqual(a: AccountView, b: AccountView): boolean {
   if (a === b) return true;
   return (
@@ -640,6 +701,10 @@ export function accountViewEqual(a: AccountView, b: AccountView): boolean {
     a.lastUsedAt === b.lastUsedAt &&
     a.requiresReauth === b.requiresReauth &&
     a.isActive === b.isActive &&
+    (a.supportsCheckIn === true) === (b.supportsCheckIn === true) &&
+    (a.supportsSwitch === false) === (b.supportsSwitch === false) &&
+    (a.autoCheckIn === true) === (b.autoCheckIn === true) &&
+    checkInStateEqual(a.checkIn, b.checkIn) &&
     usageEqual(a.usage, b.usage)
   );
 }
@@ -698,36 +763,6 @@ export function applyAccountPatches(
   return changed ? next : rows;
 }
 
-export function applyActivatedOutcome(
-  rows: AccountView[],
-  outcome: ActivateOutcome,
-): AccountView[] {
-  const targetId = outcome.account.id;
-  const agent = outcome.account.agent;
-  const nextTarget: AccountView = outcome.account.isActive
-    ? outcome.account
-    : { ...outcome.account, isActive: true };
-  let found = false;
-  let changed = false;
-  const next = rows.map((row) => {
-    if (row.id === targetId) {
-      found = true;
-      if (!accountViewEqual(row, nextTarget)) {
-        changed = true;
-        return nextTarget;
-      }
-      return row;
-    }
-    if (row.agent === agent && row.isActive) {
-      changed = true;
-      return { ...row, isActive: false };
-    }
-    return row;
-  });
-  if (!found) return [...next, nextTarget];
-  return changed ? next : rows;
-}
-
 export function upsertAccountRow(rows: AccountView[], created: AccountView): AccountView[] {
   let found = false;
   const next = rows.map((row) => {
@@ -747,21 +782,16 @@ export function upsertAccountRow(rows: AccountView[], created: AccountView): Acc
 export function upsertLiveFromAccount(
   liveRows: AgentLive[],
   account: AccountView,
-  targetIdentity?: string | null,
+  source?: string,
 ): AgentLive[] {
   const existingIndex = liveRows.findIndex((entry) => entry.agent === account.agent);
   const existing = existingIndex >= 0 ? liveRows[existingIndex] : undefined;
-  const identity =
-    (targetIdentity && targetIdentity.trim().length > 0 ? targetIdentity : null) ??
-    account.email ??
-    account.displayName ??
-    null;
   const updated: AgentLive = {
     agent: account.agent,
-    identity,
+    identity: account.email ?? account.accountId ?? account.displayName,
     displayName: account.displayName,
-    accountId: account.accountId ?? null,
-    source: existing?.source ?? "switch",
+    accountId: account.id,
+    source: source ?? existing?.source ?? "switch",
   };
   if (existingIndex < 0) return [...liveRows, updated];
   if (
@@ -782,16 +812,11 @@ export function orderAccountsServingFirst(
   rows: AccountView[],
   liveRows: AgentLive[],
 ): AccountView[] {
-  const liveByAgent = new Map<string, string | null>();
+  const liveByAgent = new Map(liveRows.map((row) => [row.agent, row]));
   const serving: AccountView[] = [];
   const standby: AccountView[] = [];
   for (const row of rows) {
-    let servingId = liveByAgent.get(row.agent);
-    if (servingId === undefined) {
-      servingId = liveAccountId(liveRows, row.agent);
-      liveByAgent.set(row.agent, servingId);
-    }
-    if (isServing(row, servingId)) {
+    if (isServing(row, liveByAgent.get(row.agent))) {
       serving.push(row);
     } else {
       standby.push(row);
@@ -839,21 +864,4 @@ export function withRequiresReauth(rows: AccountView[], accountId: string): Acco
   const row = rows.find((entry) => entry.id === accountId);
   if (row === undefined || row.requiresReauth) return null;
   return { ...row, requiresReauth: true };
-}
-
-/** 将数组按 2 个一组切分，用于卡片内框双列配额行。 */
-export function chunkPairs<T>(items: T[]): T[][] {
-  const pairs: T[][] = [];
-  for (let i = 0; i < items.length; i += 2) {
-    pairs.push(items.slice(i, i + 2));
-  }
-  return pairs;
-}
-
-/** 最近使用（优先 lastUsedAt，退回 createdAt）；<=0 时返回 null。 */
-export function lastUsedStamp(account: AccountView): string | null {
-  const ts = account.lastUsedAt ?? account.createdAt;
-  if (!Number.isFinite(ts) || ts <= 0) return null;
-  const stamp = formatStamp(ts);
-  return stamp.length > 0 ? stamp : null;
 }

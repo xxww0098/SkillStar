@@ -11,47 +11,17 @@ use ss_mcp_hub::library::{
     set_server_paused, sync_all, toggle_server_agent,
 };
 use ss_mcp_hub::model::{
-    ConflictStrategy, McpFormat, McpServer, StoreInstallRequest, Transport,
+    ConflictStrategy, McpServer, StoreInstallRequest, Transport,
 };
 use ss_mcp_hub::probe::check_server;
 use ss_mcp_hub::store::{featured::featured_servers, install_store_server, query_store};
 use ss_mcp_hub::targets::{
-    McpPathRoots, build_project_snippets, builtin_targets, canonical_agent_id, project_targets,
+    McpPathRoots, build_project_snippets, builtin_targets, project_targets,
     resolve_target_spec,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use tempfile::TempDir;
-
-#[test]
-fn canonical_agent_count_is_35_and_agy_converges_into_antigravity() {
-    let sb = SandboxEnv::enter();
-    let roots = McpPathRoots::from_env();
-    assert!(roots.sandboxed);
-    assert_eq!(roots.home_dir, sb.home());
-
-    let targets = builtin_targets(&roots);
-    assert_eq!(targets.len(), 35);
-
-    let ids: BTreeSet<&str> = targets.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(ids.len(), 35);
-    assert!(!ids.contains("agy"));
-    assert!(!ids.contains("claude-magpie-3p"));
-    assert!(!ids.contains("gemini"));
-    assert!(!ids.contains("gemini-cli"));
-    assert!(!ids.contains("windsurf"));
-    assert!(!ids.contains("roo-code"));
-    assert!(ids.contains("antigravity"));
-    assert!(ids.contains("liveagent"));
-    assert!(ids.contains("kiro-cli"));
-    assert_eq!(canonical_agent_id("agy"), "antigravity");
-    assert!(resolve_target_spec(&roots, "gemini").is_err());
-    assert!(resolve_target_spec(&roots, "gemini-cli").is_err());
-
-    let proj = project_targets();
-    assert_eq!(proj.len(), 10);
-    assert!(!proj.iter().any(|p| p.agent_id == "gemini"));
-}
 
 #[test]
 fn jsonc_editor_preserves_comments_trailing_commas_custom_fields_and_siblings() {
@@ -83,7 +53,7 @@ fn jsonc_editor_preserves_comments_trailing_commas_custom_fields_and_siblings() 
         transport: Transport::Http,
         url: "https://example.com/mcp".into(),
         headers: BTreeMap::from([("Authorization".into(), "Bearer ${TOKEN}".into())]),
-        agents: vec!["cursor".into()],
+        agents: vec!["grok-build-desktop".into()],
         ..Default::default()
     };
     let snap = save_server(srv, None, ConflictStrategy::Replace).unwrap();
@@ -96,12 +66,17 @@ fn jsonc_editor_preserves_comments_trailing_commas_custom_fields_and_siblings() 
     assert!(after.contains("\"otherSetting\": true"), "{after}");
     assert!(after.contains("\"timeout\": 90"), "{after}");
     assert!(after.contains("\"autoApprove\""), "{after}");
-    assert!(after.contains("${env:TOKEN}"), "cursor should use ${{env:VAR}}: {after}");
+    assert!(after.contains("${env:TOKEN}"), "Grok Build should use ${{env:VAR}}: {after}");
 
     let parsed = parse_jsonc(&after).unwrap();
     let m_obj = parsed["mcpServers"]["managed"].as_object().unwrap();
     assert!(m_obj.get("command").is_none(), "stale stdio key removed");
     assert_eq!(m_obj["url"], "https://example.com/mcp");
+
+    let desktop = resolve_target_spec(&McpPathRoots::from_env(), "grok-build-desktop").unwrap();
+    let servers = read_entries_from_target(&desktop, &cursor_path).unwrap();
+    let managed = servers.iter().find(|s| s.name == "managed").unwrap();
+    assert_eq!(managed.headers["Authorization"], "Bearer ${TOKEN}");
 
     // Re-syncing identical state produces zero extra backups and zero edits
     let backup_dir = mcp_backups_dir();
@@ -262,54 +237,10 @@ custom_codex_note = "keep me"
 }
 
 #[test]
-fn zed_foreign_extension_entry_is_never_overwritten_or_deleted() {
-    let sb = SandboxEnv::enter();
-    let zed_dir = if cfg!(windows) {
-        sb.home().join("AppData/Roaming/Zed")
-    } else {
-        sb.home().join(".config/zed")
-    };
-    fs::create_dir_all(&zed_dir).unwrap();
-    let zed_path = zed_dir.join("settings.json");
-    let zed_initial = r#"{
-  // Zed UI theme
-  "theme": "One Dark",
-  "context_servers": {
-    "ext-postgres": {
-      "enabled": true,
-      "settings": { "database_url": "postgres://localhost/db" }
-    }
-  }
-}
-"#;
-    fs::write(&zed_path, zed_initial).unwrap();
-
-    let conflicting = McpServer {
-        name: "ext-postgres".into(),
-        transport: Transport::Stdio,
-        command: "npx".into(),
-        agents: vec!["zed".into()],
-        ..Default::default()
-    };
-    let snap = save_server(conflicting, None, ConflictStrategy::Replace).unwrap();
-    assert!(
-        snap.warnings
-            .iter()
-            .any(|w| w.code == "foreign_zed_extension" && w.agent_id == "zed"),
-        "expected foreign_zed_extension warning: {:?}",
-        snap.warnings
-    );
-
-    // Confirm extension entry stays byte-equivalent to before!
-    let disk = fs::read_to_string(&zed_path).unwrap();
-    assert_eq!(disk, zed_initial);
-}
-
-#[test]
-fn pause_discovery_tools_off_and_35_format_roundtrips() {
+fn pause_discovery_tools_off_and_supported_client_roundtrips() {
     let sb = SandboxEnv::enter();
 
-    // 1. Pre-seed unmanaged Claude Desktop server + Codex server + unrelated Cursor file untouched check
+    // Pre-seed an unmanaged Claude Code server.
     let claude_path = sb.home().join(".claude.json");
     fs::write(&claude_path, r#"{ "mcpServers": { "legacy-tool": { "command": "uvx", "args": ["mcp-server-git"] } } }"#).unwrap();
 
@@ -347,21 +278,12 @@ fn pause_discovery_tools_off_and_35_format_roundtrips() {
     assert!(claude_resumed.contains("\"legacy-tool\""));
 
     // Unmanaged remove-found removes entry with backup
-    let ghost_path = sb.home().join(".kimi-code/mcp.json");
+    let ghost_path = sb.home().join(".workbuddy/mcp.json");
     fs::create_dir_all(ghost_path.parent().unwrap()).unwrap();
     fs::write(&ghost_path, r#"{ "mcpServers": { "ghost": { "command": "echo" } } }"#).unwrap();
-    let snap = remove_found_server("kimi", "ghost").unwrap();
+    let snap = remove_found_server("workbuddy", "ghost").unwrap();
     assert!(!snap.found.iter().any(|f| f.server.name == "ghost"));
     assert!(!fs::read_to_string(&ghost_path).unwrap().contains("\"ghost\""));
-
-    // Test every single one of the 35 built-in agents handles sync/read cleanly (including DSH patch & LiveAgent seed!)
-    let liveagent_dir = sb.home().join(".liveagent");
-    fs::create_dir_all(&liveagent_dir).unwrap();
-    fs::write(
-        liveagent_dir.join("config.json"),
-        r#"{ "mcp": { "servers": [ { "id": "seeded", "enabled": true, "transport": "stdio", "command": "echo" } ], "selected": "seeded" } }"#,
-    )
-    .unwrap();
 
     let dsh_dir = sb.home().join(".dsh");
     fs::create_dir_all(dsh_dir.join("profiles/work")).unwrap();
@@ -372,29 +294,21 @@ fn pause_discovery_tools_off_and_35_format_roundtrips() {
     .unwrap();
     fs::write(dsh_dir.join("profiles/work/cordis.patch.yml"), "---\n").unwrap();
 
-    let goose_path = if cfg!(windows) {
-        sb.home().join("AppData/Roaming/Block/goose/config/config.yaml")
-    } else {
-        sb.home().join(".config/goose/config.yaml")
-    };
-    fs::create_dir_all(goose_path.parent().unwrap()).unwrap();
-    fs::write(&goose_path, "# goose config\nGOOSE_MODEL: gpt-5\n").unwrap();
-
     let roots = McpPathRoots::from_env();
     let all_ids: Vec<String> = builtin_targets(&roots).into_iter().map(|t| t.id).collect();
     let universal = stdio_server("mem", &all_ids.iter().map(String::as_str).collect::<Vec<_>>());
     let snap_all = save_server(universal, None, ConflictStrategy::Replace).unwrap();
     assert!(
         snap_all.warnings.is_empty(),
-        "stdio server must sync cleanly to all 35 agents: {:?}",
+        "stdio server must sync cleanly to every supported client: {:?}",
         snap_all.warnings
     );
 
-    // Verify Goose preserved header comment + GOOSE_MODEL
-    let goose_after = fs::read_to_string(&goose_path).unwrap();
-    assert!(goose_after.contains("# goose config"), "{goose_after}");
-    assert!(goose_after.contains("GOOSE_MODEL: gpt-5"), "{goose_after}");
-    assert!(goose_after.contains("env_keys:"), "{goose_after}");
+    for target in builtin_targets(&roots) {
+        let entries = read_entries_from_target(&target, &target.primary_path).unwrap();
+        let managed = entries.iter().find(|s| s.name == "mem").unwrap_or_else(|| panic!("missing mem for {}", target.id));
+        assert_eq!(managed.command, "npx", "{}", target.id);
+    }
 
     // Verify DSH: the server's one row lands in the home layer, which reaches every
     // profile. config.yaml, which DSH no longer reads, and the profile patch stay as they are.
@@ -410,12 +324,6 @@ fn pause_discovery_tools_off_and_35_format_roundtrips() {
         fs::read_to_string(dsh_dir.join("profiles/work/cordis.patch.yml")).unwrap(),
         "---\n"
     );
-
-    // Verify LiveAgent preserved seeded entry alongside newly added `mem`
-    let live_spec = resolve_target_spec(&roots, "liveagent").unwrap();
-    let live_entries = read_entries_from_target(&live_spec, &live_spec.primary_path).unwrap();
-    assert!(live_entries.iter().any(|s| s.name == "seeded"));
-    assert!(live_entries.iter().any(|s| s.name == "mem"));
 
     // Verify agy alias toggle routes cleanly to `antigravity`
     toggle_server_agent("mem", "agy", false).unwrap();
@@ -435,60 +343,12 @@ fn pause_discovery_tools_off_and_35_format_roundtrips() {
     assert!(snap_sse.warnings.iter().any(|w| w.agent_id == "codex" && w.code == "unsupported_sse"));
     assert!(snap_sse.warnings.iter().any(|w| w.agent_id == "dsh" && w.code == "unsupported_sse"));
 
-    // Project snippet preview generation covers all 10 targets
+    // Every supported project format has a preview.
     let snippets = build_project_snippets(None, &snap_sse.servers, &[]);
-    assert_eq!(snippets.len(), 10);
+    assert_eq!(snippets.len(), project_targets().len());
     assert!(snippets.iter().any(|s| s.agent_id == "codex" && s.content.contains("[mcp_servers.mem]")));
     assert!(!snippets.iter().any(|s| s.agent_id == "gemini"));
 
-    let _ = McpFormat::Claude;
-}
-
-#[test]
-fn gemini_cli_is_ignored_on_disk_and_purged_from_legacy_library() {
-    let sb = SandboxEnv::enter();
-    let gemini_settings = sb.home().join(".gemini/settings.json");
-    fs::create_dir_all(gemini_settings.parent().unwrap()).unwrap();
-    let original_gemini = r#"{ "mcpServers": { "gemini-only": { "httpUrl": "https://example.com/mcp" } } }"#;
-    fs::write(&gemini_settings, original_gemini).unwrap();
-
-    // Legacy library.json referencing `gemini` and `gemini-cli` must be cleaned without touching ~/.gemini/settings.json.
-    let lib_path = ss_core::infra::paths::mcp_library_path();
-    fs::create_dir_all(lib_path.parent().unwrap()).unwrap();
-    fs::write(
-        &lib_path,
-        r#"{
-  "version": 1,
-  "servers": [
-    {
-      "name": "demo",
-      "transport": "stdio",
-      "command": "npx",
-      "agents": ["claude", "gemini", "gemini-cli"]
-    }
-  ],
-  "applied": {
-    "gemini": { "mcp": ["demo"] },
-    "gemini-cli": { "mcp": ["demo"] }
-  }
-}"#,
-    )
-    .unwrap();
-
-    let snap = get_snapshot().unwrap();
-    assert!(!snap.found.iter().any(|f| f.agent_id == "gemini" || f.server.name == "gemini-only"));
-    assert_eq!(snap.servers[0].agents, vec!["claude".to_string()]);
-    assert_eq!(fs::read_to_string(&gemini_settings).unwrap(), original_gemini);
-
-    let persisted = fs::read_to_string(&lib_path).unwrap();
-    assert!(!persisted.contains("gemini"), "legacy gemini ledger must be purged: {persisted}");
-
-    let rejected = save_server(
-        stdio_server("bad", &["gemini"]),
-        None,
-        ConflictStrategy::Replace,
-    );
-    assert!(rejected.is_err());
 }
 
 #[tokio::test]
@@ -627,47 +487,22 @@ fn transport_change_withdraws_incompatible_agent_without_leaving_ghost_entry() {
 }
 
 #[test]
-fn deveco_and_mimocode_support_tools_off_sync_and_cleanup() {
+fn opencode_can_clear_its_managed_tool_disables() {
     let _sb = SandboxEnv::enter();
-    let roots = McpPathRoots::from_env();
-    let deveco = resolve_target_spec(&roots, "deveco").unwrap();
-    let mimocode = resolve_target_spec(&roots, "mimocode").unwrap();
-    assert!(deveco.supports_tools_off);
-    assert!(mimocode.supports_tools_off);
-
-    fs::create_dir_all(deveco.primary_path.parent().unwrap()).unwrap();
-    fs::create_dir_all(mimocode.primary_path.parent().unwrap()).unwrap();
-
-    let mut srv = stdio_server("tool-filter-srv", &["deveco", "mimocode"]);
+    let spec = resolve_target_spec(&McpPathRoots::from_env(), "opencode").unwrap();
+    let mut srv = stdio_server("tool-filter-srv", &["opencode"]);
     srv.disabled_tools = vec!["dangerous_exec".into()];
     save_server(srv.clone(), None, ConflictStrategy::Replace).unwrap();
+    let settings = || parse_jsonc(&fs::read_to_string(&spec.primary_path).unwrap()).unwrap();
+    assert_eq!(settings()["tools"]["tool-filter-srv_dangerous_exec"], false);
 
-    for spec in [&deveco, &mimocode] {
-        let raw = fs::read_to_string(&spec.primary_path).unwrap();
-        let parsed = parse_jsonc(&raw).unwrap();
-        assert_eq!(
-            parsed["tools"]["tool-filter-srv_dangerous_exec"],
-            serde_json::json!(false),
-            "expected disabled tool flag in {}: {raw}",
-            spec.id
-        );
-    }
-
-    // Clearing disabled_tools cleans up OpenCode-style `tools` keys
     srv.disabled_tools.clear();
     save_server(srv, Some("tool-filter-srv"), ConflictStrategy::Replace).unwrap();
-    for spec in [&deveco, &mimocode] {
-        let raw = fs::read_to_string(&spec.primary_path).unwrap();
-        let parsed = parse_jsonc(&raw).unwrap();
-        assert!(
-            parsed["tools"]
-                .as_object()
-                .map(|m| !m.contains_key("tool-filter-srv_dangerous_exec"))
-                .unwrap_or(true),
-            "stale disabled tool flag remained in {}: {raw}",
-            spec.id
-        );
-    }
+    assert!(
+        settings()["tools"]
+            .get("tool-filter-srv_dangerous_exec")
+            .is_none()
+    );
 }
 
 #[test]
@@ -726,20 +561,4 @@ fn backups_list_and_restore_handles_absent_file_and_existing_content() {
     let restored_absent = ss_mcp_hub::restore_backup(&absent_bak.id, None).unwrap();
     assert!(restored_absent.removed_new_file);
     assert!(!claude_path.exists());
-}
-
-#[test]
-fn skillstar_zed_config_dir_env_override_is_respected() {
-    let sb = SandboxEnv::enter();
-    let custom_zed = sb.home().join("custom-zed-dir");
-    fs::create_dir_all(&custom_zed).unwrap();
-    unsafe {
-        std::env::set_var("SKILLSTAR_ZED_CONFIG_DIR", &custom_zed);
-    }
-    let roots = McpPathRoots::from_env();
-    let zed = resolve_target_spec(&roots, "zed").unwrap();
-    unsafe {
-        std::env::remove_var("SKILLSTAR_ZED_CONFIG_DIR");
-    }
-    assert_eq!(zed.primary_path, custom_zed.join("settings.json"));
 }

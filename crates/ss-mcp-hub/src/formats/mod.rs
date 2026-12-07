@@ -134,7 +134,7 @@ pub fn sync_external_tools_off(
                 prev_ledger,
             )
         }
-        "opencode" | "deveco" | "mimocode" => json_formats::sync_opencode_tools_map(
+        "opencode" => json_formats::sync_opencode_tools_map(
             &spec.primary_path,
             desired_by_server,
             prev_ledger,
@@ -150,7 +150,7 @@ pub fn encode_project_snippet(
     servers: &[&McpServer],
 ) -> String {
     match format {
-        McpFormat::Codex => toml_yaml_formats::encode_codex_project_snippet(servers),
+        McpFormat::Codex | McpFormat::Grok => toml_yaml_formats::encode_toml_project_snippet(format, servers),
         _ => json_extra::encode_json_project_snippet(format, no_cmd_refs, servers),
     }
 }

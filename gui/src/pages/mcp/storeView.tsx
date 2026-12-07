@@ -1,10 +1,11 @@
 import { Image, List, Text, View, computed, signal, type JSX } from "nsh";
-import { Switch } from "nsh/base";
 import { cardTrackWidth, gridColumnsForPane, packCardRows } from "../../chrome/cardShell";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { Pulse } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
-import { pressScaleStyle, settleTransition } from "../../chrome/motion";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { pressScaleStyle } from "../../chrome/motion";
+import { SlideSwitch } from "../../chrome/slideSwitch";
 import { resolveRepoAvatarUri, sanitizeGithubOwner } from "../../chrome/repoAvatar";
 import { BarSegmentSlot, BarSegmented } from "../../chrome/toolbar";
 import { Tip } from "../../chrome/tooltip";
@@ -15,7 +16,7 @@ import { ms } from "./mcpStrings";
 import type { McpState, StoreFilter } from "./state";
 import type { StoreItem } from "./types";
 
-const STORE_CARD_H = 152;
+const STORE_CARD_H = 156;
 const STORE_FOOTER_H = 38;
 
 function githubOwnerFromStoreItem(item: StoreItem | undefined): string | null {
@@ -85,7 +86,7 @@ export function McpStoreView(props: { state: McpState; active?: () => boolean })
         </If>
 
         <If when={showEmpty()}>
-          <StoreEmptyState />
+          <StoreEmptyState state={props.state} />
         </If>
 
         <If when={!showSkeleton() && props.state.filteredStoreItems().length > 0}>
@@ -145,7 +146,7 @@ function StoreFilterBar(props: { state: McpState }): JSX.Element {
         alignItems: "center",
         justifyContent: "space-between",
         gap: 12,
-        height: 40,
+        height: 44,
         paddingHorizontal: PAGE_PAD,
         flexShrink: 0,
       }}
@@ -201,7 +202,7 @@ function StoreFilterBar(props: { state: McpState }): JSX.Element {
             <Icon name="alertTriangle" size={12} color={paletteToken("warn")} />
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 color: paletteToken("warn"),
                 numberOfLines: 1,
                 textOverflow: "ellipsis",
@@ -215,6 +216,7 @@ function StoreFilterBar(props: { state: McpState }): JSX.Element {
         </If>
 
         <View
+          tooltip={<Tip text={ms().storeOnlineHint} />}
           style={{
             display: "flex",
             flexDirection: "row",
@@ -223,36 +225,16 @@ function StoreFilterBar(props: { state: McpState }): JSX.Element {
             flexShrink: 0,
           }}
         >
-          <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
             {ms().storeOnlineLabel}
           </Text>
-          <Switch
+          <SlideSwitch
             testID="mcp-store-online-toggle"
             checked={props.state.storeOnline()}
             accessibilityLabel={ms().storeOnlineToggle}
-            trackStyle={{
-              width: 28,
-              height: 16,
-              borderRadius: 8,
-              borderWidth: 1,
-              backgroundColor: props.state.storeOnline()
-                ? paletteToken("ok")
-                : paletteToken("input"),
-              borderColor: props.state.storeOnline()
-                ? paletteToken("ok_border")
-                : paletteToken("edge"),
-            }}
-            thumbStyle={{
-              width: 12,
-              height: 12,
-              borderRadius: 6,
-              backgroundColor: paletteToken("on_accent"),
-              transform: props.state.storeOnline() ? "translateX(12px)" : "translateX(0px)",
-              ...settleTransition(),
-            }}
-            onChange={(e: { checked: boolean }) => {
-              props.state.storeOnline.set(e.checked);
-              void props.state.searchStore(props.state.storeQuery(), e.checked);
+            onChange={(checked) => {
+              props.state.storeOnline.set(checked);
+              void props.state.searchStore(props.state.storeQuery(), checked);
             }}
           />
         </View>
@@ -286,8 +268,7 @@ function StoreSkeletonGrid(props: { cardWidth: number }): JSX.Element {
             flexShrink: 0,
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("card"),
+            ...glassSurface("card"),
             overflow: "hidden",
             display: "flex",
             flexDirection: "column",
@@ -298,17 +279,17 @@ function StoreSkeletonGrid(props: { cardWidth: number }): JSX.Element {
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 10 }}>
               <Pulse
                 id={`mcp-store-skel-${index}-avatar`}
-                style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0 }}
+                style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0 }}
               />
               <View style={{ display: "flex", flexDirection: "column", flex: 1, gap: 5 }}>
                 <Pulse
                   id={`mcp-store-skel-${index}-title`}
-                  style={{ width: "58%", height: 13, borderRadius: 5 }}
+                  style={{ width: "58%", height: 14, borderRadius: 5 }}
                 />
                 <Pulse
                   id={`mcp-store-skel-${index}-pub`}
                   secondary
-                  style={{ width: "36%", height: 10, borderRadius: 4 }}
+                  style={{ width: "36%", height: 11, borderRadius: 4 }}
                 />
               </View>
             </View>
@@ -316,12 +297,12 @@ function StoreSkeletonGrid(props: { cardWidth: number }): JSX.Element {
               <Pulse
                 id={`mcp-store-skel-${index}-d1`}
                 secondary
-                style={{ width: "92%", height: 11, borderRadius: 4 }}
+                style={{ width: "92%", height: 12, borderRadius: 4 }}
               />
               <Pulse
                 id={`mcp-store-skel-${index}-d2`}
                 secondary
-                style={{ width: "68%", height: 11, borderRadius: 4 }}
+                style={{ width: "68%", height: 12, borderRadius: 4 }}
               />
             </View>
           </View>
@@ -345,7 +326,7 @@ function StoreSkeletonGrid(props: { cardWidth: number }): JSX.Element {
             />
             <Pulse
               id={`mcp-store-skel-${index}-cta`}
-              style={{ width: 64, height: 24, borderRadius: 7 }}
+              style={{ width: 64, height: 26, borderRadius: 7 }}
             />
           </View>
         </View>
@@ -354,9 +335,10 @@ function StoreSkeletonGrid(props: { cardWidth: number }): JSX.Element {
   );
 }
 
-function StoreEmptyState(): JSX.Element {
+function StoreEmptyState(props: { state: McpState }): JSX.Element {
   return (
     <View
+      testID="mcp-store-empty"
       style={{
         display: "flex",
         flex: 1,
@@ -364,7 +346,7 @@ function StoreEmptyState(): JSX.Element {
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        gap: 10,
+        gap: 12,
         paddingVertical: 40,
         paddingHorizontal: PAGE_PAD,
       }}
@@ -384,9 +366,36 @@ function StoreEmptyState(): JSX.Element {
       >
         <Icon name="store" size={20} color={paletteToken("fg_muted")} />
       </View>
-      <Text style={{ fontSize: 13, color: paletteToken("fg_muted"), textAlign: "center" }}>
+      <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), textAlign: "center" }}>
         {ms().storeEmpty}
       </Text>
+      <If when={!props.state.storeOnline()}>
+        <View
+          testID="mcp-store-try-online"
+          role="button"
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            height: 32,
+            paddingHorizontal: 14,
+            borderRadius: 8,
+            backgroundColor: paletteToken("accent"),
+            cursor: "pointer",
+          }}
+          hoverStyle={{ backgroundColor: paletteToken("accent_hover") }}
+          onPress={() => {
+            props.state.storeOnline.set(true);
+            void props.state.searchStore(props.state.storeQuery(), true);
+          }}
+        >
+          <Icon name="globe" size={13} color={paletteToken("on_accent")} />
+          <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("on_accent") }}>
+            {ms().storeTryOnlineBtn}
+          </Text>
+        </View>
+      </If>
     </View>
   );
 }
@@ -398,8 +407,8 @@ function StoreItemAvatar(props: {
   return (
     <View
       style={{
-        width: 32,
-        height: 32,
+        width: 34,
+        height: 34,
         borderRadius: 9,
         overflow: "hidden",
         flexShrink: 0,
@@ -445,9 +454,12 @@ function StoreItemCard(props: {
   const id = () => props.item().id;
   const runnerMeta = () => {
     const cur = props.item();
-    const tr = cur.transport.toUpperCase();
-    return cur.runs ? `${tr} · ${cur.runs}` : tr;
+    if (cur.runs && cur.runs !== "remote" && cur.runs !== "sse") {
+      return cur.runs;
+    }
+    return cur.transport.toUpperCase();
   };
+  const needsSetup = () => !props.item().signIn && props.item().inputs.length > 0;
 
   return (
     <View
@@ -461,14 +473,10 @@ function StoreItemCard(props: {
         justifyContent: "space-between",
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
         overflow: "hidden",
       }}
-      hoverStyle={{
-        backgroundColor: paletteToken("card_hover"),
-        borderColor: paletteToken("edge"),
-      }}
+      hoverStyle={glassHover("card")}
     >
       <View
         style={{
@@ -531,7 +539,7 @@ function StoreItemCard(props: {
             </View>
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 color: paletteToken("fg_muted"),
                 numberOfLines: 1,
                 textOverflow: "ellipsis",
@@ -543,8 +551,8 @@ function StoreItemCard(props: {
         </View>
         <Text
           style={{
-            fontSize: 12,
-            lineHeight: 17,
+            fontSize: 11,
+            lineHeight: 18,
             color: paletteToken("fg_muted"),
             numberOfLines: 2,
             textOverflow: "ellipsis",
@@ -581,7 +589,7 @@ function StoreItemCard(props: {
         >
           <Text
             style={{
-              fontSize: 11,
+              fontSize: 10,
               fontFamily: "monospace",
               color: paletteToken("fg_muted"),
               numberOfLines: 1,
@@ -609,6 +617,22 @@ function StoreItemCard(props: {
               </Text>
             </View>
           </If>
+          <If when={needsSetup()}>
+            <View
+              style={{
+                paddingHorizontal: 6,
+                paddingVertical: 1,
+                borderRadius: 5,
+                borderWidth: 1,
+                ...glassSurface("well"),
+                flexShrink: 0,
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: "500", color: paletteToken("fg_muted") }}>
+                {ms().storeSetupBadge}
+              </Text>
+            </View>
+          </If>
         </View>
 
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -622,22 +646,17 @@ function StoreItemCard(props: {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                width: 24,
-                height: 24,
+                width: 26,
+                height: 26,
                 borderRadius: 7,
                 borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: paletteToken("card"),
+                ...glassSurface("well"),
                 cursor: "pointer",
                 flexShrink: 0,
               }}
-              hoverStyle={{
-                backgroundColor: paletteToken("panel_hover"),
-                borderColor: paletteToken("edge"),
-              }}
+              hoverStyle={glassHover("well")}
               activeStyle={{
-                backgroundColor: paletteToken("panel_hover"),
-                borderColor: paletteToken("edge"),
+                ...glassHover("well"),
                 ...pressScaleStyle(0.94),
               }}
               focusVisibleStyle={{
@@ -647,19 +666,19 @@ function StoreItemCard(props: {
               }}
               onPress={() => props.state.triggerInstallStoreItem(props.item(), true)}
             >
-              <Icon name="copy" size={11} color={paletteToken("fg_muted")} />
+              <Icon name="copy" size={12} color={paletteToken("fg_muted")} />
             </View>
           </If>
           <View
             testID={`mcp-store-install-${id()}`}
             role="button"
+            tooltip={have() ? <Tip text={`${ms().storeOpenExistingBtn}: ${have()}`} /> : undefined}
             style={{
               display: "flex",
               flexDirection: "row",
               alignItems: "center",
               gap: 4,
-              height: 24,
-              maxWidth: 154,
+              height: 26,
               paddingHorizontal: 10,
               borderRadius: 7,
               borderWidth: have() ? 1 : 0,
@@ -685,20 +704,17 @@ function StoreItemCard(props: {
             onPress={() => props.state.triggerInstallStoreItem(props.item())}
           >
             <If when={Boolean(have())}>
-              <Icon name="check" size={11} color={paletteToken("ok")} />
+              <Icon name="check" size={12} color={paletteToken("ok")} />
             </If>
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 fontWeight: "600",
                 color: have() ? paletteToken("fg") : paletteToken("on_accent"),
                 numberOfLines: 1,
-                textOverflow: "ellipsis",
-                flexShrink: 1,
-                minWidth: 0,
               }}
             >
-              {have() ? `${ms().storeInstalled} (${have()})` : ms().storeInstall}
+              {have() ? ms().storeInstalled : ms().storeInstall}
             </Text>
           </View>
         </View>

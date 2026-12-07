@@ -8,7 +8,7 @@ import {
   untracked,
   type JSX,
 } from "nsh";
-import { Settings } from "skillstar-gui/native";
+import { realSettingsBridge } from "../pages/settings/bridge";
 import { setLocale, normalizeLocale, locale } from "../services/locale";
 import { paletteToken, setThemeMode } from "../services/themeMode";
 import { t } from "../services/translation";
@@ -22,37 +22,39 @@ import { SkillCardsPage } from "../pages/skill_cards";
 import { ProjectsPage } from "../pages/projects";
 import { McpPage } from "../pages/mcp";
 import { AccountsPage } from "../pages/accounts";
-import { SettingsPage } from "../pages/settings";
-import { PANEL_RADIUS, RAIL_COLLAPSED_W, RAIL_W, SHELL_GAP, TOOLBAR_H } from "../layout";
+import { SettingsDialog } from "../pages/settings";
+import { PANEL_BORDER_X, RAIL_COLLAPSED_W, RAIL_W, SHELL_GAP, TOOLBAR_H } from "../layout";
 import {
   collapsed as railCollapsed,
   currentPage,
   railPage,
   setCurrentPage,
+  settingsOpen,
   shellPanelInnerWidth,
   shellWidth,
   type PageId,
 } from "./nav";
 import {
+  requestCreateGroup,
   requestThemeMode,
   selectPage,
   selectPublisher,
   type PublisherRef,
 } from "./events";
+import { CreateGroupDialogHost, openCreateGroup } from "../pages/skill_cards/createGroup";
 import { Sidebar } from "./Sidebar";
 import { NoticeBand } from "./notify";
 import { JobBand } from "./jobBand";
+import { PageBarLayout } from "./caption";
 import { DialogHost } from "../chrome/dialog";
+import { glassSurface } from "../chrome/liquidGlass";
 import { crossfadeTransition } from "../chrome/motion";
+import { CanvasBackdrop } from "./CanvasBackdrop";
 import { GitHubSignInHost } from "../pages/my_skills/githubSignInSlot";
 
 // The application shell — shell.rs parity.
 //
-// Canvas (palette.bg) with two floating surfaces:
-//   - the rail lane, absolutely at left: gap, top 0, bottom gap (the panel
-//     starts at top-2, so the lane only guards the traffic-light band);
-//   - the main panel, inset gap + rail + gap on the left and gap on the
-//     other sides: 16px radius, 1px border, opaque panel fill.
+// The sidebar and page bars share the canvas. Each page clips its content in a separate pane.
 //
 // Pages are KEEP-ALIVE: every page mounts once and switches by display, so
 // page state survives navigation (GPUI's 7 live entities, shell.rs:382-424;
@@ -84,7 +86,6 @@ const PAGES: PageId[] = [
   "mcp",
   "accounts",
   "publisher_detail",
-  "settings",
 ];
 
 function pageBody(page: PageId): JSX.Element {
@@ -103,18 +104,13 @@ function pageBody(page: PageId): JSX.Element {
       return <AccountsPage />;
     case "publisher_detail":
       return <MarketPublisherPage publisher={currentPublisher()} />;
-    case "settings":
-      return <SettingsPage />;
   }
 }
 
 function seedBootPrefs(): void {
   try {
-    const raw = Settings.loadPrefs() as Partial<{
-      language: string;
-      background_style: string;
-    }>;
-    setLocale(normalizeLocale(typeof raw.language === "string" ? raw.language : "zh-CN"));
+    const raw = realSettingsBridge.loadPrefs();
+    setLocale(normalizeLocale(raw.language));
     setThemeMode(raw.background_style === "paper" ? "paper" : "current");
   } catch {
     // Keep default theme and locale when prefs are unavailable.
@@ -127,6 +123,8 @@ export function Shell(): JSX.Element {
 
 function ShellBody(): JSX.Element {
   seedBootPrefs();
+  const toolbarHeights = Object.fromEntries(PAGES.map((page) => [page, signal(TOOLBAR_H)] as const));
+  const overlayTop = () => toolbarHeights[currentPage()]() + 12;
   const mountedPages = signal<Partial<Record<PageId, true>>>({ [untracked(currentPage)]: true });
   effect(() => {
     const page = currentPage();
@@ -134,29 +132,21 @@ function ShellBody(): JSX.Element {
       mountedPages.set({ ...untracked(mountedPages), [page]: true });
     }
   });
-  // Persist sidebar/menu theme flips even before SettingsPage is visited;
-  // once SettingsPage mounts, SettingsWorkbench owns prefs state + persistence.
-  // Defer off Frame 1 so the theme repaint commits immediately.
-  let pendingThemePersistTimer: ReturnType<typeof setTimeout> | null = null;
+  effect(() =>
+    requestCreateGroup.subscribe((request) => {
+      openCreateGroup({ initialMembers: [...request.initialMembers] });
+    }),
+  );
+  // The open settings form saves its own fields. While closed, preserve the other preferences on disk.
   effect(() =>
     requestThemeMode.subscribe((style) => {
-      if (untracked(mountedPages).settings) return;
-      if (pendingThemePersistTimer !== null) clearTimeout(pendingThemePersistTimer);
-      pendingThemePersistTimer = setTimeout(() => {
-        pendingThemePersistTimer = null;
-        if (untracked(mountedPages).settings) return;
-        try {
-          const raw = Settings.loadPrefs() as Partial<{
-            language: string;
-            background_run: boolean;
-          }>;
-          const language = typeof raw.language === "string" ? raw.language : "zh-CN";
-          const backgroundRun = raw.background_run === true;
-          Settings.savePrefs(language, style, backgroundRun);
-        } catch {
-          // Ignore persistence failure on theme flip.
-        }
-      }, 0);
+      if (untracked(settingsOpen)) return;
+      try {
+        const prefs = realSettingsBridge.loadPrefs();
+        realSettingsBridge.savePrefs({ ...prefs, background_style: style });
+      } catch {
+        // The theme still applies to this session when preferences are unavailable.
+      }
     }),
   );
   const railW = () => (railCollapsed() ? RAIL_COLLAPSED_W : RAIL_W);
@@ -166,13 +156,14 @@ function ShellBody(): JSX.Element {
         position: "relative",
         width: "100%",
         height: "100%",
-        backgroundColor: paletteToken("bg"),
       }}
       onLayout={(event) => {
         const w = event.bounds.size.width;
         if (w > 0 && w !== untracked(shellWidth)) shellWidth.set(w);
       }}
     >
+      <CanvasBackdrop />
+
       {/* Top canvas drag band: covers the top SHELL_GAP strip above the main
           panel and the left/inter-pane/right canvas gutters across the header. */}
       <View
@@ -187,12 +178,12 @@ function ShellBody(): JSX.Element {
         desktop={{ windowDrag: true }}
       />
 
-      {/* The rail lane. Collapsed clips the labels the rail still lays out
-          at the expanded width (shell.rs render parity). */}
+      {/* The rail lane: bare on the canvas — the menu carries no slab of its
+          own, only its rows' own controls. */}
       <View
         style={{
           position: "absolute",
-          top: 0,
+          top: SHELL_GAP,
           left: SHELL_GAP,
           bottom: SHELL_GAP,
           width: railW(),
@@ -202,7 +193,6 @@ function ShellBody(): JSX.Element {
         <Sidebar />
       </View>
 
-      {/* The main panel: floats on the canvas, opaque, rounded, bordered. */}
       <View
         style={{
           position: "absolute",
@@ -212,10 +202,6 @@ function ShellBody(): JSX.Element {
           left: SHELL_GAP + railW() + SHELL_GAP,
           display: "flex",
           flexDirection: "column",
-          borderRadius: PANEL_RADIUS,
-          borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("panel"),
           overflow: "hidden",
         }}
       >
@@ -230,7 +216,7 @@ function ShellBody(): JSX.Element {
               const w = shellPanelInnerWidth();
               if (w <= 0) return undefined;
               if (!active() && prev !== undefined) return prev;
-              return w;
+              return w + PANEL_BORDER_X;
             });
             return (
               <View
@@ -245,7 +231,11 @@ function ShellBody(): JSX.Element {
                   flexDirection: "column",
                   opacity: active() ? 1 : 0,
                   pointerEvents: active() ? "auto" : "none",
-                  zIndex: active() ? 1 : 0,
+                  // No zIndex here: it is a layout key that also re-orders the
+                  // native stacking, so toggling it per switch cost ~23 ms of
+                  // main-thread apply and dropped frames (docs/errors.md,
+                  // 2026-12-04). The layers stack in DOM order and the
+                  // crossfade's two alphas sum to 1, so the blend is the same.
                   ...crossfadeTransition(),
                 }}
               >
@@ -256,7 +246,11 @@ function ShellBody(): JSX.Element {
                         <ShellErrorFallback page={page} error={error} onReset={reset} />
                       )}
                     >
-                      {pageBody(page)}
+                      <PageBarLayout.Provider
+                        value={(event) => toolbarHeights[page].set(event.bounds.size.height)}
+                      >
+                        {pageBody(page)}
+                      </PageBarLayout.Provider>
                     </ErrorBoundary>
                   )}
                 </If>
@@ -266,13 +260,20 @@ function ShellBody(): JSX.Element {
         </View>
         {/* The alert band floats over the page at the top center; last
             child, so it paints above the page. */}
-        <NoticeBand />
-        <JobBand />
+        <NoticeBand top={overlayTop()} />
+        <JobBand top={overlayTop()} />
+        {/* Deck editor sits over the page pane, not inside a keep-alive page,
+            so the skills selection bar can open it without importing that page. */}
+        <CreateGroupDialogHost />
       </View>
 
       {/* Prompt dialogs & GitHub App device sign-in ride above everything. */}
       <GitHubSignInHost />
-      <DialogHost />
+      <If when={settingsOpen()} else={<DialogHost />}>
+        <SettingsDialog fallback={(error, reset) => (
+          <ShellErrorFallback page="settings" error={error} onReset={reset} />
+        )} />
+      </If>
     </View>
   );
 }
@@ -293,7 +294,7 @@ function formatBoundaryError(error: unknown): string {
 export function ShellErrorFallback(props: {
   error: unknown;
   onReset: () => void;
-  page?: PageId;
+  page?: PageId | "settings";
   compact?: boolean;
 }): JSX.Element {
   const baseId = () =>
@@ -323,7 +324,7 @@ export function ShellErrorFallback(props: {
         alignItems: "center",
         justifyContent: "center",
         padding: compact() ? 16 : 28,
-        backgroundColor: paletteToken(compact() ? "panel" : "bg"),
+        backgroundColor: paletteToken(compact() ? "card" : "panel"),
       }}
     >
       <View
@@ -334,15 +335,15 @@ export function ShellErrorFallback(props: {
           flexDirection: "column",
           gap: 10,
           padding: compact() ? 14 : 20,
-          borderRadius: 12,
+          borderRadius: 16,
           borderWidth: 1,
+          ...glassSurface("elevated"),
           borderColor: paletteToken("danger_border"),
-          backgroundColor: paletteToken("panel"),
         }}
       >
         <Text
           style={{
-            fontSize: compact() ? 14 : 15,
+            fontSize: compact() ? 13 : 14,
             fontWeight: "600",
             color: paletteToken("danger_fg"),
           }}
@@ -352,7 +353,7 @@ export function ShellErrorFallback(props: {
         <Text
           testID={`${baseId()}-message`}
           style={{
-            fontSize: 12,
+            fontSize: 11,
             lineHeight: 18,
             color: paletteToken("fg_muted"),
           }}
@@ -392,7 +393,7 @@ export function ShellErrorFallback(props: {
           >
             <Text
               style={{
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: "500",
                 color: paletteToken("fg"),
               }}

@@ -13,7 +13,7 @@ const SEED_AGENTS: AgentRow[] = [
   {
     id: "claude-code",
     displayName: "Claude Code",
-    supportsOauth: false,
+    supportsOauth: true,
     localSource: "~/.claude/.credentials.json",
   },
   { id: "cursor", displayName: "Cursor", supportsOauth: true, localSource: "Cursor" },
@@ -51,6 +51,11 @@ function App(): JSX.Element {
           <Text>collapse</Text>
         </Button>
       </View>
+      <Text testID="rail-order" style={{ fontSize: 10 }}>
+        {railAgents()
+          .map((agent) => agent.id)
+          .join(",")}
+      </Text>
       <View style={{ width: menuCollapsed() ? 44 : 200 }}>
         <AccountsProviderMenu collapsed={menuCollapsed()} />
       </View>

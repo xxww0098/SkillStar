@@ -18,7 +18,7 @@ pub enum McpCliCommand {
         #[arg(long)]
         json: bool,
     },
-    /// List the 35 supported external MCP agents and detection status
+    /// List supported external MCP clients and detection status
     Agents {
         #[arg(long)]
         installed: bool,
@@ -82,6 +82,37 @@ pub enum McpCliCommand {
         #[command(subcommand)]
         command: McpBackupsCommand,
     },
+    /// Serve the loopback MCP router in the foreground (agents reach routed servers here)
+    Route(McpRouteArgs),
+    /// Read (or clear) the MCP router's call log
+    Calls(McpCallsArgs),
+}
+
+/// Arguments for `skillstar mcp route`.
+#[derive(Args)]
+pub struct McpRouteArgs {
+    /// Loopback port to serve on (defaults to the one in `config/mcp_router.json`)
+    #[arg(long)]
+    pub port: Option<u16>,
+    /// Turn the router on in config and sync agent configs to its endpoint
+    #[arg(long)]
+    pub enable: bool,
+}
+
+/// Arguments for `skillstar mcp calls`.
+#[derive(Args)]
+pub struct McpCallsArgs {
+    /// Window to summarise: 24h, 7d or 30d (default 7d)
+    #[arg(long)]
+    pub period: Option<String>,
+    /// Only this server's calls
+    #[arg(long)]
+    pub server: Option<String>,
+    /// Delete the call log instead of reading it
+    #[arg(long)]
+    pub clear: bool,
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Arguments for `skillstar mcp store`.
@@ -116,6 +147,9 @@ pub struct McpAddArgs {
     pub agent: Vec<String>,
     #[arg(long)]
     pub replace: bool,
+    /// Reach agents through the loopback MCP router instead of writing this server's command/URL
+    #[arg(long)]
+    pub route: bool,
     #[arg(long)]
     pub json: bool,
 }

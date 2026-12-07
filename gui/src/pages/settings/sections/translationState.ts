@@ -18,8 +18,6 @@ export interface TranslationConfigDto {
   llm_base_url: string;
   llm_model: string;
   llm_model_pinned: boolean;
-  llm_account_id: string;
-  llm_account_catalog: string;
 }
 
 /** TRANSLATION_LANGUAGES 行（code/endonym label）。 */
@@ -73,8 +71,6 @@ function asConfig(value: unknown): TranslationConfigDto {
     llm_base_url: typeof raw.llm_base_url === "string" ? raw.llm_base_url : "",
     llm_model: typeof raw.llm_model === "string" ? raw.llm_model : "",
     llm_model_pinned: raw.llm_model_pinned === true,
-    llm_account_id: typeof raw.llm_account_id === "string" ? raw.llm_account_id : "",
-    llm_account_catalog: typeof raw.llm_account_catalog === "string" ? raw.llm_account_catalog : "",
   };
 }
 
@@ -129,7 +125,7 @@ export function targetSelectedIndex(
   return ix < 0 ? 0 : ix;
 }
 
-/** model_list_message 对位：错误类 → i18n 文案；no_account 静默（页面侧已早退）。 */
+/** model_list_message 对位：错误类 → i18n 文案；未知错误类静默（返回 null）。 */
 export function pullErrorMessage(report: { ok: false; error: string; status?: number }): string | null {
   switch (report.error) {
     case "missing_base":
@@ -212,8 +208,6 @@ export function createTranslationState(bridge: TranslationBridge): TranslationSt
       llm_base_url: "",
       llm_model: "",
       llm_model_pinned: false,
-      llm_account_id: "",
-      llm_account_catalog: "",
     };
   }
 

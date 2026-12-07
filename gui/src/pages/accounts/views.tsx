@@ -14,16 +14,18 @@ import {
   type JSX,
   type ListRef,
 } from "nsh";
-import { gridColumnsForPane, packCardRows } from "../../chrome/cardShell";
+import { columnsFor, packCardRows } from "../../chrome/cardShell";
 import { Icon } from "../../chrome/icons";
-import { CARD_GAP, CARD_ROW_W, PAGE_PAD, SKILL_CARD_W } from "../../layout";
-import { paletteToken } from "../../services/themeMode";
+import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { TipLines } from "../../chrome/tooltip";
+import { CARD_GAP, CARD_ROW_W, PAGE_PAD, QUOTA_CARD_W, SKILL_CARD_W } from "../../layout";
+import { isLight, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { createPaneWidth } from "../../shell/nav";
 import {
   AccountActionButtons,
   AccountCard,
-  LastUsedMeta,
+  AccountFooterMeta,
   LoginSubline,
   PlanBadge,
   QuotaErrorBadge,
@@ -32,27 +34,28 @@ import {
   ServingBadge,
 } from "./card";
 import {
-  MAX_PAIRED_HEAD_CHARS,
   accountName,
-  clampPercent,
   formatCreditValue,
   hasQuota,
   maskAccountText,
   percentText,
   remainingTone,
   resetCardCount,
-  windowHeadLength,
   windowLabel,
   windowOrder,
 } from "./logic";
 import { openAccountContextMenu } from "./accountContextMenu";
-import { toneColor } from "./meters";
+import { CheckInRow } from "./checkIn";
+import { useResetCardTip } from "./resetCardTip";
+import { toneColor, WindowMeter } from "./usageMeter";
 import type { AccountView, UsageWindow } from "./types";
 
 export interface AccountsViewProps {
   active?: () => boolean;
   accounts: AccountView[];
   agentId?: string;
+  /** 当前 agent 在侧栏的名字：不可切号的切换提示里点名。 */
+  agentName: string;
   servingId: string | null;
   busyId: string | null;
   batchBusy: boolean;
@@ -65,9 +68,78 @@ export interface AccountsViewProps {
   onActivate: (id: string) => void;
   onDelete: (id: string) => void;
   onReauth: (id: string) => void;
+  /** 现在问一遍并领今天的签到（卡片与列表视图的签到行）。 */
+  onCheckIn: (id: string) => void;
+  onToggleAutoCheckIn: (id: string, enabled: boolean) => void;
+  /**
+   * 壳层跳转要落到的那张卡（`state.revealAccountId`）：列表把它所在的行滚进视口后
+   * 调 `onRevealed` 交回这一次请求。
+   */
+  revealAccountId?: string | null;
+  onRevealed?: () => void;
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
+
+/**
+ * 列表停在哪儿，两条规则写在同一个 effect 里，免得两个 effect 抢同一次滚动：
+ * 换 agent 回到顶上；壳层的跳转（托盘下拉窗的「N 项需关注」）指到哪张卡
+ * （`props.revealAccountId`），就把那一行滚进视口。请求一处理就交回（`onRevealed`），
+ * 之后的刷新、排序不会再把列表拉回去；那张卡已经不在列表里时，就当一次普通的换 agent。
+ */
+function useListLanding(opts: {
+  listRef: Accessor<ListRef | null>;
+  props: AccountsViewProps;
+  rowIndexOf: (accountId: string) => number;
+  uniformHeight?: Accessor<number>;
+}): void {
+  let seenAgent = false;
+  let lastAgent: string | undefined;
+  let settleTarget: {
+    index: number;
+    baseHeight: number;
+    accounts: readonly AccountView[];
+  } | null = null;
+  effect(() => {
+    const agent = opts.props.agentId;
+    const accounts = opts.props.accounts;
+    const agentChanged = !seenAgent || agent !== lastAgent;
+    seenAgent = true;
+    lastAgent = agent;
+    const list = opts.listRef();
+    const target = opts.props.revealAccountId ?? null;
+    if (target !== null) {
+      // 列表还没挂上（ref 未就绪）：请求先留着，等它挂上、这一趟重跑再处理。
+      if (list === null) return;
+      opts.props.onRevealed?.();
+      const index = opts.rowIndexOf(target);
+      if (index >= 0) {
+        settleTarget = opts.uniformHeight
+          ? { index, baseHeight: opts.uniformHeight(), accounts }
+          : null;
+        list.scrollToIndex({ index, animated: false });
+        return;
+      }
+    }
+    if (agentChanged || (settleTarget !== null && settleTarget.accounts !== accounts)) {
+      settleTarget = null;
+    }
+    if (agentChanged) list?.scrollToOffset({ offset: 0, animated: false });
+  });
+  if (opts.uniformHeight) {
+    const uniformHeight = opts.uniformHeight;
+    effect(() => {
+      const height = uniformHeight();
+      if (settleTarget === null || height <= settleTarget.baseHeight) return;
+      const { index } = settleTarget;
+      settleTarget = null;
+      opts.listRef()?.scrollToIndex({ index, animated: false });
+    });
+  }
+}
+
+/** 列表行的每个窗口读数：至少 180px 宽才放得下条内倒计时，放得下就并排，放不下换行。 */
+const LIST_METER_STYLE = { flex: "1 1 180px", minWidth: 180, maxWidth: 260 } as const;
 
 function extrasSummary(account: AccountView, separator: string): string {
   const parts: string[] = [];
@@ -82,6 +154,18 @@ function extrasSummary(account: AccountView, separator: string): string {
     );
   }
   return parts.join(" · ");
+}
+
+/** 只有点数与重置卡的账号：两样合成一行，重置卡的过期时刻按类分行挂在提示里。 */
+function ExtrasLine(props: { account: Accessor<AccountView>; separator: string }): JSX.Element {
+  const tip = useResetCardTip(() => props.account().usage);
+  return (
+    <View tooltip={tip() === null ? undefined : <TipLines lines={tip()!} />}>
+      <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
+        {extrasSummary(props.account(), props.separator)}
+      </Text>
+    </View>
+  );
 }
 
 function useViewLookups(props: AccountsViewProps) {
@@ -130,10 +214,21 @@ function openSlotContextMenu(
   });
 }
 
+function accountHeightSignature(acct: AccountView): string {
+  const usage = acct.usage;
+  const available = hasQuota(usage);
+  const windows = available ? (usage?.windows.map((w) => w.label).join(",") ?? "") : "";
+  const credits = available && usage?.credits ? 1 : 0;
+  const resets = available && resetCardCount(usage) !== null ? 1 : 0;
+  const error = available ? "" : (usage?.error ?? "").trim().replace(/\s+/g, " ");
+  return `${acct.id}|${acct.requiresReauth ? 1 : 0}|${acct.supportsCheckIn ? 1 : 0}|${windows}|${credits}|${resets}|${error}`;
+}
+
 /** 网格与紧凑视图共用的虚拟化多列行列表。 */
 function VirtualizedCardGrid(opts: {
   testID: string;
   rowKeyPrefix: string;
+  preferredWidth: number;
   estimatedItemSize: number;
   props: AccountsViewProps;
   renderCard: (
@@ -147,21 +242,53 @@ function VirtualizedCardGrid(opts: {
     active: opts.props.active,
     fromShell: (panelW) => Math.min(CARD_ROW_W, Math.max(0, panelW - PAGE_PAD * 2)),
   });
-  const paneWidth = pane.width;
+  const contentWidth = () => pane.width() || CARD_ROW_W;
   const listRef = signal<ListRef | null>(null);
   const { selectedSet, refreshingSet } = useViewLookups(opts.props);
 
+  const columns = computed(() => columnsFor(contentWidth(), opts.preferredWidth));
+  const cardWidth = computed(() => Math.min(contentWidth(), opts.preferredWidth));
+  const packedRows = computed(() => packCardRows(opts.props.accounts, columns()));
+  const rowKeyFor = (row: readonly AccountView[]) =>
+    `${opts.props.agentId ?? ""}|${cardWidth()}|${row.map(accountHeightSignature).join(";")}`;
+  const rowSignatures = computed(() => packedRows().map((row) => rowKeyFor(row)));
+  const rowNatural = new Map<string, number>();
+  const uniformRowHeight = signal(0);
+  let flushQueued = false;
+
+  const syncUniformHeight = () => {
+    let maxH = 0;
+    for (const sig of rowSignatures()) {
+      const h = rowNatural.get(sig) ?? 0;
+      if (h > maxH) maxH = h;
+    }
+    if (maxH !== uniformRowHeight()) uniformRowHeight.set(maxH);
+  };
+
+  const scheduleSync = () => {
+    if (flushQueued) return;
+    flushQueued = true;
+    queueMicrotask(() => {
+      flushQueued = false;
+      syncUniformHeight();
+    });
+  };
+
   effect(() => {
-    void opts.props.agentId;
-    listRef()?.scrollToOffset({ offset: 0, animated: false });
+    const activeSigs = new Set(rowSignatures());
+    for (const key of Array.from(rowNatural.keys())) {
+      if (!activeSigs.has(key)) rowNatural.delete(key);
+    }
+    syncUniformHeight();
   });
 
-  const columns = computed(() => gridColumnsForPane(paneWidth(), false, 0, CARD_ROW_W));
-  const cardWidth = computed(() => {
-    const w = paneWidth();
-    return w > 0 && w < SKILL_CARD_W ? w : SKILL_CARD_W;
+  useListLanding({
+    listRef,
+    props: opts.props,
+    rowIndexOf: (accountId) =>
+      packedRows().findIndex((row) => row.some((acct) => acct.id === accountId)),
+    uniformHeight: uniformRowHeight,
   });
-  const packedRows = computed(() => packCardRows(opts.props.accounts, columns()));
 
   return (
     <View
@@ -174,7 +301,7 @@ function VirtualizedCardGrid(opts: {
         testID="acct-scroll"
         each={packedRows()}
         keyExtractor={(_row, index) => `${opts.rowKeyPrefix}${index}`}
-        estimatedItemSize={opts.estimatedItemSize}
+        estimatedItemSize={uniformRowHeight() > 0 ? uniformRowHeight() : opts.estimatedItemSize}
         smoothWheel
         scrollEventThrottle={32}
         style={{ width: "100%", height: "100%" }}
@@ -182,10 +309,24 @@ function VirtualizedCardGrid(opts: {
       >
         {(row) => (
           <View
+            onLayout={(e) => {
+              if (opts.props.active?.() === false) return;
+              const h = Math.ceil(e.bounds.size.height - 0.05);
+              if (h <= CARD_GAP) return;
+              const applied = uniformRowHeight();
+              if (applied === 0 || h !== applied) {
+                const sig = rowKeyFor(row());
+                if (rowNatural.get(sig) !== h) {
+                  rowNatural.set(sig, h);
+                  scheduleSync();
+                }
+              }
+            }}
             style={{
               display: "flex",
               flexDirection: "row",
               alignItems: "stretch",
+              minHeight: uniformRowHeight() > 0 ? uniformRowHeight() : undefined,
               gap: CARD_GAP,
               paddingBottom: CARD_GAP,
               width: "100%",
@@ -201,13 +342,14 @@ function VirtualizedCardGrid(opts: {
   );
 }
 
-/** 网格卡片视图：基于 <List> 按行虚拟化（桌面 3 列 1040px，窄窗自适应列数）。 */
+/** 完整额度卡按行虚拟化，默认窗口每行两张。 */
 export function AccountGridView(props: AccountsViewProps): JSX.Element {
   return (
     <VirtualizedCardGrid
       testID="acct-grid-view"
       rowKeyPrefix="acct-grid-row-"
-      estimatedItemSize={244}
+      preferredWidth={QUOTA_CARD_W}
+      estimatedItemSize={210}
       props={props}
       renderCard={(acct, cardWidth, selectedSet, refreshingSet) => (
         <GridCardSlot
@@ -227,6 +369,7 @@ function GridCardSlot(slot: SlotContext & { cardWidth: Accessor<number> }): JSX.
   return (
     <AccountCard
       account={slot.account()}
+      agentName={slot.props.agentName}
       cardWidth={slot.cardWidth()}
       serving={serving()}
       busy={busy()}
@@ -239,16 +382,19 @@ function GridCardSlot(slot: SlotContext & { cardWidth: Accessor<number> }): JSX.
       onActivate={() => slot.props.onActivate(slot.account().id)}
       onDelete={() => slot.props.onDelete(slot.account().id)}
       onReauth={() => slot.props.onReauth(slot.account().id)}
+      onCheckIn={() => slot.props.onCheckIn(slot.account().id)}
+      onToggleAutoCheckIn={(enabled) => slot.props.onToggleAutoCheckIn(slot.account().id, enabled)}
     />
   );
 }
 
-/** 紧凑卡片视图：基于 <List> 按行虚拟化，单卡压缩至姓名+徽章+单行状态芯片+底部操作。 */
+/** 紧凑卡片视图：基于 <List> 按行虚拟化，单卡压缩至姓名+徽章+单行状态芯片+签到行（有签到的才有）+底部操作。 */
 export function AccountCompactView(props: AccountsViewProps): JSX.Element {
   return (
     <VirtualizedCardGrid
       testID="acct-compact-view"
       rowKeyPrefix="acct-compact-row-"
+      preferredWidth={SKILL_CARD_W}
       estimatedItemSize={152}
       props={props}
       renderCard={(acct, cardWidth, selectedSet, refreshingSet) => (
@@ -271,6 +417,7 @@ function CompactAccountCard(slot: SlotContext & { cardWidth: Accessor<number> })
     slot.account().usage ? windowOrder(slot.account().usage!.windows) : [],
   );
   const resetCards = computed(() => resetCardCount(slot.account().usage));
+  const resetTip = useResetCardTip(() => slot.account().usage);
   const emptyError = () => (slot.account().usage?.error ?? "").trim();
 
   return (
@@ -287,16 +434,21 @@ function CompactAccountCard(slot: SlotContext & { cardWidth: Accessor<number> })
         paddingHorizontal: 12,
         borderRadius: 12,
         borderWidth: 1,
-        backgroundColor: selected() ? paletteToken("card_active") : paletteToken("card"),
-        borderColor:
-          selected() || serving() ? paletteToken("accent") : paletteToken("border"),
+        ...glassSurface(selected() ? "cardSelected" : "card"),
+        ...(serving() && !selected()
+          ? {
+              borderColor: isLight() ? paletteToken("accent") : paletteToken("accent_soft_edge"),
+            }
+          : {}),
         overflow: "hidden",
       }}
       hoverStyle={{
-        backgroundColor: selected()
-          ? paletteToken("card_active_hover")
-          : paletteToken("card_hover"),
-        borderColor: selected() || serving() ? paletteToken("accent") : paletteToken("edge"),
+        ...glassHover(selected() ? "cardSelected" : "card"),
+        ...(serving() && !selected()
+          ? {
+              borderColor: isLight() ? paletteToken("accent") : paletteToken("accent_soft_edge"),
+            }
+          : {}),
       }}
     >
       <View
@@ -320,7 +472,7 @@ function CompactAccountCard(slot: SlotContext & { cardWidth: Accessor<number> })
             minWidth: 0,
             numberOfLines: 1,
             textOverflow: "ellipsis",
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: "600",
             color: paletteToken("fg"),
           }}
@@ -342,58 +494,76 @@ function CompactAccountCard(slot: SlotContext & { cardWidth: Accessor<number> })
 
       <LoginSubline account={slot.account()} masked={slot.props.masked} compact />
 
-      <If
-        when={slot.account().requiresReauth}
-        else={
-          <If
-            when={windows().length > 0}
-            else={
-              <If
-                when={Boolean(slot.account().usage?.credits) || resetCards() !== null}
-                else={
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      color:
-                        emptyError().length > 0
-                          ? paletteToken("danger_fg")
-                          : paletteToken("fg_faint"),
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {emptyError() || t("accountsPage.noQuota")}
-                  </Text>
-                }
-              >
-                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
-                  {extrasSummary(slot.account(), " ")}
-                </Text>
-              </If>
-            }
-          >
-            <View
-              style={{
-                display: "flex",
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: 6,
-              }}
-            >
-              <Each of={windows()} key="index">
-                {(w) => <CompactWindowChip window={w} />}
-              </Each>
-              <If when={resetCards() !== null}>
-                <CompactResetCardsChip count={() => resetCards()!} />
-              </If>
-            </View>
-          </If>
-        }
+      <View
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          flexGrow: 1,
+          justifyContent: "flex-start",
+          minWidth: 0,
+        }}
       >
-        <ReauthRow
-          id={slot.account().id}
+        <If
+          when={slot.account().requiresReauth}
+          else={
+            <If
+              when={windows().length > 0}
+              else={
+                <If
+                  when={Boolean(slot.account().usage?.credits) || resetCards() !== null}
+                  else={
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        color:
+                          emptyError().length > 0
+                            ? paletteToken("danger_fg")
+                            : paletteToken("fg_faint"),
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {emptyError() || t("accountsPage.noQuota")}
+                    </Text>
+                  }
+                >
+                  <ExtrasLine account={slot.account} separator=" " />
+                </If>
+              }
+            >
+              <View
+                style={{
+                  display: "flex",
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  gap: 6,
+                }}
+              >
+                <Each of={windows()} key="index">
+                  {(w) => <CompactWindowChip window={w} />}
+                </Each>
+                <If when={resetCards() !== null}>
+                  <CompactResetCardsChip count={() => resetCards()!} tip={resetTip} />
+                </If>
+              </View>
+            </If>
+          }
+        >
+          <ReauthRow
+            id={slot.account().id}
+            busy={busy()}
+            onReauth={() => slot.props.onReauth(slot.account().id)}
+          />
+        </If>
+      </View>
+
+      <If when={slot.account().supportsCheckIn === true}>
+        <CheckInRow
+          account={slot.account}
           busy={busy()}
-          onReauth={() => slot.props.onReauth(slot.account().id)}
+          compact
+          onCheckIn={() => slot.props.onCheckIn(slot.account().id)}
+          onToggleAuto={(enabled) => slot.props.onToggleAutoCheckIn(slot.account().id, enabled)}
         />
       </If>
 
@@ -404,15 +574,15 @@ function CompactAccountCard(slot: SlotContext & { cardWidth: Accessor<number> })
           alignItems: "center",
           justifyContent: "space-between",
           gap: 6,
-          marginTop: "auto",
           paddingTop: 6,
           borderTopWidth: 1,
           borderTopColor: paletteToken("border_soft"),
         }}
       >
-        <LastUsedMeta account={slot.account()} />
+        <AccountFooterMeta account={slot.account()} />
         <AccountActionButtons
           account={slot.account()}
+          agentName={slot.props.agentName}
           serving={serving()}
           busy={busy()}
           refreshing={refreshing()}
@@ -460,7 +630,7 @@ function CompactWindowChip(props: { window: Accessor<UsageWindow> }): JSX.Elemen
           minWidth: 0,
           numberOfLines: 1,
           textOverflow: "ellipsis",
-          fontSize: 11,
+          fontSize: 10,
           color: paletteToken("fg_muted"),
         }}
       >
@@ -470,7 +640,7 @@ function CompactWindowChip(props: { window: Accessor<UsageWindow> }): JSX.Elemen
         testID={`acct-pct-${props.window().key}`}
         style={{
           flexShrink: 0,
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: "700",
           color: color(),
           fontVariant: "tabular-nums",
@@ -482,11 +652,15 @@ function CompactWindowChip(props: { window: Accessor<UsageWindow> }): JSX.Elemen
   );
 }
 
-function CompactResetCardsChip(props: { count: Accessor<number> }): JSX.Element {
+function CompactResetCardsChip(props: {
+  count: Accessor<number>;
+  tip: Accessor<string[] | null>;
+}): JSX.Element {
   const positive = () => props.count() > 0;
   return (
     <View
       testID="acct-reset-cards"
+      tooltip={props.tip() === null ? undefined : <TipLines lines={props.tip()!} />}
       style={{
         display: "flex",
         flexDirection: "row",
@@ -508,7 +682,7 @@ function CompactResetCardsChip(props: { count: Accessor<number> }): JSX.Element 
       />
       <Text
         style={{
-          fontSize: 11,
+          fontSize: 10,
           color: positive() ? paletteToken("ok") : paletteToken("fg_muted"),
         }}
       >
@@ -516,7 +690,7 @@ function CompactResetCardsChip(props: { count: Accessor<number> }): JSX.Element 
       </Text>
       <Text
         style={{
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: "700",
           color: positive() ? paletteToken("ok") : paletteToken("fg_muted"),
           fontVariant: "tabular-nums",
@@ -528,14 +702,14 @@ function CompactResetCardsChip(props: { count: Accessor<number> }): JSX.Element 
   );
 }
 
-/** 列表视图：基于 <List> 虚拟化，紧凑表格式单行展示多窗口进度条、最近使用与操作列。 */
+/** 列表视图：基于 <List> 虚拟化，紧凑表格式单行展示多窗口进度条、订阅到期（上游没给就空着）与操作列。 */
 export function AccountListView(props: AccountsViewProps): JSX.Element {
   const listRef = signal<ListRef | null>(null);
   const { selectedSet, refreshingSet } = useViewLookups(props);
-
-  effect(() => {
-    void props.agentId;
-    listRef()?.scrollToOffset({ offset: 0, animated: false });
+  useListLanding({
+    listRef,
+    props,
+    rowIndexOf: (accountId) => props.accounts.findIndex((acct) => acct.id === accountId),
   });
 
   return (
@@ -549,8 +723,7 @@ export function AccountListView(props: AccountsViewProps): JSX.Element {
         width: "100%",
         borderRadius: 14,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
         overflow: "hidden",
       }}
     >
@@ -565,7 +738,7 @@ export function AccountListView(props: AccountsViewProps): JSX.Element {
           paddingHorizontal: 14,
           backgroundColor: paletteToken("well"),
           borderBottomWidth: 1,
-          borderBottomColor: paletteToken("border"),
+          borderBottomColor: glassDividerColor(),
         }}
       >
         <View style={{ width: 22, flexShrink: 0 }} />
@@ -573,7 +746,7 @@ export function AccountListView(props: AccountsViewProps): JSX.Element {
           style={{
             flex: 2.2,
             minWidth: 180,
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: "600",
             color: paletteToken("fg_muted"),
           }}
@@ -584,7 +757,7 @@ export function AccountListView(props: AccountsViewProps): JSX.Element {
           style={{
             flex: 3,
             minWidth: 220,
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: "600",
             color: paletteToken("fg_muted"),
           }}
@@ -595,19 +768,19 @@ export function AccountListView(props: AccountsViewProps): JSX.Element {
           style={{
             width: 116,
             flexShrink: 0,
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: "600",
             color: paletteToken("fg_muted"),
           }}
         >
-          {t("accountsPage.colLastUsed")}
+          {t("accountsPage.colSubscription")}
         </Text>
         <Text
           style={{
             width: 100,
             flexShrink: 0,
             textAlign: "right",
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: "600",
             color: paletteToken("fg_muted"),
           }}
@@ -647,6 +820,7 @@ function AccountListRow(slot: SlotContext): JSX.Element {
     slot.account().usage ? windowOrder(slot.account().usage!.windows) : [],
   );
   const resetCards = computed(() => resetCardCount(slot.account().usage));
+  const resetTip = useResetCardTip(() => slot.account().usage);
   const creditsOnly = computed(
     () =>
       Boolean(slot.account().usage) &&
@@ -669,14 +843,14 @@ function AccountListRow(slot: SlotContext): JSX.Element {
         paddingHorizontal: 14,
         paddingVertical: 10,
         borderBottomWidth: 1,
-        borderBottomColor: paletteToken("border_soft"),
+        borderBottomColor: glassDividerColor(),
         backgroundColor: selected() ? paletteToken("card_active") : "transparent",
       }}
-      hoverStyle={{
-        backgroundColor: selected()
-          ? paletteToken("card_active_hover")
-          : paletteToken("panel_hover"),
-      }}
+      hoverStyle={
+        selected()
+          ? { backgroundColor: paletteToken("card_active_hover") }
+          : glassHover("ghost")
+      }
     >
       <SelectCheckbox
         testID={`acct-select-${slot.account().id}`}
@@ -710,7 +884,7 @@ function AccountListRow(slot: SlotContext): JSX.Element {
               minWidth: 0,
               numberOfLines: 1,
               textOverflow: "ellipsis",
-              fontSize: 13,
+              fontSize: 12,
               fontWeight: "600",
               color: paletteToken("fg"),
             }}
@@ -728,6 +902,15 @@ function AccountListRow(slot: SlotContext): JSX.Element {
           </If>
         </View>
         <LoginSubline account={slot.account()} masked={slot.props.masked} compact />
+        <If when={slot.account().supportsCheckIn === true}>
+          <CheckInRow
+            account={slot.account}
+            busy={busy()}
+            compact
+            onCheckIn={() => slot.props.onCheckIn(slot.account().id)}
+            onToggleAuto={(enabled) => slot.props.onToggleAutoCheckIn(slot.account().id, enabled)}
+          />
+        </If>
       </View>
 
       <View style={{ flex: 3, minWidth: 220 }}>
@@ -739,7 +922,7 @@ function AccountListRow(slot: SlotContext): JSX.Element {
               else={
                 <Text
                   style={{
-                    fontSize: 11,
+                    fontSize: 10,
                     color:
                       emptyError().length > 0
                         ? paletteToken("danger_fg")
@@ -765,17 +948,19 @@ function AccountListRow(slot: SlotContext): JSX.Element {
                     }}
                   >
                     <Each of={windows()} key="index">
-                      {(w) => <ListWindowBar window={w} />}
+                      {(w) => (
+                        <View style={LIST_METER_STYLE}>
+                          <WindowMeter window={w} />
+                        </View>
+                      )}
                     </Each>
                     <If when={resetCards() !== null}>
-                      <CompactResetCardsChip count={() => resetCards()!} />
+                      <CompactResetCardsChip count={() => resetCards()!} tip={resetTip} />
                     </If>
                   </View>
                 }
               >
-                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
-                  {extrasSummary(slot.account(), " · ")}
-                </Text>
+                <ExtrasLine account={slot.account} separator=" · " />
               </If>
             </If>
           }
@@ -789,7 +974,7 @@ function AccountListRow(slot: SlotContext): JSX.Element {
       </View>
 
       <View style={{ width: 116, flexShrink: 0 }}>
-        <LastUsedMeta account={slot.account()} />
+        <AccountFooterMeta account={slot.account()} />
       </View>
 
       <View
@@ -803,6 +988,7 @@ function AccountListRow(slot: SlotContext): JSX.Element {
       >
         <AccountActionButtons
           account={slot.account()}
+          agentName={slot.props.agentName}
           serving={serving()}
           busy={busy()}
           refreshing={refreshing()}
@@ -810,81 +996,6 @@ function AccountListRow(slot: SlotContext): JSX.Element {
           onRefresh={() => slot.props.onRefresh(slot.account().id)}
           onActivate={() => slot.props.onActivate(slot.account().id)}
           onDelete={() => slot.props.onDelete(slot.account().id)}
-        />
-      </View>
-    </View>
-  );
-}
-
-function ListWindowBar(props: { window: Accessor<UsageWindow> }): JSX.Element {
-  const pct = () => clampPercent(props.window().remainingPercent);
-  const color = () => toneColor(remainingTone(props.window().remainingPercent));
-  const wide = () => windowHeadLength(props.window()) > MAX_PAIRED_HEAD_CHARS;
-
-  return (
-    <View
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 3,
-        minWidth: wide() ? 176 : 88,
-        flex: 1,
-        maxWidth: wide() ? 260 : 140,
-        overflow: "hidden",
-      }}
-    >
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 6,
-          minWidth: 0,
-        }}
-      >
-        <Text
-          style={{
-            flexShrink: 1,
-            minWidth: 0,
-            numberOfLines: 1,
-            textOverflow: "ellipsis",
-            fontSize: 11,
-            fontWeight: "500",
-            color: paletteToken("fg_muted"),
-          }}
-        >
-          {windowLabel(props.window())}
-        </Text>
-        <Text
-          testID={`acct-pct-${props.window().key}`}
-          style={{
-            flexShrink: 0,
-            fontSize: 11,
-            fontWeight: "700",
-            color: color(),
-            fontVariant: "tabular-nums",
-          }}
-        >
-          {percentText(props.window().remainingPercent)}
-        </Text>
-      </View>
-      <View
-        style={{
-          width: "100%",
-          height: 4,
-          borderRadius: 999,
-          backgroundColor: paletteToken("well"),
-          overflow: "hidden",
-        }}
-      >
-        <View
-          style={{
-            width: `${pct()}%`,
-            height: "100%",
-            borderRadius: 999,
-            backgroundColor: color(),
-          }}
         />
       </View>
     </View>

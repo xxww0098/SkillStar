@@ -22,8 +22,8 @@
 //!
 //! Page mount point: `src/pages/my_skills/selectionBarSlot.tsx`.
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
+use nsh_core::prelude::*;
 
 // Same JSON-builder trick as the my_skills facade (the crate manifest is
 // frozen for the parallel waves; nsh-core re-exports the map type).
@@ -50,10 +50,7 @@ impl MySkillsSelection {
     /// Resolves with the number of NEW links (`linked`); already-linked and
     /// not-installed names are skipped by the domain, and an unknown or
     /// disabled agent fails closed with the domain reason.
-    pub async fn link_to_agent(
-        names: Vec<String>,
-        agent_id: String,
-    ) -> Result<JsonValue, String> {
+    pub async fn link_to_agent(names: Vec<String>, agent_id: String) -> Result<JsonValue, String> {
         blocking(move || link_job(&names, &agent_id))
             .await
             .map_err(|join| format!("link task failed: {join}"))?
@@ -156,7 +153,10 @@ mod tests {
         let _iso = IsolatedDataDir::new();
         let err = super::unlink_job(&["bad/name".to_owned()])
             .expect_err("an invalid name is not a removable deployment");
-        assert!(err.contains("bad/name"), "failure line names the skill: {err}");
+        assert!(
+            err.contains("bad/name"),
+            "failure line names the skill: {err}"
+        );
     }
 
     /// A well-formed name with no deployment anywhere unlinks cleanly: every
@@ -164,9 +164,8 @@ mod tests {
     #[test]
     fn unlink_of_an_undeployed_name_is_a_clean_zero() {
         let _iso = IsolatedDataDir::new();
-        let result =
-            super::unlink_job(&["zz-never-deployed".to_owned()])
-                .expect("removing nothing is not an error");
+        let result = super::unlink_job(&["zz-never-deployed".to_owned()])
+            .expect("removing nothing is not an error");
         assert_eq!(result["removed"].as_u64(), Some(0));
     }
 }

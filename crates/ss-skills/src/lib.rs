@@ -37,7 +37,6 @@ pub mod git_skill;
 pub mod github_auth;
 pub mod health;
 pub mod install_baseline;
-pub mod repo_favorites;
 pub mod installer;
 pub mod legacy_cleanup;
 pub mod library;
@@ -45,6 +44,7 @@ pub mod materialize;
 #[cfg(any(test, feature = "test-support"))]
 pub mod pack_fixture;
 pub mod plugin_manifest;
+pub mod repo_favorites;
 pub mod runtime_ignore;
 pub mod skill_lock;
 pub mod skill_mutation;

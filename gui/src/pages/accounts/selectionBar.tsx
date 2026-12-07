@@ -1,19 +1,18 @@
-// 批量选择操作条：全选 / 已选计数 / 取消选择 / 居中「全部 N」+ 添加胶囊 / 批量刷新与删除。
+// 批量选择操作条：全选 / 已选计数 / 批量刷新与删除。
 // 从 toolbar.tsx 拆出以遵守单文件长度纪律；颜色全部采用 paletteToken()，不在组件体内预读 signal。
 
 import { Text, View, computed, type JSX } from "nsh";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
 import { pressScaleStyle } from "../../chrome/motion";
-import { Tip } from "../../chrome/tooltip";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import type { AccountsState } from "./state";
 
-/** 第二层：全选 + 已选计数 + 居中「全部 N」胶囊 + 右侧批量刷新/删除按钮。 */
+/** 第二层：全选 + 已选计数 + 右侧批量刷新/删除。 */
 export function AccountSelectionBar(props: {
   state: AccountsState;
-  agentId: string;
   visibleIds: string[];
 }): JSX.Element {
   const state = props.state;
@@ -47,8 +46,7 @@ export function AccountSelectionBar(props: {
         paddingVertical: 6,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("toolbar"),
         gap: 12,
         width: "100%",
         flexShrink: 0,
@@ -73,12 +71,12 @@ export function AccountSelectionBar(props: {
           hoverStyle={
             props.visibleIds.length === 0
               ? undefined
-              : { backgroundColor: paletteToken("panel_hover") }
+              : glassHover("ghost")
           }
           activeStyle={
             props.visibleIds.length === 0
               ? undefined
-              : { backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.97) }
+              : { ...glassHover("ghost"), ...pressScaleStyle(0.97) }
           }
           focusVisibleStyle={{
             outlineWidth: 2,
@@ -98,98 +96,18 @@ export function AccountSelectionBar(props: {
               allSelected() || partial() ? paletteToken("accent") : paletteToken("fg_muted")
             }
           />
-          <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
             {t("accountsPage.selectAll")}
           </Text>
         </View>
         <If when={selectedVisible().length > 0}>
-          <>
-            <Text
-              testID="acct-selected-count"
-              style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}
-            >
-              {tf("accountsPage.selectedCount", { count: selectedVisible().length })}
-            </Text>
-            <View
-              testID="acct-select-clear"
-              role="button"
-              accessibilityLabel={t("accountsPage.clearSelection")}
-              style={{
-                paddingHorizontal: 8,
-                paddingVertical: 3,
-                borderRadius: 6,
-                cursor: "pointer",
-              }}
-              hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-              activeStyle={{ backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.97) }}
-              focusVisibleStyle={{
-                outlineWidth: 2,
-                outlineColor: paletteToken("accent"),
-                outlineOffset: 1,
-              }}
-              onPress={() => state.clearSelection()}
-            >
-              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
-                {t("accountsPage.clearSelection")}
-              </Text>
-            </View>
-          </>
-        </If>
-      </View>
-
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
-          paddingLeft: 10,
-          paddingRight: 4,
-          paddingVertical: 3,
-          borderRadius: 999,
-          borderWidth: 1,
-          borderColor: paletteToken("accent_soft_edge"),
-          backgroundColor: paletteToken("accent_soft"),
-        }}
-      >
-        <Text
-          testID="acct-bar-total"
-          style={{
-            fontSize: 12,
-            fontWeight: "600",
-            fontVariant: "tabular-nums",
-            color: paletteToken("accent_fg"),
-          }}
-        >
-          {tf("accountsPage.allCount", { count: props.visibleIds.length })}
-        </Text>
-        <View tooltip={<Tip text={t("accountsPage.addAccount")} />}>
-          <View
-            testID="acct-bar-add"
-            role="button"
-            accessibilityLabel={t("accountsPage.addAccount")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 20,
-              height: 20,
-              borderRadius: 999,
-              backgroundColor: paletteToken("card"),
-              cursor: "pointer",
-            }}
-            hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-            activeStyle={{ backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.94) }}
-            focusVisibleStyle={{
-              outlineWidth: 2,
-              outlineColor: paletteToken("accent"),
-              outlineOffset: 1,
-            }}
-            onPress={() => state.openAdd(props.agentId)}
+          <Text
+            testID="acct-selected-count"
+            style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}
           >
-            <Icon name="plus" size={12} color={paletteToken("accent_fg")} />
-          </View>
-        </View>
+            {tf("accountsPage.selectedCount", { count: selectedVisible().length })}
+          </Text>
+        </If>
       </View>
 
       <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -212,18 +130,17 @@ export function AccountSelectionBar(props: {
                 paddingHorizontal: 10,
                 borderRadius: 8,
                 borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: paletteToken("bg"),
+                ...glassSurface("well"),
                 opacity: 1,
                 cursor: refreshBlocked() ? "default" : "pointer",
               }}
               hoverStyle={
-                refreshBlocked() ? undefined : { backgroundColor: paletteToken("panel_hover") }
+                refreshBlocked() ? undefined : glassHover("well")
               }
               activeStyle={
                 refreshBlocked()
                   ? undefined
-                  : { backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.97) }
+                  : { ...glassHover("well"), ...pressScaleStyle(0.97) }
               }
               focusVisibleStyle={{
                 outlineWidth: 2,
@@ -238,7 +155,7 @@ export function AccountSelectionBar(props: {
                 color={paletteToken("fg_muted")}
                 spin={refreshHeld()}
               />
-              <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("fg") }}>
                 {t("accountsPage.batchRefresh")}
               </Text>
             </View>
@@ -300,7 +217,7 @@ export function AccountSelectionBar(props: {
               />
               <Text
                 style={{
-                  fontSize: 11,
+                  fontSize: 10,
                   fontWeight: "600",
                   color: paletteToken("danger_fg"),
                 }}

@@ -124,17 +124,18 @@ export function reportNotification(
 }
 
 /** updates.rs skill_update_in_flight：单卡更新把技能名写进 busy；工具栏
- * 与选择条写批次 token，卡片仍要按点击时的名字快照出省略号。 */
+ * 与选择条写批次 token。卡片是否还在转，只看点击时快照里是否还留着
+ * 这个名字——谁先有结果，谁先从快照里拿掉。 */
 export function skillUpdateInFlight(
   skill: SkillRecord,
   busy: string | null,
   updatingBatch: ReadonlySet<string>
 ): boolean {
   if (busy === null) return false;
-  if (busy === "update_all" || busy === "batch_update") {
+  if (busy === "update_all" || busy === "batch_update" || busy === skill.name) {
     return updatingBatch.has(skill.name);
   }
-  return busy === skill.name;
+  return false;
 }
 
 /** updates.rs arm_batch_update 的准入判定：空名单或已有变更在跑时不再

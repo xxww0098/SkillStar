@@ -44,6 +44,7 @@ fn a_read_without_a_token_asks_for_a_new_login() {
         account_id: None,
         provider_state: None,
         needs_identity: false,
+        subscription_expires_at: None,
     };
     let error = fetch(&creds).expect_err("no token");
     assert!(matches!(error, UsageError::AuthRequired(_)), "got {error:?}");

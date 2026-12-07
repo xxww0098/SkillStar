@@ -1,6 +1,6 @@
 //! ZCode 登录：zcode:// 深链回调 + JSON token 交换。
 //!
-//! 与 Cockpit Tools 一致：
+//! 两条上游：
 //!
 //! * 两个上游，靠 StartOptions.region 选（"zai" 默认 / "bigmodel"）：
 //!   - zai：授权页 https://chat.z.ai/api/oauth/authorize，回调
@@ -77,7 +77,7 @@ pub(crate) fn start(login_id: &str, opts: &StartOptions) -> OAuthResult<Started>
     let provider = normalize_provider(opts.region.as_deref())?;
     let state = new_state();
     let auth_url = authorize_url(provider, &state)?;
-    let (pending, channel, texts) = PendingLogin::pair_scheme();
+    let (pending, channel, texts) = PendingLogin::pair_text(|_| Ok(()));
     std::thread::spawn(move || {
         let outcome = wait_for_paste(&texts, &channel.cancel)
             .and_then(|text| parse_callback(&text, provider, &state))
@@ -129,10 +129,7 @@ pub(crate) fn authorize_url(provider: &str, state: &str) -> OAuthResult<String> 
 }
 
 /// 等用户粘贴，期间检查取消。
-fn wait_for_paste(
-    texts: &mpsc::Receiver<String>,
-    cancel: &CancelSignal,
-) -> OAuthResult<String> {
+fn wait_for_paste(texts: &mpsc::Receiver<String>, cancel: &CancelSignal) -> OAuthResult<String> {
     let deadline = Instant::now() + PASTE_TIMEOUT;
     loop {
         if cancel.is_cancelled() {
@@ -154,7 +151,11 @@ fn wait_for_paste(
 }
 
 /// 校验粘贴的深链并取出授权码：协议、白名单、上游、state 一个都不能松。
-pub(crate) fn parse_callback(callback: &str, provider: &str, expected_state: &str) -> OAuthResult<String> {
+pub(crate) fn parse_callback(
+    callback: &str,
+    provider: &str,
+    expected_state: &str,
+) -> OAuthResult<String> {
     let url = Url::parse(callback.trim())
         .map_err(|error| OAuthError::Rejected(format!("ZCode 回调链接无效: {error}")))?;
     if url.scheme() != "zcode" {
@@ -171,7 +172,11 @@ pub(crate) fn parse_callback(callback: &str, provider: &str, expected_state: &st
                 .to_string(),
         ));
     }
-    let expected_host = if provider == "zai" { "zai-auth" } else { "oauth" };
+    let expected_host = if provider == "zai" {
+        "zai-auth"
+    } else {
+        "oauth"
+    };
     if url.host_str() != Some(expected_host) {
         return Err(OAuthError::Rejected(
             "ZCode 回调地址与登录上游不匹配".to_string(),
@@ -219,8 +224,9 @@ pub(crate) fn exchange_code(provider: &str, code: &str, state: &str) -> OAuthRes
         "ZCode OAuth Token",
     )?;
     check_envelope_ok(&envelope, "ZCode OAuth Token")?;
-    let provider_token = extract_provider_token(&envelope, provider)
-        .ok_or_else(|| OAuthError::Rejected("ZCode 令牌响应缺少 provider_access_token".to_string()))?;
+    let provider_token = extract_provider_token(&envelope, provider).ok_or_else(|| {
+        OAuthError::Rejected("ZCode 令牌响应缺少 provider_access_token".to_string())
+    })?;
     let jwt = extract_jwt(&envelope);
     let mut expires_at = extract_expires_at(&envelope);
     let (access_token, refresh_token) = if provider == "zai" {
@@ -279,10 +285,7 @@ pub(crate) fn zai_business_token(body: &Value) -> OAuthResult<String> {
 }
 
 /// 刷新：只有 bigmodel 腿换得出新令牌。
-pub(crate) fn refresh(
-    tokens: &TokenSet,
-    provider_state: Option<&Value>,
-) -> OAuthResult<TokenSet> {
+pub(crate) fn refresh(tokens: &TokenSet, provider_state: Option<&Value>) -> OAuthResult<TokenSet> {
     let provider = provider_of(provider_state)?;
     let refresh_token = crate::oauth::agents::refresh_token_of(AGENT_ID, tokens)?;
     if provider == "zai" {
@@ -331,7 +334,8 @@ fn check_envelope_ok(body: &Value, label: &str) -> OAuthResult<()> {
         .or_else(|| code.map(|value| value.to_string()))
         .unwrap_or_else(|| "success=false".to_string());
     let detail = format!("{label} 被拒绝: {msg}");
-    let is_auth_code = code.is_some_and(|value| value.as_i64() == Some(401) || value.as_str() == Some("401"));
+    let is_auth_code =
+        code.is_some_and(|value| value.as_i64() == Some(401) || value.as_str() == Some("401"));
     if is_auth_code {
         Err(OAuthError::AuthRequired(detail))
     } else {
@@ -530,12 +534,9 @@ fn post_json(url: &str, body: &Value, label: &str) -> OAuthResult<Value> {
                 token::transport_error(&format!("{label_in_request} 请求失败"), error)
             })?;
         let status = response.status().as_u16();
-        let text = response
-            .text()
-            .await
-            .map_err(|error| {
-                token::transport_error(&format!("{label_in_request} 响应读取失败"), error)
-            })?;
+        let text = response.text().await.map_err(|error| {
+            token::transport_error(&format!("{label_in_request} 响应读取失败"), error)
+        })?;
         Ok::<_, OAuthError>((status, text))
     })??;
     if !(200..300).contains(&status) {

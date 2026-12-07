@@ -1,10 +1,12 @@
 // 「存储」分区 UI — 态机在 ./storageState.ts（保持单文件 < 800 行）。
 
+import { settingAnchor } from "../search";
 import { Text, View, computed, effect, type JSX, type Signal, type ViewStyle } from "nsh";
 import { paletteToken, type PaletteToken } from "../../../services/themeMode";
 import { t, tf } from "../../../services/translation";
 import { AgentBadge } from "../../../chrome/agentRail";
 import { Icon, type IconName } from "../../../chrome/icons";
+import { glassSurface } from "../../../chrome/liquidGlass";
 import { IconSpin, Pulse, RotatingChevron } from "../../../chrome/feedback";
 import { bindDelayedFlag } from "../../../chrome/delayedFlag";
 import {
@@ -148,7 +150,7 @@ function PathToggleButton(props: { state: StorageState }): JSX.Element {
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "500",
           color: state.pathStructureOpen() ? paletteToken("accent_fg") : paletteToken("fg_muted"),
           numberOfLines: 1,
@@ -171,8 +173,9 @@ function PathToggleButton(props: { state: StorageState }): JSX.Element {
 function OverviewCard(props: { state: StorageState }): JSX.Element {
   const state = props.state;
   const showSkeleton = bindDelayedFlag(() => state.storage() === null && state.storageLoading());
+  const anchor = settingAnchor(() => t("settings.storageTotal"));
   return (
-    <View style={card({ display: "flex", flexDirection: "column" })}>
+    <View ref={anchor} style={card({ display: "flex", flexDirection: "column" })}>
       <SummaryBar state={state} skeleton={showSkeleton} />
       <If when={state.storage() !== null}>
         <BreakdownSection state={state} />
@@ -200,12 +203,12 @@ function SummaryBar(props: { state: StorageState; skeleton: Signal<boolean> }): 
       }}
     >
       <View style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0, flex: 1 }}>
-        <Text style={{ fontSize: 14, fontWeight: "600", color: paletteToken("fg") }}>{t("settings.storageTotal")}</Text>
+        <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>{t("settings.storageTotal")}</Text>
         <If
           when={state.storage() !== null}
           else={
             <If when={!props.skeleton() && !state.storageLoading()}>
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{st("settings.storageNoData")}</Text>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{st("settings.storageNoData")}</Text>
             </If>
           }
         >
@@ -227,7 +230,7 @@ function totalBytesLabel(state: StorageState): string {
 function TotalBytes(props: { state: StorageState }): JSX.Element {
   const state = props.state;
   return (
-    <Text style={{ fontSize: 20, fontWeight: "600", fontFamily: MONO_FONT, fontVariant: ["tabular-nums"], color: paletteToken("fg") }}>
+    <Text style={{ fontSize: 19, fontWeight: "600", fontFamily: MONO_FONT, fontVariant: ["tabular-nums"], color: paletteToken("fg") }}>
       {totalBytesLabel(state)}
     </Text>
   );
@@ -285,10 +288,10 @@ function BreakdownSection(props: { state: StorageState }): JSX.Element {
           {(seg) => (
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: paletteToken(seg().token), flexShrink: 0 }} />
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{seg().label}</Text>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{seg().label}</Text>
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: "500",
                   fontFamily: MONO_FONT,
                   fontVariant: ["tabular-nums"],
@@ -352,7 +355,7 @@ function StatusFooter(props: { state: StorageState }): JSX.Element {
       <Text
         testID="storage-status"
         style={{
-          fontSize: 12,
+          fontSize: 11,
           lineHeight: 18,
           color:
             state.storageConfirm() !== null || state.storageStatus() === t("settings.confirmForceDelete")
@@ -377,7 +380,7 @@ function PathStructure(props: { state: StorageState }): JSX.Element {
     <View testID="storage-path-structure" style={wellDrawerStyle()}>
       <If when={overview() !== null}>
         <>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
             {t("settings.storagePathModelHint")}
           </Text>
           <View style={{ display: "flex", flexDirection: "row", gap: 10, width: "100%" }}>
@@ -394,7 +397,7 @@ function PathStructure(props: { state: StorageState }): JSX.Element {
               includes={[t("settings.storageHub"), t("settings.storageLocal"), t("settings.repoCache")].join(" · ")}
             />
           </View>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {overview()?.is_hub_under_data
               ? tf("settings.storagePathRelationNested", {
                   relative: hubRelative(overview()?.data_root_path ?? "", overview()?.hub_root_path ?? ""),
@@ -415,8 +418,7 @@ function RootCard(props: { title: string; tag: string; path: string; includes: s
         minWidth: 0,
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: paletteToken("border_soft"),
-        backgroundColor: paletteToken("panel"),
+        ...glassSurface("well"),
         padding: 12,
         display: "flex",
         flexDirection: "column",
@@ -424,13 +426,13 @@ function RootCard(props: { title: string; tag: string; path: string; includes: s
       }}
     >
       <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>{props.title}</Text>
+        <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>{props.title}</Text>
         <StatusPill text={props.tag} tone="neutral" />
       </View>
-      <Text style={{ fontSize: 12, fontFamily: MONO_FONT, color: paletteToken("fg"), numberOfLines: 2 }}>
+      <Text style={{ fontSize: 11, fontFamily: MONO_FONT, color: paletteToken("fg"), numberOfLines: 2 }}>
         {props.path}
       </Text>
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
         {`${t("settings.storagePathContains")}: ${props.includes}`}
       </Text>
     </View>
@@ -471,8 +473,9 @@ function HealthCard(props: { state: StorageState }): JSX.Element {
       warnHighlight: overview.health_issue_count > 0 || actionable > 0,
     };
   });
+  const anchor = settingAnchor(() => t("settings.skillHealth"));
   return (
-    <View style={card({ borderColor: paletteToken("warn_border"), display: "flex", flexDirection: "column" })}>
+    <View ref={anchor} style={card({ borderColor: paletteToken("warn_border"), display: "flex", flexDirection: "column" })}>
       <If when={summary().ready}>
         <>
           <View
@@ -491,17 +494,17 @@ function HealthCard(props: { state: StorageState }): JSX.Element {
               <IconBox icon="stethoscope" tone="warn" />
               <View style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
                 <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: paletteToken("fg") }}>
+                  <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
                     {t("settings.skillHealth")}
                   </Text>
                   <If when={summary().brokenCount > 0}>
                     <StatusPill text={tf("settings.healthBroken", { count: String(summary().brokenCount) })} tone="warn" />
                   </If>
                 </View>
-                <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+                <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
                   {t("settings.repairHint")}
                 </Text>
-                <Text style={{ fontSize: 12, fontWeight: "500", color: summary().warnHighlight ? paletteToken("warn") : paletteToken("fg_muted") }}>
+                <Text style={{ fontSize: 11, fontWeight: "500", color: summary().warnHighlight ? paletteToken("warn") : paletteToken("fg_muted") }}>
                   {summary().detail}
                 </Text>
               </View>
@@ -573,7 +576,7 @@ function IntakeLines(props: { state: StorageState }): JSX.Element {
     <View style={wellDrawerStyle()}>
       <If when={info().ready}>
         <>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
             {t("settings.intakeHint")}
           </Text>
           <View style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%" }}>
@@ -581,11 +584,11 @@ function IntakeLines(props: { state: StorageState }): JSX.Element {
               {(item) => (
                 <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingVertical: 2 }}>
                   <AgentBadge id={item().agentId} name={item().agentId} size={22} />
-                  <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>{item().agentId}</Text>
-                  <Text style={{ fontSize: 12, fontWeight: "600", fontFamily: MONO_FONT, color: paletteToken("fg") }}>
+                  <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>{item().agentId}</Text>
+                  <Text style={{ fontSize: 11, fontWeight: "600", fontFamily: MONO_FONT, color: paletteToken("fg") }}>
                     {item().skill}
                   </Text>
-                  <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), flex: 1, minWidth: 120 }}>
+                  <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), flex: 1, minWidth: 120 }}>
                     {`— ${intakeNoteOf(item().kind)}`}
                   </Text>
                 </View>
@@ -593,7 +596,7 @@ function IntakeLines(props: { state: StorageState }): JSX.Element {
             </Each>
           </View>
           <If when={info().total > 8}>
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {tf("settings.intakeMore", { count: String(info().total - 8) })}
             </Text>
           </If>
@@ -769,7 +772,7 @@ function DeleteButton(props: { state: StorageState; target: DeleteTarget }): JSX
         spin={state.storageBusy() === props.target}
       />
       <If when={armed()}>
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("danger_fg") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("danger_fg") }}>
           {t("common.delete")}
         </Text>
       </If>
@@ -806,14 +809,14 @@ function PlainRow(props: {
       <IconBox icon={props.icon} tone={props.tone} />
       <View style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontSize: 14, fontWeight: "500", color: paletteToken("fg") }}>{props.label}</Text>
+          <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("fg") }}>{props.label}</Text>
           <If when={props.source !== null}>
             <StatusPill text={props.source!} tone="neutral" />
           </If>
         </View>
         <Text
           style={{
-            fontSize: 12, fontFamily: MONO_FONT, fontVariant: ["tabular-nums"], numberOfLines: 1,
+            fontSize: 11, fontFamily: MONO_FONT, fontVariant: ["tabular-nums"], numberOfLines: 1,
             color: props.highlight ? paletteToken("warn") : paletteToken("fg_muted"),
           }}
         >

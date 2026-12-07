@@ -1,6 +1,8 @@
 //! Pasted-credential parsing: the shapes people actually paste, and the
 //! identity hints the tokens carry.
 
+use sha2::Digest;
+
 use crate::token_import;
 use crate::test_support::jwt_with_claims;
 
@@ -87,7 +89,7 @@ fn the_tokens_fill_in_the_identity_the_paste_left_out() {
 
 #[test]
 fn the_go_keyring_json_of_antigravity_is_read() {
-    // cockpit 的载荷：会话嵌在 "token" 里，到期时间是 RFC3339。
+    // 桌面端钥匙串载荷：会话嵌在 "token" 里，到期时间是 RFC3339。
     let payload = serde_json::json!({
         "token": {
             "access_token": "at-ag",
@@ -228,6 +230,76 @@ fn zcode_paste_unwraps_enc_v1_and_extracts_jwt_and_provider_state() {
     );
 }
 
+/// 与本机导入同一口径：bigmodel 的业务令牌取关联账号那条，登录腿的排后。
+#[test]
+fn zcode_paste_prefers_the_linked_bigmodel_token() {
+    let _sandbox = crate::test_support::Sandbox::new();
+    let roots = crate::switch::paths::PathRoots::from_env();
+    let key = crate::switch::zcode_store::credential_key(
+        &roots.home,
+        &crate::switch::zcode_store::current_username(),
+    );
+    let seal = |plain: &str| crate::switch::zcode_store::seal(&key, plain).expect("seal");
+    let credentials_payload = serde_json::json!({
+        "oauth:active_provider": seal("bigmodel"),
+        "oauth:bigmodel:access_token": seal("at-login"),
+        "oauth:bigmodel:user_info": seal(r#"{"id":"u-bigmodel","username":"Big User"}"#),
+        "oauth:linked_bigmodel": seal(
+            r#"{"userId":"u-bigmodel","customerId":"u-bigmodel","accessToken":"at-linked"}"#
+        ),
+        "zcodejwttoken": seal("jwt-1")
+    })
+    .to_string();
+
+    let imported = token_import::parse("zcode", &credentials_payload).expect("zcode credentials");
+    assert_eq!(imported.tokens.access_token, "at-linked");
+    assert_eq!(imported.identity.account_id.as_deref(), Some("u-bigmodel"));
+}
+
+/// 官方 4.x 的 enc:v2（env 源）：按托管密钥解。
+#[test]
+fn zcode_paste_unwraps_enc_v2_env_with_the_managed_secret() {
+    let _sandbox = crate::test_support::Sandbox::new();
+    let secret = "managed-secret-0123456789abcdef";
+    unsafe { std::env::set_var("ZCODE_CREDENTIAL_SECRET", secret) };
+    let key: [u8; 32] = sha2::Sha256::digest(secret.as_bytes()).into();
+    let seal = |plain: &str| crate::switch::zcode_store::seal_v2("env", &key, plain).expect("seal");
+    let jwt = jwt_with_claims(serde_json::json!({ "sub": "u-zai", "exp": 1_800_000_000_i64 }));
+
+    let credentials_payload = serde_json::json!({
+        "oauth:active_provider": seal("zai"),
+        "oauth:zai:access_token": seal("at-zai"),
+        "zcodejwttoken": seal(&jwt)
+    })
+    .to_string();
+    let imported = token_import::parse("zcode", &credentials_payload).expect("v2 env");
+    assert_eq!(imported.tokens.access_token, "at-zai");
+    assert_eq!(imported.tokens.id_token.as_deref(), Some(jwt.as_str()));
+
+    let sealed_json = seal(
+        &serde_json::json!({ "provider": "zai", "zcodejwttoken": jwt }).to_string(),
+    );
+    let imported_sealed = token_import::parse("zcode", &sealed_json).expect("sealed json");
+    assert_eq!(imported_sealed.tokens.id_token.as_deref(), Some(jwt.as_str()));
+}
+
+/// os 源的密文拿不到钥匙串密钥时（测试沙箱里必然如此）：报错，不把密文当令牌。
+#[test]
+fn a_zcode_v2_os_paste_without_its_key_is_refused_not_read_as_a_token() {
+    let _sandbox = crate::test_support::Sandbox::new();
+    let sealed = crate::switch::zcode_store::seal_v2("os", &[7_u8; 32], "at-linked").expect("seal");
+
+    let error = token_import::parse("zcode", &sealed).expect_err("no key");
+    assert!(matches!(error, crate::AccountError::Client(_)), "got {error:?}");
+    let payload = serde_json::json!({
+        "oauth:active_provider": sealed,
+        "oauth:bigmodel:access_token": sealed
+    })
+    .to_string();
+    let error = token_import::parse("zcode", &payload).expect_err("no key");
+    assert!(matches!(error, crate::AccountError::Client(_)), "got {error:?}");
+}
+
 #[test]
 fn devin_desktop_paste_accepts_api_key_variants_and_preserves_api_server_url() {
     let camel = serde_json::json!({
@@ -254,6 +326,24 @@ fn devin_desktop_paste_accepts_api_key_variants_and_preserves_api_server_url() {
     assert_eq!(
         parsed_snake.provider_state,
         Some(serde_json::json!({ "api_server_url": "https://api.codeium.com" }))
+    );
+
+    let session = serde_json::json!({
+        "sessionToken": "devin-session-token$abc",
+        "api_server_url": "https://server.codeium.com",
+        "devinWebappHost": "app.devin.ai",
+        "devin_api_url": "https://api.devin.ai"
+    })
+    .to_string();
+    let parsed_session = token_import::parse("devin-desktop", &session).expect("session");
+    assert_eq!(parsed_session.tokens.access_token, "devin-session-token$abc");
+    assert_eq!(
+        parsed_session.provider_state,
+        Some(serde_json::json!({
+            "api_server_url": "https://server.codeium.com",
+            "devin_api_url": "https://api.devin.ai",
+            "devin_webapp_host": "app.devin.ai"
+        }))
     );
 }
 
@@ -323,4 +413,115 @@ fn kiro_paste_preserves_idc_provider_state_fields() {
     );
     assert_eq!(state.client_id.as_deref(), Some("cid-1"));
     assert_eq!(state.client_secret.as_deref(), Some("csec-1"));
+}
+
+#[test]
+fn workbuddy_paste_reads_the_client_file_the_token_reply_and_a_bare_token() {
+    // 客户端的登录文件（凭据保护关闭时）：令牌在 `auth`，账号在旁边的 `account`。
+    let client_file = serde_json::json!({
+        "auth": {
+            "accessToken": "at-wb",
+            "refreshToken": "rt-wb",
+            "tokenType": "Bearer",
+            "domain": "www.workbuddy.cn",
+            "expiresAt": 1_800_000_000_000_i64,
+            "refreshExpiresAt": 1_800_000_000_000_i64
+        },
+        "account": {
+            "uid": "uid-wb",
+            "nickname": "小王",
+            "phoneNumber": "13800000000"
+        },
+        "accounts": [{ "uid": "uid-wb" }]
+    })
+    .to_string();
+    let parsed = token_import::parse("workbuddy", &client_file).expect("client file");
+    assert_eq!(parsed.tokens.access_token, "at-wb");
+    assert_eq!(parsed.tokens.refresh_token.as_deref(), Some("rt-wb"));
+    assert_eq!(parsed.tokens.expires_at, Some(1_800_000_000), "expiresAt arrives in milliseconds");
+    assert_eq!(parsed.identity.account_id.as_deref(), Some("uid-wb"));
+    assert_eq!(parsed.identity.display_name.as_deref(), Some("小王"));
+    assert_eq!(parsed.identity.email, None, "a WorkBuddy account has no email to show");
+    assert_eq!(
+        parsed.provider_state,
+        Some(serde_json::json!({ "uid": "uid-wb", "domain": "www.workbuddy.cn" }))
+    );
+
+    // 换票回答（登录与刷新同形）：只有令牌与域名，没有账号块。
+    let reply = serde_json::json!({
+        "accessToken": "at-wb-2",
+        "refreshToken": "rt-wb-2",
+        "expiresIn": 2_419_200,
+        "tokenType": "Bearer",
+        "domain": "www.workbuddy.cn"
+    })
+    .to_string();
+    let parsed = token_import::parse("workbuddy", &reply).expect("token reply");
+    assert_eq!(parsed.tokens.access_token, "at-wb-2");
+    assert_eq!(
+        parsed.provider_state,
+        Some(serde_json::json!({ "domain": "www.workbuddy.cn" }))
+    );
+
+    // 裸令牌就是 JWT：账号 id 取自它的 `sub`——WorkBuddy 的 access token 里这一项就是
+    // uid（2026-12-06 真机核对），与浏览器登录进来的同一个账号落在同一行。不知道域名，
+    // 额度请求自己退回端点的域名。
+    let bare = jwt_with_claims(serde_json::json!({ "sub": "uid-from-jwt" }));
+    let parsed = token_import::parse("workbuddy", &format!(" {bare} ")).expect("bare token");
+    assert_eq!(parsed.tokens.access_token, bare);
+    assert_eq!(parsed.identity.account_id.as_deref(), Some("uid-from-jwt"));
+    assert_eq!(parsed.provider_state, None, "no domain in a bare token");
+
+    // 不是 JWT 的裸令牌认不出账号：照常收下，账号 id 留空。
+    let parsed = token_import::parse("workbuddy", " at-wb-3 ").expect("bare token");
+    assert_eq!(parsed.tokens.access_token, "at-wb-3");
+    assert_eq!(parsed.identity.account_id, None);
+    assert_eq!(parsed.provider_state, None);
+}
+
+#[test]
+fn a_pasted_workbuddy_file_is_opened_with_the_client_s_key_or_says_it_cannot() {
+    // 客户端开着凭据保护时的登录文件：受保护字段是信封。本机读得到主密钥就开，读不到就
+    // 如实说——沙箱里没有客户端可读。
+    let mut sealed = serde_json::json!({
+        "auth": {
+            "accessToken": "at-wb",
+            "refreshToken": "rt-wb",
+            "tokenType": "Bearer",
+            "domain": "www.workbuddy.cn",
+            "expiresAt": 1_800_000_000_000_i64
+        },
+        "account": {
+            "uid": "uid-wb",
+            "nickname": "小王",
+            "phoneNumber": "13800000000"
+        }
+    });
+    crate::switch::workbuddy_store::protect(
+        &mut sealed,
+        &crate::switch::workbuddy_build::AtRestKey::from_secret("the installed client's secret"),
+    )
+    .expect("seal");
+    assert!(crate::switch::workbuddy::is_sealed(&sealed["auth"]["accessToken"]));
+
+    // 读得到主密钥：和明文文件一样导入，昵称也读得出来。
+    let key = crate::switch::workbuddy_build::AtRestKey::from_secret("the installed client's secret");
+    let mut opened = sealed.clone();
+    crate::switch::workbuddy::open_pasted_with(&mut opened, Some(&key)).expect("opened");
+    let parsed = token_import::parse_json("workbuddy", &opened).expect("client file");
+    assert_eq!(parsed.tokens.access_token, "at-wb");
+    assert_eq!(parsed.identity.display_name.as_deref(), Some("小王"));
+
+    // 读不到主密钥：如实说，信封里的东西不进报错。
+    let _sandbox = crate::test_support::Sandbox::new();
+    let error = token_import::parse("workbuddy", &sealed.to_string()).expect_err("sealed");
+    assert!(matches!(error, crate::AccountError::Client(_)), "{error:?}");
+    let message = error.to_string();
+    assert!(message.contains("$wbEncrypted"), "{message}");
+    assert!(message.contains("解不开"), "{message}");
+    assert!(message.contains("OAuth 授权"), "{message}");
+    assert!(
+        !message.contains("at-wb") && !message.contains("小王"),
+        "the envelope never reaches the message: {message}"
+    );
 }

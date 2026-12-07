@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use crate::oauth::{Identity, TokenSet};
 use crate::usage::UsageSnapshot;
+use crate::CheckInState;
 
 /// A stored account row.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,6 +47,14 @@ pub struct Account {
     /// The last quota read, denormalised next to the record for a cheap list.
     #[serde(default)]
     pub usage: Option<UsageSnapshot>,
+    /// Whether the wake checks this account in by itself. Off until the user
+    /// turns it on: a check-in is the one thing here that changes something on
+    /// the provider's side.
+    #[serde(default)]
+    pub auto_check_in: bool,
+    /// The last check-in answer, kept the same way the quota snapshot is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_in: Option<CheckInState>,
 }
 
 impl Account {
@@ -77,6 +86,8 @@ impl Account {
             last_used_at: None,
             requires_reauth: false,
             usage: None,
+            auto_check_in: false,
+            check_in: None,
         };
         record.sync_fingerprints(tokens);
         record.set_provider_state(provider_state)?;

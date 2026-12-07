@@ -1,5 +1,5 @@
 import { Text, View, type JSX } from "nsh";
-import { isLight, paletteToken } from "../services/themeMode";
+import { hexAlpha, isLight, paletteToken } from "../services/themeMode";
 import { Icon, type IconName } from "./icons";
 
 // Tone callouts — chrome::info_alert & co parity (chrome/mod.rs:59-122).
@@ -50,35 +50,35 @@ function toneSurface(tone: AlertTone): ToneSurface {
         };
     }
   }
-  // Dark mode: the tone's soft wash over dark panels.
+  // Dark mode: the tone's soft wash derived from active palette tokens (no neon RGBs).
   switch (tone) {
     case "info":
       return {
         icon: "info",
         ink: paletteToken("info"),
-        bg: "rgba(88,166,255,0.08)",
-        border: "rgba(88,166,255,0.30)",
+        bg: hexAlpha(paletteToken("info"), 0.1),
+        border: hexAlpha(paletteToken("info"), 0.28),
       };
     case "success":
       return {
         icon: "checkCircle",
         ink: paletteToken("ok"),
-        bg: "rgba(45,212,191,0.08)",
-        border: "rgba(45,212,191,0.30)",
+        bg: hexAlpha(paletteToken("ok"), 0.1),
+        border: hexAlpha(paletteToken("ok"), 0.28),
       };
     case "warning":
       return {
         icon: "alertTriangle",
         ink: paletteToken("warn"),
-        bg: "rgba(251,191,36,0.08)",
-        border: "rgba(251,191,36,0.30)",
+        bg: hexAlpha(paletteToken("warn"), 0.1),
+        border: hexAlpha(paletteToken("warn"), 0.28),
       };
     case "error":
       return {
         icon: "xCircle",
         ink: paletteToken("danger_fg"),
-        bg: "rgba(248,81,73,0.08)",
-        border: "rgba(248,81,73,0.30)",
+        bg: hexAlpha(paletteToken("danger"), 0.1),
+        border: hexAlpha(paletteToken("danger"), 0.28),
       };
   }
 }
@@ -108,7 +108,7 @@ export function Alert(props: {
       }}
     >
       <Icon name={surface().icon} size={14} color={surface().ink} />
-      <Text style={{ fontSize: 12, lineHeight: 18, color: surface().ink }}>{props.message}</Text>
+      <Text style={{ fontSize: 11, lineHeight: 18, color: surface().ink }}>{props.message}</Text>
       {props.onClose ? (
         <View
           style={{ display: "flex", padding: 2, cursor: "pointer" }}

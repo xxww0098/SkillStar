@@ -110,12 +110,6 @@ pub struct TranslationConfig {
     pub llm_model: String,
     /// Whether the user picked this model id from a fetched model list.
     pub llm_model_pinned: bool,
-    /// Legacy account-binding field retained for config backward compatibility;
-    /// cleared unconditionally by [`TranslationConfig::normalized`].
-    pub llm_account_id: String,
-    /// Legacy account-catalog field retained for config backward compatibility;
-    /// cleared unconditionally by [`TranslationConfig::normalized`].
-    pub llm_account_catalog: String,
 }
 
 impl Default for TranslationConfig {
@@ -130,13 +124,14 @@ impl Default for TranslationConfig {
             llm_base_url: DEFAULT_LLM_URL.to_string(),
             llm_model: String::new(),
             llm_model_pinned: false,
-            llm_account_id: String::new(),
-            llm_account_catalog: String::new(),
         }
     }
 }
 
 impl TranslationConfig {
+    /// Tidy the stored values. The config carries no account binding: a legacy
+    /// `llm_account_id` / `llm_account_catalog` in an old file is an unknown
+    /// key to serde, so it is ignored on load and gone after the next save.
     pub fn normalized(mut self) -> Self {
         self.reader_theme = themes::canonical_reader(&self.reader_theme).to_string();
         self.target_lang = canonical_target(&self.target_lang).to_string();
@@ -144,8 +139,6 @@ impl TranslationConfig {
             self.llm_base_url = DEFAULT_LLM_URL.to_string();
         }
         self.llm_model = self.llm_model.trim().to_string();
-        self.llm_account_id.clear();
-        self.llm_account_catalog.clear();
         self
     }
 
@@ -466,6 +459,32 @@ mod tests {
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
+    }
+
+    /// The LLM engine takes the typed key only (D-126). A config written by a
+    /// version that bound translation to an account still loads, keeps its
+    /// endpoint and model, and loses the binding on the next save.
+    #[test]
+    fn a_legacy_account_binding_never_loads() {
+        let config: TranslationConfig = serde_json::from_str(
+            r#"{"engine":"llm","llm_base_url":"https://example.test/v1","llm_model":"demo","llm_account_id":"acc-1","llm_account_catalog":"opencode-go"}"#,
+        )
+        .unwrap();
+        let config = config.normalized();
+        assert_eq!(config.engine, Engine::Llm);
+        assert_eq!(config.llm_base(), "https://example.test/v1");
+        assert_eq!(config.llm_model, "demo");
+        let keys: Vec<String> = serde_json::to_value(&config)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert!(
+            keys.iter().all(|key| !key.starts_with("llm_account")),
+            "a save must drop the account binding: {keys:?}"
+        );
     }
 
     #[test]

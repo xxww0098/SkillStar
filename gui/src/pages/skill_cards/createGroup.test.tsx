@@ -109,7 +109,6 @@ test("the new-deck dialog shows the picker and blocks creating empty decks", asy
   const app = await open(HOST, VIEWPORT);
   await app.press("host-open-new");
   expect(app.texts()).toContain("新建卡组");
-  // 后台加载的 12 个候选进入列表；虚拟化视口先显示靠前的行。
   await app.waitFor("text:skill-number-00");
   expect(app.texts()).toContain("创建");
   // 空名/空成员：Create 禁用（ERR_NSH_TEST_DISABLED），未提交。
@@ -252,11 +251,11 @@ test("an empty hub shows the no-skills hint instead of a picker", async () => {
 test("a long member list scrolls inside the fixed-height virtualized box", async () => {
   const app = await open(HOST, VIEWPORT);
   await app.press("host-open-new");
-  await app.waitFor("id:pack-picker");
-  // 虚拟化：12 行只渲染视口附近的，最后一行不在 texts 里。
-  expect(app.texts()).not.toContain("skill-number-11");
-  await app.scroll("id:pack-picker", 240);
-  await app.waitFor("text:skill-number-11");
+  await app.waitFor("text:skill-number-00");
+  expect(app.layout("id:pack-picker")?.height).toBe(PICKER_VIEW_H);
+  expect(app.texts()).not.toContain("skill-number-31");
+  await app.scroll("id:pack-picker", 1024);
+  await app.waitFor("text:skill-number-31");
 });
 
 test("a short member list renders at its natural height without a scroll box", async () => {

@@ -1,17 +1,20 @@
 //! Antigravity 额度：Google Cloud Code Assist。
 //!
-//! 一次读取的次序与 Cockpit Tools 一致：`loadCodeAssist`（套餐、ToS、积分、
-//! 项目 id）→ 需要时 `onboardUser` 并轮询 operation → `retrieveUserQuotaSummary`
+//! 一次读取的次序：`loadCodeAssist`（套餐、ToS、积分、项目 id）→ 还没有项目、
+//! 且之前没试过时才 `onboardUser` 并轮询 operation → `retrieveUserQuotaSummary`
 //! （组/桶的 5h、weekly 窗口）→ 汇总为空或端点不支持时退回
-//! `fetchAvailableModels`（per-model 剩余份额）。
+//! `fetchAvailableModels`（per-model 剩余份额）。建项失败记在 provider_state，
+//! 之后的额度刷新不再调用 `onboardUser`。
 //!
-//! 两个跟别家不同的约束：
+//! 三个跟别家不同的约束：
 //!
 //! * 这里**不兑换 refresh token**。同一个 Google grant 的 refresh 会让 IDE 手上
 //!   的那份登录态失效，刷新只走 accounts 的显式 refresh 路径；额度读取只用
 //!   手上的 access token。
 //! * 项目 id 会被缓存进 provider_state（加密随记录落盘），带缓存请求被 400
 //!   拒绝时清掉缓存重试一次。
+//! * 请求以官方 CLI 构建自报（见 `user_agent`）：服务端把认作旧客户端的请求
+//!   降级成只剩第三方模型那一组的汇总。
 
 use std::time::Duration;
 
@@ -24,6 +27,8 @@ use crate::usage::snapshot::UsageSnapshot;
 use super::antigravity_parse::{self as parse_ag, BucketWindow, OnboardStep};
 use super::parse;
 
+pub(crate) use parse_ag::confirmed_plan;
+
 const LOAD_CODE_ASSIST_PATH: &str = "v1internal:loadCodeAssist";
 const ONBOARD_USER_PATH: &str = "v1internal:onboardUser";
 const QUOTA_SUMMARY_PATH: &str = "v1internal:retrieveUserQuotaSummary";
@@ -34,14 +39,20 @@ const DAILY_BASE_URL: &str = "https://daily-cloudcode-pa.googleapis.com";
 const PROD_BASE_URL: &str = "https://cloudcode-pa.googleapis.com";
 const BASE_URL_ENV: &str = "SKILLSTAR_ANTIGRAVITY_CLOUD_CODE_URL";
 
-/// Cloud Code 请求里自报的 IDE 版本与 node client 版本。不去探测用户装的是
-/// 哪个版本：探测带来的收益远小于在授权路径上多读一个文件的风险。
+/// `loadCodeAssist` 的 metadata 里自报的 IDE 版本。不去探测用户装的是哪个版本：
+/// 探测带来的收益远小于在授权路径上多读一个文件的风险。
 const IDE_VERSION: &str = "2.25.0";
-const X_GOOG_API_CLIENT: &str = "gl-node/22.21.1";
 
-/// provider_state 里的两个键。
+/// User-Agent 里自报的官方 CLI 构建版本与变更单号（`agy` 1.5.25）。
+const USER_AGENT_CLIENT: &str = "cli";
+const USER_AGENT_VERSION: &str = "1.5.25";
+const USER_AGENT_CHANGELIST: &str = "1012564305";
+
+/// provider_state 里的项目、ToS、建项标记。
 const PROJECT_STATE_KEY: &str = "project_id";
 const GCP_TOS_STATE_KEY: &str = "is_gcp_tos";
+/// 已经为这个账号调用过 onboardUser，且仍然没有项目。
+const ONBOARD_ATTEMPTED_KEY: &str = "onboard_attempted";
 
 const ONBOARD_POLL_DELAY: Duration = Duration::from_millis(500);
 /// onboardUser 的 operation 通常几轮内就完成；再多就是服务端卡住了。
@@ -103,33 +114,48 @@ fn fetch_with_identity(
     }
     // 端点跟着项目走：清掉缓存后重新选一次。
     base = select_base_url(base_url_override().as_deref(), load.gcp_tos.or(cached_tos).unwrap_or(false), project.as_deref());
-    if project.is_none()
-        && let Some(tier) = load.onboard_tier.clone()
-    {
-        match onboard_project(access_token, &base, &tier, None) {
-            Ok(found) => project = found,
-            // onboardUser 失败不该让卡片报错：没有项目时组/桶通常照样能读。
-            Err(error) => tracing::warn!(
-                target: "accounts",
-                error = %error,
-                "Antigravity onboardUser failed; reading the quota without a project"
-            ),
+    let mut onboard_attempted = cached_onboard_attempted(&state) && !cleared;
+    if should_onboard(
+        project.as_deref(),
+        cached_onboard_attempted(&state),
+        cleared,
+        load.onboard_tier.as_deref(),
+    ) {
+        onboard_attempted = true;
+        if let Some(tier) = load.onboard_tier.clone() {
+            match onboard_project(access_token, &base, &tier, None) {
+                Ok(found) => project = found,
+                // 建项失败不该让卡片报错：没有项目时组/桶通常照样能读。
+                Err(error) => tracing::warn!(
+                    target: "accounts",
+                    error = %error,
+                    "Antigravity onboardUser failed; reading the quota without a project"
+                ),
+            }
         }
     }
     let buckets = quota_buckets(access_token, &base, project.as_deref())?;
     let gcp_tos = load.gcp_tos.or(cached_tos);
+    // 这次响应没给档位时，套餐留空，由服务层沿用账号上一次确认的档位。
     Ok(UsageOutcome {
         snapshot: UsageSnapshot {
             fetched_at: now,
             windows: parse_ag::usage_windows(&buckets),
-            plan: Some(load.plan),
+            plan: load.plan,
             credits: load.credits,
             error: None,
             gcp_tos,
             reset_credits: None,
+            reset_credits_expires_at: None,
+            reset_credit_kinds: None,
+            subscription_expires_at: None,
         },
         tokens: creds.tokens.clone(),
-        provider_state: Some(provider_state(project.as_deref(), gcp_tos)),
+        provider_state: Some(provider_state(
+            project.as_deref(),
+            gcp_tos,
+            project.is_none() && onboard_attempted,
+        )),
         identity: if creds.needs_identity {
             read_identity(access_token)
         } else {
@@ -150,7 +176,7 @@ fn base_url_override() -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// 路由顺序与 Cockpit Tools 一致：override → GCP ToS（且已识别项目）→ daily。
+/// 路由顺序：override → GCP ToS（且已识别项目）→ daily。
 /// 真机运维更关心的"Google 内部构建走 sandbox"分支没有搬过来：它只对
 /// `ANTIGRAVITY_*_INSIDER` 环境成立，而这个应用不是那个构建。
 pub(crate) fn select_base_url(
@@ -177,7 +203,7 @@ fn load_code_assist(
     project: Option<&str>,
 ) -> UsageResult<parse_ag::PlanInfo> {
     let mut headers = headers(access_token);
-    // loadCodeAssist 额外声明接受任意响应类型（Cockpit Tools 就是这么发的）。
+    // loadCodeAssist 接受任意响应类型。
     headers.push(("Accept", "*/*".to_string()));
     let body = load_code_assist_body(project);
     let answer = super::http_post_json(
@@ -263,6 +289,22 @@ fn arch_name() -> &'static str {
 // ---------------------------------------------------------------------------
 // onboardUser
 // ---------------------------------------------------------------------------
+
+/// 没有项目、而且这次还允许建项时才调用 onboardUser。
+///
+/// 缓存的项目被 400 拒绝算作还没试过，允许再试一次。已经试过且仍然没有
+/// 项目时返回 false，额度刷新不再阻塞在轮询上。
+pub(crate) fn should_onboard(
+    project: Option<&str>,
+    already_attempted: bool,
+    project_was_rejected: bool,
+    tier: Option<&str>,
+) -> bool {
+    let attempted = already_attempted && !project_was_rejected;
+    project.map(str::trim).is_none_or(str::is_empty)
+        && !attempted
+        && tier.map(str::trim).is_some_and(|id| !id.is_empty())
+}
 
 /// 这个账号没有项目时让服务端建一个，并轮询到 operation 完成。
 fn onboard_project(
@@ -406,15 +448,26 @@ fn cached_gcp_tos(state: &Value) -> Option<bool> {
     state.get(GCP_TOS_STATE_KEY).and_then(Value::as_bool)
 }
 
-/// 项目 id 与 ToS 标记都进 provider_state（加密随记录落盘），下次读额度直接
-/// 用，不再从头问一遍。
-pub(crate) fn provider_state(project: Option<&str>, gcp_tos: Option<bool>) -> Value {
+fn cached_onboard_attempted(state: &Value) -> bool {
+    state.get(ONBOARD_ATTEMPTED_KEY).and_then(Value::as_bool) == Some(true)
+}
+
+/// 项目 id、ToS 标记，以及「已经试过建项」都进 provider_state（加密随记录落盘）。
+/// 有项目时不保留建项标记。
+pub(crate) fn provider_state(
+    project: Option<&str>,
+    gcp_tos: Option<bool>,
+    onboard_attempted: bool,
+) -> Value {
     let mut state = serde_json::Map::new();
     if let Some(project) = project.map(str::trim).filter(|id| !id.is_empty()) {
         state.insert(PROJECT_STATE_KEY.to_string(), json!(project));
     }
     if gcp_tos == Some(true) {
         state.insert(GCP_TOS_STATE_KEY.to_string(), json!(true));
+    }
+    if onboard_attempted && !state.contains_key(PROJECT_STATE_KEY) {
+        state.insert(ONBOARD_ATTEMPTED_KEY.to_string(), json!(true));
     }
     Value::Object(state)
 }
@@ -423,19 +476,25 @@ pub(crate) fn provider_state(project: Option<&str>, gcp_tos: Option<bool>) -> Va
 // 协助
 // ---------------------------------------------------------------------------
 
+/// 官方 Go 客户端设的三个请求头；它不带 `x-goog-api-client`（那是旧 Node 客户端的头）。
 fn headers(access_token: &str) -> Vec<(&'static str, String)> {
     vec![
         ("Authorization", format!("Bearer {access_token}")),
         ("User-Agent", user_agent()),
-        ("x-goog-api-client", X_GOOG_API_CLIENT.to_string()),
         ("Content-Type", "application/json".to_string()),
     ]
 }
 
-/// `antigravity/{ver} {os}/{arch}`。
+/// 官方 CLI 的拼法：
+/// `antigravity/cli/1.5.25 (aidev_client; os_type=darwin; arch=arm64; cl=1012564305)`。
+///
+/// 服务端先按 `antigravity/<客户端>/<版本>` 认客户端：版本旧或解析不出来、又没有
+/// 较新的 `cl=`，就按旧客户端处理，`retrieveUserQuotaSummary` 会整个略掉 Gemini 组
+/// （只剩 `3p-*`，汇总仍非空，所以兜底也不会触发）；UA 为空是 403。版本与 `cl`
+/// 同时给足，任一维度的阈值上调都不受影响。
 pub(crate) fn user_agent() -> String {
     format!(
-        "antigravity/{IDE_VERSION} {}/{}",
+        "antigravity/{USER_AGENT_CLIENT}/{USER_AGENT_VERSION} (aidev_client; os_type={}; arch={}; cl={USER_AGENT_CHANGELIST})",
         os_name(),
         arch_name()
     )

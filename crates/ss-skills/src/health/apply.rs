@@ -296,7 +296,7 @@ fn redeploy(step: &RepairStep, name: &str, dry_run: bool) -> Result<StepStatus> 
     match ownership::owned_deployment(&step.path, name) {
         Ownership::Foreign => return Ok(skipped("the entry is no longer SkillStar's")),
         Ownership::SkillStarModifiedCopy => {
-            return Ok(skipped("the copy was edited after deployment"))
+            return Ok(skipped("the copy was edited after deployment"));
         }
         Ownership::Link { alive: true }
             if std::fs::canonicalize(&step.path).ok() == std::fs::canonicalize(&source).ok() =>

@@ -1,6 +1,7 @@
 import { Scroll, Text, View, effect, untracked, type JSX } from "nsh";
 import { errorAlert } from "../../chrome/alerts";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { ChannelsModalHost } from "./channelsModals";
@@ -98,14 +99,13 @@ function ChannelsTopBar(props: { state: ChannelsState }): JSX.Element {
         padding: 12,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
       }}
     >
       <View style={{ display: "flex", flexDirection: "column", gap: 3, flex: 1, minWidth: 220 }}>
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Icon name="layers" size={16} color={paletteToken("violet")} />
-          <Text style={{ fontSize: 15, fontWeight: "700", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 14, fontWeight: "700", color: paletteToken("fg") }}>
             {t("emptyState.channelsTitle")}
           </Text>
           <View
@@ -116,14 +116,14 @@ function ChannelsTopBar(props: { state: ChannelsState }): JSX.Element {
               backgroundColor: paletteToken("accent_soft"),
             }}
           >
-            <Text style={{ fontSize: 11, color: paletteToken("accent_fg") }}>
+            <Text style={{ fontSize: 10, color: paletteToken("accent_fg") }}>
               {isConnected()
                 ? ctf("ch.authConnected", { login: state.authCtrl.auth()?.login ?? "" })
                 : ct("ch.offlineBadge")}
             </Text>
           </View>
         </View>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {isConnected()
             ? ct("ch.subtitle")
             : isExpired()
@@ -206,7 +206,7 @@ function InboxBanner(props: { state: ChannelsState }): JSX.Element {
             backgroundColor: paletteToken("accent_soft"),
           }}
         >
-          <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
             {ctf("ch.inboxTitle", { count: state.inbox().length })}
           </Text>
           <Each of={state.inbox()} key={(inv: InboxInvitation) => String(inv.id)}>
@@ -225,10 +225,10 @@ function InboxBanner(props: { state: ChannelsState }): JSX.Element {
                 }}
               >
                 <View style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
                     {`${inv().owner}/${inv().repository_name}`}
                   </Text>
-                  <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+                  <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
                     {ctf("ch.inboxFrom", {
                       inviter: inv().inviter?.login ?? "github",
                       role: inv().effective_role,
@@ -270,13 +270,12 @@ function ChannelsListPane(props: { state: ChannelsState }): JSX.Element {
         minHeight: 0,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
         padding: 10,
         gap: 8,
       }}
     >
-      <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted") }}>
         {ct("ch.listTitle")}
       </Text>
       <Scroll smoothWheel style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -284,10 +283,10 @@ function ChannelsListPane(props: { state: ChannelsState }): JSX.Element {
           when={state.combinedEntries().length > 0}
           else={
             <View testID="channels-empty-local" style={{ paddingVertical: 16, gap: 6 }}>
-              <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
                 {ct("ch.emptyTitle")}
               </Text>
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                 {ct("ch.emptyHint")}
               </Text>
             </View>
@@ -321,32 +320,32 @@ function ChannelRailItem(props: { state: ChannelsState; entry: ChannelListEntry 
         borderRadius: 10,
         cursor: "pointer",
         borderWidth: 1,
-        borderColor: active() ? paletteToken("accent") : paletteToken("border_soft"),
-        backgroundColor: active() ? paletteToken("accent_soft") : paletteToken("panel"),
+        ...(active() ? glassSurface("activePill") : glassSurface("well")),
       }}
+      hoverStyle={active() ? undefined : glassHover("well")}
       onPress={() => state.selectChannel(props.entry.repositoryId)}
     >
-      <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
         {props.entry.displayName}
       </Text>
       <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         <If when={props.entry.descriptor !== null}>
-          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
             {props.entry.descriptor?.role ?? ""}
           </Text>
         </If>
         <If when={isPending()}>
-          <Text style={{ fontSize: 11, color: paletteToken("amber_fg") }}>
+          <Text style={{ fontSize: 10, color: paletteToken("amber_fg") }}>
             {ct("ch.pendingBadge")}
           </Text>
         </If>
         <If when={isRevoked()}>
-          <Text style={{ fontSize: 11, color: paletteToken("danger") }}>
+          <Text style={{ fontSize: 10, color: paletteToken("danger") }}>
             {ct("ch.revokedBadge")}
           </Text>
         </If>
         <If when={props.entry.subscription?.view.read_only === true}>
-          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
             {ct("ch.readOnlyBadge")}
           </Text>
         </If>
@@ -377,8 +376,7 @@ function ChannelDetailPane(props: { state: ChannelsState }): JSX.Element {
         minHeight: 0,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
         padding: 14,
       }}
     >
@@ -386,7 +384,7 @@ function ChannelDetailPane(props: { state: ChannelsState }): JSX.Element {
         when={entry() !== null}
         else={
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
               {ct("ch.selectHint")}
             </Text>
           </View>
@@ -396,10 +394,10 @@ function ChannelDetailPane(props: { state: ChannelsState }): JSX.Element {
           <Scroll smoothWheel style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
               <View style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <Text testID="channels-detail-title" style={{ fontSize: 16, fontWeight: "700", color: paletteToken("fg") }}>
+                <Text testID="channels-detail-title" style={{ fontSize: 15, fontWeight: "700", color: paletteToken("fg") }}>
                   {entry()?.displayName ?? ""}
                 </Text>
-                <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                   {sub()?.view.target
                     ? ctf("ch.releaseInfo", {
                         tag: sub()?.view.target?.tag_name ?? "",
@@ -444,7 +442,7 @@ function ChannelDetailPane(props: { state: ChannelsState }): JSX.Element {
 
             <If when={isReadOnly()}>
               <View style={{ padding: 10, borderRadius: 8, backgroundColor: paletteToken("panel") }}>
-                <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                   {ct("ch.readOnlyNotice")}
                 </Text>
               </View>
@@ -461,7 +459,7 @@ function ChannelDetailPane(props: { state: ChannelsState }): JSX.Element {
                   backgroundColor: paletteToken("danger_bg"),
                 }}
               >
-                <Text style={{ fontSize: 12, color: paletteToken("danger") }}>
+                <Text style={{ fontSize: 11, color: paletteToken("danger") }}>
                   {ct("ch.revokedNotice")}
                 </Text>
               </View>

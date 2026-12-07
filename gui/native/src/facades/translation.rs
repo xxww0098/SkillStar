@@ -10,8 +10,8 @@
 //! (inflight dedupe, failure marks, the model-rejection slot) stays in the
 //! TSX drawer module: the facade answers one lookup / one fill at a time.
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
+use nsh_core::prelude::*;
 
 use nsh_core::element::__private::JsonMap;
 
@@ -65,9 +65,10 @@ impl MarketplaceTranslation {
     /// key) — the GPUI `blocked_hint` gate: the translate button stays
     /// quiet instead of spinning forever. Read-only.
     ///
-    /// Divergence from subscription-account auth (this crate does not query
-    /// `ss-accounts` for LLM keys): the key check reads the translation key
-    /// file only, so an account-only setup reports blocked.
+    /// The key check reads the typed translation key file only. Translation
+    /// never borrows an account's OAuth token (D-126): this crate does not ask
+    /// `ss-accounts` for an LLM credential, so an account on the accounts page
+    /// leaves an unkeyed LLM engine blocked.
     pub fn descriptions_blocked() -> bool {
         ss_core::translation::descriptions_blocked()
     }
@@ -80,8 +81,8 @@ impl MarketplaceTranslation {
     /// surfaces it once and the next button press clears the session slot
     /// (retry_rejected parity, client-side).
     ///
-    /// Same subscription-account divergence as `descriptions_blocked`: the LLM
-    /// auth carries the typed key file, not a subscription account key.
+    /// The LLM auth is the configured endpoint plus the typed key file, never
+    /// an account credential (D-126), as in `descriptions_blocked`.
     pub async fn fill_descriptions(sources: Vec<String>) -> Result<JsonValue, String> {
         let config = ss_core::translation::load_config().map_err(|err| format!("{err:#}"))?;
         let target = ss_core::translation::active_target().to_owned();
@@ -112,7 +113,10 @@ impl MarketplaceTranslation {
                 Some(reject) => {
                     let mut entry = JsonMap::new();
                     entry.insert("model".to_owned(), JsonValue::String(reject.model.clone()));
-                    entry.insert("detail".to_owned(), JsonValue::String(reject.detail.clone()));
+                    entry.insert(
+                        "detail".to_owned(),
+                        JsonValue::String(reject.detail.clone()),
+                    );
                     JsonValue::Object(entry)
                 }
                 None => JsonValue::Null,
@@ -134,7 +138,10 @@ mod tests {
     #[test]
     fn description_choice_round_trips_through_the_config() {
         let _iso = IsolatedDataDir::new();
-        assert_eq!(MarketplaceTranslation::description_choice("demo".into()), None);
+        assert_eq!(
+            MarketplaceTranslation::description_choice("demo".into()),
+            None
+        );
         MarketplaceTranslation::set_description_choice("demo".into(), true).unwrap();
         assert_eq!(
             MarketplaceTranslation::description_choice("demo".into()),
@@ -174,15 +181,13 @@ mod tests {
     #[test]
     fn fill_skips_copy_already_in_the_target() {
         let _iso = IsolatedDataDir::new();
-        let mut future = std::pin::pin!(MarketplaceTranslation::fill_descriptions(
-            vec!["为代理构建深模块。".to_owned()]
-        ));
+        let mut future = std::pin::pin!(MarketplaceTranslation::fill_descriptions(vec![
+            "为代理构建深模块。".to_owned()
+        ]));
         let waker = std::task::Waker::noop();
         let mut cx = std::task::Context::from_waker(waker);
         let report = match future.as_mut().poll(&mut cx) {
-            std::task::Poll::Ready(value) => {
-                value.expect("fill over an isolated dir")
-            }
+            std::task::Poll::Ready(value) => value.expect("fill over an isolated dir"),
             std::task::Poll::Pending => unreachable!("an empty batch finishes on first poll"),
         };
         assert_eq!(report["done"].as_array().map(Vec::len), Some(0));
@@ -194,6 +199,29 @@ mod tests {
     #[test]
     fn the_default_engine_is_never_blocked() {
         let _iso = IsolatedDataDir::new();
+        assert!(!MarketplaceTranslation::descriptions_blocked());
+    }
+
+    /// Translation never borrows an account's OAuth token (D-126): with an
+    /// account holding a live access token in the store, the LLM engine
+    /// without a typed key still reports blocked. The typed key is what
+    /// unblocks it.
+    #[test]
+    fn a_stored_account_does_not_unblock_the_llm_engine() {
+        let _iso = IsolatedDataDir::new();
+        crate::test_support::store_oauth_account("acc-oauth", "zcode");
+        let mut config = ss_core::translation::TranslationConfig::default();
+        config.engine = ss_core::translation::Engine::Llm;
+        config.llm_model = "demo".into();
+        ss_core::translation::save_config(&config).unwrap();
+        assert!(ss_core::translation::load_api_key().is_empty());
+
+        assert!(
+            MarketplaceTranslation::descriptions_blocked(),
+            "an account's OAuth token must not stand in for the typed key"
+        );
+
+        ss_core::translation::save_api_key("sk-typed").unwrap();
         assert!(!MarketplaceTranslation::descriptions_blocked());
     }
 }

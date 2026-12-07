@@ -35,7 +35,9 @@ pub use facts::{
 };
 pub use index::{list_projects, register_project, remove_project, update_project_path};
 pub use owner::{SharedPathOwner, shared_path_owner};
-pub use package_skills::{PackageSkillsPreview, UninstallPlan, plan_package_skills_uninstall, preview_package_skills};
+pub use package_skills::{
+    PackageSkillsPreview, UninstallPlan, plan_package_skills_uninstall, preview_package_skills,
+};
 pub use refresh::refresh_stale_copies;
 pub use store::{load_skills_list, save_skills_list};
 pub use strict::{

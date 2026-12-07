@@ -27,9 +27,9 @@
 //!   (GitHub releases API): unit tests must not call it — the wire is
 //!   asserted over a hand-built record instead.
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
 use nsh_core::element::__private::JsonMap;
+use nsh_core::prelude::*;
 
 use ss_app::storage_maintenance;
 
@@ -54,13 +54,16 @@ fn product_version() -> &'static str {
 /// TSX DTO mirrors.
 fn repair_preview_wire(preview: &storage_maintenance::SkillRepairPreview) -> JsonValue {
     let mut map = JsonMap::new();
-    map.insert(
-        "issues".to_owned(),
-        JsonValue::from(preview.issues as u64),
-    );
+    map.insert("issues".to_owned(), JsonValue::from(preview.issues as u64));
     map.insert(
         "steps".to_owned(),
-        JsonValue::Array(preview.steps.iter().map(|s| JsonValue::String(s.clone())).collect()),
+        JsonValue::Array(
+            preview
+                .steps
+                .iter()
+                .map(|s| JsonValue::String(s.clone()))
+                .collect(),
+        ),
     );
     map.insert(
         "untouched".to_owned(),
@@ -80,7 +83,12 @@ fn apply_report_wire(applied: usize, failed: &[String]) -> JsonValue {
     map.insert("applied".to_owned(), JsonValue::from(applied as u64));
     map.insert(
         "failed".to_owned(),
-        JsonValue::Array(failed.iter().map(|s| JsonValue::String(s.clone())).collect()),
+        JsonValue::Array(
+            failed
+                .iter()
+                .map(|s| JsonValue::String(s.clone()))
+                .collect(),
+        ),
     );
     JsonValue::Object(map)
 }
@@ -89,7 +97,13 @@ fn intake_preview_wire(preview: &storage_maintenance::AgentIntakePreview) -> Jso
     let mut map = JsonMap::new();
     map.insert(
         "steps".to_owned(),
-        JsonValue::Array(preview.steps.iter().map(|s| JsonValue::String(s.clone())).collect()),
+        JsonValue::Array(
+            preview
+                .steps
+                .iter()
+                .map(|s| JsonValue::String(s.clone()))
+                .collect(),
+        ),
     );
     map.insert(
         "reported".to_owned(),
@@ -114,9 +128,9 @@ fn about_snapshot_job() -> JsonValue {
         let git_handle = scope.spawn(ss_skills::git::gh_manager::check_git_status);
         (
             gh_handle.join().unwrap_or(false),
-            git_handle.join().unwrap_or_else(|_| {
-                ss_skills::git::gh_manager::check_git_status()
-            }),
+            git_handle
+                .join()
+                .unwrap_or_else(|_| ss_skills::git::gh_manager::check_git_status()),
         )
     });
     let mut map = JsonMap::new();
@@ -126,9 +140,7 @@ fn about_snapshot_job() -> JsonValue {
     );
     map.insert(
         "data_root".to_owned(),
-        JsonValue::String(
-            ss_core::infra::paths::data_root().display().to_string(),
-        ),
+        JsonValue::String(ss_core::infra::paths::data_root().display().to_string()),
     );
     map.insert("gh_installed".to_owned(), JsonValue::Bool(gh_installed));
     map.insert(
@@ -177,7 +189,9 @@ impl SettingsStorage {
         let names = storage_maintenance::preview_force_delete_installed_skills()
             .await
             .map_err(|err| format!("{err:#}"))?;
-        Ok(JsonValue::Array(names.into_iter().map(JsonValue::String).collect()))
+        Ok(JsonValue::Array(
+            names.into_iter().map(JsonValue::String).collect(),
+        ))
     }
 
     /// The two-step hub reset's second click
@@ -257,8 +271,11 @@ impl SettingsStorage {
     /// The manual update check (about.rs `run_release_check` parity).
     /// Resolves the fresh `ReleaseCheckRecord` wire (`{last_checked_unix,
     /// current_version, outcome}`; `outcome` tagged `kind`:
-    /// `up_to_date` / `no_published_release` / `available{tag,url}` /
-    /// `failed{reason}`) and persists it for the next launch. Hits the
+    /// `up_to_date` / `no_published_release` /
+    /// `available{tag,url,name,notes,published_at,asset_name,asset_url}` /
+    /// `failed{reason}`) and persists it for the next launch. `asset_url` is
+    /// the Windows, macOS, or Linux binary for this machine when the release
+    /// has one. Hits the
     /// real network — never call from unit tests.
     pub async fn run_release_check() -> Result<JsonValue, String> {
         let current = product_version();
@@ -281,7 +298,9 @@ impl SettingsStorage {
         #[cfg(target_os = "windows")]
         let _ = std::process::Command::new("explorer").arg(&path).spawn();
         #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("/usr/bin/open").arg(&path).spawn();
+        let _ = std::process::Command::new("/usr/bin/open")
+            .arg(&path)
+            .spawn();
         #[cfg(all(unix, not(target_os = "macos")))]
         let _ = std::process::Command::new("xdg-open").arg(&path).spawn();
         #[cfg(not(any(unix, windows)))]
@@ -324,7 +343,10 @@ fn clear_backups_job() -> Result<JsonValue, String> {
     let (removed_count, freed_bytes) =
         ss_skills::backup::clear_all_backups().map_err(|err| format!("{err:#}"))?;
     let mut map = JsonMap::new();
-    map.insert("removed_count".to_owned(), JsonValue::from(removed_count as u64));
+    map.insert(
+        "removed_count".to_owned(),
+        JsonValue::from(removed_count as u64),
+    );
     map.insert("freed_bytes".to_owned(), JsonValue::from(freed_bytes));
     Ok(JsonValue::Object(map))
 }
@@ -416,7 +438,6 @@ mod tests {
         }
     }
 
-
     fn str_vec(value: &JsonValue, key: &str) -> Vec<String> {
         value
             .get(key)
@@ -449,10 +470,17 @@ mod tests {
         // Step 1 (preview): only the recognized-source entry is listed —
         // neither the hand-placed folder nor the unknown-source claim.
         let preview = SettingsStorage::preview_hub_delete().await.unwrap();
-        let names = preview.as_array().unwrap().iter()
+        let names = preview
+            .as_array()
+            .unwrap()
+            .iter()
             .filter_map(|v| v.as_str().map(str::to_owned))
             .collect::<Vec<_>>();
-        assert_eq!(names, ["owned-skill"], "only the provably-owned name is listed");
+        assert_eq!(
+            names,
+            ["owned-skill"],
+            "only the provably-owned name is listed"
+        );
 
         // Step 2 (delete): the owned entry goes, both unprovable ones stay.
         let report = SettingsStorage::force_delete_hub().await.unwrap();
@@ -476,7 +504,9 @@ mod tests {
             "another writer's locked folder is left on disk"
         );
         assert!(
-            !ss_core::infra::paths::hub_skills_dir().join("owned-skill").exists(),
+            !ss_core::infra::paths::hub_skills_dir()
+                .join("owned-skill")
+                .exists(),
             "the owned entry is uninstalled"
         );
 
@@ -557,7 +587,10 @@ mod tests {
 
         let record = SettingsStorage::run_release_check().await.unwrap();
         assert_eq!(
-            record.get("outcome").and_then(|o| o.get("kind")).and_then(|k| k.as_str()),
+            record
+                .get("outcome")
+                .and_then(|o| o.get("kind"))
+                .and_then(|k| k.as_str()),
             Some("failed")
         );
         assert_eq!(
@@ -601,7 +634,11 @@ mod tests {
         let sandbox = StorageSandbox::new();
         let snapshot = super::about_snapshot_job();
         let version = snapshot.get("version").and_then(|v| v.as_str()).unwrap();
-        assert_eq!(version, crate::ROOT_VERSION, "build.rs's root [package] version");
+        assert_eq!(
+            version,
+            crate::ROOT_VERSION,
+            "build.rs's root [package] version"
+        );
         assert_ne!(version, "0.1.0", "never the bridge crate's own version");
         let data_root = snapshot.get("data_root").and_then(|v| v.as_str()).unwrap();
         assert!(data_root.starts_with(sandbox.0.root().to_str().unwrap()));
@@ -611,11 +648,17 @@ mod tests {
             "GitStatus serializes tagged by status"
         );
         assert!(
-            snapshot.get("gh_installed").and_then(|v| v.as_bool()).is_some(),
+            snapshot
+                .get("gh_installed")
+                .and_then(|v| v.as_bool())
+                .is_some(),
             "gh_installed is a bool"
         );
         assert!(
-            snapshot.get("release_check").map(|v| v.is_null()).unwrap_or(false),
+            snapshot
+                .get("release_check")
+                .map(|v| v.is_null())
+                .unwrap_or(false),
             "no persisted release record inside the sandbox"
         );
         #[cfg(target_os = "macos")]
@@ -636,7 +679,8 @@ mod tests {
         )
         .unwrap()
         .expect("backup entry created");
-        std::fs::remove_dir_all(ss_core::infra::paths::hub_skills_dir().join("demo-skill")).unwrap();
+        std::fs::remove_dir_all(ss_core::infra::paths::hub_skills_dir().join("demo-skill"))
+            .unwrap();
 
         let listed = super::list_backups_job().unwrap();
         let arr = listed.as_array().unwrap();
@@ -654,7 +698,13 @@ mod tests {
 
         let cleared = super::clear_backups_job().unwrap();
         assert_eq!(cleared["removed_count"].as_u64(), Some(1));
-        assert!(super::list_backups_job().unwrap().as_array().unwrap().is_empty());
+        assert!(
+            super::list_backups_job()
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         drop(sandbox);
     }
 }

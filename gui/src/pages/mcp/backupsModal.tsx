@@ -2,6 +2,7 @@ import { Scroll, Text, View, type JSX } from "nsh";
 import { Alert } from "../../chrome/alerts";
 import { openConfirm } from "../../chrome/dialog";
 import { Icon } from "../../chrome/icons";
+import { glassDividerColor, glassSurface } from "../../chrome/liquidGlass";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { ms } from "./mcpStrings";
@@ -14,6 +15,13 @@ function summarizeServer(s: McpServerRecord | undefined): string {
     return `stdio · ${[s.command, ...s.args].filter(Boolean).join(" ")}`;
   }
   return `${s.transport} · ${s.url}`;
+}
+
+function splitTargetPath(entry: BackupEntry): { title: string; dir: string | null } {
+  const full = entry.targetPath ?? entry.fileName;
+  const idx = Math.max(full.lastIndexOf("/"), full.lastIndexOf("\\"));
+  if (idx <= 0) return { title: full, dir: null };
+  return { title: full.slice(idx + 1), dir: full.slice(0, idx) };
 }
 
 export function ImportConflictModalBody(props: { state: McpState }): JSX.Element {
@@ -31,7 +39,7 @@ export function ImportConflictModalBody(props: { state: McpState }): JSX.Element
       />
 
       <View style={{ display: "flex", flexDirection: "column", padding: 18, gap: 12 }}>
-        <Text style={{ fontSize: 12, lineHeight: 18, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, lineHeight: 18, color: paletteToken("fg_muted") }}>
           {ms().importConflictDesc}
         </Text>
 
@@ -41,19 +49,18 @@ export function ImportConflictModalBody(props: { state: McpState }): JSX.Element
             flexDirection: "column",
             gap: 8,
             padding: 12,
-            borderRadius: 10,
+            borderRadius: 12,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("bg"),
+            ...glassSurface("well"),
           }}
         >
           <View style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("fg") }}>
               {ms().importConflictLibraryHeading}
             </Text>
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 fontFamily: "monospace",
                 color: paletteToken("fg_muted"),
                 numberOfLines: 2,
@@ -63,14 +70,14 @@ export function ImportConflictModalBody(props: { state: McpState }): JSX.Element
               {summarizeServer(modalVal()?.existing)}
             </Text>
           </View>
-          <View style={{ height: 1, backgroundColor: paletteToken("border_soft") }} />
+          <View style={{ height: 1, backgroundColor: glassDividerColor() }} />
           <View style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("fg") }}>
               {`${ms().importConflictFoundHeading} (${modalVal()?.agentId ?? ""})`}
             </Text>
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 fontFamily: "monospace",
                 color: paletteToken("fg_muted"),
                 numberOfLines: 2,
@@ -86,6 +93,7 @@ export function ImportConflictModalBody(props: { state: McpState }): JSX.Element
           <ConflictOptionButton
             testID="mcp-conflict-keep"
             label={() => ms().importConflictKeepBtn}
+            desc={() => ms().importConflictKeepDesc}
             onPress={() => {
               const m = modalVal();
               if (m) void props.state.importFound(m.agentId, m.name, "keep");
@@ -94,6 +102,7 @@ export function ImportConflictModalBody(props: { state: McpState }): JSX.Element
           <ConflictOptionButton
             testID="mcp-conflict-replace"
             label={() => ms().importConflictReplaceBtn}
+            desc={() => ms().importConflictReplaceDesc}
             primary
             onPress={() => {
               const m = modalVal();
@@ -103,6 +112,7 @@ export function ImportConflictModalBody(props: { state: McpState }): JSX.Element
           <ConflictOptionButton
             testID="mcp-conflict-rename"
             label={() => ms().importConflictRenameBtn}
+            desc={() => ms().importConflictRenameDesc}
             onPress={() => {
               const m = modalVal();
               if (m) void props.state.importFound(m.agentId, m.name, "rename");
@@ -141,7 +151,7 @@ export function BackupsModalBody(props: { state: McpState }): JSX.Element {
         <If when={!props.state.backupsLoading() && props.state.backups().length === 0}>
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               color: paletteToken("fg_muted"),
               paddingVertical: 18,
               textAlign: "center",
@@ -152,7 +162,9 @@ export function BackupsModalBody(props: { state: McpState }): JSX.Element {
         </If>
 
         <Each of={props.state.backups()} key={(b: BackupEntry) => b.id}>
-            {(entry: () => BackupEntry) => (
+          {(entry: () => BackupEntry) => {
+            const parts = () => splitTargetPath(entry());
+            return (
               <View
                 testID={`mcp-backup-row-${entry().id}`}
                 style={{
@@ -160,27 +172,29 @@ export function BackupsModalBody(props: { state: McpState }): JSX.Element {
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 10,
-                  padding: 10,
-                  borderRadius: 10,
+                  padding: 12,
+                  borderRadius: 12,
                   borderWidth: 1,
                   borderColor: paletteToken("border"),
                   backgroundColor: paletteToken("bg"),
                 }}
               >
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      fontFamily: "monospace",
-                      color: paletteToken("fg"),
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {entry().targetPath ?? entry().fileName}
-                  </Text>
-                  <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                  <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "600",
+                        fontFamily: "monospace",
+                        color: paletteToken("fg"),
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                        flexShrink: 1,
+                        minWidth: 0,
+                      }}
+                    >
+                      {parts().title}
+                    </Text>
                     <View
                       style={{
                         paddingHorizontal: 6,
@@ -193,24 +207,45 @@ export function BackupsModalBody(props: { state: McpState }): JSX.Element {
                         borderColor: entry().existed
                           ? paletteToken("border_soft")
                           : paletteToken("warn_border"),
+                        flexShrink: 0,
                       }}
                     >
                       <Text
                         style={{
                           fontSize: 10,
-                          fontWeight: "600",
+                          fontWeight: "500",
                           color: entry().existed ? paletteToken("fg_muted") : paletteToken("warn"),
                         }}
                       >
                         {entry().existed ? ms().backupsSnapshotBadge : ms().backupsAbsentBadge}
                       </Text>
                     </View>
+                  </View>
+
+                  <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <If when={parts().dir !== null}>
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontFamily: "monospace",
+                          color: paletteToken("fg_faint"),
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                          flexShrink: 1,
+                          minWidth: 0,
+                        }}
+                      >
+                        {parts().dir ?? ""}
+                      </Text>
+                    </If>
                     <Text
                       style={{
                         fontSize: 10,
                         fontFamily: "monospace",
+                        fontVariant: ["tabular-nums"],
                         color: paletteToken("fg_muted"),
                         numberOfLines: 1,
+                        flexShrink: 0,
                       }}
                     >
                       {entry().existed
@@ -225,7 +260,7 @@ export function BackupsModalBody(props: { state: McpState }): JSX.Element {
                   role="button"
                   style={{
                     height: 28,
-                    paddingHorizontal: 10,
+                    paddingHorizontal: 11,
                     borderRadius: 7,
                     borderWidth: 1,
                     borderColor: paletteToken("border"),
@@ -253,13 +288,14 @@ export function BackupsModalBody(props: { state: McpState }): JSX.Element {
                     });
                   }}
                 >
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
+                  <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("fg") }}>
                     {ms().backupsRestoreBtn}
                   </Text>
                 </View>
               </View>
-            )}
-          </Each>
+            );
+          }}
+        </Each>
       </Scroll>
     </View>
   );
@@ -288,7 +324,7 @@ function SubModalHeader(props: {
     >
       <Text
         style={{
-          fontSize: 15,
+          fontSize: 14,
           fontWeight: "600",
           color: paletteToken("fg"),
           flex: 1,
@@ -325,6 +361,7 @@ function SubModalHeader(props: {
 function ConflictOptionButton(props: {
   testID: string;
   label: () => string;
+  desc: () => string;
   primary?: boolean;
   onPress: () => void;
 }): JSX.Element {
@@ -333,19 +370,20 @@ function ConflictOptionButton(props: {
       testID={props.testID}
       role="button"
       style={{
-        height: 34,
-        paddingHorizontal: 12,
-        borderRadius: 9,
-        borderWidth: props.primary ? 0 : 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: props.primary ? paletteToken("accent") : paletteToken("bg"),
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: props.primary ? paletteToken("accent_soft_edge") : paletteToken("border"),
+        backgroundColor: props.primary ? paletteToken("accent_soft") : paletteToken("bg"),
         display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
+        flexDirection: "column",
+        gap: 2,
         cursor: "pointer",
       }}
       hoverStyle={{
-        backgroundColor: props.primary ? paletteToken("accent_hover") : paletteToken("panel_hover"),
+        backgroundColor: props.primary ? paletteToken("panel_active") : paletteToken("panel_hover"),
+        borderColor: props.primary ? paletteToken("accent") : paletteToken("edge"),
       }}
       onPress={props.onPress}
     >
@@ -353,10 +391,18 @@ function ConflictOptionButton(props: {
         style={{
           fontSize: 12,
           fontWeight: "600",
-          color: props.primary ? paletteToken("on_accent") : paletteToken("fg"),
+          color: props.primary ? paletteToken("accent_fg") : paletteToken("fg"),
         }}
       >
         {props.label()}
+      </Text>
+      <Text
+        style={{
+          fontSize: 10,
+          color: paletteToken("fg_muted"),
+        }}
+      >
+        {props.desc()}
       </Text>
     </View>
   );

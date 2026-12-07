@@ -45,6 +45,8 @@ const SWEEP_CORE_W = 2;
  * A spinning glyph. Action icons turn from the press and coast to the next
  * upright stop (and at least 500ms). `name="loader"` waits 300ms unless
  * `defer` is false, and paints an empty box until the frame exists.
+ * `reserve={false}` drops that box out of flow so a short label is not
+ * padded by a blank well; the turning frame still takes `size` and coasts.
  * `spin` false under Reduce Motion drops the frame on that tick.
  */
 export function IconSpin(props: {
@@ -65,6 +67,12 @@ export function IconSpin(props: {
   resetKey?: string;
   /** Test id on the turning frame (the spinning half only). */
   testID?: string;
+  /**
+   * Deferred loaders keep a same-size empty box by default so siblings do not
+   * jump. `false` parks that box out of flow; the turning frame (including the
+   * coast after `spin` drops) still occupies `size`.
+   */
+  reserve?: boolean;
 }): JSX.Element {
   const size = props.size ?? 16;
   const frame = signal(false);
@@ -122,7 +130,14 @@ export function IconSpin(props: {
       when={frame()}
       else={
         blankLoader() ? (
-          <View style={{ width: size, height: size, flexShrink: 0 }} />
+          <View
+            style={{
+              width: props.reserve === false ? 0 : size,
+              height: props.reserve === false ? 0 : size,
+              flexShrink: 0,
+              position: props.reserve === false ? "absolute" : "relative",
+            }}
+          />
         ) : (
           <Icon name={props.name} size={size} color={props.color} />
         )

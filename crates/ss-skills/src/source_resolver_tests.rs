@@ -205,8 +205,8 @@ fn source_parse_github_tree_url() {
 
 #[test]
 fn source_parse_gitlab_tree_and_ssh_ref() {
-    let gitlab = Source::parse("https://gitlab.com/group/subgroup/repo/-/tree/release/skills/demo")
-        .unwrap();
+    let gitlab =
+        Source::parse("https://gitlab.com/group/subgroup/repo/-/tree/release/skills/demo").unwrap();
     assert_eq!(
         gitlab.repo_url,
         "https://gitlab.com/group/subgroup/repo.git"
@@ -303,7 +303,8 @@ fn parse_install_input_keeps_windows_path_backslashes() {
     // Inside double quotes a backslash only escapes `"`, `\`, `` ` `` and `$`
     // (the POSIX rule); PowerShell and cmd never use it as an escape at all.
     let quoted =
-        parse_install_input("npx skills add \"C:\\Users\\dev\\My Repo\\skills\" --skill beta").unwrap();
+        parse_install_input("npx skills add \"C:\\Users\\dev\\My Repo\\skills\" --skill beta")
+            .unwrap();
     assert_eq!(quoted.source, "C:\\Users\\dev\\My Repo\\skills");
     assert_eq!(quoted.skills, vec!["beta"]);
 

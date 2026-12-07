@@ -2,20 +2,25 @@
 //!
 //! The agents differ in more than endpoints. Codex finishes through a loopback
 //! listener (with a paste fallback), Cursor is polled remotely, Antigravity is a
-//! Google loopback redirect without PKCE, and Claude Code has no browser leg at
-//! all: its credentials only arrive by importing the local client store or
-//! pasting a token. The public entry points in lib.rs stay agent-agnostic and
-//! dispatch here.
+//! Google loopback redirect without PKCE, and Claude Code's browser login is
+//! its own CLI's: `claude auth login` is run where it touches nothing of the
+//! user's, and a paste is handed to it. The public entry points in lib.rs stay
+//! agent-agnostic and dispatch here.
 
 pub(crate) mod antigravity;
 pub(crate) mod antigravity_config;
 pub(crate) mod claude_code;
+pub(crate) mod claude_code_cli;
+pub(crate) mod claude_code_login;
+pub(crate) mod claude_code_paste;
 pub(crate) mod codex;
 pub(crate) mod cursor;
 pub(crate) mod grok;
 pub(crate) mod kiro;
 pub(crate) mod zcode;
-pub(crate) mod devin_desktop;
+pub(crate) mod devin;
+pub(crate) mod qoder_cn;
+pub(crate) mod workbuddy;
 
 use crate::oauth::TokenSet;
 use crate::oauth::error::{OAuthError, OAuthResult};
@@ -29,6 +34,12 @@ pub(crate) struct Started {
 }
 
 /// 为无独立浏览器授权端点的本地客户端生成立即报错 `AuthRequired` 的登录流。
+///
+/// 登录配方还留着这条 Immediate 流。当前没有 agent 调用它。
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "登录配方保留的 Immediate 流，目前没有 agent 调用")
+)]
 pub(crate) fn immediate_auth_required(login_id: &str, error: OAuthError) -> OAuthResult<Started> {
     let (pending, channel) = PendingLogin::pair(None);
     let _ = channel.results.send(Err(error));
@@ -70,14 +81,12 @@ pub(crate) fn refresh(
     (crate::agents::spec(parsed).oauth.refresh)(tokens, provider_state)
 }
 
-/// Pull the authorization code out of a callback, refusing a denied or
-/// mismatched one. A bare pasted code carries no state, so it is only checked
-/// for presence.
+/// Refuse a callback the provider denied or that answers a different login.
 ///
-/// Two providers redirect to a loopback listener with the same callback shape
-/// (Codex on `/auth/callback`, Antigravity on `/oauth-callback`), so the
-/// extraction lives here rather than in either flow.
-pub(crate) fn code_from_query(query: &QueryMap, expected_state: &str) -> OAuthResult<String> {
+/// A bare pasted code carries no state, so it is only checked for presence.
+/// Every loopback flow runs this; what it does about a callback that carries
+/// no code is each flow's own business.
+pub(crate) fn check_callback(query: &QueryMap, expected_state: &str) -> OAuthResult<()> {
     if let Some(error) = query.get("error").filter(|value| !value.is_empty()) {
         let description = query.get("error_description").cloned().unwrap_or_default();
         return Err(OAuthError::Rejected(format!(
@@ -91,6 +100,17 @@ pub(crate) fn code_from_query(query: &QueryMap, expected_state: &str) -> OAuthRe
             "回调的 state 与本次登录不匹配".to_string(),
         ));
     }
+    Ok(())
+}
+
+/// Pull the authorization code out of a callback, refusing a denied or
+/// mismatched one.
+///
+/// Two providers redirect to a loopback listener with the same callback shape
+/// (Codex on `/auth/callback`, Antigravity on `/oauth-callback`), so the
+/// extraction lives here rather than in either flow.
+pub(crate) fn code_from_query(query: &QueryMap, expected_state: &str) -> OAuthResult<String> {
+    check_callback(query, expected_state)?;
     query
         .get("code")
         .filter(|code| !code.is_empty())
@@ -109,4 +129,23 @@ pub(crate) fn refresh_token_of(agent: &str, tokens: &TokenSet) -> OAuthResult<St
         .ok_or_else(|| {
             OAuthError::AuthRequired(format!("{agent} 账号没有 refresh token，需要重新登录"))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_immediate_login_is_auth_required_with_no_browser() {
+        let started = immediate_auth_required(
+            "example",
+            OAuthError::AuthRequired("need a local login".to_string()),
+        )
+        .expect("the flow starts");
+        assert_eq!(started.start.login_id, "example");
+        assert_eq!(started.start.flow, LoginFlow::Immediate);
+        assert!(started.start.auth_url.is_empty());
+        assert!(started.start.user_code.is_none());
+        assert!(started.start.expires_at.is_none());
+    }
 }

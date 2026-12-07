@@ -4,8 +4,7 @@
 import type { Bounds, Point } from "nsh";
 import {
   accountName,
-  clampPercent,
-  formatStamp,
+  hasQuota,
   isServing,
   loginLine,
   maskAccountText,
@@ -45,20 +44,31 @@ export interface PopoverAgentGroup {
   alternates: AccountView[];
   /** 该 Agent 入库总账号数。 */
   totalCount: number;
-  /** 主账号是否存在异常（需重授权 / 读取错误 / 任一窗口低于 10%）。 */
+  /**
+   * 主账号的账号异常（需重授权 / 读不出读数的读取失败），顶栏的「N 项需关注」按它计。
+   * 额度用完不算：那只是正常消耗，窗口一重置就回来，没有谁要去处理。
+   */
   hasAlert: boolean;
 }
 
-function accountHasLowWindow(account: AccountView): boolean {
-  const windows = account.usage?.windows ?? [];
-  return windows.some((w) => clampPercent(w.remainingPercent) < 10);
-}
+/**
+ * 调度器会自己退避重试的读取失败：ss-accounts 的 `UsageError::Transient` 落盘时的
+ * 原样文案（网络不通、429、5xx）。它的定义就是「保留上次读数、稍后重试、会自己恢复」。
+ */
+const TRANSIENT_USAGE_ERROR_PREFIX = "provider temporarily unavailable:";
 
+/**
+ * 「需关注」只数账号出了问题的异常：需重新授权、读不出读数的读取失败。
+ * **额度用完不算**（任一窗口剩多少、是不是归零都不看）：那是正常消耗，不是要人处理的事。
+ * 瞬时失败在卡片还显示着上次读数时不算——调度器会自己重试，卡上只留读取失败的
+ * 小角标；分享出去的长图不会因为一次网络抖动报「需关注」。
+ */
 export function accountNeedsAttention(account: AccountView | null): boolean {
   if (account === null) return false;
   if (account.requiresReauth) return true;
-  if ((account.usage?.error ?? "").trim().length > 0) return true;
-  return accountHasLowWindow(account);
+  const error = (account.usage?.error ?? "").trim();
+  if (error.length === 0) return false;
+  return !(error.startsWith(TRANSIENT_USAGE_ERROR_PREFIX) && hasQuota(account.usage));
 }
 
 /** 紧凑身份短文本：优先用户名，否则邮箱/accountId，并支持隐私脱敏。 */
@@ -103,9 +113,6 @@ export function buildPopoverAgentGroups(
   for (const agent of agentList) {
     const rows = byAgent.get(agent.id) ?? [];
     const liveRow = liveByAgent.get(agent.id);
-    const rawReconcileId = liveRow?.accountId ?? null;
-    const reconcileId =
-      rawReconcileId === null || rawReconcileId.trim().length === 0 ? null : rawReconcileId;
     const liveIdentity = (liveRow?.identity ?? liveRow?.displayName ?? "").trim();
 
     if (rows.length === 0 && liveIdentity.length === 0) {
@@ -126,7 +133,7 @@ export function buildPopoverAgentGroups(
       continue;
     }
 
-    const serving = rows.find((row) => isServing(row, reconcileId)) ?? null;
+    const serving = rows.find((row) => isServing(row, liveRow)) ?? null;
     const primary = serving ?? rows[0];
     const alternates = rows
       .filter((row) => row.id !== primary.id)
@@ -162,19 +169,13 @@ export function countPopoverAlerts(groups: PopoverAgentGroup[]): number {
   return count;
 }
 
-/** 最近一次额度抓取时间戳（取所有快照的最大 fetchedAt）。 */
-export function latestFetchedStamp(accounts: AccountView[]): string | null {
-  let latest = 0;
-  for (const row of accounts) {
-    const ts = row.usage?.fetchedAt ?? 0;
-    if (ts > latest) latest = ts;
-  }
-  if (latest <= 0) return null;
-  const stamp = formatStamp(latest);
-  return stamp.length > 0 ? stamp : null;
+/**
+ * 顶栏胶囊点下去落到的那一项：列表里第一个需要关注的分组（列表顺序即当前 Agent 顺序）。
+ * 胶囊按 Agent 计数，所以多项时落在最靠前的那一家；没有需要关注的就为 null。
+ */
+export function firstPopoverAlert(groups: PopoverAgentGroup[]): PopoverAgentGroup | null {
+  return groups.find((g) => g.hasAlert) ?? null;
 }
-
-
 
 /**
  * 根据托盘图标 `bounds` 与显示器可用工作区 `visibleBounds` 计算弹出窗左上角屏幕坐标：

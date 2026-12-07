@@ -1,21 +1,26 @@
-//! ZCode：~/.zcode/v2 下的两个文件 + enc:v1 凭据。
+//! ZCode：~/.zcode/v2 下的两个文件 + `enc:` 凭据。
 //!
 //! 一次切号写两处，缺一处客户端就读到半个会话：
 //!
 //! 1. v2/credentials.json：oauth:active_provider、oauth:{provider}:access_token、
 //!    oauth:{provider}:refresh_token、oauth:{provider}:user_info、zcodejwttoken，
-//!    值全是 enc:v1 密文。
+//!    值全是 `enc:v1` / `enc:v2` 密文。
 //! 2. v2/setting.json：modelProviderFamilyModes[provider] = "oauth"。
 //!
-//! 密钥派生在 [zcode_store]：与官方客户端一致（env secret 优先，否则平台回退
-//! 材料）。**不写系统钥匙串**：ZCode 只读这两个文件。
+//! 格式与密钥在 [zcode_store]：读得懂官方 4.x 的 v2（密钥在系统钥匙串，只读），
+//! 写入跟随这份存储当前的方案。**不写系统钥匙串**。
+//!
+//! 读会话时，bigmodel 的业务令牌按官方 4.x 的口径取：zcode.z.ai 账号关联的
+//! bigmodel 账号带来的那条（oauth:linked_bigmodel，须与登录的是同一个用户）优先
+//! 于登录腿自己的。登录腿的令牌可能早已被上游判过期，而关联的那条才是官方客户端
+//! 正在用的。zai 只认登录腿自己的。
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
 use super::paths::{self, PathRoots};
-use super::zcode_store::{self as store, EncV1Error};
+use super::zcode_store::{self as store, EncError, Keys, Sealer};
 use super::{
     ClientSnapshot, LocalCredential, SwitchOutcome, SwitchRequest, read_json_file, write_restricted,
 };
@@ -26,6 +31,9 @@ use crate::oauth::{Identity, TokenSet};
 /// credentials.json 里的键。
 const ACTIVE: &str = "oauth:active_provider";
 const JWT: &str = "zcodejwttoken";
+/// 官方 4.x：zai 登录关联的 bigmodel 账号带来的业务令牌。
+const LINKED: &str = "oauth:linked_bigmodel";
+const BIGMODEL: &str = "bigmodel";
 /// setting.json 里的键。
 const FAMILY_MODES: &str = "modelProviderFamilyModes";
 const MODE_OAUTH: &str = "oauth";
@@ -76,7 +84,7 @@ pub fn write(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResult<Sw
                 "this ZCode account has no JWT; a switch needs the token exchange's jwt".to_string(),
             )
         })?;
-    let key = store::credential_key(&roots.home, &store::current_username());
+    let keys = Keys::resolve(roots, &credentials_path);
     let snapshot = capture(roots)?;
     match write_all(
         &credentials_path,
@@ -85,7 +93,7 @@ pub fn write(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResult<Sw
         provider,
         access_token,
         jwt,
-        &key,
+        &keys,
     ) {
         Ok(()) => Ok(SwitchOutcome {
             agent: "zcode".to_string(),
@@ -113,14 +121,16 @@ fn write_all(
     provider: &str,
     access_token: &str,
     jwt: &str,
-    key: &[u8; 32],
+    keys: &Keys,
 ) -> AccountResult<()> {
     let mut credentials = match read_json_file(credentials_path)? {
         Some(Value::Object(existing)) => existing,
         _ => Map::new(),
     };
-    credentials.insert(ACTIVE.to_string(), sealed(key, provider)?);
-    credentials.insert(access_key(provider), sealed(key, access_token)?);
+    // 跟着这份存储当前说的方案封：官方 4.x 写的是 v2，就还按 v2 写回去。
+    let sealer = keys.sealer(credentials.get(ACTIVE).and_then(Value::as_str));
+    credentials.insert(ACTIVE.to_string(), sealed(&sealer, provider)?);
+    credentials.insert(access_key(provider), sealed(&sealer, access_token)?);
     match request
         .tokens
         .refresh_token
@@ -129,19 +139,23 @@ fn write_all(
         .filter(|token| !token.is_empty())
     {
         Some(refresh_token) => {
-            credentials.insert(refresh_key(provider), sealed(key, refresh_token)?);
+            credentials.insert(refresh_key(provider), sealed(&sealer, refresh_token)?);
         }
         None => {
             credentials.remove(&refresh_key(provider));
         }
     }
-    if let Some(user_info) = user_info_json(request, existing_user_info(&credentials, provider, key))
+    if let Some(user_info) =
+        user_info_json(request, existing_user_info(&credentials, provider, keys))
     {
-        credentials.insert(user_key(provider), sealed(key, &user_info)?);
+        credentials.insert(user_key(provider), sealed(&sealer, &user_info)?);
     } else {
         credentials.remove(&user_key(provider));
     }
-    credentials.insert(JWT.to_string(), sealed(key, jwt)?);
+    // 关联账号带来的业务令牌属于上一个会话。官方取 bigmodel 的令牌时它优先，留着
+    // 客户端就还在用旧账号那条；这次写进去的会话没有它。
+    credentials.remove(LINKED);
+    credentials.insert(JWT.to_string(), sealed(&sealer, jwt)?);
     write_json(credentials_path, &Value::Object(credentials))?;
 
     // setting.json：家族模式改成 oauth，客户端才会用 credentials.json 里的行。
@@ -161,11 +175,12 @@ fn write_all(
     mode.insert(provider.to_string(), Value::String(MODE_OAUTH.to_string()));
     write_json(settings_path, &Value::Object(settings))?;
 
-    verify(credentials_path, provider, access_token, key)
+    verify(credentials_path, provider, access_token, keys)
 }
 
-fn sealed(key: &[u8; 32], plaintext: &str) -> AccountResult<Value> {
-    store::seal(key, plaintext)
+fn sealed(sealer: &Sealer, plaintext: &str) -> AccountResult<Value> {
+    sealer
+        .seal(plaintext)
         .map(Value::String)
         .map_err(|error| AccountError::Client(error.to_string()))
 }
@@ -180,9 +195,9 @@ fn verify(
     credentials_path: &Path,
     provider: &str,
     access_token: &str,
-    key: &[u8; 32],
+    keys: &Keys,
 ) -> AccountResult<()> {
-    let Some(stored) = read_stored(credentials_path, key)? else {
+    let Some(stored) = read_stored(credentials_path, keys)? else {
         return Err(AccountError::Client(format!(
             "{} did not keep the ZCode session: no readable credential",
             credentials_path.display()
@@ -200,8 +215,8 @@ fn verify(
 /// Read the ZCode OAuth session in full.
 pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
     let path = credential_path(roots);
-    let key = store::credential_key(&roots.home, &store::current_username());
-    let Some(stored) = read_stored(&path, &key)? else {
+    let keys = Keys::resolve(roots, &path);
+    let Some(stored) = read_stored(&path, &keys)? else {
         return Ok(None);
     };
     // 上游（zai / bigmodel）是账号的一部分：导入时记下来，额度与切号都读它。
@@ -212,6 +227,25 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
         provider_state,
         source: path.display().to_string(),
     }))
+}
+
+/// 官方客户端此刻拿着的会话，当它属于同一个账号、却与 `tokens` 不是同一套时。
+///
+/// 给额度读取被拒后的自愈用：SkillStar 记的那套被上游拒了，客户端里同一个账号
+/// 另有一套（重新登录过，或关联账号的令牌换了），就拿客户端那套再读一次。
+/// 客户端里是别的账号、或就是同一套：None。
+pub fn local_replacement(
+    account_id: Option<&str>,
+    email: Option<&str>,
+    tokens: &TokenSet,
+) -> AccountResult<Option<LocalCredential>> {
+    let Some(local) = read(&paths::PathRoots::from_env())? else {
+        return Ok(None);
+    };
+    let same_account =
+        crate::identity::same_identity(local.identity.account_id.as_deref(), account_id);
+    let same_email = crate::identity::same_identity(local.identity.email.as_deref(), email);
+    Ok(((same_account || same_email) && local.tokens != *tokens).then_some(local))
 }
 
 /// The identity a live ZCode is serving: the provider account id, then the email.
@@ -250,22 +284,29 @@ struct StoredSession {
     identity: Identity,
 }
 
-fn read_stored(path: &Path, key: &[u8; 32]) -> AccountResult<Option<StoredSession>> {
+fn read_stored(path: &Path, keys: &Keys) -> AccountResult<Option<StoredSession>> {
     let Some(root) = read_json_file(path)? else {
         return Ok(None);
     };
-    let field = |name: &str| open(&root, name, key);
+    let field = |name: &str| open(&root, name, keys);
     // active_provider 决定读哪一组键；读不到说明这份文件不是 OAuth 会话。
     let Some(provider) = field(ACTIVE)? else {
         return Ok(None);
     };
-    let Some(access_token) = field(&access_key(&provider))? else {
+    let Some(login_token) = field(&access_key(&provider))? else {
         return Ok(None);
     };
     let refresh_token = field(&refresh_key(&provider))?;
-    let user_info = field(&user_key(&provider))?
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    let user_info =
+        field(&user_key(&provider))?.and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
     let jwt = field(JWT)?;
+    // bigmodel 的业务令牌：关联账号带来的那条优先于登录腿自己的。登录腿的令牌
+    // 可能早已被上游判过期，而关联的那条才是官方客户端正在用的。
+    let linked = match field(LINKED)? {
+        Some(raw) if provider == BIGMODEL => linked_access_token(Some(&raw), user_info.as_ref()),
+        _ => None,
+    };
+    let access_token = linked.unwrap_or(login_token);
     let expires_at = jwt
         .as_deref()
         .and_then(crate::identity::jwt_exp)
@@ -285,26 +326,50 @@ fn read_stored(path: &Path, key: &[u8; 32]) -> AccountResult<Option<StoredSessio
     }))
 }
 
-/// 读一个 enc:v1 字段：缺失给 None，解不开就是错误（不能当成空）。
-fn open(root: &Value, name: &str, key: &[u8; 32]) -> AccountResult<Option<String>> {
+/// `oauth:linked_bigmodel` 里那条业务令牌：`{userId, customerId, accessToken}`，
+/// 并且必须属于当前登录的同一个用户——官方只在这种情况认它。
+pub(crate) fn linked_access_token(raw: Option<&str>, user_info: Option<&Value>) -> Option<String> {
+    let raw = raw?;
+    let linked: Value = serde_json::from_str(raw).ok()?;
+    let profile_id = user_info
+        .and_then(|info| {
+            ["id", "user_id"]
+                .into_iter()
+                .find_map(|key| info.get(key))
+                .and_then(Value::as_str)
+        })
+        .map(str::trim)
+        .filter(|id| !id.is_empty())?;
+    if linked.get("userId").and_then(Value::as_str)?.trim() != profile_id {
+        return None;
+    }
+    let customer_id = linked.get("customerId").and_then(Value::as_str)?.trim();
+    let access_token = linked.get("accessToken").and_then(Value::as_str)?.trim();
+    (!customer_id.is_empty() && !access_token.is_empty()).then(|| access_token.to_string())
+}
+
+/// 读一个 `enc:` 字段：缺失给 None，解不开就是错误（不能当成空）。
+fn open(root: &Value, name: &str, keys: &Keys) -> AccountResult<Option<String>> {
     let Some(raw) = root.get(name).and_then(Value::as_str) else {
         return Ok(None);
     };
-    store::open(key, raw).map(Some).map_err(|error| match error {
-        EncV1Error::Format => AccountError::Client(format!(
-            "ZCode 的 {name} 不是 enc:v1 密文，跳过这条凭据"
-        )),
-        other => AccountError::Client(other.to_string()),
-    })
+    store::open(keys, raw)
+        .map(Some)
+        .map_err(|error| match error {
+            EncError::Format => AccountError::Client(format!(
+                "ZCode 的 {name} 不是 enc:v1 / enc:v2 密文，跳过这条凭据"
+            )),
+            other => AccountError::Client(other.to_string()),
+        })
 }
 
 fn existing_user_info(
     credentials: &Map<String, Value>,
     provider: &str,
-    key: &[u8; 32],
+    keys: &Keys,
 ) -> Option<Map<String, Value>> {
     let raw = credentials.get(&user_key(provider))?.as_str()?;
-    let plain = store::open(key, raw).ok()?;
+    let plain = store::open(keys, raw).ok()?;
     serde_json::from_str::<Value>(&plain)
         .ok()
         .and_then(|value| value.as_object().cloned())

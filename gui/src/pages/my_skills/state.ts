@@ -8,8 +8,9 @@
 // - selectedSkill：详情抽屉的开关与身份（再点同卡收起；列表刷新后名字
 //   消失即收起；卸载该技能时收起）；
 // - selectedBatch / linkMenuOpen：批量选择与选择条的 agent 菜单开合；
-// - busy / updatingBatch：一次只跑一个变更；卡面更新省略号跟点击时
-//   的名字快照（updates.rs skill_update_in_flight），不跟后来的选择变化。
+// - busy / updatingBatch：一次只跑一个变更；卡面「更新中」转圈跟点击时
+//   的名字快照（updates.rs skill_update_in_flight）。快照里的名字并发
+//   更新，谁先有结果谁先从快照拿掉、转圈先停，不跟后来的选择变化。
 // 选择条本体（selection_bar.rs）是并行切片，经 selectionBarSlot 挂点
 // 渲染；详情抽屉经 detailDrawerSlot；SKILL.md 阅读器经 skillReaderSlot。
 
@@ -41,7 +42,6 @@ import {
   filteredSkills,
   scopedSkills,
   repoSources,
-  needsAttention,
 } from "./filters";
 import {
   canArmBatch,
@@ -121,7 +121,6 @@ export const sortBy = signal<SortOption>("smart");
 export const sourceFilter = signal<SourceFilter>("all");
 export const repoFilter = signal<string | null>(null);
 export const agentFilter = signal<string | null>(null);
-export const onlyUpdates = signal(false);
 export const viewList = signal(false);
 
 /** 视图切换（mod.rs 视图 TabBar on_click）：换模式即换数据集开顶
@@ -268,7 +267,6 @@ function scopedQueryState() {
 export function queryState() {
   return {
     ...scopedQueryState(),
-    onlyUpdates: onlyUpdates(),
     sortBy: sortBy(),
   };
 }
@@ -283,11 +281,6 @@ const scopedMemo = gated<SkillRecord[]>(
   () => scopedSkills(skills(), profiles(), scopedQueryState()),
   [],
   sameElements,
-);
-
-const attentionCountMemo = gated<number>(
-  () => skills().filter(needsAttention).length,
-  0,
 );
 
 const pendingUpdateMemo = gated<number>(
@@ -322,10 +315,6 @@ export function currentScoped(): SkillRecord[] {
   return scopedMemo();
 }
 
-export function allAttentionCount(): number {
-  return attentionCountMemo();
-}
-
 export function pendingUpdateCount(): number {
   return pendingUpdateMemo();
 }
@@ -346,6 +335,21 @@ let snapshotLoader: () => Promise<unknown> = () => MySkills.snapshot();
 /** 测试注入位：替换快照读取，避免无头单测读写真实 $HOME。 */
 export function setSnapshotLoaderForTest(loader?: () => Promise<unknown>): void {
   snapshotLoader = loader ?? (() => MySkills.snapshot());
+}
+
+type SkillUpdateCall = (
+  names: string[],
+  onSettled: (event: unknown) => void,
+) => Promise<unknown>;
+
+let skillUpdateCall: SkillUpdateCall = (names, onSettled) =>
+  MySkills.updateSkills(names, onSettled);
+
+/** 测试注入位：替换这一批的 updateSkills。回调留在应用进程里，
+ * 装置才能在别的名字还在转时，只通知其中一个完成。 */
+export function setSkillUpdateCallForTest(call?: SkillUpdateCall): void {
+  skillUpdateCall =
+    call ?? ((names, onSettled) => MySkills.updateSkills(names, onSettled));
 }
 
 /** refresh (mod.rs refresh_from)：skills + profiles + favorites 一次换齐。
@@ -502,11 +506,19 @@ async function runBatchUpdate(names: string[], token: string): Promise<void> {
   const single = !batch && names.length === 1 ? names[0] : null;
   updatingBatch.set(new Set(names));
   busy.set(token);
-  // 一批一次 updateSkills，没有逐条进度，也不编完成数。
-  // 更新只在原地转图标（工具栏的更新全部、选择条、卡面上的更新图标），
-  // 不出右上角任务卡片：结果由这一次请求的 toast 说明。
+  // 一批一次 updateSkills：不同来源同时拉取。每个名字有结果时桥会回调，
+  // 只把这个名字从快照拿掉，别的卡继续转。工具栏和选择条仍等整批结束。
   try {
-    const report = (await MySkills.updateSkills(names)) as unknown as UpdateReport;
+    const report = (await skillUpdateCall(names, (event) => {
+      const record = event as { name?: unknown };
+      const name = record?.name;
+      if (typeof name !== "string") return;
+      const current = updatingBatch();
+      if (!current.has(name)) return;
+      const next = new Set(current);
+      next.delete(name);
+      updatingBatch.set(next);
+    })) as unknown as UpdateReport;
     const notice = reportNotification(report, { t, tf });
     if (notice) {
       publishToast({
@@ -658,7 +670,6 @@ export function clearFilters(): void {
   sourceFilter.set("all");
   repoFilter.set(null);
   agentFilter.set(null);
-  onlyUpdates.set(false);
 }
 
 // ---- keep-alive 频道 ---------------------------------------------------------

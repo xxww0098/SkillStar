@@ -1,5 +1,4 @@
 import { Scroll, Text, View, computed, effect, openUrl, untracked, type Accessor, type JSX } from "nsh";
-import { Switch } from "nsh/base";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { AgentBadge } from "../../chrome/agentRail";
@@ -8,8 +7,12 @@ import { Sheet } from "../../chrome/sheet";
 import { Tip } from "../../chrome/tooltip";
 import { openUninstallConfirm, uninstallTitleNamed } from "../../chrome/dialog";
 import { IconSpin, IconSweep } from "../../chrome/feedback";
+import { SkillUpdateIcon } from "./updateIcon";
 import { SaveStatus } from "../../chrome/saveStatus";
-import { mixHex, pressTransition, settleTransition } from "../../chrome/motion";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { DETAIL_BAR_CLOSE, detailBarStyle } from "../../chrome/toolbar";
+import { pressTransition } from "../../chrome/motion";
+import { SlideSwitch } from "../../chrome/slideSwitch";
 import { translationPrefsChanged } from "../../shell/events";
 import {
   busy,
@@ -145,28 +148,37 @@ function DrawerHeader(props: {
 }): JSX.Element {
   const skill = props.skill;
   return (
-    <View
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "flex-start",
-        justifyContent: "space-between",
-        gap: 8,
-        flexShrink: 0,
-        paddingHorizontal: 16,
-        paddingTop: 16,
-        paddingBottom: 12,
-        borderBottomWidth: 1,
-        borderBottomColor: paletteToken("border"),
-      }}
-    >
-      <View style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1, minWidth: 0 }}>
-        <View style={{ minWidth: 0 }} tooltip={<Tip text={skill().name} />}>
-          <Text style={{ fontSize: 14, color: paletteToken("fg") }}>
+    <View style={detailBarStyle()}>
+      <View
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
+        <View style={{ minWidth: 0, flexShrink: 1 }} tooltip={<Tip text={skill().name} />}>
+          <Text
+            style={{
+              fontSize: 13,
+              color: paletteToken("fg"),
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
             {wrapLongToken(skill().name)}
           </Text>
         </View>
-        <View style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+        <View
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            flexShrink: 0,
+          }}
+        >
           <If
             when={skill().skillType === "local"}
             else={
@@ -186,7 +198,7 @@ function DrawerHeader(props: {
           <If when={skill().updateAvailable}>
             <Badge
               bg={paletteToken("warn")}
-              fg={paletteToken("on_accent")}
+              fg={paletteToken("on_warn")}
               label={t("detailPanel.updateAvailable")}
               testID={`drawer-update-badge-${skill().name}`}
             />
@@ -209,8 +221,8 @@ function DrawerHeader(props: {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          width: 28,
-          height: 28,
+          width: DETAIL_BAR_CLOSE,
+          height: DETAIL_BAR_CLOSE,
           flexShrink: 0,
           borderRadius: 6,
           cursor: "pointer",
@@ -218,7 +230,7 @@ function DrawerHeader(props: {
         hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
         onPress={props.onClose}
       >
-        <Icon name="x" size={18} color={paletteToken("fg_muted")} />
+        <Icon name="x" size={16} color={paletteToken("fg_muted")} />
       </View>
     </View>
   );
@@ -236,7 +248,7 @@ function Badge(props: { bg: string; fg: string; label: string; testID?: string }
         backgroundColor: props.bg,
       }}
     >
-      <Text style={{ fontSize: 12, fontWeight: "600", color: props.fg }}>{props.label}</Text>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: props.fg }}>{props.label}</Text>
     </View>
   );
 }
@@ -303,7 +315,7 @@ function DescriptionSection(p: {
             <>
               <FieldLabel label={t("detailPanel.description")} />
               <View>
-                <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+                <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
                   {t("detailPanel.noDescription")}
                 </Text>
               </View>
@@ -338,11 +350,11 @@ function DescriptionSection(p: {
                   : `drawer-original-${p.props.skill?.name ?? ""}`
               }
             >
-              <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{shown()}</Text>
+              <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{shown()}</Text>
             </View>
             <If when={failure() !== null}>
               <View testID="drawer-translate-notice">
-                <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                   {failure() ?? ""}
                 </Text>
               </View>
@@ -356,17 +368,16 @@ function DescriptionSection(p: {
                   paddingVertical: 4,
                   borderRadius: 6,
                   borderWidth: 1,
-                  borderColor: paletteToken("border"),
-                  backgroundColor: paletteToken("card"),
+                  ...glassSurface("well"),
                   cursor: "pointer",
                 }}
-                hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+                hoverStyle={glassHover("well")}
                 onPress={() => {
                   const src = source();
                   if (src !== null) session.retryTransport(src);
                 }}
               >
-                <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+                <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
                   {t("common.retry")}
                 </Text>
               </View>
@@ -411,7 +422,7 @@ function TranslateButton(props: { pending: boolean; tip: string; onPress(): void
 // ---- 事实卡（facts + detail_parts 的 source_line / fact_row） -----------------
 
 function FieldLabel(props: { label: string }): JSX.Element {
-  return <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{props.label}</Text>;
+  return <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{props.label}</Text>;
 }
 
 function FactsSection(props: { skill: Accessor<SkillRecord> }): JSX.Element {
@@ -455,7 +466,7 @@ function SourceLine(props: { index: number; line: { kind: "link" | "text"; value
   if (props.line.kind === "text") {
     return (
       <View style={{ minWidth: 0 }}>
-        <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{shown}</Text>
+        <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{shown}</Text>
       </View>
     );
   }
@@ -470,7 +481,7 @@ function SourceLine(props: { index: number; line: { kind: "link" | "text"; value
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           color: paletteToken("accent"),
           textDecorationLine: "underline",
         }}
@@ -496,7 +507,7 @@ function FactRow(props: { label: string; value: string }): JSX.Element {
       <View style={{ minWidth: 0 }}>
         <Text
           style={{
-            fontSize: 12,
+            fontSize: 11,
             color: paletteToken("fg"),
             textAlign: "right",
           }}
@@ -525,10 +536,10 @@ function UpstreamSection(props: { skill: Accessor<SkillRecord> }): JSX.Element {
   return (
     <If when={copy() !== null}>
       <View style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: copy()?.tone ?? paletteToken("warn") }}>
+        <Text style={{ fontSize: 11, fontWeight: "600", color: copy()?.tone ?? paletteToken("warn") }}>
           {copy()?.title ?? ""}
         </Text>
-        <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{copy()?.body ?? ""}</Text>
+        <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{copy()?.body ?? ""}</Text>
       </View>
     </If>
   );
@@ -599,16 +610,15 @@ function AgentSection(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX.
           gap: 6,
           padding: 8,
           borderRadius: 8,
-          backgroundColor: paletteToken("card"),
           borderWidth: 1,
-          borderColor: paletteToken("border"),
+          ...glassSurface("well"),
         }}
       >
         <If
           when={targetable().length > 0}
           else={
             <View style={{ paddingHorizontal: 8, paddingVertical: 6 }}>
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                 {t("selectionBar.noAgents")}
               </Text>
             </View>
@@ -628,7 +638,7 @@ function AgentSection(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX.
             }}
           >
             <View style={{ minWidth: 0 }}>
-              <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
                 {t("detailPanel.allAgents")}
               </Text>
             </View>
@@ -636,7 +646,7 @@ function AgentSection(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX.
               testID={`drawer-toggle-all-${p.props.skill?.name ?? ""}`}
               checked={allOn()}
               disabled={busyMaster()}
-              label={t(allOn() ? "detailPanel.unlinkAll" : "detailPanel.linkAll")}
+              accessibilityLabel={t(allOn() ? "detailPanel.unlinkAll" : "detailPanel.linkAll")}
               onChange={() => {
                 const skill = p.props.skill;
                 if (skill !== null) runMasterToggle(p.ops, skill.name, targetable());
@@ -695,7 +705,7 @@ function DrawerAgentRow(props: {
           <View style={{ minWidth: 0, overflow: "hidden" }}>
             <Text
               style={{
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: "500",
                 color: paletteToken("fg"),
               }}
@@ -709,50 +719,12 @@ function DrawerAgentRow(props: {
       <SlideSwitch
         testID={`drawer-toggle-${props.skillName()}-${props.agent().id}`}
         checked={linked()}
-        disabled={false}
-        label={`${props.skillName()} · ${props.agent().displayName}`}
+        accessibilityLabel={`${props.skillName()} · ${props.agent().displayName}`}
         onChange={() =>
           runToggle(props.ops, props.skillName(), props.agent().id, !linked())
         }
       />
     </View>
-  );
-}
-
-/** chrome::slide_switch 的 nsh 手绘（设置开关同款 28×16 轨道，开启态 ok
- * 绿显式）。滑块只用 transform 回弹到另一端（motion.ts settleTransition）：
- * 轨道颜色零帧换色，系统降低动态效果时直接落位。 */
-function SlideSwitch(props: {
-  testID: string;
-  checked: boolean;
-  disabled: boolean;
-  label: string;
-  onChange(): void;
-}): JSX.Element {
-  return (
-    <Switch
-      testID={props.testID}
-      checked={props.checked}
-      disabled={props.disabled}
-      accessibilityLabel={props.label}
-      trackStyle={{
-        width: 28,
-        height: 16,
-        borderRadius: 8,
-        borderWidth: 1,
-        backgroundColor: props.checked ? paletteToken("ok") : paletteToken("input"),
-        borderColor: props.checked ? paletteToken("ok_border") : paletteToken("edge"),
-      }}
-      thumbStyle={{
-        width: 12,
-        height: 12,
-        borderRadius: 6,
-        backgroundColor: paletteToken("on_accent"),
-        transform: props.checked ? "translateX(12px)" : "translateX(0px)",
-        ...settleTransition(),
-      }}
-      onChange={props.onChange}
-    />
   );
 }
 
@@ -795,7 +767,7 @@ function DrawerActions(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX
         <If when={p.props.skill?.updateAvailable === true}>
           <ActionButton
             testID="drawer-update-btn"
-            glyph="circleArrowUp"
+            glyph="chevronsUp"
             label={
               updating()
                 ? t("common.updating")
@@ -804,12 +776,10 @@ function DrawerActions(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX
                   : t("common.update")
             }
             bg={paletteToken("warn")}
-            fg={paletteToken("on_accent")}
+            fg={paletteToken("on_warn")}
             border={paletteToken("warn")}
             emphasized
-            disabled={updating()}
-            spin={updating()}
-            resetKey={name()}
+            busy={updating()}
             onPress={() => {
               if (updating()) return;
               (p.props.onUpdate ?? updateSkill)(name());
@@ -854,24 +824,21 @@ function DrawerActions(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX
  * 的 warn 填充分支）。 */
 function ActionButton(props: {
   testID: string;
-  glyph: "fileText" | "circleArrowUp" | "folder" | "gitBranch";
+  glyph: "fileText" | "chevronsUp" | "folder" | "gitBranch";
   label: string;
   bg?: string;
   fg?: string;
   border?: string;
   emphasized?: boolean;
-  disabled?: boolean;
-  spin?: boolean;
-  resetKey?: string;
+  busy?: boolean;
   onPress(): void;
 }): JSX.Element {
-  const bg = props.bg ?? paletteToken("card");
-  const fg = props.fg ?? paletteToken("fg");
-  const border = props.border ?? paletteToken("border");
+  const ink = () => props.fg ?? paletteToken("fg");
   return (
     <View
       testID={props.testID}
-      disabled={props.disabled === true}
+      disabled={props.busy === true}
+      accessibilityState={{ busy: props.busy === true }}
       style={{
         display: "flex",
         flexDirection: "row",
@@ -883,51 +850,39 @@ function ActionButton(props: {
         paddingHorizontal: 8,
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: border,
-        backgroundColor: bg,
-        opacity: props.disabled === true ? 0.7 : 1,
-        cursor: props.disabled === true ? "default" : "pointer",
+        ...glassSurface("well"),
+        ...(props.border ? { borderColor: props.border } : {}),
+        ...(props.bg ? { backgroundColor: props.bg } : {}),
+        opacity: props.busy ? 0.7 : 1,
+        cursor: props.busy ? "default" : "pointer",
       }}
       hoverStyle={
-        props.disabled === true
+        props.busy
           ? undefined
           : props.emphasized
             ? { opacity: 0.92 }
-            : { backgroundColor: paletteToken("card_hover") }
+            : glassHover("well")
       }
       onPress={props.onPress}
     >
-      {props.glyph === "circleArrowUp" ? (
-        <IconSpin name="circleArrowUp" size={14} color={fg} spin={props.spin === true} resetKey={props.resetKey} />
+      {props.glyph === "chevronsUp" ? (
+        <SkillUpdateIcon busy={props.busy === true} size={14} color={ink()} />
       ) : (
-        <Icon name={props.glyph} size={14} color={fg} />
+        <Icon name={props.glyph} size={14} color={ink()} />
       )}
-      <Text style={{ fontSize: 12, fontWeight: props.emphasized ? "600" : "500", color: fg }}>
+      <Text style={{ fontSize: 11, fontWeight: props.emphasized ? "600" : "500", color: ink() }}>
         {props.label}
       </Text>
     </View>
   );
 }
 
-/** detail_uninstall.rs 的按钮：全页唯一允许颜色缓动的控件（悬停 120ms
- * --ease-out；Reduce Motion 直接落位）。悬停面在 danger 色阶内插值
- * （hover_face 的 bg/border mix_rgb；字色通道 nsh 的 hoverStyle 够不到
- * 子 Text，保持 danger 常量）。 */
 function UninstallButton(props: {
   name: string;
   label: string;
   spinning: boolean;
   onPress(): void;
 }): JSX.Element {
-  const rest = {
-    bg: paletteToken("danger_bg"),
-    border: paletteToken("danger_border"),
-    fg: paletteToken("danger"),
-  };
-  const hover = {
-    backgroundColor: mixHex(paletteToken("danger_bg"), paletteToken("danger_hover"), 1),
-    borderColor: mixHex(paletteToken("danger_border"), paletteToken("danger"), 1),
-  };
   return (
     <View
       testID="drawer-uninstall-btn"
@@ -943,21 +898,21 @@ function UninstallButton(props: {
         paddingHorizontal: 8,
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: rest.border,
-        backgroundColor: rest.bg,
+        borderColor: paletteToken("danger_border"),
+        backgroundColor: paletteToken("danger_bg"),
         cursor: "pointer",
         ...pressTransition(),
       }}
-      hoverStyle={hover}
+      hoverStyle={{ backgroundColor: paletteToken("danger_hover"), borderColor: paletteToken("danger") }}
       activeStyle={{ opacity: 0.88 }}
       onPress={props.onPress}
     >
-      <IconSpin name="trash" size={14} color={rest.fg} spin={props.spinning} resetKey={props.name} />
+      <IconSpin name="trash" size={14} color={paletteToken("danger_fg")} spin={props.spinning} resetKey={props.name} />
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "600",
-          color: rest.fg,
+          color: paletteToken("danger_fg"),
           textAlign: "center",
         }}
       >

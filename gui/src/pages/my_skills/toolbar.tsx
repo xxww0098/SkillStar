@@ -1,17 +1,14 @@
-import { Scroll, Text, View, type JSX } from "nsh";
+import { Scroll, View, type JSX } from "nsh";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { AgentIcon } from "../../chrome/agentRail";
-import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
-import { IconSpin } from "../../chrome/feedback";
+import { SkillUpdateIcon } from "./updateIcon";
 import { SliderSegmented, type SegmentOption, type SliderGeometry } from "../../chrome/segmented";
 import {
-  BAR_FONT,
-  BAR_GAP,
   BAR_H,
   BAR_ICON,
-  BAR_PAD_X,
   BAR_RADIUS,
   BAR_SLOT_GAP,
   BAR_SLOT_H,
@@ -29,7 +26,6 @@ import {
   busy,
   enabledProfiles,
   manualChecking,
-  onlyUpdates,
   refreshAndCheck,
   scope,
   searchQuery,
@@ -42,7 +38,7 @@ import type { AgentProfileRecord, MySkillsScope } from "./filters";
 
 // 我的技能工具栏 — 浮岛式统一工具栏（accounts/marketplace/skill_cards 同款
 // 46px 卡片带 + BAR_* 控件尺度）：标题 + scope 滑块（本地 / 共享频道），
-// 共享搜索框，agent 品牌 SVG 筛选条，来源/排序筛选，attention 胶囊，
+// 共享搜索框，agent 品牌 SVG 筛选条，来源筛选，排序，更新，
 // 导入，刷新并检查更新，网格/列表切换。尺寸全部取自 chrome/toolbar.tsx。
 //
 // nsh 组件体只执行一次：一切状态读取落在 JSX 表达式（含本文件内以函数
@@ -119,8 +115,7 @@ export function AgentFilterStrip(): JSX.Element {
         flexShrink: 0,
         borderRadius: BAR_RADIUS,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("bg"),
+        ...glassSurface("well"),
         padding: BAR_SLOT_PAD,
         gap: BAR_SLOT_GAP,
       }}
@@ -215,7 +210,7 @@ function AgentGlyph(props: {
         cursor: "pointer",
         backgroundColor: props.active ? paletteToken("accent_soft") : "transparent",
       }}
-      hoverStyle={props.active ? undefined : { backgroundColor: paletteToken("panel_hover") }}
+      hoverStyle={props.active ? undefined : glassHover("ghost")}
       onPress={() => agentFilter.set(agentFilter() === props.id ? null : props.id)}
     >
       <AgentIcon
@@ -229,95 +224,20 @@ function AgentGlyph(props: {
   );
 }
 
-// ---- attention 胶囊（toolbar.rs render_attention） --------------------------
-
-/** warn 胶囊两段：筛选半（glyph + 计数，按下换 X + warn_hover 底）与
- * 实心更新半（待更新数 > 0 时出现，busy token = update_all 时 0.8 透明
- * + 旋转 + 「更新中」）。 */
-export function AttentionPill(props: { attention: number; pending: number }): JSX.Element {
+export function UpdateAllButton(props: { count: number }): JSX.Element {
+  const updating = () => busy() === "update_all";
   return (
-    <View
-      testID="my-skills-attention"
-      desktop={{ windowDrag: false }}
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        height: BAR_H,
-        flexShrink: 0,
-        borderRadius: BAR_RADIUS,
-        borderWidth: 1,
-        borderColor: paletteToken("warn_border"),
-        backgroundColor: paletteToken("warn_bg"),
-        padding: BAR_SLOT_PAD,
-        gap: BAR_SLOT_GAP,
-      }}
-    >
-      <View
-        testID="filter-updates-only"
-        tooltip={<Tip text={onlyUpdates() ? t("toolbar.showAllSkills") : t("toolbar.filterUpdatesHint")} />}
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          height: "100%",
-          gap: BAR_GAP,
-          paddingHorizontal: BAR_PAD_X,
-          borderRadius: BAR_SLOT_RADIUS,
-          cursor: "pointer",
-          backgroundColor: onlyUpdates() ? paletteToken("warn_hover") : "transparent",
-        }}
-        hoverStyle={{ backgroundColor: paletteToken("warn_hover") }}
-        onPress={() => onlyUpdates.set(!onlyUpdates())}
-      >
-        <Icon
-          name={onlyUpdates() ? "x" : "listFilter"}
-          size={BAR_ICON}
-          color={paletteToken("warn")}
-        />
-        <Text style={{ fontSize: BAR_FONT, fontWeight: "600", color: paletteToken("warn") }}>
-          {props.attention}
-        </Text>
-      </View>
-      <If when={props.pending > 0}>
-        <View
-          testID="my-skills-update-all"
-          tooltip={
-            <Tip
-              text={
-                busy() === "update_all"
-                  ? t("common.updating")
-                  : tf("toolbar.updateAllHint", { count: props.pending })
-              }
-            />
-          }
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            height: "100%",
-            gap: BAR_GAP,
-            paddingHorizontal: BAR_PAD_X,
-            borderRadius: BAR_SLOT_RADIUS,
-            cursor: "pointer",
-            opacity: busy() === "update_all" ? 0.8 : 1,
-            backgroundColor: paletteToken("warn"),
-          }}
-          hoverStyle={{ opacity: 0.9 }}
-          onPress={() => updateAllPending()}
-        >
-          <IconSpin
-            name="circleArrowUp"
-            size={BAR_ICON}
-            color={paletteToken("on_warn")}
-            spin={busy() === "update_all"}
-          />
-          <Text style={{ fontSize: BAR_FONT, fontWeight: "600", color: paletteToken("on_warn") }}>
-            {t("common.update")}
-          </Text>
-        </View>
-      </If>
-    </View>
+    <BarIconButton
+      testID="my-skills-update-all"
+      glyph={(color) => <SkillUpdateIcon busy={updating()} size={BAR_ICON} color={color} />}
+      tone="warn"
+      loading={updating()}
+      disabled={busy() !== null}
+      tip={() =>
+        updating() ? t("common.updating") : tf("toolbar.updateAllHint", { count: props.count })
+      }
+      onPress={updateAllPending}
+    />
   );
 }
 

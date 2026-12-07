@@ -1,12 +1,12 @@
 import { View, cleanup, createAnimatedValue, type JSX, type ListRef, type ScrollRef } from "nsh";
 import { paletteToken } from "../services/themeMode";
 import { Icon } from "./icons";
+import { glassHover, glassPressStyle, glassSurface } from "./liquidGlass";
 import { Tip } from "./tooltip";
 import {
   BEZIER_OUT_STRONG,
   createFloatMotion,
   motionEnabled,
-  pressScaleStyle,
 } from "./motion";
 
 // Floating back-to-top control — chrome::back_to_top_button parity
@@ -58,14 +58,13 @@ export function BackToTopButton(props: {
           justifyContent: "center",
           borderRadius: 999,
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("card"),
+          ...glassSurface("pill"),
           cursor: "pointer",
         }}
-        hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+        hoverStyle={glassHover("pill")}
         activeStyle={{
-          backgroundColor: paletteToken("card_hover"),
-          ...pressScaleStyle(0.94),
+          ...glassHover("pill"),
+          ...glassPressStyle(1.04),
         }}
         focusVisibleStyle={{
           outlineWidth: 2,

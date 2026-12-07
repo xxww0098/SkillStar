@@ -252,6 +252,49 @@ mod tests {
         assert!(parse_chat(r#"{"choices":[]}"#).is_none());
     }
 
+    /// The typed key is the only credential the LLM path accepts (D-126).
+    /// Without a key, or without a model, the request is refused before the
+    /// first await, so no other credential can stand in for a missing key.
+    #[test]
+    fn llm_translation_without_a_key_or_model_is_refused_before_any_request() {
+        let waker = std::task::Waker::noop();
+        let mut cx = std::task::Context::from_waker(waker);
+        let with_model = super::TranslationConfig {
+            engine: super::Engine::Llm,
+            llm_model: "demo".into(),
+            ..super::TranslationConfig::default()
+        };
+        let no_key = super::LlmAuth::default();
+        let mut future = std::pin::pin!(super::translate_llm(
+            "Build desktop apps.",
+            "zh-CN",
+            &with_model,
+            &no_key
+        ));
+        let error = match future.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(Err(error)) => error,
+            _ => unreachable!("an empty key is refused before the first await"),
+        };
+        assert_eq!(error.to_string(), "LLM API key is empty");
+
+        let no_model = super::TranslationConfig::default();
+        let typed_key = super::LlmAuth {
+            api_key: "sk-typed".into(),
+            ..super::LlmAuth::default()
+        };
+        let mut future = std::pin::pin!(super::translate_llm(
+            "Build desktop apps.",
+            "zh-CN",
+            &no_model,
+            &typed_key
+        ));
+        let error = match future.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(Err(error)) => error,
+            _ => unreachable!("an empty model is refused before the first await"),
+        };
+        assert_eq!(error.to_string(), "LLM model is empty");
+    }
+
     #[test]
     fn a_model_400_keeps_a_short_provider_sentence() {
         let body = r#"{"error":{"message":"Unsupported parameter: temperature.","type":"invalid_request_error"}}"#;

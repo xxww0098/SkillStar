@@ -1,0 +1,157 @@
+{
+  "shouldShowCampaignPopup": true,
+  "uid": "u-20001",
+  "showCampaign": true,
+  "claimable": true,
+  "campaignUrl": "https://gateway.qoder.com.cn/growth-page/activity-iframe",
+  "campaigns": [
+    {
+      "campaignId": "01a23ae9-9e46-7d14-bbcc-75866d518aed",
+      "campaignKey": "act-20261203-279",
+      "actionType": "VIEW_DETAILS",
+      "startAt": 1796227200,
+      "endAt": 1797955140,
+      "claimStatus": "CLAIMABLE",
+      "placements": [
+        {
+          "type": "POPUP",
+          "campaignUrl": "",
+          "content": {
+            "en": {
+              "buttonText": "",
+              "description": "Claim 200 Flova Credits in Qoder. Submit your video for a chance to share a prize pool of up to RMB 100,000.",
+              "detailUrl": "https://docs.qoder.cn/en/events/flova-video-challenge",
+              "title": "Get 200 Flova Credits · Prize Pool Up to RMB 100,000"
+            },
+            "zh": {
+              "buttonText": "",
+              "description": "在 Qoder 中调用 Flova 插件，领200 Flova 创作积分。公开发布并投稿，参与现金奖励评选。",
+              "detailUrl": "https://docs.qoder.cn/events/flova-video-challenge",
+              "title": "领200 Flova创作积分，瓜分最高10万元奖金池"
+            }
+          }
+        },
+        {
+          "type": "USAGE",
+          "content": {
+            "en": {
+              "buttonText": "",
+              "description": "Claim 200 Flova Credits in Qoder. Submit your video for a chance to share a prize pool of up to RMB 100,000.",
+              "detailUrl": "https://docs.qoder.cn/en/events/flova-video-challenge",
+              "title": "Get 200 Flova Credits · Prize Pool Up to RMB 100,000"
+            },
+            "zh": {
+              "buttonText": "",
+              "description": "在 Qoder 中调用 Flova 插件，领200 Flova 创作积分。公开发布并投稿，参与现金奖励评选。",
+              "detailUrl": "https://docs.qoder.cn/events/flova-video-challenge",
+              "title": "领200 Flova创作积分，瓜分最高10万元奖金池"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "campaignId": "01a22b7b-9098-77db-99ac-d1476ff03acc",
+      "campaignKey": "act-20261130-717",
+      "actionType": "VIEW_DETAILS",
+      "startAt": 1796054400,
+      "endAt": 1798732740,
+      "claimStatus": "CLAIMABLE",
+      "placements": [
+        {
+          "type": "POPUP",
+          "campaignUrl": "https://openapi.qoder.com.cn/growth-page/activity-iframe",
+          "content": {
+            "en": {
+              "buttonText": "",
+              "description": "",
+              "detailUrl": "https://qoder.cn/pricing?utm_source=activity&utm_medium=qita&utm_campaign=pop",
+              "title": "Limited-time: Renew and get up to 3,000 bonus Qwen Credits"
+            },
+            "zh": {
+              "buttonText": "",
+              "description": "",
+              "detailUrl": "https://qoder.cn/pricing?utm_source=activity&utm_medium=qita&utm_campaign=pop",
+              "title": "续费限时加赠，最高3000 Qwen Credits"
+            }
+          }
+        },
+        {
+          "type": "USAGE",
+          "content": {
+            "en": {
+              "buttonText": "",
+              "description": "",
+              "detailUrl": "https://qoder.cn/pricing?utm_source=activity&utm_medium=qita&utm_campaign=pop",
+              "title": "Limited-time: Renew and get up to 3,000 bonus Qwen Credits"
+            },
+            "zh": {
+              "buttonText": "",
+              "description": "",
+              "detailUrl": "https://qoder.cn/pricing?utm_source=activity&utm_medium=qita&utm_campaign=pop",
+              "title": "续费限时加赠，最高3000 Qwen Credits"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "campaignId": "01a23205-e9ac-78d6-b420-89f098f790bb",
+      "campaignKey": "act-20261201-959",
+      "actionType": "CLAIM_BENEFIT",
+      "startAt": 1796522400,
+      "endAt": 1796608740,
+      "claimStatus": "CLAIMED",
+      "benefit": {
+        "kind": "CREDITS",
+        "amount": 100,
+        "modelScope": {
+          "modelSeries": {
+            "key": "ALL_MODELS"
+          }
+        },
+        "validity": {
+          "mode": "RELATIVE_DAYS",
+          "days": 30
+        }
+      },
+      "placements": [
+        {
+          "type": "POPUP",
+          "campaignUrl": "https://openapi.qoder.com.cn/growth-page/activity-iframe",
+          "content": {
+            "en": {
+              "buttonText": "",
+              "description": "Daily reset: 10:00 (UTC+8). Valid for 30 days after claiming.",
+              "detailUrl": "https://docs.qoder.cn/en/events/100credits",
+              "title": "Claim 100 Credits Daily"
+            },
+            "zh": {
+              "buttonText": "",
+              "description": "每日 10:00（UTC+8）刷新，领取后 30 天有效",
+              "detailUrl": "https://docs.qoder.cn/events/100credits",
+              "title": "每天领 100 Credits"
+            }
+          }
+        },
+        {
+          "type": "USAGE",
+          "content": {
+            "en": {
+              "buttonText": "",
+              "description": "Daily reset: 10:00 (UTC+8). Valid for 30 days after claiming.",
+              "detailUrl": "https://docs.qoder.cn/en/events/100credits",
+              "title": "Claim 100 Credits Daily"
+            },
+            "zh": {
+              "buttonText": "",
+              "description": "每日 10:00（UTC+8）刷新，领取后 30 天有效",
+              "detailUrl": "https://docs.qoder.cn/events/100credits",
+              "title": "每天领 100 Credits"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

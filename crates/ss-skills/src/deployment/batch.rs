@@ -148,11 +148,17 @@ pub fn batch_link_skills_to_agent_with_report(
                 continue;
             }
             Ownership::Link { .. } | Ownership::Copy => {
-                match shared_coord::swap_in_deployment_for_agent(&skill_path, &target, name, &profile.id) {
+                match shared_coord::swap_in_deployment_for_agent(
+                    &skill_path,
+                    &target,
+                    name,
+                    &profile.id,
+                ) {
                     Ok(was_copy) => {
                         let _ = shared_coord::record_deployment(name, &profile.id, was_copy, false);
                         if is_shared_root {
-                            let _ = shared_coord::suppress_secondary_agents_if_shared(name, &profiles);
+                            let _ =
+                                shared_coord::suppress_secondary_agents_if_shared(name, &profiles);
                         }
                         linked += 1;
                     }
@@ -343,16 +349,14 @@ pub fn batch_deploy_skills_to_agents(
                     match ownership::owned_deployment(&target, skill_name) {
                         Ownership::Copy | Ownership::Link { .. } => {
                             let _ = ownership::remove_owned(&target, skill_name);
-                            let _ = shared_coord::record_deployment(
-                                skill_name, &agent_id, false, true,
-                            );
+                            let _ =
+                                shared_coord::record_deployment(skill_name, &agent_id, false, true);
                             deployed += 1;
                             continue;
                         }
                         Ownership::Missing => {
-                            let _ = shared_coord::record_deployment(
-                                skill_name, &agent_id, false, true,
-                            );
+                            let _ =
+                                shared_coord::record_deployment(skill_name, &agent_id, false, true);
                             deployed += 1;
                             continue;
                         }
@@ -370,9 +374,7 @@ pub fn batch_deploy_skills_to_agents(
                 }
                 // Stale: points at another harness copy or the old hub path.
                 Ownership::Link { .. } => true,
-                Ownership::Copy
-                | Ownership::SkillStarModifiedCopy
-                | Ownership::Foreign => continue,
+                Ownership::Copy | Ownership::SkillStarModifiedCopy | Ownership::Foreign => continue,
                 Ownership::Missing => false,
             };
             if !prepared_target_dir {

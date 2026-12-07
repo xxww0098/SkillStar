@@ -180,8 +180,9 @@ test("selecting cards floats the pill; clear drops it; the five commands ride al
   await app.waitUntil(() =>
     app.texts().some((text) => text === "已选 1 个" || text === "1 selected")
   );
-  // 五类操作 + 三态全选 + 分隔线两侧的清除全部在胶囊上。
+  // 批量操作 + 三态全选 + 分隔线两侧的清除全部在胶囊上。
   expect(app.shows("id:select-all-toggle-btn")).toBe(true);
+  expect(app.shows("id:batch-build-deck-btn")).toBe(true);
   expect(app.shows("id:batch-link-trigger")).toBe(true);
   expect(app.shows("id:batch-translate-btn")).toBe(true);
   expect(app.shows("id:batch-update-btn")).toBe(true);
@@ -189,6 +190,31 @@ test("selecting cards floats the pill; clear drops it; the five commands ride al
   expect(app.shows("id:selection-clear")).toBe(true);
 
   // 清除：整条浮层退场（selected_batch.clear + link_menu_open=false）。
+  await app.press("id:selection-clear");
+  await app.waitUntil(() => !app.shows("id:selection-bar"));
+});
+
+test("build deck opens the new-deck dialog with the selected skill as a member", async () => {
+  const snapshot = (await MySkills.snapshot()) as { skills: { name: string }[] };
+  if (snapshot.skills.length === 0) return;
+  const app = await open("../../../App.tsx", { width: WINDOW_W, height: WINDOW_H });
+  const first = snapshot.skills[0].name;
+  await app.waitUntil(() => app.shows(`id:skill-card-check-${first}`));
+  await tapCardSelect(app, first);
+  await app.waitUntil(() => app.shows("id:batch-build-deck-btn"));
+  await app.waitUntil(() =>
+    app.texts().some((text) => text === "构建卡组" || text === "Build deck"),
+  );
+
+  await app.press("id:batch-build-deck-btn");
+  await app.waitUntil(() => app.shows(`id:pack-pill-${first}`));
+  await app.waitUntil(() =>
+    app.texts().some((text) => text === "新建卡组" || text === "New Deck"),
+  );
+
+  await app.press("id:pack-cancel");
+  await app.waitUntil(() => !app.shows("id:group-editor-veil"));
+  expect(app.shows("id:selection-pill")).toBe(true);
   await app.press("id:selection-clear");
   await app.waitUntil(() => !app.shows("id:selection-bar"));
 });

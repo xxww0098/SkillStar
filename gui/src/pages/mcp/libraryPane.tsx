@@ -1,22 +1,24 @@
-import { List, Text, View, signal, type JSX } from "nsh";
+import { List, Text, View, cleanup, signal, type JSX } from "nsh";
 import { openConfirm } from "../../chrome/dialog";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { IconSpin, Pulse, RotatingChevron } from "../../chrome/feedback";
-import { Icon, type IconName } from "../../chrome/icons";
+import { Icon } from "../../chrome/icons";
+import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { createFloatMotion } from "../../chrome/motion";
+import { Tip } from "../../chrome/tooltip";
 import { PAGE_PAD } from "../../layout";
-import { isLight, paletteToken } from "../../services/themeMode";
+import { hexAlpha, isLight, paletteToken } from "../../services/themeMode";
 import { McpDiscoveryStrip } from "./discoveryStrip";
 import { ms } from "./mcpStrings";
 import { McpServerRow } from "./serverRow";
-import type { McpState } from "./state";
+import type { McpState, StatusFilter } from "./state";
 import type { McpServerRecord, SyncWarning } from "./types";
 
 const SKELETON_ROWS = [0, 1, 2, 3, 4] as const;
 
 /**
- * The managed pane: a fixed frame (notices, library bar, batch bar) over the
- * one scroll region that holds server rows. The page body never scrolls, so
- * the toolbar and the counts stay put while the library moves.
+ * The managed Servers pane: notices and discovery strip above a single
+ * scrollable list of server rows, with a floating batch pill on demand.
  */
 export function McpLibraryPane(props: { state: McpState }): JSX.Element {
   const showSkeleton = bindDelayedFlag(
@@ -24,7 +26,16 @@ export function McpLibraryPane(props: { state: McpState }): JSX.Element {
   );
 
   return (
-    <View style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, width: "100%" }}>
+    <View
+      style={{
+        position: "relative",
+        display: "flex",
+        flexDirection: "column",
+        flex: 1,
+        minHeight: 0,
+        width: "100%",
+      }}
+    >
       <If when={props.state.warnings().length > 0}>
         <WarningStrip state={props.state} />
       </If>
@@ -35,10 +46,8 @@ export function McpLibraryPane(props: { state: McpState }): JSX.Element {
         </View>
       </If>
 
-      <LibraryBar state={props.state} />
-
-      <If when={props.state.selectionMode()}>
-        <BatchBar state={props.state} />
+      <If when={props.state.servers().length > 0}>
+        <StatusSummaryBar state={props.state} />
       </If>
 
       <View style={{ flex: 1, minHeight: 0 }}>
@@ -68,7 +77,7 @@ export function McpLibraryPane(props: { state: McpState }): JSX.Element {
             }}
           >
             <Icon name="search" size={20} color={paletteToken("fg_faint")} />
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {ms().noMatchTitle}
             </Text>
           </View>
@@ -79,11 +88,14 @@ export function McpLibraryPane(props: { state: McpState }): JSX.Element {
             testID="mcp-library-list"
             each={props.state.filteredServers()}
             keyExtractor={(item: McpServerRecord) => item.name}
-            estimatedItemSize={66}
+            estimatedItemSize={78}
             smoothWheel
             scrollEventThrottle={32}
             style={{ width: "100%", height: "100%" }}
-            contentStyle={{ paddingTop: 4, paddingBottom: 16 }}
+            contentStyle={{
+              paddingTop: 6,
+              paddingBottom: props.state.selectionMode() ? 76 : 20,
+            }}
           >
             {(item: () => McpServerRecord, index: () => number) => (
               <McpServerRow
@@ -96,6 +108,120 @@ export function McpLibraryPane(props: { state: McpState }): JSX.Element {
           </List>
         </If>
       </View>
+
+      <If when={props.state.selectionMode()}>
+        <McpSelectionBar state={props.state} />
+      </If>
+    </View>
+  );
+}
+
+/** Lightweight inline summary + optional status filter when any server is paused. */
+function StatusSummaryBar(props: { state: McpState }): JSX.Element {
+  const countText = () => {
+    const shown = props.state.filteredServers().length;
+    const total = props.state.servers().length;
+    return shown === total
+      ? `${total} ${ms().countSuffix}`
+      : `${shown} / ${total} ${ms().countSuffix}`;
+  };
+
+  const filters: { key: StatusFilter; label: () => string }[] = [
+    { key: "all", label: () => ms().statusFilterAll },
+    { key: "active", label: () => ms().statusFilterActive },
+    { key: "paused", label: () => ms().statusFilterPaused },
+  ];
+
+  return (
+    <View
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        height: 34,
+        paddingHorizontal: PAGE_PAD,
+        paddingTop: 6,
+        flexShrink: 0,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 11,
+          fontWeight: "500",
+          fontVariant: ["tabular-nums"],
+          color: paletteToken("fg_muted"),
+        }}
+      >
+        {countText()}
+      </Text>
+
+      <If when={props.state.probingCount() > 0}>
+        <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <IconSpin name="loader" size={12} color={paletteToken("accent_fg")} spin />
+          <Text style={{ fontSize: 10, color: paletteToken("accent_fg") }}>
+            {ms().probingShort}
+          </Text>
+        </View>
+      </If>
+
+      <View style={{ flex: 1, minWidth: 0 }} />
+
+      <If when={props.state.pausedCount() > 0}>
+        <View
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+          }}
+        >
+          {filters.map((f) => (
+            <View
+              testID={`mcp-status-filter-${f.key}`}
+              role="tab"
+              accessibilityState={{ selected: props.state.statusFilter() === f.key }}
+              style={{
+                height: 24,
+                paddingHorizontal: 9,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor:
+                  props.state.statusFilter() === f.key
+                    ? paletteToken("accent_soft_edge")
+                    : "transparent",
+                backgroundColor:
+                  props.state.statusFilter() === f.key
+                    ? paletteToken("accent_soft")
+                    : "transparent",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+              hoverStyle={
+                props.state.statusFilter() === f.key
+                  ? undefined
+                  : { backgroundColor: paletteToken("panel_hover") }
+              }
+              onPress={() => props.state.statusFilter.set(f.key)}
+            >
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: props.state.statusFilter() === f.key ? "600" : "500",
+                  color:
+                    props.state.statusFilter() === f.key
+                      ? paletteToken("accent_fg")
+                      : paletteToken("fg_muted"),
+                }}
+              >
+                {f.label()}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </If>
     </View>
   );
 }
@@ -108,10 +234,10 @@ function LibrarySkeleton(): JSX.Element {
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 8,
+        gap: 10,
         paddingHorizontal: PAGE_PAD,
-        paddingTop: 4,
-        paddingBottom: 16,
+        paddingTop: 6,
+        paddingBottom: 20,
         width: "100%",
       }}
     >
@@ -123,9 +249,9 @@ function LibrarySkeleton(): JSX.Element {
             alignItems: "center",
             gap: 12,
             width: "100%",
-            height: 58,
+            height: 68,
             paddingHorizontal: 14,
-            borderRadius: 12,
+            borderRadius: 14,
             borderWidth: 1,
             borderColor: paletteToken("border"),
             backgroundColor: paletteToken("card"),
@@ -134,23 +260,23 @@ function LibrarySkeleton(): JSX.Element {
         >
           <Pulse
             id={`mcp-skel-${index}-icon`}
-            style={{ width: 32, height: 32, borderRadius: 9, flexShrink: 0 }}
+            style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0 }}
           />
           <View style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, gap: 6 }}>
             <Pulse
               id={`mcp-skel-${index}-name`}
-              style={{ width: "34%", height: 13, borderRadius: 6 }}
+              style={{ width: "32%", height: 14, borderRadius: 6 }}
             />
             <Pulse
               id={`mcp-skel-${index}-cmd`}
               secondary
-              style={{ width: "62%", height: 11, borderRadius: 5 }}
+              style={{ width: "58%", height: 12, borderRadius: 5 }}
             />
           </View>
           <Pulse
             id={`mcp-skel-${index}-switch`}
             secondary
-            style={{ width: 34, height: 18, borderRadius: 9, flexShrink: 0 }}
+            style={{ width: 38, height: 22, borderRadius: 11, flexShrink: 0 }}
           />
         </View>
       ))}
@@ -160,9 +286,10 @@ function LibrarySkeleton(): JSX.Element {
 
 function WarningStrip(props: { state: McpState }): JSX.Element {
   const expanded = signal(false);
-  const surfaceBg = () => (isLight() ? paletteToken("warn_bg") : "rgba(251,191,36,0.08)");
+  const surfaceBg = () =>
+    isLight() ? paletteToken("warn_bg") : hexAlpha(paletteToken("warn"), 0.08);
   const surfaceBorder = () =>
-    isLight() ? paletteToken("warn_border") : "rgba(251,191,36,0.30)";
+    isLight() ? paletteToken("warn_border") : hexAlpha(paletteToken("warn"), 0.28);
 
   return (
     <View
@@ -183,7 +310,7 @@ function WarningStrip(props: { state: McpState }): JSX.Element {
               gap: 8,
               paddingHorizontal: 12,
               paddingVertical: 8,
-              borderRadius: 10,
+              borderRadius: 12,
               borderWidth: 1,
               borderColor: surfaceBorder(),
               backgroundColor: surfaceBg(),
@@ -194,7 +321,7 @@ function WarningStrip(props: { state: McpState }): JSX.Element {
               style={{
                 flex: 1,
                 minWidth: 0,
-                fontSize: 12,
+                fontSize: 11,
                 lineHeight: 18,
                 color: paletteToken("warn"),
               }}
@@ -203,12 +330,13 @@ function WarningStrip(props: { state: McpState }): JSX.Element {
                 ? `${ms().warningsTitle} · [${props.state.warnings()[0].agentId}] ${props.state.warnings()[0].message}`
                 : ms().warningsTitle}
             </Text>
+            <RetrySyncButton state={props.state} />
           </View>
         }
       >
         <View
           style={{
-            borderRadius: 10,
+            borderRadius: 12,
             borderWidth: 1,
             borderColor: surfaceBorder(),
             backgroundColor: surfaceBg(),
@@ -224,20 +352,20 @@ function WarningStrip(props: { state: McpState }): JSX.Element {
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
-              height: 34,
+              height: 36,
               paddingHorizontal: 12,
               cursor: "pointer",
             }}
-            hoverStyle={{ opacity: 0.85 }}
+            hoverStyle={{ opacity: 0.9 }}
             onPress={() => expanded.set(!expanded())}
           >
             <Icon name="alertTriangle" size={14} color={paletteToken("warn")} />
-            <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("warn") }}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("warn") }}>
               {ms().warningsTitle}
             </Text>
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 fontFamily: "monospace",
                 fontVariant: ["tabular-nums"],
                 color: paletteToken("warn"),
@@ -246,6 +374,7 @@ function WarningStrip(props: { state: McpState }): JSX.Element {
               {`${props.state.warnings().length}`}
             </Text>
             <View style={{ flex: 1, minWidth: 0 }} />
+            <RetrySyncButton state={props.state} />
             <RotatingChevron
               open={expanded()}
               base="down"
@@ -261,7 +390,7 @@ function WarningStrip(props: { state: McpState }): JSX.Element {
                 gap: 4,
                 paddingHorizontal: 12,
                 paddingBottom: 8,
-                paddingTop: 2,
+                paddingTop: 4,
                 borderTopWidth: 1,
                 borderTopColor: surfaceBorder(),
               }}
@@ -270,7 +399,7 @@ function WarningStrip(props: { state: McpState }): JSX.Element {
                 {(w: () => SyncWarning) => (
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: 10,
                       lineHeight: 16,
                       color: paletteToken("fg_muted"),
                       numberOfLines: 2,
@@ -289,288 +418,228 @@ function WarningStrip(props: { state: McpState }): JSX.Element {
   );
 }
 
-/** Pinned bar between the notices and the rows: counts, order, bulk entries. */
-function LibraryBar(props: { state: McpState }): JSX.Element {
-  const countText = () => {
-    const shown = props.state.filteredServers().length;
-    const total = props.state.servers().length;
-    return shown === total ? `${total}` : `${shown} / ${total}`;
-  };
-  const pausedCount = () => props.state.pausedCount();
-
+function RetrySyncButton(props: { state: McpState }): JSX.Element {
   return (
     <View
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        height: 36,
-        paddingHorizontal: PAGE_PAD,
-        flexShrink: 0,
-      }}
-    >
-      <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg_muted") }}>
-        {ms().libraryTitle}
-      </Text>
-      <Text
-        style={{
-          fontSize: 11,
-          fontFamily: "monospace",
-          fontVariant: ["tabular-nums"],
-          color: paletteToken("fg_faint"),
-        }}
-      >
-        {countText()}
-      </Text>
-      <If when={pausedCount() > 0}>
-        <View
-          style={{
-            height: 18,
-            paddingHorizontal: 6,
-            borderRadius: 5,
-            borderWidth: 1,
-            borderColor: paletteToken("warn_border"),
-            backgroundColor: paletteToken("warn_bg"),
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 10,
-              fontWeight: "500",
-              fontVariant: ["tabular-nums"],
-              color: paletteToken("warn"),
-            }}
-          >
-            {`${ms().pausedLabel} ${pausedCount()}`}
-          </Text>
-        </View>
-      </If>
-
-      <View style={{ flex: 1, minWidth: 0 }} />
-
-      <BarGhost
-        testID="mcp-btn-probe-all"
-        glyph="activity"
-        spin={props.state.probingCount() > 0}
-        label={ms().libraryProbeAll}
-        onPress={() => void props.state.probeAllServers()}
-      />
-      <BarGhost
-        testID="mcp-sort-toggle"
-        glyph="arrowUpDown"
-        label={props.state.sortOrder() === "asc" ? ms().sortAsc : ms().sortDesc}
-        onPress={() => props.state.sortOrder.set(props.state.sortOrder() === "asc" ? "desc" : "asc")}
-      />
-      <BarGhost
-        testID="mcp-select-toggle"
-        glyph={props.state.selectionMode() ? "check" : "square"}
-        label={props.state.selectionMode() ? ms().cancelSelectBtn : ms().selectBtn}
-        active={props.state.selectionMode()}
-        onPress={() => props.state.toggleSelectMode()}
-      />
-    </View>
-  );
-}
-
-function BarGhost(props: {
-  testID: string;
-  glyph: IconName;
-  label: string;
-  active?: boolean;
-  spin?: boolean;
-  onPress: () => void;
-}): JSX.Element {
-  return (
-    <View
-      testID={props.testID}
+      testID="mcp-warnings-retry"
       role="button"
-      accessibilityState={{ selected: props.active === true }}
       style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 5,
-        height: 28,
+        height: 24,
         paddingHorizontal: 8,
-        borderRadius: 8,
+        borderRadius: 6,
         borderWidth: 1,
-        borderColor: props.active ? paletteToken("accent_soft_edge") : paletteToken("border"),
-        backgroundColor: props.active ? paletteToken("accent_soft") : paletteToken("card"),
-        cursor: "pointer",
+        borderColor: paletteToken("warn_border"),
+        backgroundColor: paletteToken("card"),
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
         flexShrink: 0,
+        cursor: "pointer",
       }}
-      hoverStyle={{
-        backgroundColor: props.active
-          ? paletteToken("accent_soft")
-          : paletteToken("panel_hover"),
-        borderColor: props.active ? paletteToken("accent_soft_edge") : paletteToken("edge"),
-      }}
-      onPress={props.onPress}
+      hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+      onPress={() => void props.state.syncAll()}
     >
-      <IconSpin
-        name={props.glyph}
-        size={13}
-        color={
-          props.active || props.spin ? paletteToken("accent_fg") : paletteToken("fg_muted")
-        }
-        spin={Boolean(props.spin)}
-      />
-      <Text
-        style={{
-          fontSize: 11,
-          fontWeight: "500",
-          color: props.active ? paletteToken("accent_fg") : paletteToken("fg"),
-        }}
-      >
-        {props.label}
+      <Text style={{ fontSize: 10, fontWeight: "500", color: paletteToken("warn") }}>
+        {ms().warningsRetrySync}
       </Text>
     </View>
   );
 }
 
-function BatchBar(props: { state: McpState }): JSX.Element {
+/** Floating bottom batch action pill matching `my_skills/selectionBarSlot.tsx`. */
+function McpSelectionBar(props: { state: McpState }): JSX.Element {
+  const floatMotion = createFloatMotion("bottom");
+  cleanup(() => floatMotion.stop());
+
   const count = () => props.state.selectedNames().length;
+  const allSelected = () => {
+    const filtered = props.state.filteredServers();
+    const sel = props.state.selectedSet();
+    return filtered.length > 0 && filtered.every((s) => sel.has(s.name));
+  };
+
   return (
     <View
       testID="mcp-batch-bar"
       style={{
-        marginHorizontal: PAGE_PAD,
-        display: "flex",
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: 6,
-        minHeight: 40,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        marginBottom: 4,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: paletteToken("accent_soft_edge"),
-        backgroundColor: paletteToken("accent_soft"),
-      }}
-    >
-      <Text
-        style={{
-          fontSize: 11,
-          fontWeight: "600",
-          fontVariant: ["tabular-nums"],
-          color: paletteToken("accent_fg"),
-        }}
-      >
-        {`${ms().batchSelectedCount} ${count()}`}
-      </Text>
-      <BatchLink
-        testID="mcp-batch-select-all"
-        label={ms().batchSelectAll}
-        onPress={() => props.state.selectAllFiltered()}
-      />
-      <BatchLink
-        testID="mcp-batch-clear"
-        label={ms().batchClear}
-        onPress={() => props.state.clearSelection()}
-      />
-      <View style={{ flex: 1, minWidth: 0 }} />
-      <BatchAction
-        testID="mcp-batch-enable"
-        label={ms().batchEnable}
-        disabled={count() === 0}
-        onPress={() => void props.state.batchSetPaused(false)}
-      />
-      <BatchAction
-        testID="mcp-batch-pause"
-        label={ms().batchPause}
-        disabled={count() === 0}
-        onPress={() => void props.state.batchSetPaused(true)}
-      />
-      <BatchAction
-        testID="mcp-batch-delete"
-        label={ms().batchDelete}
-        danger
-        disabled={count() === 0}
-        onPress={() =>
-          openConfirm({
-            title: ms().batchDeleteConfirmTitle,
-            body: ms().batchDeleteConfirmBody,
-            okText: ms().batchDeleteConfirmOk,
-            danger: true,
-            onOk: () => {
-              void props.state.batchRemoveSelected();
-            },
-          })
-        }
-      />
-    </View>
-  );
-}
-
-function BatchLink(props: { testID: string; label: string; onPress: () => void }): JSX.Element {
-  return (
-    <View
-      testID={props.testID}
-      role="button"
-      style={{
-        paddingHorizontal: 8,
-        height: 28,
-        borderRadius: 8,
+        position: "absolute",
+        bottom: 14,
+        left: 0,
+        right: 0,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        cursor: "pointer",
+        zIndex: 20,
       }}
-      hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-      onPress={props.onPress}
     >
-      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
-        {props.label}
-      </Text>
+      <View
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          paddingLeft: 6,
+          paddingRight: 8,
+          paddingVertical: 6,
+          borderRadius: 999,
+          borderWidth: 1,
+          ...glassSurface("pill"),
+          ...floatMotion.style,
+        }}
+      >
+        <View
+          style={{
+            paddingHorizontal: 10,
+            paddingVertical: 3,
+            borderRadius: 999,
+            backgroundColor: paletteToken("accent"),
+            flexShrink: 0,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: "600",
+              fontVariant: ["tabular-nums"],
+              color: paletteToken("on_accent"),
+            }}
+          >
+            {`${ms().batchSelectedCount} ${count()}`}
+          </Text>
+        </View>
+
+        <PillButton
+          testID="mcp-batch-select-all"
+          glyph={allSelected() ? "squareCheck" : "square"}
+          label={ms().batchSelectAll}
+          onPress={() => props.state.selectAllFiltered()}
+        />
+        <PillButton
+          testID="mcp-batch-clear"
+          label={ms().batchClear}
+          disabled={count() === 0}
+          onPress={() => props.state.clearSelection()}
+        />
+
+        <View
+          style={{
+            width: 1,
+            height: 16,
+            marginHorizontal: 2,
+            backgroundColor: glassDividerColor(),
+          }}
+        />
+
+        <PillButton
+          testID="mcp-batch-enable"
+          label={ms().batchEnable}
+          disabled={count() === 0}
+          onPress={() => void props.state.batchSetPaused(false)}
+        />
+        <PillButton
+          testID="mcp-batch-pause"
+          label={ms().batchPause}
+          disabled={count() === 0}
+          onPress={() => void props.state.batchSetPaused(true)}
+        />
+        <PillButton
+          testID="mcp-batch-delete"
+          glyph="trash"
+          label={ms().batchDelete}
+          danger
+          disabled={count() === 0}
+          onPress={() =>
+            openConfirm({
+              title: ms().batchDeleteConfirmTitle,
+              body: ms().batchDeleteConfirmBody,
+              okText: ms().batchDeleteConfirmOk,
+              danger: true,
+              onOk: () => {
+                void props.state.batchRemoveSelected();
+              },
+            })
+          }
+        />
+
+        <View
+          style={{
+            width: 1,
+            height: 16,
+            marginHorizontal: 2,
+            backgroundColor: glassDividerColor(),
+          }}
+        />
+
+        <View
+          testID="mcp-batch-done"
+          role="button"
+          tooltip={<Tip text={ms().batchDoneBtn} />}
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            height: 26,
+            paddingHorizontal: 8,
+            borderRadius: 999,
+            cursor: "pointer",
+          }}
+          hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+          onPress={() => props.state.toggleSelectMode()}
+        >
+          <Icon name="x" size={13} color={paletteToken("fg_muted")} />
+        </View>
+      </View>
     </View>
   );
 }
 
-function BatchAction(props: {
+function PillButton(props: {
   testID: string;
+  glyph?: "square" | "squareCheck" | "trash";
   label: string;
   danger?: boolean;
-  disabled: boolean;
+  disabled?: boolean;
   onPress: () => void;
 }): JSX.Element {
   return (
     <View
       testID={props.testID}
       role="button"
-      accessibilityState={{ disabled: props.disabled }}
+      accessibilityState={{ disabled: props.disabled === true }}
       style={{
-        height: 28,
-        paddingHorizontal: 8,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: props.danger ? paletteToken("danger_border") : paletteToken("border"),
-        backgroundColor: props.danger ? paletteToken("danger_bg") : paletteToken("card"),
         display: "flex",
+        flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
+        gap: 5,
+        height: 26,
+        paddingHorizontal: 9,
+        borderRadius: 999,
         opacity: props.disabled ? 0.45 : 1,
         cursor: props.disabled ? "default" : "pointer",
+        flexShrink: 0,
       }}
       hoverStyle={
         props.disabled
           ? undefined
           : {
               backgroundColor: props.danger
-                ? paletteToken("danger_hover")
+                ? paletteToken("danger_bg")
                 : paletteToken("panel_hover"),
-              borderColor: props.danger ? paletteToken("danger_border") : paletteToken("edge"),
             }
       }
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
     >
+      <If when={props.glyph !== undefined}>
+        <Icon
+          name={props.glyph!}
+          size={12}
+          color={props.danger ? paletteToken("danger_fg") : paletteToken("fg_muted")}
+        />
+      </If>
       <Text
         style={{
           fontSize: 11,
@@ -603,9 +672,8 @@ function EmptyManagedState(props: { state: McpState }): JSX.Element {
           width: 52,
           height: 52,
           borderRadius: 999,
-          backgroundColor: paletteToken("card"),
           borderWidth: 1,
-          borderColor: paletteToken("border"),
+          ...glassSurface("pill", { shadow: false }),
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -613,12 +681,12 @@ function EmptyManagedState(props: { state: McpState }): JSX.Element {
       >
         <Icon name="server" size={22} color={paletteToken("fg_muted")} />
       </View>
-      <Text style={{ fontSize: 16, fontWeight: "600", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 15, fontWeight: "600", color: paletteToken("fg") }}>
         {ms().emptyManagedTitle}
       </Text>
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           lineHeight: 18,
           color: paletteToken("fg_muted"),
           textAlign: "center",
@@ -637,6 +705,34 @@ function EmptyManagedState(props: { state: McpState }): JSX.Element {
         }}
       >
         <View
+          testID="mcp-empty-store"
+          role="button"
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 14,
+            height: 32,
+            borderRadius: 8,
+            borderWidth: 1,
+            ...glassSurface("primary"),
+            cursor: "pointer",
+          }}
+          hoverStyle={glassHover("primary")}
+          onPress={() => {
+            props.state.tab.set("store");
+            if (props.state.storeItems().length === 0) {
+              void props.state.searchStore();
+            }
+          }}
+        >
+          <Icon name="store" size={14} color={paletteToken("on_accent")} />
+          <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("on_accent") }}>
+            {ms().emptyStoreBtn}
+          </Text>
+        </View>
+        <View
           testID="mcp-empty-new"
           role="button"
           style={{
@@ -644,45 +740,19 @@ function EmptyManagedState(props: { state: McpState }): JSX.Element {
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            paddingHorizontal: 12,
-            height: 32,
-            borderRadius: 8,
-            backgroundColor: paletteToken("accent"),
-            cursor: "pointer",
-          }}
-          hoverStyle={{ backgroundColor: paletteToken("accent_hover") }}
-          onPress={() => props.state.openNewModal()}
-        >
-          <Icon name="plus" size={14} color={paletteToken("on_accent")} />
-          <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("on_accent") }}>
-            {ms().btnNew}
-          </Text>
-        </View>
-        <View
-          testID="mcp-empty-paste"
-          role="button"
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingHorizontal: 12,
+            paddingHorizontal: 14,
             height: 32,
             borderRadius: 8,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("card"),
+            ...glassSurface("well"),
             cursor: "pointer",
           }}
-          hoverStyle={{
-            backgroundColor: paletteToken("panel_hover"),
-            borderColor: paletteToken("edge"),
-          }}
-          onPress={() => props.state.openPasteModal()}
+          hoverStyle={glassHover("well")}
+          onPress={() => props.state.openNewModal("paste")}
         >
-          <Icon name="clipboard" size={14} color={paletteToken("fg_muted")} />
-          <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
-            {ms().btnPaste}
+          <Icon name="plus" size={14} color={paletteToken("fg_muted")} />
+          <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
+            {ms().emptyAddBtn}
           </Text>
         </View>
       </View>

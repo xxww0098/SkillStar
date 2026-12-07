@@ -129,7 +129,21 @@ pub(crate) fn parse_usage(body: &str, now: i64, plan: Option<&str>) -> UsageResu
         error: None,
         gcp_tos: None,
         reset_credits: None,
+        reset_credits_expires_at: None,
+        reset_credit_kinds: None,
+        subscription_expires_at: subscription_expires_at(&root),
     })
+}
+
+/// When the plan's billing cycle ends, which is when the subscription lapses
+/// or renews. The summary's `billingCycleEnd` is the same moment the official
+/// plan info reports (`DashboardService/GetPlanInfo` →
+/// `planInfo.billingCycleEnd`, epoch milliseconds), so no second request is
+/// made: verified on a live account 2026-12-07. A summary that names no cycle
+/// dates nothing.
+fn subscription_expires_at(root: &Value) -> Option<i64> {
+    let node = plan_node(root).filter(|value| value.is_object())?;
+    billing_cycle(root, node).resets_at
 }
 
 /// Resolve the plan node across the shapes Cursor ships, newest first.
@@ -146,23 +160,47 @@ fn plan_node(root: &Value) -> Option<&Value> {
     .or_else(|| root.get("plan_usage").filter(|value| value.is_object()))
 }
 
-/// The percent pools, then the total allowance (money when the payload says so).
-fn windows(root: &Value) -> Vec<UsageWindow> {
-    let Some(node) = plan_node(root).filter(|value| value.is_object()) else {
-        return Vec::new();
-    };
+/// The subscription period every Cursor window shares: when it opened and
+/// when it resets. Both ends are the payload's own dates, which is what makes
+/// the month's real length known — a billing month runs 28..31 days, and the
+/// window keys (`auto`, `api`, `total`) name no period to guess from.
+#[derive(Clone, Copy)]
+struct BillingCycle {
+    resets_at: Option<i64>,
+    starts_at: Option<i64>,
+}
+
+/// The period's two ends: the plan node first, then the root.
+fn billing_cycle(root: &Value, node: &Value) -> BillingCycle {
     let resets_at = parse::epoch_seconds(node.get("billingCycleEnd"))
         .or_else(|| parse::epoch_seconds(root.get("billingCycleEnd")))
         .or_else(|| parse::epoch_seconds(node.get("resetAt")))
         .or_else(|| parse::epoch_seconds(root.get("resetAt")))
         .or_else(|| parse::epoch_seconds(node.get("periodEnd")));
+    // A start only means something before a known reset; anything else is a
+    // stale or torn payload, which still keeps its reset and loses its start.
+    let starts_at = parse::epoch_seconds(node.get("billingCycleStart"))
+        .or_else(|| parse::epoch_seconds(root.get("billingCycleStart")))
+        .filter(|start| resets_at.is_some_and(|reset| *start < reset));
+    BillingCycle {
+        resets_at,
+        starts_at,
+    }
+}
+
+/// The percent pools, then the total allowance (money when the payload says so).
+fn windows(root: &Value) -> Vec<UsageWindow> {
+    let Some(node) = plan_node(root).filter(|value| value.is_object()) else {
+        return Vec::new();
+    };
+    let cycle = billing_cycle(root, node);
     let mut windows = Vec::new();
     for (key, label, camel, snake) in PERCENT_POOLS {
         if let Some(used_percent) = percent_in(node, camel, snake) {
-            windows.push(percent_window(key, label, used_percent, resets_at));
+            windows.push(percent_window(key, label, used_percent, cycle));
         }
     }
-    if let Some(total) = total_window(node, resets_at) {
+    if let Some(total) = total_window(node, cycle) {
         windows.push(total);
     }
     windows
@@ -170,7 +208,7 @@ fn windows(root: &Value) -> Vec<UsageWindow> {
 
 /// The included allowance: money when the payload carries cents, else the
 /// total percentage on its own.
-fn total_window(node: &Value, resets_at: Option<i64>) -> Option<UsageWindow> {
+fn total_window(node: &Value, cycle: BillingCycle) -> Option<UsageWindow> {
     let percent_used = percent_in(node, "totalPercentUsed", "total_percent_used");
     let spent = parse::number_in(
         node,
@@ -190,12 +228,7 @@ fn total_window(node: &Value, resets_at: Option<i64>) -> Option<UsageWindow> {
     if bonus_covers_included
         && let Some(used_percent) = percent_used
     {
-        return Some(percent_window(
-            TOTAL_KEY,
-            TOTAL_LABEL,
-            used_percent,
-            resets_at,
-        ));
+        return Some(percent_window(TOTAL_KEY, TOTAL_LABEL, used_percent, cycle));
     }
     if let (Some(spent), Some(limit)) = (spent, limit) {
         return Some(UsageWindow {
@@ -205,7 +238,9 @@ fn total_window(node: &Value, resets_at: Option<i64>) -> Option<UsageWindow> {
             used: Some(spent),
             total: Some(limit),
             unit: UsageUnit::UsdCents,
-            resets_at,
+            resets_at: cycle.resets_at,
+            starts_at: cycle.starts_at,
+            expiring: false,
         });
     }
     // Older payloads carry only the cap (breakdown.total), so the spend has to
@@ -219,19 +254,16 @@ fn total_window(node: &Value, resets_at: Option<i64>) -> Option<UsageWindow> {
             used: Some(used_percent / 100.0 * cap),
             total: Some(cap),
             unit: UsageUnit::UsdCents,
-            resets_at,
+            resets_at: cycle.resets_at,
+            starts_at: cycle.starts_at,
+            expiring: false,
         });
     }
-    percent_used.map(|used_percent| percent_window(TOTAL_KEY, TOTAL_LABEL, used_percent, resets_at))
+    percent_used.map(|used_percent| percent_window(TOTAL_KEY, TOTAL_LABEL, used_percent, cycle))
 }
 
 /// A percentage-only window: the unit says so and the amounts stay empty.
-fn percent_window(
-    key: &str,
-    label: &str,
-    used_percent: f64,
-    resets_at: Option<i64>,
-) -> UsageWindow {
+fn percent_window(key: &str, label: &str, used_percent: f64, cycle: BillingCycle) -> UsageWindow {
     UsageWindow {
         key: key.to_string(),
         label: label.to_string(),
@@ -239,7 +271,9 @@ fn percent_window(
         used: None,
         total: None,
         unit: UsageUnit::Percent,
-        resets_at,
+        resets_at: cycle.resets_at,
+        starts_at: cycle.starts_at,
+        expiring: false,
     }
 }
 
@@ -312,8 +346,13 @@ mod tests {
         include_str!("../../../tests/fixtures/cursor/usage_summary_percent_only.json");
     const USAGE_BREAKDOWN: &str =
         include_str!("../../../tests/fixtures/cursor/usage_summary_breakdown.json");
+    const USAGE_CYCLE: &str =
+        include_str!("../../../tests/fixtures/cursor/usage_summary_cycle.json");
     const STRIPE_PROFILE: &str =
         include_str!("../../../tests/fixtures/cursor/stripe_profile.json");
+    const USAGE_SUMMARY_LIVE: &str =
+        include_str!("../../../tests/fixtures/cursor/usage_summary_live.json");
+    const PLAN_INFO_LIVE: &str = include_str!("../../../tests/fixtures/cursor/plan_info_live.json");
 
     fn assert_close(actual: f32, expected: f32) {
         assert!(
@@ -351,6 +390,84 @@ mod tests {
         assert_eq!(total.total, Some(9495.0));
         assert_close(total.remaining_percent, 74.987);
         assert_eq!(total.resets_at, Some(1_767_225_600));
+        // An older payload names its reset but no start: the month's length stays unknown.
+        assert_eq!(total.starts_at, None);
+        assert_eq!(snapshot.subscription_expires_at, Some(1_767_225_600));
+    }
+
+    /// 订阅到期日取账期终点。真实的一对回答（2026-12-07）：用量接口的 `billingCycleEnd`
+    /// 与官方套餐接口（`GetPlanInfo`）的 `planInfo.billingCycleEnd` 是同一刻，所以不必
+    /// 为它另发请求。
+    #[test]
+    fn the_subscription_ends_where_the_billing_cycle_does() {
+        let snapshot = parse_usage(USAGE_SUMMARY_LIVE, NOW, None).expect("fixture must parse");
+        // 1797443017 = 2026-12-17 01:43:37（北京时间）。
+        assert_eq!(snapshot.subscription_expires_at, Some(1_797_443_017));
+        let plan_info: Value = serde_json::from_str(PLAN_INFO_LIVE).expect("fixture must parse");
+        let official = parse::integer(plan_info.pointer("/planInfo/billingCycleEnd"));
+        assert_eq!(official, Some(1_797_443_017_000));
+        assert_eq!(
+            snapshot.subscription_expires_at,
+            official.map(|ms| ms / 1000),
+            "the usage summary dates the plan the way the plan info does"
+        );
+        // 每条窗口的重置时刻就是它：账期一过，套餐与额度一起翻页。
+        for window in &snapshot.windows {
+            assert_eq!(
+                window.resets_at,
+                snapshot.subscription_expires_at,
+                "{}",
+                window.key
+            );
+        }
+
+        // 不带账期的回答没有到期日。
+        let undated = parse_usage(USAGE_PERCENT_ONLY, NOW, None).expect("fixture must parse");
+        assert_eq!(undated.subscription_expires_at, None);
+    }
+
+    #[test]
+    fn the_billing_cycle_gives_every_window_its_real_length() {
+        // 2026-11-10 -> 2026-12-10 is 30 days; the period after it (12-10 -> 01-10) is 31.
+        let snapshot = parse_usage(USAGE_CYCLE, NOW, None).expect("fixture must parse");
+        assert_eq!(snapshot.windows.len(), 3);
+        for window in &snapshot.windows {
+            assert_eq!(window.starts_at, Some(1_794_297_600), "{}", window.key);
+            assert_eq!(window.resets_at, Some(1_796_889_600), "{}", window.key);
+        }
+        assert_eq!(snapshot.windows[0].remaining_percent, 98.0);
+        assert_eq!(snapshot.windows[1].remaining_percent, 60.0);
+        assert_close(snapshot.windows[2].remaining_percent, 80.0);
+
+        let next = USAGE_CYCLE
+            .replace("2026-12-10", "2027-01-10")
+            .replace("2026-11-10", "2026-12-10");
+        let snapshot = parse_usage(&next, NOW, None).expect("next period");
+        for window in &snapshot.windows {
+            assert_eq!(window.starts_at, Some(1_796_889_600), "{}", window.key);
+            assert_eq!(window.resets_at, Some(1_799_568_000), "{}", window.key);
+        }
+    }
+
+    #[test]
+    fn a_start_without_a_reset_ahead_of_it_is_dropped() {
+        let summary = |start: &str| {
+            format!(
+                r#"{{ "billingCycleStart": "{start}", "individualUsage": {{ "plan": {{
+                    "autoPercentUsed": 10.0, "billingCycleEnd": "2026-12-10T08:00:00.000Z" }} }} }}"#
+            )
+        };
+        // A start at or after the reset is no period: the reset stays, the start goes.
+        for start in ["2026-12-10T08:00:00.000Z", "2027-01-10T08:00:00.000Z"] {
+            let snapshot = parse_usage(&summary(start), NOW, None).expect("summary");
+            assert_eq!(snapshot.windows[0].resets_at, Some(1_796_889_600));
+            assert_eq!(snapshot.windows[0].starts_at, None, "{start}");
+        }
+        // A start with no reset at all is not a period either.
+        let orphan = r#"{ "billingCycleStart": "2026-11-10T08:00:00.000Z", "planUsage": { "auto_percent_used": 10.0 } }"#;
+        let snapshot = parse_usage(orphan, NOW, None).expect("summary");
+        assert_eq!(snapshot.windows[0].resets_at, None);
+        assert_eq!(snapshot.windows[0].starts_at, None);
     }
 
     #[test]
@@ -483,6 +600,7 @@ mod tests {
             account_id: None,
             provider_state: None,
             needs_identity: false,
+            subscription_expires_at: None,
         };
         let err = fetch(&ciphertext).expect_err("ciphertext rejected");
         assert!(matches!(err, UsageError::AuthRequired(_)), "got {err:?}");

@@ -375,7 +375,10 @@ fn skill_discovery_candidate_keeps_root_path_and_frontmatter() {
 fn priority_skill_dirs_cover_every_builtin_agent_and_legacy_dir() {
     let mut seen = std::collections::HashSet::new();
     for dir in PRIORITY_SKILL_DIRS {
-        assert!(seen.insert(*dir), "duplicate PRIORITY_SKILL_DIRS entry: {dir}");
+        assert!(
+            seen.insert(*dir),
+            "duplicate PRIORITY_SKILL_DIRS entry: {dir}"
+        );
     }
 
     for profile in crate::agents::list_profiles() {

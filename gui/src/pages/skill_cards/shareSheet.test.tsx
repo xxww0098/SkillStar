@@ -64,9 +64,11 @@ test("the sheet generates a real agd- code and counts the local-only members", a
   expect(texts).toContain("2 个本地技能未包含，请改用打包分享");
 });
 
-test("copying puts the code on the clipboard and posts the success notice", async () => {
+test("pressing the share code copies it and posts the success notice", async () => {
   const app = await openSheet();
-  await app.press("share-copy");
+  // The separate copy button is gone; the code well is the control.
+  expect(app.texts()).not.toContain("复制");
+  await app.press("share-code");
   expect(app.clipboard()?.startsWith("agd-")).toBe(true);
   expect(app.texts()).toContain("分享码已复制到剪贴板");
 });

@@ -18,6 +18,9 @@ pub enum McpHubError {
     #[error("Agent {agent} does not support this server: {reason}")]
     UnsupportedForAgent { agent: String, reason: String },
 
+    #[error("{agent} runs '{server}' itself; SkillStar leaves that entry alone")]
+    AgentOwnedInternal { agent: String, server: String },
+
     #[error("Failed to parse config at {path}: {detail}")]
     ConfigParse { path: String, detail: String },
 

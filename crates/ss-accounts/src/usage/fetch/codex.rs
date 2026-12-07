@@ -6,12 +6,20 @@
 //! Pro account serves the weekly window as primary_window with
 //! secondary_window null, so slotting by position would label a window that
 //! resets in days as "5h".
+//!
+//! GET /backend-api/subscriptions?account_id= says until when the plan is
+//! paid for (`active_until`); it is read alongside, best-effort, for the
+//! card's subscription end. That date only changes once it has passed, so the
+//! request is skipped while the previous read's date is still ahead
+//! (`Credentials::subscription_expires_at`).
 
 use serde_json::Value;
 
 use crate::usage::credentials::{Credentials, UsageOutcome};
 use crate::usage::error::{UsageError, UsageResult};
-use crate::usage::snapshot::{Credits, UsageSnapshot, UsageUnit, UsageWindow};
+use crate::usage::snapshot::{
+    Credits, ResetCardKind, UsageSnapshot, UsageUnit, UsageWindow,
+};
 
 use super::parse;
 
@@ -20,6 +28,8 @@ const ENDPOINT_LABEL: &str = "codex wham/usage";
 const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const RESET_CREDITS_LABEL: &str = "codex wham/rate-limit-reset-credits";
 const RESET_CREDITS_URL: &str = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
+const SUBSCRIPTION_LABEL: &str = "codex subscriptions";
+const SUBSCRIPTIONS_URL: &str = "https://chatgpt.com/backend-api/subscriptions";
 
 /// Credits are points, not money; the label is the caller's to localise.
 pub(crate) const CREDITS_LABEL: &str = "Credits";
@@ -36,14 +46,28 @@ pub fn fetch(creds: &Credentials) -> UsageResult<UsageOutcome> {
     let headers = request_headers(
         creds,
         &reading.tokens,
-        reading.provider_state.as_ref().or(creds.provider_state.as_ref()),
+        reading
+            .provider_state
+            .as_ref()
+            .or(creds.provider_state.as_ref()),
     );
     let answer = super::http_get(ENDPOINT_LABEL, USAGE_URL, &headers)?;
     let now = super::unix_now();
     let mut snapshot = interpret(answer.status, &answer.body, now, CREDITS_LABEL)?;
-    if snapshot.reset_credits.is_none() {
-        snapshot.reset_credits = fetch_reset_credits(&headers, now);
+    // The inline block is a bare count; only the dated endpoint says when each
+    // card lapses, so it is read for the count when the block is missing and
+    // for the dates whenever there are cards to date.
+    if wants_reset_credits(&snapshot)
+        && let Some(cards) = fetch_reset_credits(&headers, now)
+    {
+        apply_reset_credits(&mut snapshot, cards);
     }
+    // When the plan stops being paid for is a bonus read as well. It is not
+    // made while the previous read's date is still ahead: that date is
+    // carried over until it has passed (see `super::subscription_end_at`).
+    snapshot.subscription_expires_at = super::subscription_end_at(creds.subscription_expires_at, now, || {
+        fetch_subscription_end(&headers)
+    });
     Ok(UsageOutcome {
         snapshot,
         tokens: reading.tokens,
@@ -80,6 +104,34 @@ fn request_headers(
     headers
 }
 
+/// Best-effort read of `/backend-api/subscriptions?account_id=`: when the
+/// plan the account is paid for stops being paid for. Never fails the quota
+/// read, and is not attempted without an account id to ask about.
+fn fetch_subscription_end(headers: &[(&str, String)]) -> Option<i64> {
+    let account_id = headers
+        .iter()
+        .find(|(name, _)| *name == "ChatGPT-Account-Id")
+        .map(|(_, value)| value)?;
+    let mut url = url::Url::parse(SUBSCRIPTIONS_URL).expect("a static endpoint parses");
+    url.query_pairs_mut().append_pair("account_id", account_id);
+    let answer = super::http_get(SUBSCRIPTION_LABEL, url.as_str(), headers).ok()?;
+    if !(200..300).contains(&answer.status) {
+        return None;
+    }
+    parse_subscription_end(&answer.body)
+}
+
+/// Pure parser for `/backend-api/subscriptions`: the plan's `active_until`
+/// (RFC 3339), which is also `entitlement.renews_at` on the same reply. The
+/// id token carries a `chatgpt_subscription_active_until` claim with the same
+/// name, but it went stale on a live account (a token minted 2026-11-28 still
+/// said 2026-11-15 while the plan was paid through 2026-12-15), so it is not
+/// read. A reply without a usable `active_until` dates nothing.
+pub(crate) fn parse_subscription_end(body: &str) -> Option<i64> {
+    let root: Value = serde_json::from_str(body).ok()?;
+    parse::epoch_seconds(root.get("active_until"))
+}
+
 /// What one usage reply means: status and body in, snapshot out.
 fn interpret(status: u16, body: &str, now: i64, credits_label: &str) -> UsageResult<UsageSnapshot> {
     if !(200..300).contains(&status) {
@@ -113,6 +165,9 @@ pub(crate) fn parse_usage(body: &str, now: i64, credits_label: &str) -> UsageRes
         error: None,
         gcp_tos: None,
         reset_credits,
+        reset_credits_expires_at: None,
+        reset_credit_kinds: None,
+        subscription_expires_at: None,
     })
 }
 
@@ -170,6 +225,8 @@ fn parse_window(raw: &Value, positional: (&'static str, &'static str)) -> Option
         total: None,
         unit: UsageUnit::Percent,
         resets_at: parse::epoch_seconds(raw.get("reset_at")),
+        starts_at: None,
+        expiring: false,
     })
 }
 
@@ -206,9 +263,49 @@ fn inline_reset_credits(root: &Value) -> Option<u64> {
     parse::integer(count).and_then(|value| u64::try_from(value).ok())
 }
 
-/// Best-effort fallback to `/backend-api/wham/rate-limit-reset-credits` when
-/// `/wham/usage` omits `rate_limit_reset_credits`. Never fails the quota read.
-fn fetch_reset_credits(headers: &[(&str, String)], now: i64) -> Option<u64> {
+/// What one reset-card read produced: how many are still usable, and when they
+/// expire (unix seconds) when the endpoint dates its rows — the soonest on its
+/// own, and each dated card's own expiry besides.
+pub(crate) struct ResetCredits {
+    pub(crate) count: u64,
+    pub(crate) expires_at: Option<i64>,
+    pub(crate) expires_at_per_card: Vec<i64>,
+}
+
+/// Whether the dated endpoint is worth a request: the usage payload carried
+/// no count at all, or it counted cards whose expiry the card row shows on
+/// hover. A count of zero dates nothing, so it costs no extra round trip.
+fn wants_reset_credits(snapshot: &UsageSnapshot) -> bool {
+    match snapshot.reset_credits {
+        None => true,
+        Some(count) => count > 0,
+    }
+}
+
+/// Take what the dated endpoint adds. An inline count stays the count — it is
+/// the usage endpoint's own number — and the dated rows only date it; a count
+/// the usage payload did not carry is filled from the rows.
+fn apply_reset_credits(snapshot: &mut UsageSnapshot, cards: ResetCredits) {
+    let count = snapshot.reset_credits.unwrap_or(cards.count);
+    snapshot.reset_credits = Some(count);
+    snapshot.reset_credits_expires_at = cards.expires_at;
+    // Every dated card keeps its own expiry: cards of one account lapse weeks
+    // apart, and keeping only the soonest hides the rest. The rows carry no
+    // window to sort them by, so they are one kind under an empty key.
+    if count > 0 && !cards.expires_at_per_card.is_empty() {
+        snapshot.reset_credit_kinds = Some(vec![ResetCardKind {
+            key: String::new(),
+            count,
+            expires_at: cards.expires_at,
+            expires_at_per_card: cards.expires_at_per_card,
+        }]);
+    }
+}
+
+/// Best-effort read of `/backend-api/wham/rate-limit-reset-credits`: the
+/// count when `/wham/usage` omits `rate_limit_reset_credits`, and each card's
+/// expiry whenever there are cards. Never fails the quota read.
+fn fetch_reset_credits(headers: &[(&str, String)], now: i64) -> Option<ResetCredits> {
     let answer = super::http_get(RESET_CREDITS_LABEL, RESET_CREDITS_URL, headers)
         .map_err(|error| {
             tracing::debug!(target: "accounts", error = %error, "codex reset-credits fallback failed");
@@ -227,33 +324,64 @@ fn fetch_reset_credits(headers: &[(&str, String)], now: i64) -> Option<u64> {
 }
 
 /// Pure parser for `/backend-api/wham/rate-limit-reset-credits`.
-pub(crate) fn parse_reset_credits(body: &str, now: i64) -> Option<u64> {
+///
+/// The reply carries both halves of the answer (verified on a live account,
+/// 2026-12-06): `available_count` says how many cards are usable and
+/// `credits[]` dates each of them, so the count is taken from the summary when
+/// it is there and the expiries always come from the rows, soonest first. Only
+/// a payload with neither half is no answer at all.
+pub(crate) fn parse_reset_credits(body: &str, now: i64) -> Option<ResetCredits> {
     let root: Value = serde_json::from_str(body).ok()?;
     let data = root.get("data").filter(|value| value.is_object());
-    let direct = [Some(&root), data].into_iter().flatten().find_map(|node| {
+    let nodes = [Some(&root), data];
+    let direct = nodes.iter().flatten().find_map(|node| {
         let count = node
             .get("available_count")
             .or_else(|| node.get("availableCount"));
         parse::integer(count).and_then(|value| u64::try_from(value).ok())
     });
-    if direct.is_some() {
-        return direct;
-    }
-    let credits = [Some(&root), data]
+    let credits = nodes
+        .iter()
+        .flatten()
+        .find_map(|node| node.get("credits").and_then(Value::as_array));
+    let mut counted = 0_u64;
+    let mut expires_at_per_card = Vec::new();
+    for item in credits
         .into_iter()
         .flatten()
-        .find_map(|node| node.get("credits").and_then(Value::as_array))?;
-    let available = credits
-        .iter()
         .filter(|item| is_available_reset_credit(item, now))
-        .count();
-    u64::try_from(available).ok()
+    {
+        counted += 1;
+        if let Some(expires_at) =
+            parse::epoch_seconds(item.get("expires_at").or_else(|| item.get("expiresAt")))
+        {
+            expires_at_per_card.push(expires_at);
+        }
+    }
+    // Soonest first: the first of them is the soonest expiry.
+    expires_at_per_card.sort_unstable();
+    let count = direct.or_else(|| credits.map(|_| counted))?;
+    Some(ResetCredits {
+        count,
+        expires_at: expires_at_per_card.first().copied(),
+        expires_at_per_card,
+    })
 }
 
+/// One row the user can still spend: not spent, not lapsed, and supported by
+/// the plan (the live payload marks the last one `is_supported_by_plan`).
 fn is_available_reset_credit(item: &Value, now: i64) -> bool {
     let Some(obj) = item.as_object() else {
         return false;
     };
+    if obj
+        .get("is_supported_by_plan")
+        .or_else(|| obj.get("isSupportedByPlan"))
+        .and_then(Value::as_bool)
+        == Some(false)
+    {
+        return false;
+    }
     let status = parse::text_in(item, &["status", "state"])
         .unwrap_or_else(|| "available".to_string())
         .to_ascii_lowercase();
@@ -263,9 +391,9 @@ fn is_available_reset_credit(item: &Value, now: i64) -> bool {
     ) {
         return false;
     }
-    if let Some(expires_at) = parse::epoch_seconds(
-        obj.get("expires_at").or_else(|| obj.get("expiresAt")),
-    ) {
+    if let Some(expires_at) =
+        parse::epoch_seconds(obj.get("expires_at").or_else(|| obj.get("expiresAt")))
+    {
         return expires_at > now;
     }
     true
@@ -282,6 +410,51 @@ mod tests {
         include_str!("../../../tests/fixtures/codex/usage_weekly_primary.json");
     const USAGE_MISSING_SECONDS: &str =
         include_str!("../../../tests/fixtures/codex/usage_missing_window_seconds.json");
+    const USAGE_PRO_LIVE: &str = include_str!("../../../tests/fixtures/codex/usage_pro_live.json");
+    const RESET_CREDITS_LIVE: &str =
+        include_str!("../../../tests/fixtures/codex/reset_credits_live.json");
+    const SUBSCRIPTIONS_PRO_LIVE: &str =
+        include_str!("../../../tests/fixtures/codex/subscriptions_pro_live.json");
+
+    /// Unix seconds of an RFC 3339 stamp, the dialect the live rows are dated in.
+    fn rfc3339(text: &str) -> i64 {
+        chrono::DateTime::parse_from_rfc3339(text)
+            .expect("an RFC 3339 stamp")
+            .timestamp()
+    }
+
+    /// 订阅到期日取 `active_until`。真实回答（2026-12-07，Pro 月付、`will_renew: true`）：
+    /// 它是本期付到何时，与 `entitlement.renews_at` 是同一刻。id token 里同名的
+    /// `chatgpt_subscription_active_until` 在同一账号上早已过期（11-28 签发的令牌还写着
+    /// 11-15），所以不读它。
+    #[test]
+    fn the_subscription_ends_where_the_plan_is_paid_until() {
+        // 1797343796 = 2026-12-15 22:09:56（北京时间）。
+        assert_eq!(
+            parse_subscription_end(SUBSCRIPTIONS_PRO_LIVE),
+            Some(1_797_343_796)
+        );
+        let reply: Value = serde_json::from_str(SUBSCRIPTIONS_PRO_LIVE).expect("fixture must parse");
+        assert_eq!(
+            parse::epoch_seconds(reply.pointer("/entitlement/renews_at")),
+            parse_subscription_end(SUBSCRIPTIONS_PRO_LIVE),
+            "the same moment, spelled twice"
+        );
+
+        // 用量回答里没有这一项：只读它的快照没有到期日。
+        let usage = parse_usage(USAGE_PRO_LIVE, NOW, CREDITS_LABEL).expect("fixture must parse");
+        assert_eq!(usage.subscription_expires_at, None);
+
+        // 不是对象、没有这一项、空值：都没有。
+        for body in [
+            JUNK,
+            "{}",
+            r#"{"active_until":null}"#,
+            r#"{"active_until":""}"#,
+        ] {
+            assert_eq!(parse_subscription_end(body), None, "{body}");
+        }
+    }
 
     #[test]
     fn parses_both_windows_and_string_credits() {
@@ -348,6 +521,35 @@ mod tests {
     }
 
     #[test]
+    fn live_pro_reply_keeps_the_plan_slug_verbatim() {
+        // 真机形状（2026-12-06，ChatGPT Pro 账号，去掉了账号标识）：周窗是唯一的窗口，
+        // 积分是字符串余额，重置卡汇总与 `applicable_available_count` 并列。
+        let snapshot = parse_usage(USAGE_PRO_LIVE, NOW, CREDITS_LABEL).expect("fixture must parse");
+        assert_eq!(snapshot.plan.as_deref(), Some("pro"));
+        assert_eq!(snapshot.windows.len(), 1);
+        let week = &snapshot.windows[0];
+        assert_eq!(week.key, "week");
+        assert_eq!(week.label, "7d");
+        assert_eq!(week.remaining_percent, 74.0);
+        assert_eq!(week.resets_at, Some(1_796_894_207));
+        let credits = snapshot.credits.expect("credit row");
+        assert_eq!(credits.remaining, Some(36_735.296_227_25));
+        assert!(!credits.unlimited);
+        assert_eq!(snapshot.reset_credits, Some(2));
+
+        // Pro 的三档是三个不同的 slug（官方 Codex 二进制 0.174.0 的 `PlanType` 枚举：
+        // `prolite` / `pro` / `promax`）。域层原样透传、不改写——徽标上的 PRO 5X /
+        // PRO 20X / PRO 50X 全靠这个值分档。另外两档没有真机样本，按同一形状换 slug 验证。
+        for slug in ["prolite", "promax"] {
+            let mut root: Value = serde_json::from_str(USAGE_PRO_LIVE).expect("fixture is JSON");
+            root["plan_type"] = Value::String(slug.to_string());
+            let swapped =
+                parse_usage(&root.to_string(), NOW, CREDITS_LABEL).expect("swap still parses");
+            assert_eq!(swapped.plan.as_deref(), Some(slug));
+        }
+    }
+
+    #[test]
     fn rejected_and_busy_statuses_classify() {
         let rejected = interpret(401, "", NOW, CREDITS_LABEL).expect_err("401 must fail");
         assert!(matches!(rejected, UsageError::AuthRequired(_)));
@@ -385,6 +587,10 @@ mod tests {
         }"#;
         let snapshot = parse_usage(with_cards, NOW, CREDITS_LABEL).expect("parse with reset cards");
         assert_eq!(snapshot.reset_credits, Some(2));
+        assert_eq!(
+            snapshot.reset_credits_expires_at, None,
+            "a bare count is undated"
+        );
 
         let with_zero = r#"{
             "rate_limit_reset_credits": { "available_count": 0 }
@@ -399,14 +605,14 @@ mod tests {
 
     #[test]
     fn parses_reset_credits_endpoint_direct_count_and_credit_rows() {
-        assert_eq!(
-            parse_reset_credits(r#"{"available_count": 3}"#, NOW),
-            Some(3)
-        );
-        assert_eq!(
-            parse_reset_credits(r#"{"data": {"availableCount": 0}}"#, NOW),
-            Some(0)
-        );
+        let direct = parse_reset_credits(r#"{"available_count": 3}"#, NOW).expect("a count");
+        assert_eq!(direct.count, 3);
+        assert_eq!(direct.expires_at, None, "a bare count carries no expiry");
+        let zero = parse_reset_credits(r#"{"data": {"availableCount": 0}}"#, NOW)
+            .expect("zero is a count");
+        assert_eq!(zero.count, 0);
+        assert_eq!(zero.expires_at, None);
+
         let rows = r#"{
             "credits": [
                 { "status": "available", "expires_at": 1760000100 },
@@ -415,9 +621,226 @@ mod tests {
                 { "state": "available" }
             ]
         }"#;
-        assert_eq!(parse_reset_credits(rows, NOW), Some(2));
-        assert_eq!(parse_reset_credits("not json", NOW), None);
-        assert_eq!(parse_reset_credits("{}", NOW), None);
+        let cards = parse_reset_credits(rows, NOW).expect("credit rows");
+        assert_eq!(cards.count, 2, "the expired row does not count");
+        assert_eq!(
+            cards.expires_at,
+            Some(1_760_000_100),
+            "the soonest of the rows that are still usable"
+        );
+        assert_eq!(
+            cards.expires_at_per_card,
+            vec![1_760_000_100],
+            "each usable row that carries a date, soonest first"
+        );
+        assert!(parse_reset_credits("not json", NOW).is_none());
+        assert!(parse_reset_credits("{}", NOW).is_none());
+    }
+
+    #[test]
+    fn a_summary_count_still_takes_the_soonest_expiry_from_its_rows() {
+        // 真机形状（2026-12-06）：汇总数量与带时刻的行同在一个回复里，
+        // 时刻是 RFC 3339 字符串。
+        let live = r#"{
+            "credits": [
+                {
+                    "status": "available",
+                    "is_supported_by_plan": true,
+                    "expires_at": "2026-12-26T06:20:21.064454Z"
+                },
+                {
+                    "status": "available",
+                    "is_supported_by_plan": true,
+                    "expires_at": "2026-12-12T22:45:23.472362Z"
+                }
+            ],
+            "available_count": 2
+        }"#;
+        let cards = parse_reset_credits(live, NOW).expect("a count and its rows");
+        assert_eq!(cards.count, 2);
+        assert_eq!(
+            cards.expires_at,
+            Some(rfc3339("2026-12-12T22:45:23.472362Z"))
+        );
+        assert_eq!(
+            cards.expires_at_per_card,
+            vec![
+                rfc3339("2026-12-12T22:45:23.472362Z"),
+                rfc3339("2026-12-26T06:20:21.064454Z")
+            ],
+            "the later card keeps its own expiry instead of hiding behind the sooner one"
+        );
+
+        // 计划不支持的那张既不算数，也不给出提示时刻。
+        let unsupported = r#"{
+            "credits": [
+                {
+                    "status": "available",
+                    "is_supported_by_plan": false,
+                    "expires_at": "2026-12-08T00:00:00Z"
+                },
+                {
+                    "status": "available",
+                    "is_supported_by_plan": true,
+                    "expires_at": "2026-12-20T00:00:00Z"
+                }
+            ],
+            "available_count": 1
+        }"#;
+        let cards = parse_reset_credits(unsupported, NOW).expect("a count and its rows");
+        assert_eq!(cards.count, 1, "the summary count stands");
+        assert_eq!(cards.expires_at, Some(rfc3339("2026-12-20T00:00:00Z")));
+        assert_eq!(cards.expires_at_per_card, vec![rfc3339("2026-12-20T00:00:00Z")]);
+    }
+
+    /// 真机形状（2026-12-07）：两张卡各占一行、各带自己的到期时刻，隔了两周。
+    #[test]
+    fn the_live_endpoint_dates_each_card_on_its_own() {
+        let read_at = rfc3339("2026-12-10T00:00:00Z");
+        let cards = parse_reset_credits(RESET_CREDITS_LIVE, read_at).expect("the live reply");
+        assert_eq!(cards.count, 2);
+        assert_eq!(
+            cards.expires_at_per_card,
+            vec![
+                rfc3339("2026-12-12T22:45:23.472362Z"),
+                rfc3339("2026-12-26T06:20:21.064454Z")
+            ]
+        );
+        assert_eq!(cards.expires_at, Some(rfc3339("2026-12-12T22:45:23.472362Z")));
+
+        let mut snapshot = parse_usage(USAGE_PRO_LIVE, read_at, CREDITS_LABEL).expect("fixture");
+        apply_reset_credits(&mut snapshot, cards);
+        assert_eq!(
+            snapshot.reset_credit_kinds,
+            Some(vec![ResetCardKind {
+                key: String::new(),
+                count: 2,
+                expires_at: Some(rfc3339("2026-12-12T22:45:23.472362Z")),
+                expires_at_per_card: vec![
+                    rfc3339("2026-12-12T22:45:23.472362Z"),
+                    rfc3339("2026-12-26T06:20:21.064454Z")
+                ],
+            }]),
+            "one kind under an empty key: the rows carry no window to sort them by"
+        );
+
+        // 读的时刻晚于第一张的到期：还带得出时刻的只剩第二张（汇总数量照抄上游）。
+        let later = parse_reset_credits(RESET_CREDITS_LIVE, rfc3339("2026-12-20T00:00:00Z"))
+            .expect("the live reply");
+        assert_eq!(later.count, 2, "the summary count is copied as the endpoint gives it");
+        assert_eq!(
+            later.expires_at_per_card,
+            vec![rfc3339("2026-12-26T06:20:21.064454Z")]
+        );
+        assert_eq!(later.expires_at, Some(rfc3339("2026-12-26T06:20:21.064454Z")));
+    }
+
+    #[test]
+    fn the_dated_endpoint_is_asked_whenever_there_are_cards_to_date() {
+        let undated = parse_usage(
+            r#"{
+                "rate_limit": { "primary_window": { "used_percent": 47, "limit_window_seconds": 604800 } },
+                "rate_limit_reset_credits": { "available_count": 2 }
+            }"#,
+            NOW,
+            CREDITS_LABEL,
+        )
+        .expect("parse with reset cards");
+        assert!(
+            wants_reset_credits(&undated),
+            "an inline count carries no date, so the dated endpoint is still read"
+        );
+
+        let without_cards = parse_usage(USAGE_FULL, NOW, CREDITS_LABEL).expect("fixture");
+        assert!(
+            wants_reset_credits(&without_cards),
+            "no count at all: the endpoint supplies it"
+        );
+
+        let zero = parse_usage(
+            r#"{ "rate_limit_reset_credits": { "available_count": 0 } }"#,
+            NOW,
+            CREDITS_LABEL,
+        )
+        .expect("zero count still valid");
+        assert!(
+            !wants_reset_credits(&zero),
+            "nothing to date, no extra round trip"
+        );
+    }
+
+    #[test]
+    fn dated_rows_date_an_inline_count_without_replacing_it() {
+        let mut inline = parse_usage(
+            r#"{
+                "rate_limit": { "primary_window": { "used_percent": 47, "limit_window_seconds": 604800 } },
+                "rate_limit_reset_credits": { "available_count": 2 }
+            }"#,
+            NOW,
+            CREDITS_LABEL,
+        )
+        .expect("parse with reset cards");
+        apply_reset_credits(
+            &mut inline,
+            ResetCredits {
+                count: 1,
+                expires_at: Some(1_760_000_100),
+                expires_at_per_card: vec![1_760_000_100],
+            },
+        );
+        assert_eq!(
+            inline.reset_credits,
+            Some(2),
+            "the usage endpoint's own count stands"
+        );
+        assert_eq!(inline.reset_credits_expires_at, Some(1_760_000_100));
+        assert_eq!(
+            inline.reset_credit_kinds,
+            Some(vec![ResetCardKind {
+                key: String::new(),
+                count: 2,
+                expires_at: Some(1_760_000_100),
+                expires_at_per_card: vec![1_760_000_100],
+            }]),
+            "the breakdown counts the usage endpoint's cards, not the dated rows"
+        );
+
+        let mut without_cards = parse_usage(USAGE_FULL, NOW, CREDITS_LABEL).expect("fixture");
+        apply_reset_credits(
+            &mut without_cards,
+            ResetCredits {
+                count: 3,
+                expires_at: None,
+                expires_at_per_card: Vec::new(),
+            },
+        );
+        assert_eq!(without_cards.reset_credits, Some(3));
+        assert_eq!(
+            without_cards.reset_credits_expires_at, None,
+            "a bare count carries no expiry"
+        );
+        assert_eq!(
+            without_cards.reset_credit_kinds, None,
+            "nothing was dated, so there is no breakdown to show"
+        );
+
+        // 上游自己说一张都没有，却仍给出带时刻的行：不列明细，免得提示里有卡、胶囊是 0 张。
+        let mut zero = parse_usage(
+            r#"{ "rate_limit_reset_credits": { "available_count": 0 } }"#,
+            NOW,
+            CREDITS_LABEL,
+        )
+        .expect("zero count still valid");
+        apply_reset_credits(
+            &mut zero,
+            ResetCredits {
+                count: 0,
+                expires_at: Some(1_760_000_100),
+                expires_at_per_card: vec![1_760_000_100],
+            },
+        );
+        assert_eq!(zero.reset_credits, Some(0));
+        assert_eq!(zero.reset_credit_kinds, None);
     }
 
     #[test]
@@ -430,6 +853,7 @@ mod tests {
             account_id: Some("ws-from-account".to_string()),
             provider_state: Some(serde_json::json!({ "account_id": "ws-from-state" })),
             needs_identity: false,
+            subscription_expires_at: None,
         };
         let headers = request_headers(&creds, &creds.tokens, creds.provider_state.as_ref());
         assert!(

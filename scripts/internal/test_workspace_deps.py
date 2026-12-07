@@ -28,6 +28,7 @@ class WorkspaceBoundaries(unittest.TestCase):
             ("ss-app", "ss-mcp"),
             ("ss-app", "ss-mcp-hub"),
             ("ss-app", "ss-marketplace"),
+            ("ss-app", "ss-accounts"),
             ("ss-gui-bridge", "ss-accounts"),
             ("ss-gui-bridge", "ss-mcp-hub"),
             ("ss-gui-host", "ss-gui-bridge"),
@@ -42,8 +43,8 @@ class WorkspaceBoundaries(unittest.TestCase):
         for source, target in [
             ("ss-core", "ss-accounts"), ("ss-skills", "ss-marketplace"),
             ("ss-skills", "ss-channels"), ("ss-mcp", "ss-app"),
-            ("ss-mcp-hub", "ss-skills"), ("ss-mcp-hub", "ss-mcp"),
-            ("ss-accounts", "ss-app"), ("ss-app", "ss-accounts"),
+            ("ss-mcp-hub", "ss-mcp"), ("ss-mcp-hub", "ss-skills"),
+            ("ss-accounts", "ss-app"),
             ("ss-gui-bridge", "ss-gui-host"),
         ]:
             for kind in [None, "dev", "build"]:

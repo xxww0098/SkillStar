@@ -181,6 +181,14 @@ WorkBuddy 是腾讯的办公 Agent，技能目录与 CodeBuddy 同构（`~/.work
 SkillStar 扩展，落在 `BUILTIN_AGENT_DEFS` 的 extension 区。
 Lobe Icons 没有对应品牌字形，图标走通用 `LobeHubMono`。
 
+SkillStar 只接国内版（`www.workbuddy.cn`），侧栏里的叫法带 CN、与 Qoder CN 并列，三处注册表
+一致：Skills 注册表 [`builtin.rs`](../../../crates/ss-skills/src/agents/builtin.rs)、账号页
+[`agents.rs`](../../../crates/ss-accounts/src/agents.rs)、MCP hub 的
+[`paths_ext.rs`](../../../crates/ss-mcp-hub/src/targets/paths_ext.rs) 都写 **Workbuddy CN**
+（b 小写，是定下的显示名）。显示名之外仍写官方的产品名 `WorkBuddy`：客户端包名
+`WorkBuddy.app`、自报的 `User-Agent: WorkBuddy/<版本>`、指向客户端的报错文案与本文档。
+profile id 不改，仍是 `workbuddy`。
+
 轴①已接入。
 
 ### Devin 注册说明
@@ -189,8 +197,8 @@ Devin 是 Cognition 的软件工程 Agent，`devin` 行与各工具发布的清�
 `Devin for Terminal`，全局 `~/.config/devin/skills`，项目 `.devin/skills`（上游 id 就在
 同步清单内，不是 extension 区）。图标走 Lobe Icons 的品牌字形 `DevinColor`。
 
-轴①已接入。Windsurf 编辑器 2026-06 OTA 改名 Devin Desktop：SkillStar 的 profile id 与
-显示名随之改为 `devin-desktop` / Devin Desktop，但 skills 路径不变（全局
+轴①已接入。Windsurf 编辑器 2026-06 OTA 改名 Devin Desktop：SkillStar 的 profile id 随之改为
+`devin-desktop`，但 skills 路径不变（全局
 `~/.codeium/windsurf/skills`、项目 `.windsurf/skills`，`~/.codeium` 目录结构 OTA 后原样保留）。
 其他工具发布的 id 仍是 `windsurf`，`compatible_profile_id` 的别名表把它折叠到
 `devin-desktop`；旧 `--agent windsurf` CLI 参数与持久化偏好同样经别名/键迁移落到新 id，见
@@ -198,9 +206,35 @@ Devin 是 Cognition 的软件工程 Agent，`devin` 行与各工具发布的清�
 `state.vscdb` 所在）则随 OTA 从 `Windsurf` 改名为 `Devin`。同属 Cognition 不代表它和
 `devin`（Devin for Terminal）两个 profile 可以互相顶替。
 
+显示名不带 Desktop：Skills 注册表 [`builtin.rs`](../../../crates/ss-skills/src/agents/builtin.rs)
+与账号页 [`agents.rs`](../../../crates/ss-accounts/src/agents.rs) 都写 **Devin**，MCP hub 里叫
+Devin 的那一行（id `devin`）本来就不带；与 CLI 那一行的区分留给对方的上游名
+`Devin for Terminal`。账号的浏览器登录和切号写的是 `devin` CLI 的
+`~/.local/share/devin/credentials.toml`（Windows 是 `%APPDATA%\devin\credentials.toml`）。
+编辑器的 `state.vscdb` 只在文件已经存在时一并更新，不新建。技能 profile `devin` 与
+`devin-desktop` 仍然不能互相顶替。
+
 Devin 的模型由 Cognition 托管，`~/.config/devin/config.json` 的
 `agent.model` 只在自家模型名之间选择，没有 base URL / API Key 之类的自带 provider 配置。
 Usage 订阅同理由公开 API 决定，未接入。
+
+### Grok Build（原 Cursor）与 Grok 注册说明
+
+Cursor 桌面编辑器改名 Grok Build（2026-12 本机已是 `Grok Build.app`，v3.33.23；`CFBundleName`
+仍是 Cursor）；bundle id、`~/.cursor`、`~/Library/Application Support/Cursor` 与官方应用图标
+（原立方体）都没变。产品线两个成员，叫法三处一致——Skills 注册表
+[`builtin.rs`](../../../crates/ss-skills/src/agents/builtin.rs)、账号页
+[`agents.rs`](../../../crates/ss-accounts/src/agents.rs)、MCP hub 的两份注册表：
+
+| 成员 | profile id | 显示名 | 技能目录 | 图标 |
+| --- | --- | --- | --- | --- |
+| 桌面版 | `cursor`（MCP hub 里是 `grok-build-desktop`） | Grok Build | `~/.cursor/skills`，项目 `.agents/skills` | `cursor.svg`（官方应用图标） |
+| 终端版 | `grok`（MCP hub 的旧别名 `grok-build-tui`） | Grok | `$GROK_HOME/skills`（默认 `~/.grok/skills`），项目 `.grok/skills` | `grok.svg` |
+
+profile id 不改：持久化状态（`desired_agents`、卡组链接、部署记录）都按 id 存，改名只动
+显示名。一个名字一个图标：图标归一在
+[`agent_icons.rs`](../../../gui/native/src/agent_icons.rs) 的 `normalize_agent_icon_id`，
+页面按 id 取图标即可，别在页面里另配。
 
 ---
 

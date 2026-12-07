@@ -62,6 +62,14 @@ export interface ImportSourceRequest {
 }
 
 export const requestImportSource = channel<ImportSourceRequest>();
+
+/** My Skills selection bar → the new-deck dialog. The shell mounts that
+ * dialog over the main panel; pages do not import each other. */
+export interface CreateGroupRequest {
+  initialMembers: string[];
+}
+
+export const requestCreateGroup = channel<CreateGroupRequest>();
 /** Sidebar GitHub entry -> switch MySkills page directly into shared channels workspace. */
 export const requestChannelsScope = channel<void>();
 

@@ -1,22 +1,31 @@
 //! Kiro 登录：门户 PKCE（默认）与 AWS IAM Identity Center 设备码（可选）。
 //!
-//! 与 Cockpit Tools 一致的两条腿，靠 StartOptions.region 选：
+//! 两条登录腿，靠 StartOptions.leg 选（没给 leg 时按 region 猜）：
 //!
 //! * 缺省 / portal / social → 门户 PKCE：授权页是
-//!   https://app.kiro.dev/signin，回调是本机 /oauth/callback（粘贴
-//!   /signin/callback 也能解析），换票打
-//!   https://prod.us-east-1.auth.desktop.kiro.dev/oauth/token。
-//! * idc / aws-idc / 真实 AWS region → IdC 设备码：先 POST
+//!   https://app.kiro.dev/signin，回调落到本机固定端口的 /oauth/callback，
+//!   换票打 https://prod.us-east-1.auth.desktop.kiro.dev/oauth/token。
+//! * idc / aws-idc / 真实 AWS region → 设备码：先 POST
 //!   {oidc}.{region}.amazonaws.com/client/register 注册一个 public client，再
-//!   POST /device_authorization 拿设备码，按 interval 轮询 /token。
+//!   POST /device_authorization 拿设备码，带着注册信息按 interval 轮询 /token。
+//!   Start URL 留空即 AWS Builder ID。
 //!
-//! IdC 的 clientId / clientSecret 必须持久化，否则下一次刷新换不出票；它们进
-//! provider_state（加密随记录落盘），这也是本 crate 里唯一需要 provider_state
-//! 才能刷新的一家。门户腿只用 refreshToken，不需要注册信息。
+//! 门户腿有两处与别家相反：
 //!
-//! 不搬：浏览器侧的 login_option 分支（BuilderId / Google / GitHub 由门户页面
-//! 自己处理），以及 Cockpit Tools 的 pending 轮询取消细节——这里用本 crate 的
-//! CancelSignal。
+//! * 门户只把浏览器送回 Kiro IDE 监听的那几个端口，所以回调监听必须在其中
+//!   之一，不能让 OS 随便分。
+//! * 授权请求里的 redirect_uri 只报 origin（落到哪个路径由门户决定），换票时
+//!   却要还它浏览器**实际落地**的地址——门户在后面追加了 `login_option`。
+//!
+//! 门户回调只有 Google / GitHub 两种登录方式带回授权码。选了 AWS 系登录方式
+//! （Builder ID / IAM Identity Center）时门户带回的是 AWS 登录地址，这里提示
+//! 改走设备码腿；企业自有身份提供方需要 Kiro 客户端的后续步骤，只支持登录后
+//! 从本机导入。
+//!
+//! 设备码腿的 clientId / clientSecret 必须持久化，否则下一次刷新换不出票；它们
+//! 进 provider_state（加密随记录落盘），这也是本 crate 里唯一需要 provider_state
+//! 才能刷新的一家。门户腿只用 refreshToken，不需要注册信息。轮询取消用本
+//! crate 的 CancelSignal。
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -24,9 +33,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::oauth::agents::{Started, code_from_query};
+use crate::oauth::agents::{Started, check_callback};
 use crate::oauth::error::{OAuthError, OAuthResult};
-use crate::oauth::loopback::{CALLBACK_TIMEOUT, LoopbackServer, QueryMap};
+use crate::oauth::loopback::{CALLBACK_TIMEOUT, LoopbackCallback, LoopbackServer, QueryMap};
 use crate::oauth::session::{CancelSignal, LoginFlow, LoginStart, PendingLogin, StartOptions};
 use crate::oauth::token::{self, FormGrant, GrantKind};
 use crate::oauth::{Identity, LoginOutcome, TokenSet, pkce, rt};
@@ -41,8 +50,18 @@ pub(crate) const PORTAL_REFRESH_URL: &str =
 pub(crate) const DEFAULT_REGION: &str = "us-east-1";
 pub(crate) const BUILDER_ID_START_URL: &str = "https://view.awsapps.com/start";
 
-/// 门户回调路径。Kiro 自己用其中之一；粘贴任一个都能解析出 query。
+/// 门户回调落地的路径：门户把它拼在 origin 后面（也见过 /signin/callback）。
+/// 回调没带路径时（只粘贴了授权码）换票按它算。
 const CALLBACK_PATH: &str = "/oauth/callback";
+
+/// Kiro 登录页会把浏览器送回的端口——Kiro IDE 自己监听的那几个，按 IDE 的顺序。
+/// 登录页只认这些，其余端口上的监听永远等不到回调。
+pub(crate) const CALLBACK_PORTS: [u16; 10] = [
+    3128, 4649, 6588, 8008, 9091, 49153, 50153, 51153, 52153, 53153,
+];
+
+/// 门户回调里说明"选了哪种登录方式"的参数（两种拼写都出现过）。
+const LOGIN_OPTION_KEYS: [&str; 2] = ["login_option", "loginOption"];
 
 /// IdC 设备码要求的五条 CodeWhisperer scope。
 const IDC_SCOPES: [&str; 5] = [
@@ -220,9 +239,8 @@ pub(crate) fn start(login_id: &str, opts: &StartOptions) -> OAuthResult<Started>
 fn start_portal(login_id: &str, opts: &StartOptions) -> OAuthResult<Started> {
     let state = uuid::Uuid::new_v4().to_string();
     let pkce = pkce::generate();
-    let server = LoopbackServer::bind_with(&ports(opts), CALLBACK_PATH)?;
-    let redirect_uri = server.redirect_uri();
-    let auth_url = portal_auth_url(&redirect_uri, &state, &pkce.challenge);
+    let (server, auth_url) = open_portal(&ports(opts)?, &state, &pkce.challenge)?;
+    let origin = server.origin();
     let (callback_tx, callback_rx) = mpsc::channel();
     let (pending, channel) = PendingLogin::pair(Some(callback_tx));
     let verifier = pkce.verifier.clone();
@@ -231,7 +249,7 @@ fn start_portal(login_id: &str, opts: &StartOptions) -> OAuthResult<Started> {
             server,
             callback_rx,
             &state,
-            &redirect_uri,
+            &origin,
             &verifier,
             &channel.cancel,
         );
@@ -251,42 +269,176 @@ fn start_portal(login_id: &str, opts: &StartOptions) -> OAuthResult<Started> {
     })
 }
 
+/// 绑定门户回调监听并拼出授权页地址。授权请求只报 origin：落到哪个路径由
+/// 门户决定，换票时再还它实际落地的地址。
+fn open_portal(
+    candidates: &[u16],
+    state: &str,
+    challenge: &str,
+) -> OAuthResult<(LoopbackServer, String)> {
+    let server = bind_portal_listener_on(candidates)?;
+    let auth_url = portal_auth_url(&server.origin(), state, challenge);
+    Ok((server, auth_url))
+}
+
+/// 只在这几个端口里绑，全被占就拒绝。拒绝时点名端口：最可能是别处正在登录
+/// Kiro IDE，腾出一个再试即可。
+fn bind_portal_listener_on(candidates: &[u16]) -> OAuthResult<LoopbackServer> {
+    LoopbackServer::bind_fixed(candidates, CALLBACK_PATH).map_err(|error| match error {
+        OAuthError::Other(message) => OAuthError::Rejected(format!(
+            "{message}。Kiro 登录页只回跳到固定端口，请结束正在进行的 Kiro IDE 登录后重试"
+        )),
+        other => other,
+    })
+}
+
+/// 候选回调端口，按优先级：显式指定的那个若在门户端口之列就排最前，其余照
+/// IDE 的顺序。门户只回跳到这几个端口，指定别的端口就直接拒绝——登录页永远
+/// 到不了那里，与其干等超时不如现在说清楚。
+fn ports(opts: &StartOptions) -> OAuthResult<Vec<u16>> {
+    let Some(preferred) = opts.prefer_port else {
+        return Ok(CALLBACK_PORTS.to_vec());
+    };
+    if !CALLBACK_PORTS.contains(&preferred) {
+        return Err(OAuthError::Rejected(format!(
+            "Kiro 登录页只回跳到端口 {}，不能用 {preferred}",
+            port_list(&CALLBACK_PORTS)
+        )));
+    }
+    let mut ports = vec![preferred];
+    ports.extend(CALLBACK_PORTS.into_iter().filter(|port| *port != preferred));
+    Ok(ports)
+}
+
+fn port_list(ports: &[u16]) -> String {
+    ports
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join("、")
+}
+
 /// 门户授权页。纯函数，测试据此核对参数（PKCE + redirect_from=KiroIDE）。
-pub(crate) fn portal_auth_url(redirect_uri: &str, state: &str, challenge: &str) -> String {
+///
+/// `origin` 是监听器的 origin，不带路径。
+pub(crate) fn portal_auth_url(origin: &str, state: &str, challenge: &str) -> String {
     let mut url = Url::parse(PORTAL_ORIGIN).expect("static portal endpoint parses");
     url.query_pairs_mut()
         .append_pair("state", state)
         .append_pair("code_challenge", challenge)
         .append_pair("code_challenge_method", "S256")
-        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("redirect_uri", origin)
         .append_pair("redirect_from", "KiroIDE");
     url.to_string()
 }
 
-fn receive_portal_code(
-    server: LoopbackServer,
-    callbacks: mpsc::Receiver<QueryMap>,
-    state: &str,
-    redirect_uri: &str,
-    code_verifier: &str,
-    cancel: &CancelSignal,
-) -> OAuthResult<LoginOutcome> {
-    let query = server.wait_for_query(&callbacks, CALLBACK_TIMEOUT, || cancel.is_cancelled())?;
-    let code = code_from_query(&query, state)?;
-    exchange_portal_code(&code, code_verifier, redirect_uri)
+/// 门户回调里说明「选了哪种登录方式」的参数；两种拼写都出现过。
+fn login_option(query: &QueryMap) -> &str {
+    LOGIN_OPTION_KEYS
+        .iter()
+        .find_map(|key| query.get(*key))
+        .map(|value| value.trim())
+        .unwrap_or("")
 }
 
-fn exchange_portal_code(
-    code: &str,
-    code_verifier: &str,
-    redirect_uri: &str,
-) -> OAuthResult<LoginOutcome> {
-    let body = serde_json::json!({
+/// 门户授权码换票时用的 redirect_uri：浏览器**实际落地**的地址，原样还给它，
+/// 不是授权请求里报的那个 origin——门户在后面追加了 `login_option`。
+pub(crate) fn exchange_redirect_uri(
+    origin: &str,
+    callback_path: &str,
+    login_option: &str,
+) -> String {
+    let mut url = Url::parse(origin).expect("监听器自己的 origin 必然可解析");
+    url.set_path(if callback_path.starts_with('/') {
+        callback_path
+    } else {
+        CALLBACK_PATH
+    });
+    if !login_option.is_empty() {
+        url.query_pairs_mut()
+            .append_pair("login_option", login_option);
+    }
+    url.to_string()
+}
+
+/// 门户回调里的授权码。
+///
+/// Google 与 GitHub 两种登录方式带回授权码。AWS 系方式带回的是 AWS 登录地址，
+/// 那是设备码腿的事；企业自有身份提供方要 Kiro 客户端的后续步骤。
+fn portal_code(query: &QueryMap, expected_state: &str) -> OAuthResult<String> {
+    check_callback(query, expected_state)?;
+    let Some(code) = query.get("code").filter(|code| !code.is_empty()) else {
+        return Err(OAuthError::Rejected(no_code_message(login_option(query))));
+    };
+    Ok(code.clone())
+}
+
+/// 没带回授权码时怎么说：门户页上选的登录方式决定了下一步。
+fn no_code_message(way: &str) -> String {
+    // AWS 系登录方式：门户带回的是 AWS 登录地址，去处是设备码腿。
+    let aws = |chosen: &str, fields: &str| {
+        format!(
+            "Kiro 登录页选的「{chosen}」不走门户授权码：\
+             请重新添加，并把登录方式选为「AWS IdC」{fields}"
+        )
+    };
+    match way.to_ascii_lowercase().as_str() {
+        "builderid" => aws("AWS Builder ID", "（留空即是 Builder ID）"),
+        "awsidc" => aws("AWS IAM Identity Center", "，填上 Start URL 与 Region"),
+        "internal" => aws(way, ""),
+        "external_idp" => "企业自有身份提供方的登录需要 Kiro 官方客户端的后续步骤，\
+                           请先用 Kiro 官方客户端登录，再在这里「从本机导入」"
+            .to_string(),
+        _ => "Kiro 登录页没有带回授权码，请重新发起登录".to_string(),
+    }
+}
+
+/// 门户回调读出来的两样东西：待换票的授权码，和换票时要配的 redirect_uri。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PortalCode {
+    pub(crate) code: String,
+    pub(crate) redirect_uri: String,
+}
+
+/// 等门户的回调——浏览器或粘贴——并读出授权码与它配的 redirect_uri。
+fn await_portal_code(
+    server: &LoopbackServer,
+    callbacks: &mpsc::Receiver<LoopbackCallback>,
+    state: &str,
+    origin: &str,
+    cancel: &CancelSignal,
+) -> OAuthResult<PortalCode> {
+    let callback =
+        server.wait_for_callback(callbacks, CALLBACK_TIMEOUT, || cancel.is_cancelled())?;
+    Ok(PortalCode {
+        code: portal_code(&callback.query, state)?,
+        redirect_uri: exchange_redirect_uri(origin, &callback.path, login_option(&callback.query)),
+    })
+}
+
+/// 门户换票请求体。
+pub(crate) fn portal_token_body(code: &str, code_verifier: &str, redirect_uri: &str) -> Value {
+    serde_json::json!({
         "code": code,
         "code_verifier": code_verifier,
         "redirect_uri": redirect_uri,
-    });
-    let tokens = post_json_tokens(PORTAL_TOKEN_URL, &body, "Kiro token")?;
+    })
+}
+
+fn receive_portal_code(
+    server: LoopbackServer,
+    callbacks: mpsc::Receiver<LoopbackCallback>,
+    state: &str,
+    origin: &str,
+    code_verifier: &str,
+    cancel: &CancelSignal,
+) -> OAuthResult<LoginOutcome> {
+    let portal = await_portal_code(&server, &callbacks, state, origin, cancel)?;
+    let tokens = post_json_tokens(
+        PORTAL_TOKEN_URL,
+        &portal_token_body(&portal.code, code_verifier, &portal.redirect_uri),
+        "Kiro token",
+    )?;
     outcome_from_tokens(tokens, None)
 }
 
@@ -345,7 +497,7 @@ fn start_idc(login_id: &str, region: &str, start_url: Option<&str>) -> OAuthResu
     let user_code = session.user_code.clone();
     let verification_uri = session.verification_uri.clone();
     std::thread::spawn(move || {
-        let outcome = poll_idc_tokens(&base, &session, &channel.cancel)
+        let outcome = poll_idc_tokens(&base, &session, &client_id, &client_secret, &channel.cancel)
             .and_then(|tokens| outcome_from_tokens(tokens, Some(state)));
         let _ = channel.results.send(outcome);
     });
@@ -379,13 +531,13 @@ impl DeviceSession {
             .ok_or_else(|| OAuthError::Rejected("AWS 设备授权响应缺少 device_code".to_string()))?;
         let user_code = text_field(device, &["userCode", "user_code"])
             .ok_or_else(|| OAuthError::Rejected("AWS 设备授权响应缺少 user_code".to_string()))?;
-        let verification_uri =
-            text_field(device, &["verificationUriComplete", "verification_uri_complete"])
-                .or_else(|| text_field(device, &["verificationUri", "verification_uri"]))
-                .filter(|uri| uri.starts_with("https://"))
-                .ok_or_else(|| {
-                    OAuthError::Rejected("AWS 设备授权响应缺少 https 验证地址".to_string())
-                })?;
+        let verification_uri = text_field(
+            device,
+            &["verificationUriComplete", "verification_uri_complete"],
+        )
+        .or_else(|| text_field(device, &["verificationUri", "verification_uri"]))
+        .filter(|uri| uri.starts_with("https://"))
+        .ok_or_else(|| OAuthError::Rejected("AWS 设备授权响应缺少 https 验证地址".to_string()))?;
         Ok(Self {
             device_code,
             user_code,
@@ -407,9 +559,29 @@ pub(crate) enum IdcPoll {
     Tokens(TokenSet),
 }
 
+/// 一次设备码轮询的请求体。AWS 的 CreateToken 要连同注册的 client 一起收——
+/// 设备码只对签发它的那次注册有意义；表单与 JSON 两种写法 AWS 都收。
+pub(crate) fn idc_poll_form(
+    session: &DeviceSession,
+    client_id: &str,
+    client_secret: &str,
+) -> Vec<(String, String)> {
+    vec![
+        (
+            "grant_type".to_string(),
+            "urn:ietf:params:oauth:grant-type:device_code".to_string(),
+        ),
+        ("device_code".to_string(), session.device_code.clone()),
+        ("client_id".to_string(), client_id.to_string()),
+        ("client_secret".to_string(), client_secret.to_string()),
+    ]
+}
+
 fn poll_idc_tokens(
     base: &str,
     session: &DeviceSession,
+    client_id: &str,
+    client_secret: &str,
     cancel: &CancelSignal,
 ) -> OAuthResult<TokenSet> {
     let deadline = Instant::now() + Duration::from_secs(session.expires_in);
@@ -423,13 +595,8 @@ fn poll_idc_tokens(
                 "IAM Identity Center 设备授权已过期，请重新发起登录".to_string(),
             ));
         }
-        let (status, body) = post_form(
-            &format!("{base}/token"),
-            &[
-                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                ("device_code", session.device_code.as_str()),
-            ],
-        )?;
+        let form = idc_poll_form(session, client_id, client_secret);
+        let (status, body) = post_form(&format!("{base}/token"), &form)?;
         match interpret_idc_poll(status, &body, interval)? {
             IdcPoll::Pending { interval: next } => interval = next,
             IdcPoll::Tokens(tokens) => return Ok(tokens),
@@ -463,10 +630,7 @@ pub(crate) fn interpret_idc_poll(status: u16, body: &str, interval: u64) -> OAut
 // ---------------------------------------------------------------------------
 
 /// 刷新 Kiro 凭据：有 IdC 注册走 IdC，否则走门户。
-pub(crate) fn refresh(
-    tokens: &TokenSet,
-    provider_state: Option<&Value>,
-) -> OAuthResult<TokenSet> {
+pub(crate) fn refresh(tokens: &TokenSet, provider_state: Option<&Value>) -> OAuthResult<TokenSet> {
     let refresh_token = crate::oauth::agents::refresh_token_of(AGENT_ID, tokens)?;
     let state = KiroState::parse(provider_state);
     let refreshed = if state.has_idc_client() {
@@ -654,12 +818,9 @@ fn post_json_tokens(url: &str, body: &Value, label: &str) -> OAuthResult<TokenSe
     tokens_from_body(&value)
 }
 
-fn post_form(url: &str, pairs: &[(&str, &str)]) -> OAuthResult<(u16, String)> {
+fn post_form(url: &str, body: &[(String, String)]) -> OAuthResult<(u16, String)> {
     let url = url.to_string();
-    let body: Vec<(String, String)> = pairs
-        .iter()
-        .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
-        .collect();
+    let body = body.to_vec();
     rt::block_on(async move {
         let client = ss_core::infra::http_client::probe_http_client(REQUEST_TIMEOUT)
             .map_err(|error| OAuthError::Other(format!("无法构建 HTTP 客户端: {error}")))?;
@@ -715,11 +876,6 @@ fn oauth_error_code(body: &str) -> Option<String> {
         .get("error")?
         .as_str()
         .map(|code| code.trim().to_ascii_lowercase())
-}
-
-/// 门户回调端口：Kiro 用随机端口，显式请求优先。
-fn ports(opts: &StartOptions) -> Vec<u16> {
-    opts.prefer_port.into_iter().collect()
 }
 
 #[cfg(test)]

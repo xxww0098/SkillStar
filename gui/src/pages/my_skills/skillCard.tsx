@@ -10,7 +10,7 @@ import {
   type JSX,
 } from "nsh";
 import os from "os";
-import { isLight, paletteToken } from "../../services/themeMode";
+import { hexAlpha, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { AgentFooterBar, AgentRail, type AgentRailSlot } from "../../chrome/agentRail";
 import {
@@ -20,13 +20,14 @@ import {
 } from "../../chrome/cardShell";
 import { RepoAvatar, githubOwnerForSkill, sanitizeGithubOwner } from "../../chrome/repoAvatar";
 import { Tip } from "../../chrome/tooltip";
-import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
+import { Icon } from "../../chrome/icons";
 import { pressScaleStyle } from "../../chrome/motion";
 import { SKILL_CARD_W } from "../../layout";
 import { type SkillRecord } from "./filters";
 import { etf } from "./extrasStrings";
 import { cardTranslatedText, ensureCardDescriptionTranslation } from "./cardTranslate";
+import { skillUpdateInFlight } from "./updates";
 import { openPublishSkill } from "./publishModal";
 import { pt } from "./publishStrings";
 import {
@@ -277,7 +278,7 @@ function CardHeader(props: {
           <Text
             testID={`skill-card-name-${props.skillName()}`}
             style={{
-              fontSize: 14,
+              fontSize: 13,
               lineHeight: 18,
               fontWeight: "600",
               color: paletteToken("fg"),
@@ -411,7 +412,7 @@ function SourceSubtitle(props: {
       </If>
       <Text
         style={{
-          fontSize: 11,
+          fontSize: 10,
           lineHeight: 14,
           color: activeHover() ? paletteToken("accent") : paletteToken("fg_muted"),
           textDecorationLine: activeHover() ? "underline" : "none",
@@ -467,9 +468,7 @@ function SkillRepoAvatar(props: {
           opacity: props.batchSelected() ? 1 : 0,
           backgroundColor: props.batchSelected()
             ? paletteToken("accent")
-            : isLight()
-              ? "rgba(22, 32, 47, 0.45)"
-              : "rgba(6, 10, 18, 0.56)",
+            : hexAlpha(paletteToken("scrim"), 0.5),
         }}
         hoverStyle={{ opacity: 1 }}
       >
@@ -516,7 +515,7 @@ function Description(props: {
       <Text
         testID={`skill-card-desc-${props.skillName()}`}
         style={{
-          fontSize: 12,
+          fontSize: 11,
           lineHeight: 17,
           color: paletteToken("fg_muted"),
           numberOfLines: 2,
@@ -609,15 +608,9 @@ function StatusPill(props: {
   skillName: Accessor<string>;
 }): JSX.Element {
   const problem = computed(() => upstreamProblemKind(props.skill()));
-  const updating = computed(() => {
-    const token = busy();
-    if (token === null) return false;
-    const name = props.skillName();
-    if (token === "update_all" || token === "batch_update") {
-      return updatingBatch().has(name);
-    }
-    return token === name;
-  });
+  const updating = computed(() =>
+    skillUpdateInFlight(props.skill(), busy(), updatingBatch()),
+  );
   return (
     <If
       when={problem() !== null}
@@ -666,14 +659,21 @@ function StatusPill(props: {
               if (!updating()) cardHandle.onUpdate(props.skillName());
             }}
           >
-            <IconSpin
-              name="circleArrowUp"
-              size={12}
-              color={paletteToken("warn")}
-              spin={updating()}
-              resetKey={props.skillName()}
-            />
-            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("warn") }}>
+            <If
+              when={updating()}
+              else={<Icon name="chevronsUp" size={12} color={paletteToken("warn")} />}
+            >
+              <IconSpin
+                name="loader"
+                size={12}
+                color={paletteToken("warn")}
+                spin
+                defer={false}
+                resetKey={props.skillName()}
+                testID="skill-card-update-spin"
+              />
+            </If>
+            <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("warn") }}>
               {updating()
                 ? t("common.updating")
                 : overwritesLocalChanges(props.skill())
@@ -701,7 +701,7 @@ function StatusPill(props: {
         }}
       >
         <Icon name="alertTriangle" size={12} color={paletteToken("danger_fg")} />
-        <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("danger_fg") }}>
+        <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("danger_fg") }}>
           {problem() === "removed"
             ? t("skillCard.upstreamRemoved")
             : t("skillCard.upstreamRenamed")}

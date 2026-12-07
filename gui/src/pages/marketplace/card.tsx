@@ -12,6 +12,7 @@ import { RepoAvatar, githubOwnerForSkill, sanitizeGithubOwner } from "../../chro
 import { bindSlow } from "../../chrome/delayedFlag";
 import { Icon } from "../../chrome/icons";
 import { IconSpin, Pulse } from "../../chrome/feedback";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { pressScaleStyle } from "../../chrome/motion";
 import { tf } from "../../services/translation";
 import {
@@ -91,7 +92,7 @@ export function MarketCard(props: MarketCardProps): JSX.Element {
             <View style={{ minWidth: 0, flex: 1 }}>
               <Text
                 style={{
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: "600",
                   color: paletteToken("fg"),
                   numberOfLines: 1,
@@ -109,7 +110,7 @@ export function MarketCard(props: MarketCardProps): JSX.Element {
         </View>
         <Text
           style={{
-            fontSize: 12,
+            fontSize: 11,
             lineHeight: 17,
             color: paletteToken("fg_muted"),
             numberOfLines: 2,
@@ -149,7 +150,7 @@ export function MarketCard(props: MarketCardProps): JSX.Element {
         <If when={props.skill.stars > 0}>
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               fontWeight: "600",
               color: paletteToken("warn"),
               flexShrink: 0,
@@ -212,11 +213,12 @@ function ExceptionChip(props: { label: string; tone: "danger" | "warn" }): JSX.E
   );
 }
 
-/** 安装超过这个时间，按钮下可以出现阶段句。按钮本身的标签和宽度不变。 */
+/** 安装超过这个时间，按钮下可以出现阶段句。按钮标签不变。 */
 const INSTALL_PHASE_MS = 3_000;
 
 /** 安装/卸载主动作：未装 = accent 实底「安装」；已装 = danger 弱底描边「卸载」。
- * busy 只在固定的 14px 槽里转 loader，不改标签、不把整钮刷灰。卸载确认后同样转。 */
+ * 闲置时按钮只包住文案。空的 loader 槽会把两字标签挤向一侧，把药丸撑宽。
+ * busy 时才在文案左侧转入 14px loader，不改标签、不把整钮刷灰。卸载确认后同样转。 */
 function InstallAction(props: { skill: MarketSkill; busy: boolean; onPress: () => void }): JSX.Element {
   const phaseLine = bindSlow(
     () => props.busy && !props.skill.installed,
@@ -241,27 +243,32 @@ function InstallAction(props: { skill: MarketSkill; busy: boolean; onPress: () =
           borderRadius: 7,
           cursor: props.busy ? "default" : "pointer",
           borderWidth: 1,
-          backgroundColor: props.skill.installed ? paletteToken("danger_bg") : paletteToken("accent"),
-          borderColor: props.skill.installed ? paletteToken("danger_border") : "transparent",
+          ...(props.skill.installed
+            ? {
+                backgroundColor: paletteToken("danger_bg"),
+                borderColor: paletteToken("danger_border"),
+              }
+            : glassSurface("primary", { shadow: false })),
         }}
         hoverStyle={
           props.busy
             ? undefined
-            : {
-                backgroundColor: props.skill.installed
-                  ? paletteToken("danger_hover")
-                  : paletteToken("accent_hover"),
-              }
+            : props.skill.installed
+              ? { backgroundColor: paletteToken("danger_hover") }
+              : glassHover("primary")
         }
         activeStyle={
           props.busy
             ? undefined
-            : {
-                backgroundColor: props.skill.installed
-                  ? paletteToken("danger_hover")
-                  : paletteToken("accent_hover"),
-                ...pressScaleStyle(0.97),
-              }
+            : props.skill.installed
+              ? {
+                  backgroundColor: paletteToken("danger_hover"),
+                  ...pressScaleStyle(0.97),
+                }
+              : {
+                  ...glassHover("primary"),
+                  ...pressScaleStyle(0.97),
+                }
         }
         focusVisibleStyle={{
           outlineWidth: 2,
@@ -272,19 +279,18 @@ function InstallAction(props: { skill: MarketSkill; busy: boolean; onPress: () =
           if (!props.busy) props.onPress();
         }}
       >
-        <View style={{ width: 14, height: 14, flexShrink: 0 }}>
-          <IconSpin
-            testID={`mk-spin-${props.skill.name}`}
-            name="loader"
-            size={14}
-            color={props.skill.installed ? paletteToken("danger") : paletteToken("on_accent")}
-            spin={props.busy}
-            resetKey={props.skill.name}
-          />
-        </View>
+        <IconSpin
+          testID={`mk-spin-${props.skill.name}`}
+          name="loader"
+          size={14}
+          color={props.skill.installed ? paletteToken("danger") : paletteToken("on_accent")}
+          spin={props.busy}
+          resetKey={props.skill.name}
+          reserve={false}
+        />
         <Text
           style={{
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: "600",
             color: props.skill.installed ? paletteToken("danger") : paletteToken("on_accent"),
           }}
@@ -321,11 +327,10 @@ export function PublisherCard(props: {
         padding: 14,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
         cursor: "pointer",
       }}
-      hoverStyle={{ backgroundColor: paletteToken("card_hover"), borderColor: paletteToken("accent") }}
+      hoverStyle={{ ...glassHover("card"), borderColor: paletteToken("accent") }}
       onPress={props.onPress}
     >
       <RepoAvatar
@@ -335,7 +340,7 @@ export function PublisherCard(props: {
       />
       <View style={{ display: "flex", flexDirection: "column", gap: 2, flex: 1, minWidth: 0 }}>
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-          <Text style={{ fontSize: 14, fontWeight: "600", color: paletteToken("fg"), numberOfLines: 1 }}>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg"), numberOfLines: 1 }}>
             {props.publisher.name}
           </Text>
           <View
@@ -358,13 +363,13 @@ export function PublisherCard(props: {
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 10 }}>
           <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 4 }}>
             <Icon name="folder" size={12} color={paletteToken("fg_muted")} />
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {mtf("marketplace.repoCount", { count: props.publisher.repoCount })}
             </Text>
           </View>
           <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 4 }}>
             <Icon name="package" size={12} color={paletteToken("fg_muted")} />
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {mtf("marketplace.skillCount", { count: props.publisher.skillCount })}
             </Text>
           </View>
@@ -390,8 +395,7 @@ export function MarketSkeletonTile(props: { index: number; cardWidth?: number })
         padding: 14,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
       }}
     >
       <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 10 }}>

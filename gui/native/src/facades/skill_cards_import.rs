@@ -222,10 +222,7 @@ fn skipped_from(skipped: Vec<SkippedSkill>) -> Vec<SkippedSkillInfo> {
 /// Merge repo installs and embedded decodes into one `installed` list and
 /// drop the fields the renderer never reads (`ImportDone::from_summary`
 /// parity).
-fn outcome_from_summary(
-    summary: ShareCodeInstallSummary,
-    name_taken: bool,
-) -> DeckImportOutcome {
+fn outcome_from_summary(summary: ShareCodeInstallSummary, name_taken: bool) -> DeckImportOutcome {
     let installed: Vec<String> = summary
         .installed_names
         .iter()

@@ -12,9 +12,10 @@ use ss_mcp_hub::{
     install_store_server_delta as install_store_delta, list_backups as list_hub_backups,
     parse_pasted_config, query_store as search_store, read_library_unlocked_wrapper,
     remove_found_server as drop_found_server, remove_server_delta,
-    restore_backup as restore_hub_backup, save_server_delta as persist_server_delta, save_servers_batch,
-    set_server_agents_delta as assign_agents_delta, set_server_paused_delta as toggle_paused_delta,
-    sync_all as reconcile_all, toggle_server_agent_delta,
+    restore_backup as restore_hub_backup, save_server_delta as persist_server_delta,
+    save_servers_batch, set_server_agents_delta as assign_agents_delta,
+    set_server_paused_delta as toggle_paused_delta, sync_all as reconcile_all,
+    toggle_server_agent_delta,
 };
 use std::path::PathBuf;
 
@@ -32,7 +33,7 @@ pub struct McpHub;
 
 #[module]
 impl McpHub {
-    /// Load managed external MCP servers, live 35-agent states, and unmanaged discovered entries.
+    /// Load managed external MCP servers, supported client states, and unmanaged discovered entries.
     pub async fn snapshot() -> Result<JsonValue, String> {
         blocking(|| {
             let snap = get_snapshot().map_err(|err| err.to_string())?;
@@ -49,8 +50,8 @@ impl McpHub {
         conflict: Option<String>,
     ) -> Result<JsonValue, String> {
         blocking(move || {
-            let parsed: McpServer =
-                serde_json::from_value(server).map_err(|err| format!("invalid server payload: {err}"))?;
+            let parsed: McpServer = serde_json::from_value(server)
+                .map_err(|err| format!("invalid server payload: {err}"))?;
             let strategy = parse_conflict(conflict.as_deref());
             let delta = persist_server_delta(parsed, original_name.as_deref(), strategy)
                 .map_err(|err| err.to_string())?;
@@ -120,10 +121,7 @@ impl McpHub {
     }
 
     /// Pause or resume multiple servers in one lock acquisition and one reconciliation pass.
-    pub async fn batch_set_paused(
-        names: Vec<String>,
-        paused: bool,
-    ) -> Result<JsonValue, String> {
+    pub async fn batch_set_paused(names: Vec<String>, paused: bool) -> Result<JsonValue, String> {
         blocking(move || {
             let delta = batch_toggle_paused(&names, paused).map_err(|err| err.to_string())?;
             serde_json::to_value(&delta).map_err(|err| err.to_string())
@@ -160,8 +158,8 @@ impl McpHub {
     ) -> Result<JsonValue, String> {
         blocking(move || {
             let strategy = parse_conflict(conflict.as_deref());
-            let snap = import_found_server(&agent_id, &name, strategy)
-                .map_err(|err| err.to_string())?;
+            let snap =
+                import_found_server(&agent_id, &name, strategy).map_err(|err| err.to_string())?;
             serde_json::to_value(&snap).map_err(|err| err.to_string())
         })
         .await
@@ -198,7 +196,7 @@ impl McpHub {
         .map_err(|join| format!("parse_paste task failed: {join}"))?
     }
 
-    /// Generate project-level MCP configuration previews across the 10 supported project targets.
+    /// Generate project-level MCP configuration previews across the supported project targets.
     pub async fn project_snippets(
         agents: Vec<String>,
         project_root: Option<String>,
@@ -227,11 +225,7 @@ impl McpHub {
     }
 
     /// Query the built-in MCP store (29 curated external servers + offline snapshot + optional online Registry).
-    pub async fn query_store(
-        query: String,
-        online: bool,
-        limit: u32,
-    ) -> Result<JsonValue, String> {
+    pub async fn query_store(query: String, online: bool, limit: u32) -> Result<JsonValue, String> {
         let resp = search_store(&query, online, limit as usize)
             .await
             .map_err(|err| err.to_string())?;
@@ -259,6 +253,71 @@ impl McpHub {
         })
         .await
         .map_err(|join| format!("list_backups task failed: {join}"))?
+    }
+
+    /// Call activity of one window (`24h` / `7d` / `30d`) from the router's call log.
+    ///
+    /// An absent or unknown period reads the router log's default window
+    /// (`ss_mcp_hub::calls::DEFAULT_PERIOD`); the answer names the period it
+    /// actually read, so the page can label stale data.
+    pub async fn calls_activity(period: Option<String>) -> Result<JsonValue, String> {
+        blocking(move || {
+            let window = period
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(ss_mcp_hub::calls::DEFAULT_PERIOD);
+            let activity = ss_mcp_hub::calls::activity_now(window);
+            serde_json::to_value(&activity).map_err(|err| err.to_string())
+        })
+        .await
+        .map_err(|join| format!("calls_activity task failed: {join}"))?
+    }
+
+    /// Delete both generations of the router's call log (a missing log is not an error).
+    pub async fn calls_clear() -> Result<JsonValue, String> {
+        blocking(|| {
+            ss_mcp_hub::calls::clear_calls().map_err(|err| err.to_string())?;
+            Ok(serde_json::json!({ "cleared": true }))
+        })
+        .await
+        .map_err(|join| format!("calls_clear task failed: {join}"))?
+    }
+
+    /// Router preference, the endpoint agents get, and whether a router answers there now.
+    pub async fn router_status() -> Result<JsonValue, String> {
+        blocking(|| {
+            let status = ss_mcp_hub::router::status();
+            serde_json::to_value(&status).map_err(|err| err.to_string())
+        })
+        .await
+        .map_err(|join| format!("router_status task failed: {join}"))?
+    }
+
+    /// Persist the router switch and port, then re-sync agents so their routed
+    /// entries name the current endpoint (the port is part of every one of them).
+    ///
+    /// A failed re-sync does not fail the save: the status comes back either way,
+    /// with the sync error in `warning` so the page can say what to retry.
+    pub async fn set_router_config(enabled: bool, port: Option<u16>) -> Result<JsonValue, String> {
+        blocking(move || {
+            let mut config = ss_core::config::mcp_router::load();
+            config.enabled = enabled;
+            if let Some(port) = port {
+                config.port = ss_core::config::mcp_router::resolve_port(port);
+            }
+            ss_core::config::mcp_router::save(&config)
+                .map_err(|err| format!("save router config: {err}"))?;
+            let warning = ss_mcp_hub::sync_all().err().map(|err| err.to_string());
+            let mut status = serde_json::to_value(ss_mcp_hub::router::status())
+                .map_err(|err| err.to_string())?;
+            if let (Some(warning), Some(map)) = (warning, status.as_object_mut()) {
+                map.insert("warning".to_string(), serde_json::Value::String(warning));
+            }
+            Ok(status)
+        })
+        .await
+        .map_err(|join| format!("set_router_config task failed: {join}"))?
     }
 
     /// Restore a rolling MCP config backup by id (and optional target path override).
@@ -294,7 +353,7 @@ mod tests {
         ]);
 
         let snap = McpHub::snapshot().await.unwrap();
-        assert_eq!(snap["agents"].as_array().unwrap().len(), 35);
+        assert_eq!(snap["agents"].as_array().unwrap().len(), 15);
         assert!(snap["servers"].as_array().unwrap().is_empty());
 
         let saved = McpHub::save_server(
@@ -329,5 +388,42 @@ mod tests {
         let first_id = entries[0]["id"].as_str().unwrap().to_string();
         let restored = McpHub::restore_backup(first_id, None).await.unwrap();
         assert!(restored["targetPath"].as_str().is_some());
+    }
+
+    #[tokio::test]
+    async fn router_preference_and_call_log_roundtrip_in_sandbox() {
+        let sandbox = IsolatedDataDir::with_paths(&[
+            ("SKILLSTAR_DATA_DIR", Some("data")),
+            ("SKILLSTAR_TOOL_SYNC_HOME", Some("tool-home")),
+        ]);
+
+        // Off by default, on the default port, naming the loopback base.
+        let status = McpHub::router_status().await.unwrap();
+        assert_eq!(status["enabled"], JsonValue::Bool(false));
+        assert_eq!(status["port"], serde_json::json!(27316));
+        assert_eq!(status["url"], serde_json::json!("http://127.0.0.1:27316"));
+
+        // Saving the switch and port lands in the sandbox's config file; the
+        // answer is the status agents' entries will name.
+        let saved = McpHub::set_router_config(true, Some(28100)).await.unwrap();
+        assert_eq!(saved["enabled"], JsonValue::Bool(true));
+        assert_eq!(saved["port"], serde_json::json!(28100));
+        assert_eq!(saved["url"], serde_json::json!("http://127.0.0.1:28100"));
+        assert!(sandbox.root().join("data/config/mcp_router.json").exists());
+
+        // A port below the router's floor falls back to the default, as the
+        // config file's own reader does.
+        let restored = McpHub::set_router_config(false, Some(80)).await.unwrap();
+        assert_eq!(restored["enabled"], JsonValue::Bool(false));
+        assert_eq!(restored["port"], serde_json::json!(27316));
+
+        // An empty sandbox has no recorded calls; clearing it still succeeds.
+        let activity = McpHub::calls_activity(Some("24h".into())).await.unwrap();
+        assert_eq!(activity["period"], JsonValue::String("24h".into()));
+        assert_eq!(activity["bucket"], JsonValue::String("hour".into()));
+        assert_eq!(activity["calls"], serde_json::json!(0));
+        assert!(activity["servers"].as_array().unwrap().is_empty());
+        let cleared = McpHub::calls_clear().await.unwrap();
+        assert_eq!(cleared["cleared"], JsonValue::Bool(true));
     }
 }

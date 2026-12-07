@@ -596,7 +596,10 @@ fn command_tail_index(tokens: &[String]) -> Option<usize> {
 /// installation command (`npx skills add owner/repo --skill foo -g -y`).
 pub fn parse_install_input(raw: &str) -> Result<ParsedInstallCommand> {
     let mut trimmed = raw.trim();
-    while let Some(rest) = trimmed.strip_prefix('$').or_else(|| trimmed.strip_prefix('>')) {
+    while let Some(rest) = trimmed
+        .strip_prefix('$')
+        .or_else(|| trimmed.strip_prefix('>'))
+    {
         if trimmed == rest {
             break;
         }
@@ -615,7 +618,11 @@ pub fn parse_install_input(raw: &str) -> Result<ParsedInstallCommand> {
         let single = trimmed
             .strip_prefix('"')
             .and_then(|s| s.strip_suffix('"'))
-            .or_else(|| trimmed.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+            .or_else(|| {
+                trimmed
+                    .strip_prefix('\'')
+                    .and_then(|s| s.strip_suffix('\''))
+            })
             .unwrap_or(trimmed);
         return Ok(ParsedInstallCommand {
             source: single.to_string(),
@@ -687,7 +694,10 @@ pub fn parse_install_input(raw: &str) -> Result<ParsedInstallCommand> {
         ) || tok.starts_with("--")
         {
             // Ignore benign CLI flags.
-        } else if tok.starts_with('-') && tok.len() > 1 && !tok.starts_with("./") && !tok.starts_with("../")
+        } else if tok.starts_with('-')
+            && tok.len() > 1
+            && !tok.starts_with("./")
+            && !tok.starts_with("../")
         {
             for flag in tok[1..].chars() {
                 match flag {
@@ -803,14 +813,8 @@ pub fn looks_like_direct_source(raw: &str) -> bool {
     {
         return true;
     }
-    let clean = trimmed
-        .split('#')
-        .next()
-        .unwrap_or(trimmed);
-    let clean = clean
-        .rsplit_once('@')
-        .map(|(lhs, _)| lhs)
-        .unwrap_or(clean);
+    let clean = trimmed.split('#').next().unwrap_or(trimmed);
+    let clean = clean.rsplit_once('@').map(|(lhs, _)| lhs).unwrap_or(clean);
     let parts: Vec<&str> = clean.split('/').collect();
     if parts.len() == 2 {
         return is_valid_repo_segment(parts[0]) && is_valid_repo_segment(parts[1]);

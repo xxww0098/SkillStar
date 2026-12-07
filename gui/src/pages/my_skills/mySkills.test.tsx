@@ -4,14 +4,17 @@
 import { expect, open, test, type App } from "nsh/test";
 import { MySkills } from "skillstar-gui/native";
 import {
+  CARD_GAP,
   CARD_ROW_W,
   DETAIL_COLUMN_W,
   PAGE_PAD,
   PANEL_BORDER_X,
   SHELL_CHROME_W,
+  SKILL_CARD_H,
   WINDOW_W,
   WINDOW_H,
 } from "../../layout";
+import { LIST_GAP } from "./canvas";
 import { columnsFor } from "./grid";
 import {
   compareNames,
@@ -171,7 +174,6 @@ test("scope predicate matches query fields, source, repo and agent links (filter
         sourceFilter: "all",
         repoFilter: null,
         agentFilterId: null,
-        onlyUpdates: false,
         sortBy: "name",
       })
     )
@@ -183,7 +185,6 @@ test("scope predicate matches query fields, source, repo and agent links (filter
         sourceFilter: "all",
         repoFilter: null,
         agentFilterId: null,
-        onlyUpdates: false,
         sortBy: "name",
       })
     )
@@ -197,7 +198,6 @@ test("scope predicate matches query fields, source, repo and agent links (filter
         sourceFilter: "hub",
         repoFilter: null,
         agentFilterId: null,
-        onlyUpdates: false,
         sortBy: "name",
       })
     )
@@ -209,7 +209,6 @@ test("scope predicate matches query fields, source, repo and agent links (filter
         sourceFilter: "local",
         repoFilter: null,
         agentFilterId: null,
-        onlyUpdates: false,
         sortBy: "name",
       })
     )
@@ -223,7 +222,6 @@ test("scope predicate matches query fields, source, repo and agent links (filter
         sourceFilter: "all",
         repoFilter: "other/repo",
         agentFilterId: null,
-        onlyUpdates: false,
         sortBy: "name",
       })
     )
@@ -237,28 +235,16 @@ test("scope predicate matches query fields, source, repo and agent links (filter
         sourceFilter: "all",
         repoFilter: null,
         agentFilterId: "cursor",
-        onlyUpdates: false,
         sortBy: "name",
       })
     )
   ).toEqual(["hub-skill"]);
 
-  // only_updates 走 needs_attention 谓词。
+  // needsAttention 谓词仍供 smart 排序使用。
   const pending = skill("pending", "");
   pending.updateAvailable = true;
-  expect(
-    names(
-      filteredSkills([pending, hub], [], {
-        query: "",
-        sourceFilter: "all",
-        repoFilter: null,
-        agentFilterId: null,
-        onlyUpdates: true,
-        sortBy: "name",
-      })
-    )
-  ).toEqual(["pending"]);
   expect(needsAttention(pending)).toBe(true);
+  expect(needsAttention(hub)).toBe(false);
 });
 
 test("repo sources dedupe sorted; favorites lead in name order (origin_menu.rs)", () => {
@@ -369,9 +355,11 @@ test("the card ellipsis follows the click-time batch snapshot (updates.rs)", () 
   expect(canArmBatch([], null)).toBe(false);
   expect(canArmBatch(["alpha"], null)).toBe(true);
 
-  // 清空选择不影响在飞卡片的省略号（busy 换 token 快照）。
+  // 清空选择不影响在飞卡片的转圈（busy 换 token 快照）。
   expect(skillUpdateInFlight(pending, "batch_update", batch)).toBe(true);
-  expect(skillUpdateInFlight(pending, "alpha", new Set())).toBe(true);
+  expect(skillUpdateInFlight(pending, "alpha", new Set(["alpha"]))).toBe(true);
+  // 这个名字已经有结果，从快照拿掉后转圈先停，即使单卡 token 还在。
+  expect(skillUpdateInFlight(pending, "alpha", new Set())).toBe(false);
   expect(skillUpdateInFlight(other, "alpha", new Set())).toBe(false);
   expect(skillUpdateInFlight(pending, null, batch)).toBe(false);
 });
@@ -781,16 +769,38 @@ test("pressing a card opens the detail track; pressing it again closes it", asyn
   await pressUntil(app, `id:skill-card-${first}`, "id:my-skills-detail-track", "gone");
 });
 
-test("the view switch keeps the first card visible in both modes", async () => {
+test("the view switch restyles the same rows instead of rebuilding the board", async () => {
+  // 两种视图共用一份行数据（chrome/cardShell.ts 的 cardBoardRowStyle）：网格
+  // 一行三卡横排，列表把同一行的卡竖排、每槽铺满内容宽。打包不变，切视图
+  // 只换行高与卡宽，卡节点原地复用——按视图各自打包会让整块卡板销毁重建
+  // （docs/errors.md 2026-12-06）。
   const snapshot = (await MySkills.snapshot()) as { skills: SkillRecord[] };
-  if (snapshot.skills.length === 0) return;
+  if (snapshot.skills.length < 4) return;
   const app = await open("../../../App.tsx", { width: WINDOW_W, height: WINDOW_H });
-  const first = firstSmartSkill(snapshot.skills).name;
-  await app.waitUntil(() => app.shows(`id:skill-card-${first}`));
+  const names = sortSkills(snapshot.skills, "smart").map((s) => s.name);
+  const cardY = (name: string): number => app.layout(`id:skill-card-${name}`)?.y ?? -1;
+  const rowY = (index: number): number => app.layout(`id:skills-row-${index}`)?.y ?? -1;
+  const gridRowH = SKILL_CARD_H + CARD_GAP;
+  const listRowH = 3 * (SKILL_CARD_H + LIST_GAP);
+  // 首卡在两种模式下都在（视图切换不丢内容）。
+  await app.waitUntil(() => app.shows(`id:skill-card-${names[0]}`));
+  await app.waitUntil(() => app.layout("id:skills-row-0")?.height === gridRowH);
+  // 网格：一行三卡同高，第 4 张卡开下一行。
+  expect(cardY(names[1])).toBe(cardY(names[0]));
+  expect(cardY(names[3])).toBe(rowY(1));
+
   await app.press("id:my-skills-view-list");
-  await app.waitUntil(() => app.shows(`id:skill-card-${first}`));
+  await app.waitUntil(() => app.layout("id:skills-row-0")?.height === listRowH);
+  expect(app.shows(`id:skill-card-${names[0]}`)).toBe(true);
+  // 列表：同一行的卡竖排（卡间 LIST_GAP），每槽铺满内容宽；第 4 张卡仍在
+  // 行 1——行键与卡槽键都没变。
+  expect(cardY(names[1])).toBe(cardY(names[0]) + SKILL_CARD_H + LIST_GAP);
+  expect(cardY(names[3])).toBe(rowY(1));
+  expect(app.layout(`id:skill-card-${names[0]}`)?.width).toBe(CARD_ROW_W);
+
   await app.press("id:my-skills-view-grid");
-  await app.waitUntil(() => app.shows(`id:skill-card-${first}`));
+  await app.waitUntil(() => app.layout("id:skills-row-0")?.height === gridRowH);
+  expect(cardY(names[1])).toBe(cardY(names[0]));
 });
 
 test("the origin menu filters by source and dismisses on pick", async () => {

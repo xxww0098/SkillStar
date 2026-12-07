@@ -73,7 +73,7 @@ fn cmd_list(json: bool) {
     for entry in &entries {
         println!(
             "{:<30} {:<24} {:<18} {:<10} {}",
-            truncate(&entry.id, 30),
+            entry.id,
             truncate(&entry.skill_name, 24),
             reason_label(entry.reason),
             entry.size_bytes,

@@ -20,7 +20,8 @@ import { t } from "../../services/translation";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { Pulse } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
-import { BarCount, BarPrimary, BarSearchInput, PageBar } from "../../chrome/toolbar";
+import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { BarCount, BarPrimary, BarSearchInput, PageBar, WorkspacePane } from "../../chrome/toolbar";
 import { currentPage } from "../../shell/nav";
 import { realProjectsBridge } from "./bridge";
 import { createProjectsState, type ProjectsState } from "./state";
@@ -59,28 +60,17 @@ export function ProjectsWorkbench(props: { state: ProjectsState; lazy?: boolean 
       }}
     >
       <PageBar
-        title={t("sidebar.projects")}
         dragId="projects-toolbar-drag"
         search={<ProjectsSearch state={state} />}
         filters={[<ProjectsCount state={state} />]}
         actions={[<RegisterButton state={state} />]}
       />
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "stretch",
-          flex: 1,
-          minHeight: 0,
-          width: "100%",
-          overflow: "hidden",
-        }}
-      >
+      <WorkspacePane testID="projects-content">
         <ProjectRail state={state} />
         <If when={state.selected() !== null} else={<SelectProjectHint />}>
           <ProjectDetail state={state} />
         </If>
-      </View>
+      </WorkspacePane>
     </View>
   );
 }
@@ -133,7 +123,7 @@ function ProjectRail(props: { state: ProjectsState }): JSX.Element {
         display: "flex",
         flexDirection: "column",
         borderRightWidth: 1,
-        borderRightColor: paletteToken("border"),
+        borderRightColor: glassDividerColor(),
       }}
     >
       <If when={showSkeleton()}>
@@ -175,8 +165,7 @@ function ProjectRailSkeleton(): JSX.Element {
             paddingHorizontal: 12,
             borderRadius: 12,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("card"),
+            ...glassSurface("card"),
             flexShrink: 0,
           }}
         >
@@ -224,12 +213,12 @@ function RailEmpty(): JSX.Element {
       >
         <Icon name="folder" size={28} color={paletteToken("fg_muted")} />
       </View>
-      <Text style={{ fontSize: 14, fontWeight: "600", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
         {t("projects.emptyTitle")}
       </Text>
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           color: paletteToken("fg_muted"),
           textAlign: "center",
           maxWidth: 220,
@@ -278,7 +267,7 @@ function ProjectRailList(props: { state: ProjectsState }): JSX.Element {
           paddingHorizontal: 12,
         }}
       >
-        <Text style={{ fontSize: 12, textAlign: "center", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, textAlign: "center", color: paletteToken("fg_muted") }}>
           {t("projects.noMatching")}
         </Text>
       </View>
@@ -305,16 +294,10 @@ function ProjectCard(props: { state: ProjectsState; entry: ProjectEntry }): JSX.
         borderRadius: 12,
         cursor: "pointer",
         borderWidth: 1,
-        borderColor: isSelected() ? paletteToken("accent") : paletteToken("border"),
-        backgroundColor: isSelected() ? paletteToken("card_active") : paletteToken("card"),
+        ...glassSurface(isSelected() ? "cardSelected" : "card"),
         flexShrink: 0,
       }}
-      hoverStyle={{
-        borderColor: paletteToken("accent"),
-        backgroundColor: isSelected()
-          ? paletteToken("card_active_hover")
-          : paletteToken("card_hover"),
-      }}
+      hoverStyle={glassHover(isSelected() ? "cardSelected" : "card")}
       onPress={() => state.selectProject(props.entry)}
     >
       <View
@@ -334,7 +317,7 @@ function ProjectCard(props: { state: ProjectsState; entry: ProjectEntry }): JSX.
         <View style={{ display: "flex", flex: 1, minWidth: 0 }}>
           <Text
             style={{
-              fontSize: 14,
+              fontSize: 13,
               fontWeight: isSelected() ? "600" : "400",
               color: paletteToken("fg"),
               numberOfLines: 1,
@@ -344,7 +327,7 @@ function ProjectCard(props: { state: ProjectsState; entry: ProjectEntry }): JSX.
           </Text>
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               color: paletteToken("fg_muted"),
               numberOfLines: 1,
             }}

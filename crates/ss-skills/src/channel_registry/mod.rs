@@ -4,10 +4,10 @@
 //! No git transport, GitHub API, network, or orchestration service code belongs
 //! here; those live in the `ss-channels` crate.
 
-pub(crate) mod policy;
 mod install_authority;
 #[cfg(all(test, not(windows)))]
 mod install_authority_tests;
+pub(crate) mod policy;
 mod store;
 mod subscription_pruning;
 mod subscription_store;

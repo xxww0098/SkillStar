@@ -3,7 +3,7 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use flate2::read::{DeflateDecoder, GzDecoder};
 use tar::Archive;
 

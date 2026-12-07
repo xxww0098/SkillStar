@@ -11,7 +11,10 @@ fn the_upstream_defaults_to_zai_and_bigmodel_is_explicit() {
     assert_eq!(normalize_provider(None).expect("default"), "zai");
     assert_eq!(normalize_provider(Some("  ")).expect("blank"), "zai");
     assert_eq!(normalize_provider(Some("ZAI")).expect("upper"), "zai");
-    assert_eq!(normalize_provider(Some("bigmodel")).expect("bigmodel"), "bigmodel");
+    assert_eq!(
+        normalize_provider(Some("bigmodel")).expect("bigmodel"),
+        "bigmodel"
+    );
     let refused = normalize_provider(Some("openai")).expect_err("unknown upstream");
     assert!(refused.to_string().contains("zai 或 bigmodel"), "{refused}");
 }
@@ -37,11 +40,14 @@ fn each_upstream_gets_its_own_authorization_page_and_callback() {
         query.get("redirect_uri").map(String::as_str),
         Some(ZAI_REDIRECT)
     );
-    assert_eq!(query.get("client_id").map(String::as_str), Some(ZAI_CLIENT_ID));
+    assert_eq!(
+        query.get("client_id").map(String::as_str),
+        Some(ZAI_CLIENT_ID)
+    );
     assert_eq!(query.get("state").map(String::as_str), Some("state-1"));
 
-    let bigmodel = url::Url::parse(&authorize_url("bigmodel", "state-2").expect("bigmodel"))
-        .expect("url");
+    let bigmodel =
+        url::Url::parse(&authorize_url("bigmodel", "state-2").expect("bigmodel")).expect("url");
     assert_eq!(bigmodel.host_str(), Some("bigmodel.cn"));
     let query: std::collections::BTreeMap<String, String> = bigmodel
         .query_pairs()
@@ -63,8 +69,12 @@ fn the_deep_link_whitelist_checks_scheme_host_upstream_and_state() {
     );
     // authCode 也认（bigmodel 的写法）。
     assert_eq!(
-        parse_callback("zcode://oauth/callback?authCode=abc&state=s1", "bigmodel", "s1")
-            .expect("authCode"),
+        parse_callback(
+            "zcode://oauth/callback?authCode=abc&state=s1",
+            "bigmodel",
+            "s1"
+        )
+        .expect("authCode"),
         "abc".to_string()
     );
 
@@ -75,10 +85,16 @@ fn the_deep_link_whitelist_checks_scheme_host_upstream_and_state() {
         ("zcode://zai-auth/callback?code=1&state=s2", "state"),
         ("zcode://zai-auth/callback?code=1", "state"),
         ("zcode://zai-auth/callback?state=s1", "code"),
-        ("zcode://zai-auth/callback?error=denied&state=s1", "授权失败"),
+        (
+            "zcode://zai-auth/callback?error=denied&state=s1",
+            "授权失败",
+        ),
     ] {
         let error = parse_callback(callback, "zai", "s1").expect_err(callback);
-        assert!(error.to_string().contains(needle), "{callback}: got {error}");
+        assert!(
+            error.to_string().contains(needle),
+            "{callback}: got {error}"
+        );
     }
 }
 
@@ -109,11 +125,17 @@ fn a_zai_account_cannot_be_refreshed_and_says_so() {
         ..TokenSet::default()
     };
     let error = refresh(&tokens, Some(&provider_state("zai"))).expect_err("zai has no refresh");
-    assert!(matches!(error, OAuthError::AuthRequired(_)), "got {error:?}");
+    assert!(
+        matches!(error, OAuthError::AuthRequired(_)),
+        "got {error:?}"
+    );
     assert!(error.to_string().contains("重新登录"), "{error}");
 
     let no_refresh = refresh(&TokenSet::default(), None).expect_err("nothing to refresh with");
-    assert!(matches!(no_refresh, OAuthError::AuthRequired(_)), "got {no_refresh:?}");
+    assert!(
+        matches!(no_refresh, OAuthError::AuthRequired(_)),
+        "got {no_refresh:?}"
+    );
 }
 
 #[test]
@@ -198,7 +220,10 @@ fn identity_extracts_bigmodel_user_info_and_customer_info_without_email() {
     });
     let from_customer = identity_of(&tokens, Some(&customer));
     assert_eq!(from_customer.display_name.as_deref(), Some("xxww0098"));
-    assert_eq!(from_customer.account_id.as_deref(), Some("27741789126905948"));
+    assert_eq!(
+        from_customer.account_id.as_deref(),
+        Some("27741789126905948")
+    );
     assert_eq!(from_customer.email, None);
 
     // 3. BigModel 默认占位（id=unknown, username=user, displayName=User）退回 access_token JWT。
@@ -214,5 +239,8 @@ fn identity_extracts_bigmodel_user_info_and_customer_info_without_email() {
     };
     let from_placeholder = identity_of(&fallback_tokens, Some(&placeholder));
     assert_eq!(from_placeholder.display_name.as_deref(), Some("jwt-name"));
-    assert_eq!(from_placeholder.account_id.as_deref(), Some("27741789126905948"));
+    assert_eq!(
+        from_placeholder.account_id.as_deref(),
+        Some("27741789126905948")
+    );
 }

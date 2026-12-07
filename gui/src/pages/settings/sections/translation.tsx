@@ -6,6 +6,7 @@ import { paletteToken } from "../../../services/themeMode";
 import { t, tf } from "../../../services/translation";
 import { Icon } from "../../../chrome/icons";
 import { IconSpin } from "../../../chrome/feedback";
+import { glassDividerColor, glassHover, glassSurface } from "../../../chrome/liquidGlass";
 import { createPopoverMotion } from "../../../chrome/motion";
 import { TextSlider } from "../../../chrome/segmented";
 import {
@@ -194,8 +195,7 @@ function LlmBlock(props: { state: TranslationState }): JSX.Element {
                     gap: 3,
                     borderRadius: 999,
                     borderWidth: 1,
-                    borderColor: paletteToken("border"),
-                    backgroundColor: paletteToken("card"),
+                    ...glassSurface("well"),
                     cursor: "pointer",
                   }}
                   hoverStyle={{
@@ -206,7 +206,7 @@ function LlmBlock(props: { state: TranslationState }): JSX.Element {
                   onPress={() => state.clearLlmKey()}
                 >
                   <Icon name="x" size={11} color={paletteToken("fg_muted")} />
-                  <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
+                  <Text style={{ fontSize: 10, fontWeight: "500", color: paletteToken("fg_muted") }}>
                     {t("common.clear")}
                   </Text>
                 </View>
@@ -291,7 +291,7 @@ function BlurInput(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          fontSize: 13,
+          fontSize: 12,
           color: paletteToken("fg"),
           caretColor: paletteToken("accent"),
           placeholderColor: paletteToken("fg_faint"),
@@ -368,12 +368,12 @@ function ModelField(props: { state: TranslationState }): JSX.Element {
         <If when={state.modelsError() !== null}>
           <Text
             testID="tran-llm-model-error"
-            style={{ fontSize: 12, color: paletteToken("danger_fg"), lineHeight: 18 }}
+            style={{ fontSize: 11, color: paletteToken("danger_fg"), lineHeight: 18 }}
           >
             {state.modelsError()}
           </Text>
         </If>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
           {fetchedCount(state) > 0
             ? tf("settings.tranLlmModelCount", { count: fetchedCount(state) })
             : t("settings.tranLlmModelHint")}
@@ -400,8 +400,7 @@ function PullButton(props: { state: TranslationState }): JSX.Element {
         gap: 6,
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("well"),
         cursor: state.modelsLoading() ? "default" : "pointer",
         flexShrink: 0,
         opacity: 1,
@@ -409,7 +408,7 @@ function PullButton(props: { state: TranslationState }): JSX.Element {
       hoverStyle={
         state.modelsLoading()
           ? undefined
-          : { backgroundColor: paletteToken("panel_hover"), borderColor: paletteToken("edge") }
+          : glassHover("well")
       }
       activeStyle={state.modelsLoading() ? undefined : { backgroundColor: paletteToken("well") }}
       onPress={() => {
@@ -424,7 +423,7 @@ function PullButton(props: { state: TranslationState }): JSX.Element {
         color={paletteToken("fg_muted")}
         spin={state.modelsLoading()}
       />
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
         {t("settings.tranLlmModelPull")}
       </Text>
     </View>
@@ -466,7 +465,7 @@ function ModelCombobox(props: { state: TranslationState }): JSX.Element {
           style={{
             flex: 1,
             minWidth: 0,
-            fontSize: 13,
+            fontSize: 12,
             fontFamily: MONO_FONT,
             color: paletteToken("fg"),
             caretColor: paletteToken("accent"),
@@ -559,8 +558,7 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
         width: "100%",
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("elevated"),
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
@@ -573,7 +571,7 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
           paddingLeft: 10,
           paddingRight: 6,
           borderBottomWidth: 1,
-          borderBottomColor: paletteToken("border_soft"),
+          borderBottomColor: glassDividerColor(),
           backgroundColor: paletteToken("input"),
           display: "flex",
           flexDirection: "row",
@@ -587,7 +585,7 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
           style={{
             flex: 1,
             minWidth: 0,
-            fontSize: 12,
+            fontSize: 11,
             color: paletteToken("fg"),
             caretColor: paletteToken("accent"),
             placeholderColor: paletteToken("fg_faint"),
@@ -670,7 +668,7 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
                     style={{
                       flex: 1,
                       minWidth: 0,
-                      fontSize: 12,
+                      fontSize: 11,
                       fontFamily: MONO_FONT,
                       fontWeight: "600",
                       color: paletteToken("accent_fg"),
@@ -704,7 +702,7 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
                           width: "100%",
                         }}
                       >
-                        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+                        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                           {t("settings.tranLlmModelEmpty")}
                         </Text>
                       </View>
@@ -745,8 +743,8 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
             paddingHorizontal: 10,
             paddingVertical: 7,
             borderTopWidth: 1,
-            borderTopColor: paletteToken("border_soft"),
-            backgroundColor: paletteToken("panel"),
+            borderTopColor: glassDividerColor(),
+            backgroundColor: "transparent",
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
@@ -756,7 +754,7 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
           <Text
             testID="tran-llm-model-total"
             style={{
-              fontSize: 11,
+              fontSize: 10,
               fontVariant: ["tabular-nums"],
               color: paletteToken("fg_muted"),
             }}
@@ -802,7 +800,7 @@ function ModelMenuItem(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          fontSize: 12,
+          fontSize: 11,
           fontFamily: MONO_FONT,
           fontWeight: props.selected ? "600" : "400",
           color: props.selected ? paletteToken("accent_fg") : paletteToken("fg"),

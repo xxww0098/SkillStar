@@ -5,8 +5,9 @@ import { paletteToken } from "../../../services/themeMode";
 import { SLOW_MS } from "../../../chrome/delayedFlag";
 import { DETAIL_COLUMN_W, PAGE_PAD, SKILL_SCROLL_PT } from "../../../layout";
 import { Icon } from "../../../chrome/icons";
-import { BarIconButton, BarSearchInput, PageBar } from "../../../chrome/toolbar";
+import { BarIconButton, BarSearchInput, PageBar, WorkspacePane } from "../../../chrome/toolbar";
 import { RepoAvatar, sanitizeGithubOwner } from "../../../chrome/repoAvatar";
+import { glassSurface } from "../../../chrome/liquidGlass";
 import { openUninstallConfirm, uninstallTitleNamed } from "../../../chrome/dialog";
 import { endJob, putJob } from "../../../shell/jobBoard";
 import { publishToast, selectPage, toast } from "../../../shell/events";
@@ -172,7 +173,6 @@ export function PublisherBody(props: PublisherBodyProps): JSX.Element {
       }}
     >
       <PageBar
-        title={mt("sidebar.market")}
         dragId="publisher-toolbar-drag"
         titleExtras={[
           <PublisherBackButton onPress={() => props.side.goUp()} />,
@@ -183,11 +183,11 @@ export function PublisherBody(props: PublisherBodyProps): JSX.Element {
           />,
           <If when={gActiveRepo() !== null}>
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
-              <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>/</Text>
+              <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>/</Text>
               <View style={{ overflow: "hidden", flexShrink: 1, minWidth: 0 }}>
                 <Text
                   style={{
-                    fontSize: 14,
+                    fontSize: 13,
                     color: paletteToken("fg"),
                     fontFamily: "monospace",
                     numberOfLines: 1,
@@ -220,16 +220,7 @@ export function PublisherBody(props: PublisherBodyProps): JSX.Element {
           </View>,
         ]}
       />
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          flex: 1,
-          minHeight: 0,
-          minWidth: 0,
-          width: "100%",
-        }}
-      >
+      <WorkspacePane testID="publisher-content">
         <View
           style={{
             display: "flex",
@@ -262,7 +253,7 @@ export function PublisherBody(props: PublisherBodyProps): JSX.Element {
             />
           </View>
         </If>
-      </View>
+      </WorkspacePane>
     </View>
   );
 }
@@ -296,7 +287,7 @@ function PublisherBackButton(props: { onPress: () => void }): JSX.Element {
       onPress={() => props.onPress()}
     >
       <Icon name="arrowLeft" size={16} color={paletteToken("fg_muted")} />
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
         {mt("publisherDetail.back")}
       </Text>
     </View>
@@ -325,7 +316,7 @@ function PublisherCrumb(props: { name: string; inRepo: boolean; onPress: () => v
     >
       <Text
         style={{
-          fontSize: 14,
+          fontSize: 13,
           color: props.inRepo ? paletteToken("fg_muted") : paletteToken("fg"),
           numberOfLines: 1,
         }}
@@ -351,7 +342,7 @@ function NoneSelected(): JSX.Element {
       }}
     >
       <Icon name="package" size={32} color={paletteToken("fg_muted")} />
-      <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
         {mt("publisherDetail.noneSelected")}
       </Text>
     </View>
@@ -376,8 +367,7 @@ function PublisherHero(props: { name: string; repos: PublisherRepoRow[] }): JSX.
         padding: 16,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
         flexShrink: 0,
       }}
     >
@@ -398,7 +388,7 @@ function PublisherHero(props: { name: string; repos: PublisherRepoRow[] }): JSX.
         />
         <View style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1, minWidth: 0 }}>
           <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
-            <Text style={{ fontSize: 14, color: paletteToken("fg"), numberOfLines: 1 }}>
+            <Text style={{ fontSize: 13, color: paletteToken("fg"), numberOfLines: 1 }}>
               {props.name}
             </Text>
             <View
@@ -417,7 +407,7 @@ function PublisherHero(props: { name: string; repos: PublisherRepoRow[] }): JSX.
               }}
             >
               <Icon name="badgeCheck" size={12} color={paletteToken("ok")} />
-              <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("ok") }}>
+              <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("ok") }}>
                 {mt("publisherDetail.official")}
               </Text>
             </View>
@@ -433,20 +423,20 @@ function PublisherHero(props: { name: string; repos: PublisherRepoRow[] }): JSX.
           >
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 4 }}>
               <Icon name="folder" size={13} color={paletteToken("fg_muted")} />
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                 {mtf("marketplace.repositoriesCount", { count: counts().repos })}
               </Text>
             </View>
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 4 }}>
               <Icon name="package" size={13} color={paletteToken("fg_muted")} />
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                 {mtf("marketplace.skillsTotal", { count: counts().skills })}
               </Text>
             </View>
           <If when={counts().installs > 0}>
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 4 }}>
               <Icon name="download" size={13} color={paletteToken("fg_muted")} />
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                 {mtf("marketplace.installsCount", {
                   count: formatInstalls(counts().installs),
                 })}

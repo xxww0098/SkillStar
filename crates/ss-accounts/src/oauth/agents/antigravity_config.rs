@@ -1,7 +1,7 @@
 //! Antigravity 的 Google OAuth 客户端凭据解析。
 //!
-//! 换票要用一个安装型桌面 client 的 id + secret；默认配置与公开的
-//! Cockpit Tools 客户端一致，不是用户凭据：
+//! 换票要用一个安装型桌面 client 的 id + secret。默认是公开的桌面客户端
+//! 配置，不是用户凭据：
 //!
 //! 1. env `SKILLSTAR_ANTIGRAVITY_CLIENT_ID` / `_SECRET`
 //! 2. 编译期 `option_env!`（发布 CI 或本地构建时注入）
@@ -16,13 +16,13 @@ use serde::Deserialize;
 
 use crate::oauth::error::{OAuthError, OAuthResult};
 
-/// Antigravity 与 Cockpit Tools 共用的公开安装型客户端 id。
+/// 公开的 Antigravity 安装型客户端 id。
 const BUILTIN_CLIENT_ID: &str = concat!(
     "1071006060591-tmhssin2h21lcre235vtolojh4g403ep",
     ".apps.googleusercontent.com",
 );
 
-/// Cockpit Tools 公开的安装型客户端配置，并非用户凭据。
+/// 公开的安装型客户端 secret，并非用户凭据。
 const BUILTIN_CLIENT_SECRET: &str = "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";
 
 /// 占位串从不作为实际 client secret 使用。
@@ -221,9 +221,14 @@ mod tests {
         );
 
         let custom = resolve(Some("custom-id".to_string()), None, None, None, None);
-        let error = custom.require_secret().expect_err("custom clients need their own secret");
+        let error = custom
+            .require_secret()
+            .expect_err("custom clients need their own secret");
         let message = error.to_string();
-        assert!(message.contains("SKILLSTAR_ANTIGRAVITY_CLIENT_SECRET"), "{message}");
+        assert!(
+            message.contains("SKILLSTAR_ANTIGRAVITY_CLIENT_SECRET"),
+            "{message}"
+        );
         assert!(message.contains("antigravity_oauth.json"), "{message}");
     }
 
@@ -237,7 +242,10 @@ mod tests {
                 None,
                 None,
             );
-            assert_eq!(config.client_secret, None, "{placeholder:?} is not a secret");
+            assert_eq!(
+                config.client_secret, None,
+                "{placeholder:?} is not a secret"
+            );
             assert!(config.require_secret().is_err());
         }
     }
@@ -260,7 +268,11 @@ mod tests {
     fn the_override_file_is_read_from_the_data_root() {
         let sandbox = Sandbox::new();
         let path = config_path();
-        assert!(path.starts_with(sandbox.root()), "{} escaped", path.display());
+        assert!(
+            path.starts_with(sandbox.root()),
+            "{} escaped",
+            path.display()
+        );
         assert!(read_config_file(&path).is_none(), "no file yet");
 
         sandbox.write_file(

@@ -9,12 +9,10 @@ import { sortBy } from "./state";
 // 行前 Check 标当前项，选中即写 sort_by 并收弹层。排序语义在 filters.ts
 // （filters.rs 对位），这里只有 UI。
 
-const menuOpen = signal(false);
-const triggerRef = signal<ViewRef | null>(null);
-
-/** 触发器 + 弹层宿主（originMenu 同款 Overlay 模式：锚定触发器，透明
- * fixed 幕点外收起——PageBar 命令区 overflow:hidden 裁不掉 root 层）。 */
+/** 排序面板锚定触发器，点外或按 Escape 收起。 */
 export function SortMenuButton(): JSX.Element {
+  const menuOpen = signal(false);
+  const triggerRef = signal<ViewRef | null>(null);
   return (
     <View style={{ position: "relative", flexShrink: 0, display: "flex" }}>
       <View

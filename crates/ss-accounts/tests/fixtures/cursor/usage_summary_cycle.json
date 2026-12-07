@@ -1,0 +1,29 @@
+{
+  "billingCycleStart": "2026-11-10T08:00:00.000Z",
+  "billingCycleEnd": "2026-12-10T08:00:00.000Z",
+  "membershipType": "ultra",
+  "isUnlimited": false,
+  "individualUsage": {
+    "plan": {
+      "autoPercentUsed": 2.0,
+      "apiPercentUsed": 40.0,
+      "totalPercentUsed": 20.0,
+      "used": 8000,
+      "limit": 40000,
+      "remaining": 32000,
+      "enabled": true,
+      "breakdown": {
+        "included": 8000,
+        "bonus": 0,
+        "total": 8000
+      }
+    },
+    "onDemand": {
+      "enabled": false,
+      "used": 0,
+      "limit": null,
+      "remaining": null
+    }
+  },
+  "teamUsage": {}
+}

@@ -2,6 +2,7 @@ import { Text, View, type JSX } from "nsh";
 import { paletteToken } from "../../services/themeMode";
 import { errorAlert } from "../../chrome/alerts";
 import { Icon } from "../../chrome/icons";
+import { glassSurface } from "../../chrome/liquidGlass";
 import type { PendingPlanOperation } from "./bridge";
 import { pt } from "./projectsStrings";
 import type { ProjectsState } from "./state";
@@ -27,8 +28,7 @@ export function PendingSkillPlanSection(props: { state: ProjectsState }): JSX.El
             padding: 14,
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: paletteToken("accent"),
-            backgroundColor: paletteToken("panel"),
+            ...glassSurface("cardSelected"),
           }}
         >
           <View
@@ -41,7 +41,7 @@ export function PendingSkillPlanSection(props: { state: ProjectsState }): JSX.El
           >
             <View style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
               <Icon name="badgeCheck" size={16} color={paletteToken("accent_fg")} />
-              <Text style={{ fontSize: 14, fontWeight: "600", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
                 {pt("projects.plan.title")}
               </Text>
             </View>
@@ -78,7 +78,7 @@ export function PendingSkillPlanSection(props: { state: ProjectsState }): JSX.El
                   />
                   <Text
                     style={{
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: "600",
                       color: state.planApproving()
                         ? paletteToken("fg_muted")
@@ -107,14 +107,14 @@ export function PendingSkillPlanSection(props: { state: ProjectsState }): JSX.El
                 }}
               >
                 <Icon name="check" size={12} color={paletteToken("accent_fg")} />
-                <Text style={{ fontSize: 12, color: paletteToken("accent_fg") }}>
+                <Text style={{ fontSize: 11, color: paletteToken("accent_fg") }}>
                   {pt("projects.plan.approvedBadge")}
                 </Text>
               </View>
             </If>
           </View>
 
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {state.pendingPlan()?.approved === true
               ? pt("projects.plan.approvedHint")
               : pt("projects.plan.hint")}
@@ -131,9 +131,8 @@ export function PendingSkillPlanSection(props: { state: ProjectsState }): JSX.El
               gap: 4,
               padding: 10,
               borderRadius: 10,
-              backgroundColor: paletteToken("card"),
               borderWidth: 1,
-              borderColor: paletteToken("border_soft"),
+              ...glassSurface("well"),
             }}
           >
             <MetaRow
@@ -163,7 +162,7 @@ export function PendingSkillPlanSection(props: { state: ProjectsState }): JSX.El
           </View>
 
           <View style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
               {pt("projects.plan.operations")}
             </Text>
             <Each
@@ -182,18 +181,17 @@ export function PendingSkillPlanSection(props: { state: ProjectsState }): JSX.El
                     paddingVertical: 6,
                     paddingHorizontal: 8,
                     borderRadius: 8,
-                    backgroundColor: paletteToken("card"),
                     borderWidth: 1,
-                    borderColor: paletteToken("border_soft"),
+                    ...glassSurface("well"),
                   }}
                 >
                   <View style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
-                    <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
                       {op().name}
                     </Text>
                     <Text
                       style={{
-                        fontSize: 11,
+                        fontSize: 10,
                         color: paletteToken("fg_muted"),
                         numberOfLines: 1,
                       }}
@@ -201,7 +199,7 @@ export function PendingSkillPlanSection(props: { state: ProjectsState }): JSX.El
                       {op().skillPath}
                     </Text>
                   </View>
-                  <Text style={{ fontSize: 11, color: paletteToken("accent_fg") }}>
+                  <Text style={{ fontSize: 10, color: paletteToken("accent_fg") }}>
                     {op().action === "already"
                       ? pt("projects.plan.actionAlready")
                       : pt("projects.plan.actionCreate")}
@@ -228,12 +226,12 @@ function MetaRow(props: { testID: string; label: string; value: string }): JSX.E
         gap: 12,
       }}
     >
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), flexShrink: 0 }}>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), flexShrink: 0 }}>
         {props.label}
       </Text>
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           color: paletteToken("fg"),
           flex: 1,
           textAlign: "right",

@@ -362,15 +362,17 @@ fn os_junk_files_do_not_block_adopt_or_relink_and_are_stripped_from_canonical() 
 
     let planned = plan(&scan());
     assert!(
-        planned.steps.iter().any(|step| {
-            step.skill == "finder-skill" && step.action == IntakeAction::Adopt
-        }),
+        planned
+            .steps
+            .iter()
+            .any(|step| { step.skill == "finder-skill" && step.action == IntakeAction::Adopt }),
         "{planned:?}"
     );
     assert!(
-        planned.steps.iter().any(|step| {
-            step.skill == "twin-ds" && step.action == IntakeAction::Relink
-        }),
+        planned
+            .steps
+            .iter()
+            .any(|step| { step.skill == "twin-ds" && step.action == IntakeAction::Relink }),
         "{planned:?}"
     );
 

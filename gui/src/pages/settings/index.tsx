@@ -1,10 +1,16 @@
-import { Scroll, Text, View, computed, effect, signal, type JSX, type ScrollRef } from "nsh";
+import { ErrorBoundary, Scroll, Text, View, computed, effect, keymap, signal, windowSize, type InputRef, type JSX, type ScrollRef } from "nsh";
+import { Dialog } from "nsh/base";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
+import { DialogHost, promptVeil } from "../../chrome/dialog";
+import { BarIconButton } from "../../chrome/toolbar";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { motionTransition } from "../../chrome/motion";
 import { requestThemeMode } from "../../shell/events";
-import { currentPage, createPaneWidth } from "../../shell/nav";
+import { settingsOpen, createPaneWidth } from "../../shell/nav";
+import { SettingsResults, SettingsSearchField, SettingsTarget, searchSettings, settingAnchor, type SettingsMatch } from "./search";
+import { st } from "./settingsStrings";
 import { realSettingsBridge } from "./bridge";
 import { activeSectionFromScroll, createSettingsState, type SettingsState } from "./state";
 import {
@@ -15,6 +21,7 @@ import {
   SETTINGS_NAV_W,
   SETTINGS_SECTION_PB,
   SETTINGS_SECTIONS,
+  type SettingsSectionEntry,
 } from "./sections";
 import { GeneralSection, NetworkSection } from "./general";
 import { TranslationSection } from "./sections/translation";
@@ -22,24 +29,55 @@ import { AgentConnectionsSection } from "./sections/agentConnections";
 import { StorageSection } from "./sections/storage";
 import { AboutSection } from "./sections/about";
 
-// 设置页：无顶栏（仅保留 20px 透明窗口拖拽条），左侧次级导航在内容区整高内上下居中，左右留白
-// 与主侧栏及右侧内容区保持对称（左 28px + 壳层 8px / 右 28px）。宽窗口下右侧按 activeSection 切换六大分区
-// （display 保活），窄窗口（< SETTINGS_NAV_MIN_PANE）自动收起次级导航并退化为单列纵向堆叠。
-
-let scroller: ScrollRef | null = null;
 const pageState = createSettingsState(realSettingsBridge, undefined, { deferLoad: true });
 
-export function SettingsPage(): JSX.Element {
-  return <SettingsWorkbench state={pageState} lazy />;
+export function SettingsDialog(props: {
+  fallback: (error: unknown, reset: () => void) => JSX.Element;
+}): JSX.Element {
+  const close = () => settingsOpen.set(false);
+  const width = () => Math.min(1024, windowSize().width - 48);
+  const height = () => Math.min(720, windowSize().height - 48);
+  return (
+    <Dialog
+      open={settingsOpen()}
+      animation="none"
+      accessibilityLabel={t("sidebar.settings")}
+      onOpenChange={close}
+      backdropTestID="settings-veil"
+      backdropStyle={{ backgroundColor: promptVeil() }}
+      style={{
+        position: "absolute",
+        left: (windowSize().width - width()) / 2,
+        top: (windowSize().height - height()) / 2,
+        width: width(),
+        height: height(),
+      }}
+    >
+      <View
+        testID="settings-dialog"
+        style={{
+          position: "relative", display: "flex", flexDirection: "column",
+          width: "100%", height: "100%",
+          borderRadius: 22, borderWidth: 1, overflow: "hidden",
+          ...glassSurface("elevated"), backgroundColor: paletteToken("panel"),
+        }}
+      >
+        <ErrorBoundary fallback={props.fallback}>
+          <SettingsWorkbench state={pageState} lazy />
+        </ErrorBoundary>
+        <View style={{ position: "absolute", right: 14, top: 12 }}>
+          <BarIconButton testID="settings-close" glyph="x" label={t("common.close")} onPress={close} />
+        </View>
+        <DialogHost />
+      </View>
+    </Dialog>
+  );
 }
 
 export function SettingsWorkbench(props: { state: SettingsState; lazy?: boolean }): JSX.Element {
   const state = props.state;
-  const pageActive = computed(() => !props.lazy || currentPage() === "settings");
-  const pane = createPaneWidth({
-    active: pageActive,
-    fromShell: (panelW) => panelW,
-  });
+  const pageActive = () => !props.lazy || settingsOpen();
+  const pane = createPaneWidth({ active: pageActive });
   let started = false;
   effect(() => {
     if (!pageActive() || started) return;
@@ -56,12 +94,6 @@ export function SettingsWorkbench(props: { state: SettingsState; lazy?: boolean 
       style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, width: "100%" }}
       onLayout={pane.onLayout}
     >
-      {/* 顶部无边框窗口拖拽区（移除原 PageBar 后保留顶部拖拽句柄与上边距）。 */}
-      <View
-        testID="settings-window-drag"
-        style={{ width: "100%", height: 20, flexShrink: 0 }}
-        desktop={{ windowDrag: true }}
-      />
       <SettingsRow state={state} paneWidth={pane.width} pageActive={pageActive} lazy={props.lazy} />
     </View>
   );
@@ -74,33 +106,86 @@ function SettingsRow(props: {
   lazy?: boolean;
 }): JSX.Element {
   const state = props.state;
+  const query = signal("");
+  const directory = signal(false);
+  const target = signal<string | null>(null);
+  const resultsOpen = () => directory() || query().trim().length > 0;
+  const matches = computed(() => searchSettings(query()));
+  const labels = () => props.paneWidth() >= SETTINGS_NAV_LABELS_MIN_PANE;
+  const hasRail = () => props.paneWidth() >= SETTINGS_NAV_MIN_PANE;
+  const section = computed(() => SETTINGS_SECTIONS.find((item) => item.id === state.activeSection()) ?? SETTINGS_SECTIONS[0]);
+  const breadcrumb = () => resultsOpen() ? t("common.search") : st(section().labelKey);
+  let searchInput: InputRef | null = null;
+  let scroller: ScrollRef | null = null;
+  keymap.bind("/", () => searchInput?.focus(), { when: "notEditing" });
+
+  function choose(match: SettingsMatch): void {
+    directory.set(false);
+    query.set("");
+    searchInput?.blur();
+    state.activateSection(match.section.id);
+    if (match.key === "settings.networkProxy") state.setProxyExpanded(true);
+    const top = hasRail() ? 0 : state.sectionTops()[SETTINGS_SECTIONS.indexOf(match.section)] ?? 0;
+    scroller?.scrollTo({ y: top, animated: false });
+    target.set(st(match.key));
+  }
+
+  const field = () => (
+    <SettingsSearchField value={query()} inputRef={(node) => { searchInput = node; }}
+      onChange={(value) => { target.set(null); directory.set(false); query.set(value); }}
+      onSubmit={() => { if (resultsOpen() && matches()[0]) choose(matches()[0]); }} />
+  );
   return (
-    <View
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "stretch",
-        flex: 1,
-        minHeight: 0,
-        width: "100%",
-        paddingLeft: props.paneWidth() >= SETTINGS_NAV_MIN_PANE ? 28 : 20,
-        paddingRight: 20,
-        paddingTop: 4,
-        gap: props.paneWidth() >= SETTINGS_NAV_MIN_PANE ? 28 : 0,
-      }}
-    >
-      <If when={props.paneWidth() >= SETTINGS_NAV_MIN_PANE}>
-        <SettingsNav state={state} labels={props.paneWidth() >= SETTINGS_NAV_LABELS_MIN_PANE} />
-      </If>
-      <View style={{ position: "relative", flex: 1, minWidth: 0, height: "100%", minHeight: 0 }}>
-        <SettingsColumn
-          state={state}
-          paneWidth={props.paneWidth}
-          pageActive={props.pageActive}
-          lazy={props.lazy}
-        />
+    <SettingsTarget.Provider value={target}>
+      <View style={{ display: "flex", flexDirection: "row", flex: 1, minHeight: 0, width: "100%" }}>
+        <If when={hasRail()}>
+          <View style={{
+            display: "flex", flexDirection: "column", flexShrink: 0, alignSelf: "stretch",
+            width: labels() ? SETTINGS_NAV_W : SETTINGS_NAV_COLLAPSED_W,
+            backgroundColor: paletteToken("bg"), borderRightWidth: 1, borderRightColor: paletteToken("border_soft"),
+          }}>
+            <If when={labels()}>
+              <View style={{ height: 48, justifyContent: "center", paddingHorizontal: 6 }}>{field()}</View>
+            </If>
+            <SettingsNav
+              state={state} labels={labels()} browsing={resultsOpen()}
+              onSelect={(item) => choose({ section: item, key: item.labelKey })}
+            />
+          </View>
+        </If>
+        <View style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
+          <View style={{
+            display: "flex", flexDirection: "row", alignItems: "center", gap: 8, height: 48,
+            flexShrink: 0, paddingLeft: 18, paddingRight: 58, borderBottomWidth: 1, borderBottomColor: paletteToken("border_soft"),
+          }}>
+            <View testID="settings-breadcrumb-root" role="button" focusable accessibilityLabel={t("sidebar.settings")}
+              onPress={() => { target.set(null); query.set(""); directory.set(true); searchInput?.focus(); }}
+              style={{ cursor: "pointer", paddingVertical: 4 }}>
+              <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("fg_muted") }}>{t("sidebar.settings")}</Text>
+            </View>
+            <If when={!directory()}>
+              <Text style={{ fontSize: 13, color: paletteToken("fg_faint") }}>/</Text>
+              <Text testID="settings-breadcrumb-current" accessibilityLabel={breadcrumb()} style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg"), numberOfLines: 1 }}>
+                {breadcrumb()}
+              </Text>
+            </If>
+            <If when={!labels()}>
+              <View style={{ flex: 1, minWidth: 0, maxWidth: 180, marginLeft: 4 }}>{field()}</View>
+            </If>
+          </View>
+          <View style={{
+            display: resultsOpen() ? "none" : "flex", flex: 1, minHeight: 0, paddingTop: 18, paddingHorizontal: 24,
+          }}>
+            <SettingsColumn state={state} paneWidth={props.paneWidth}
+              scrollRef={(node) => { scroller = node; }}
+              pageActive={() => props.pageActive() && !resultsOpen()} lazy={props.lazy} />
+          </View>
+          <If when={resultsOpen()}>
+            <SettingsResults matches={matches()} onSelect={choose} />
+          </If>
+        </View>
       </View>
-    </View>
+    </SettingsTarget.Provider>
   );
 }
 
@@ -108,8 +193,13 @@ const SETTINGS_NAV_ROW_H = 38;
 const SETTINGS_NAV_GAP = 4;
 const SETTINGS_NAV_STRIDE = SETTINGS_NAV_ROW_H + SETTINGS_NAV_GAP;
 
-/** 次级导航卡片（在内容区整高内上下居中，共享滑块跟随活跃分区平移，hover 零帧换色）。 */
-function SettingsNav(props: { state: SettingsState; labels: boolean }): JSX.Element {
+/** The settings rail spans the dialog and keeps its selection independent of the workbench. */
+function SettingsNav(props: {
+  state: SettingsState;
+  labels: boolean;
+  browsing: boolean;
+  onSelect: (item: SettingsSectionEntry) => void;
+}): JSX.Element {
   const state = props.state;
   const activeIndex = () => {
     const id = state.activeSection();
@@ -119,17 +209,12 @@ function SettingsNav(props: { state: SettingsState; labels: boolean }): JSX.Elem
   return (
     <View
       style={{
-        alignSelf: "center",
+        alignSelf: "stretch",
         flexShrink: 0,
         display: "flex",
         flexDirection: "column",
         paddingHorizontal: props.labels ? 8 : 6,
-        paddingVertical: 8,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
-        width: props.labels ? SETTINGS_NAV_W : SETTINGS_NAV_COLLAPSED_W,
+        paddingVertical: props.labels ? 8 : 18,
       }}
     >
       <View style={{ position: "relative", width: "100%" }}>
@@ -143,29 +228,17 @@ function SettingsNav(props: { state: SettingsState; labels: boolean }): JSX.Elem
             height: SETTINGS_NAV_ROW_H,
             borderRadius: 10,
             borderWidth: 1,
-            borderColor: paletteToken("accent_soft_edge"),
-            backgroundColor: paletteToken("card_active"),
+            ...glassSurface("cardSelected"),
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
             paddingLeft: props.labels ? 5 : 0,
             pointerEvents: "none",
+            opacity: props.browsing ? 0 : 1,
             transform: `translateY(${activeIndex() * SETTINGS_NAV_STRIDE}px)`,
             ...motionTransition(),
           }}
-        >
-          <If when={props.labels}>
-            <View
-              style={{
-                width: 3,
-                height: 16,
-                borderRadius: 2,
-                flexShrink: 0,
-                backgroundColor: paletteToken("accent"),
-              }}
-            />
-          </If>
-        </View>
+        />
         <View style={{ display: "flex", flexDirection: "column", gap: SETTINGS_NAV_GAP, width: "100%" }}>
           {SETTINGS_SECTIONS.map((section) => (
             <SettingsNavItem
@@ -173,8 +246,8 @@ function SettingsNav(props: { state: SettingsState; labels: boolean }): JSX.Elem
               labelKey={section.labelKey}
               icon={section.icon}
               labels={props.labels}
-              active={state.activeSection() === section.id}
-              onPress={() => focusSection(state, section.id)}
+              active={!props.browsing && state.activeSection() === section.id}
+              onPress={() => props.onSelect(section)}
             />
           ))}
         </View>
@@ -215,16 +288,12 @@ function SettingsNavItem(props: {
       hoverStyle={
         props.active
           ? undefined
-          : {
-              backgroundColor: paletteToken("panel_hover"),
-            }
+          : glassHover("ghost")
       }
       activeStyle={
         props.active
           ? undefined
-          : {
-              backgroundColor: paletteToken("panel_active"),
-            }
+          : glassHover("ghost")
       }
       focusVisibleStyle={{
         outlineWidth: 2,
@@ -233,22 +302,12 @@ function SettingsNavItem(props: {
       }}
       onPress={props.onPress}
     >
-      <If when={props.labels}>
-        <View
-          style={{
-            width: 3,
-            height: 16,
-            flexShrink: 0,
-          }}
-        />
-      </If>
       <View
         style={{
           width: props.labels ? 24 : 28,
           height: props.labels ? 24 : 28,
           borderRadius: 7,
           flexShrink: 0,
-          backgroundColor: props.active ? paletteToken("accent_soft") : "transparent",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -257,7 +316,7 @@ function SettingsNavItem(props: {
         <Icon
           name={props.icon}
           size={15}
-          color={props.active ? paletteToken("accent_fg") : paletteToken("fg_muted")}
+          color={paletteToken(props.active ? "fg" : "fg_muted")}
         />
       </View>
       <If when={props.labels}>
@@ -265,7 +324,7 @@ function SettingsNavItem(props: {
           style={{
             minWidth: 0,
             flex: 1,
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: props.active ? "600" : "500",
             color: props.active ? paletteToken("fg") : paletteToken("fg_muted"),
             numberOfLines: 1,
@@ -278,14 +337,10 @@ function SettingsNavItem(props: {
   );
 }
 
-function focusSection(state: SettingsState, id: string): void {
-  state.activateSection(id);
-  scroller?.scrollTo({ y: 0, animated: false });
-}
-
 function SettingsColumn(props: {
   state: SettingsState;
   paneWidth: () => number;
+  scrollRef: (node: ScrollRef) => void;
   pageActive: () => boolean;
   lazy?: boolean;
 }): JSX.Element {
@@ -303,11 +358,9 @@ function SettingsColumn(props: {
         paddingBottom: 32,
         paddingRight: 8,
       }}
-      ref={(node) => {
-        scroller = node;
-      }}
+      ref={props.scrollRef}
       onScroll={(event) => {
-        if (narrowMode()) {
+        if (props.pageActive() && narrowMode()) {
           const index = activeSectionFromScroll(
             state.sectionTops(),
             event.offset.y,
@@ -320,6 +373,7 @@ function SettingsColumn(props: {
     >
       {SETTINGS_SECTIONS.map((section, index) => {
         const mounted = signal(!props.lazy);
+        const anchor = settingAnchor(() => st(section.labelKey));
         effect(() => {
           if (mounted() || !props.pageActive()) return;
           if (narrowMode() || state.activeSection() === section.id) {
@@ -328,6 +382,7 @@ function SettingsColumn(props: {
         });
         return (
           <View
+            ref={anchor}
             style={{
               width: "100%",
               maxWidth: SETTINGS_BODY_W,

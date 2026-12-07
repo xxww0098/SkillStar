@@ -16,6 +16,7 @@
 import { signal, type Signal } from "nsh";
 import type { AutoRefreshPrefs } from "./prefs";
 import type { AccountView } from "./types";
+import { subscriptionExpiresAt } from "./windowPace";
 
 export const AUTO_REFRESH_OPTIONS: readonly (number | null)[] = [
   null,
@@ -33,13 +34,6 @@ export const DEFAULT_JITTER_RATIO = 0.15;
 export const DEFAULT_BASE_BACKOFF_MS = 60_000;
 export const DEFAULT_MAX_BACKOFF_MS = 600_000;
 export const DEFAULT_TRANSIENT_BACKOFF_MS = 15_000;
-
-const QUICK_CYCLE_RING: readonly (number | null)[] = [
-  60_000,
-  300_000,
-  900_000,
-  null,
-];
 
 export type RefreshErrorKind = "rate_limited" | "auth_required" | "transient";
 
@@ -117,14 +111,6 @@ export function createBatchPatchFlusher<T extends { id: string }>(opts: {
 /** 只接受 AUTO_REFRESH_OPTIONS 里的周期：选项表改过或手改过文件的旧值一律按关闭处理。 */
 export function normalizeAutoRefreshMs(raw: number | null): number | null {
   return raw !== null && AUTO_REFRESH_OPTIONS.includes(raw) ? raw : null;
-}
-
-/** 下拉窗底栏快捷切换下一档自动刷新周期（关闭态点击直接开启默认 5 分钟档）。 */
-export function nextQuickAutoRefreshMs(current: number | null): number | null {
-  if (current === null) return DEFAULT_AUTO_REFRESH_MS;
-  const idx = QUICK_CYCLE_RING.indexOf(current);
-  if (idx < 0) return DEFAULT_AUTO_REFRESH_MS;
-  return QUICK_CYCLE_RING[(idx + 1) % QUICK_CYCLE_RING.length];
 }
 
 export function classifyRefreshError(err: unknown): RefreshErrorKind {
@@ -208,7 +194,32 @@ export function pickStaleAccounts(
   return out;
 }
 
-/** LRU 选人：从未尝试且未刷新过的优先，其次按最近尝试/刷新时刻（或快照 fetchedAt）最早者优先。 */
+/**
+ * 上次成功刷新之后才过去的时刻：有窗口到期重置（快照里的剩余率是上一窗的旧值），或
+ * 订阅到期（本期付到的那一刻，快照里的到期日还停在上一期）——这样的账号要插队。
+ * 给最早过去的那个时刻（unix 秒）；刷新时已经过去（上游自己就这么报的）、或还没有
+ * 时刻到期时给 null。订阅到期时刻照抄上游（见 windowPace.ts 的 subscriptionExpiresAt）。
+ */
+function resetSinceFetchAt(account: AccountView, nowMs: number): number | null {
+  const fetchedAt = account.usage?.fetchedAt;
+  if (fetchedAt === undefined || fetchedAt <= 0) return null;
+  let earliest: number | null = null;
+  const ends = (account.usage?.windows ?? [])
+    .map((window) => window.resetsAt)
+    .concat([subscriptionExpiresAt(account)]);
+  for (const endsAt of ends) {
+    if (endsAt === null || endsAt === undefined || endsAt <= fetchedAt) continue;
+    if (endsAt * 1000 > nowMs) continue;
+    if (earliest === null || endsAt < earliest) earliest = endsAt;
+  }
+  return earliest;
+}
+
+/**
+ * 选下一个刷新的账号：有窗口重置或订阅到期在上次刷新之后过去的插到最前，其余按
+ * LRU——从未尝试且未刷新过的优先，其次按最近尝试/刷新时刻（或快照 fetchedAt）最早者
+ * 优先。插队的之间也按这个先后。
+ */
 export function pickNextLruAccount(
   candidates: readonly AccountView[],
   slots: Readonly<Record<string, AutoRefreshSlot>>,
@@ -216,11 +227,13 @@ export function pickNextLruAccount(
   inFlightIds: ReadonlySet<string>,
 ): string | null {
   let bestId: string | null = null;
+  let bestOverdue = false;
   let oldestAt = Infinity;
 
   for (const account of candidates) {
     const slot = slots[account.id];
     if (!isEligibleForAutoRefresh(account, slot, nowMs, inFlightIds)) continue;
+    const overdue = resetSinceFetchAt(account, nowMs) !== null;
     const attemptedAt = slot?.lastAttemptedAt ?? null;
     const refreshedAt = slot?.lastRefreshedAt ?? null;
     const slotAt =
@@ -233,8 +246,11 @@ export function pickNextLruAccount(
         ? account.usage.fetchedAt * 1000
         : null);
     const rank = knownAt ?? -1;
-    if (rank < oldestAt) {
+    const overtakes = overdue && !bestOverdue;
+    const sameClass = overdue === bestOverdue;
+    if (bestId === null || overtakes || (sameClass && rank < oldestAt)) {
       oldestAt = rank;
+      bestOverdue = overdue;
       bestId = account.id;
     }
   }

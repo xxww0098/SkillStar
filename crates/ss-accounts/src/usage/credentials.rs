@@ -16,6 +16,13 @@ pub struct Credentials {
     pub provider_state: Option<serde_json::Value>,
     /// Whether the account still needs a provider profile to identify it.
     pub needs_identity: bool,
+    /// When the account's plan stops being paid for, as the previous read of
+    /// this same account reported it (unix seconds). A fetcher that spends a
+    /// second request on that date skips it while this is still ahead: the
+    /// date is the provider's own and only changes once it has passed. `None`
+    /// when no read has dated the plan yet, and on a login or an import being
+    /// checked: nothing is carried over from the record it may replace.
+    pub subscription_expires_at: Option<i64>,
 }
 
 /// What a read produced, including tokens the read rotated.

@@ -1,5 +1,6 @@
 import { List, Text, View, computed, type Accessor, type JSX } from "nsh";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import {
@@ -39,7 +40,7 @@ function HintBanner(props: { glyph: "package" | "alertTriangle" | "check"; text:
       }}
     >
       <Icon name={props.glyph} size={14} color={props.ink} />
-      <Text style={{ fontSize: 12, color: props.ink }}>{props.text}</Text>
+      <Text style={{ fontSize: 11, color: props.ink }}>{props.text}</Text>
     </View>
   );
 }
@@ -64,7 +65,7 @@ export function SharePreviewBody(): JSX.Element {
             >
               <Icon name="share" size={28} color={paletteToken("warn")} />
             </View>
-            <Text testID="import-share-error-message" style={{ fontSize: 14, color: paletteToken("danger"), textAlign: "center" }}>
+            <Text testID="import-share-error-message" style={{ fontSize: 13, color: paletteToken("danger"), textAlign: "center" }}>
               {error() ?? ""}
             </Text>
           </View>
@@ -122,12 +123,12 @@ export function SharePreviewPane(): JSX.Element {
                 backgroundImage: `linear-gradient(135deg, ${paletteToken("accent")}26, ${paletteToken("violet")}26)`,
               }}
             >
-              <Text style={{ fontSize: 18 }}>{(preview()?.icon ?? "").trim() === "" ? "⭐" : preview()?.icon}</Text>
+              <Text style={{ fontSize: 17 }}>{(preview()?.icon ?? "").trim() === "" ? "⭐" : preview()?.icon}</Text>
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={{
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: "600",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
@@ -137,7 +138,7 @@ export function SharePreviewPane(): JSX.Element {
               </Text>
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   color: paletteToken("fg_muted"),
                   overflow: "hidden",
                   textOverflow: "ellipsis",
@@ -210,15 +211,16 @@ export function SharePreviewPane(): JSX.Element {
               gap: 6,
               height: 28,
               paddingHorizontal: 20,
-              borderRadius: 6,
-              backgroundColor: paletteToken("accent"),
+              borderRadius: 7,
+              borderWidth: 1,
+              ...glassSurface("primary"),
               cursor: "pointer",
             }}
-            hoverStyle={{ backgroundColor: paletteToken("accent_hover") }}
+            hoverStyle={glassHover("primary")}
             onPress={() => installShareNow()}
           >
             <Icon name="download" size={14} color={paletteToken("on_accent")} />
-            <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("on_accent") }}>
+            <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("on_accent") }}>
               {tf("shareCodeImport.installSkills", { count: installableCount() })}
             </Text>
           </View>
@@ -269,12 +271,12 @@ function ShareSkillRow(props: {
           borderColor: isExisting() ? paletteToken("ok") + "66" : paletteToken("accent"),
         }}
       >
-        <Icon name="check" size={10} color={paletteToken("on_accent")} />
+        <Icon name="check" size={10} color={isExisting() ? paletteToken("ok") : paletteToken("on_accent")} />
       </View>
       <View style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Text
           style={{
-            fontSize: 14,
+            fontSize: 13,
             fontWeight: "500",
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -284,19 +286,19 @@ function ShareSkillRow(props: {
         </Text>
         <If when={isExisting()}>
           <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: paletteToken("ok_bg") }}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("ok") }}>
+            <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("ok") }}>
               {t("githubImportModal.installed")}
             </Text>
           </View>
         </If>
         <If when={hasEmbedded()}>
           <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: paletteToken("info_bg") }}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("info") }}>embedded</Text>
+            <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("info") }}>embedded</Text>
           </View>
         </If>
         <If when={isPrivate()}>
           <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: paletteToken("warn_bg") }}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("warn") }}>private</Text>
+            <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("warn") }}>private</Text>
           </View>
         </If>
       </View>
@@ -308,7 +310,7 @@ function ShareSkillRow(props: {
               <Icon name="gitBranch" size={12} color={paletteToken("fg_muted")} />
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   color: paletteToken("fg_muted"),
                   overflow: "hidden",
                   textOverflow: "ellipsis",
@@ -320,7 +322,7 @@ function ShareSkillRow(props: {
           }
         >
           <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: paletteToken("danger_bg"), flexShrink: 0 }}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("danger") }}>
+            <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("danger") }}>
               {t("shareCodeImport.unsupportedSource")}
             </Text>
           </View>

@@ -1,0 +1,110 @@
+{
+  "planInfo": {
+    "billingStrategy": "BILLING_STRATEGY_QUOTA",
+    "browserEnabled": true,
+    "canAllowCascadeInBackground": true,
+    "canShareConversations": true,
+    "cascadeWebSearchEnabled": true,
+    "defaultTeamConfig": {
+      "allowArenaMode": true,
+      "allowBrowserExperimentalFeatures": true,
+      "allowBundlingDevinCli": true,
+      "allowCodemapSharing": "enabled",
+      "allowMcpServers": true,
+      "cascadeWebSearchEnabled": true,
+      "customAcpEnabled": true,
+      "devinCloudAcpEnabled": true,
+      "devinTerminalAcpEnabled": true,
+      "disableLifeguard": true,
+      "maxCascadeAutoExecutionLevel": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+    },
+    "hasAutocompleteFastMode": true,
+    "hasTabToJump": true,
+    "isDevin": true,
+    "maxCustomChatInstructionCharacters": "100",
+    "maxLocalIndexSize": "5000",
+    "maxNumChatInputTokens": "4096",
+    "maxNumPinnedContextItems": "2",
+    "monthlyFlowCredits": 500,
+    "monthlyPromptCredits": 2500,
+    "planName": "Free",
+    "teamsTier": "TEAMS_TIER_DEVIN_FREE"
+  },
+  "userStatus": {
+    "cascadeModelConfigData": {},
+    "email": "user1@example.com",
+    "ignoreChatTelemetrySetting": true,
+    "name": "Example User",
+    "planStatus": {
+      "availableFlowCredits": 500,
+      "availablePromptCredits": 2500,
+      "dailyQuotaRemainingPercent": 100,
+      "dailyQuotaResetAtUnix": "1796716800",
+      "overageBalanceMicros": "-766298",
+      "planInfo": {
+        "billingStrategy": "BILLING_STRATEGY_QUOTA",
+        "browserEnabled": true,
+        "canAllowCascadeInBackground": true,
+        "canShareConversations": true,
+        "cascadeWebSearchEnabled": true,
+        "defaultTeamConfig": {
+          "allowArenaMode": true,
+          "allowBrowserExperimentalFeatures": true,
+          "allowBundlingDevinCli": true,
+          "allowCodemapSharing": "enabled",
+          "allowMcpServers": true,
+          "cascadeWebSearchEnabled": true,
+          "customAcpEnabled": true,
+          "devinCloudAcpEnabled": true,
+          "devinTerminalAcpEnabled": true,
+          "disableLifeguard": true,
+          "maxCascadeAutoExecutionLevel": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+        },
+        "devinInfo": {
+          "accountDisplayName": "My Team",
+          "apiUrl": "https://api.devin.ai",
+          "canUseCascade": true,
+          "canUseCli": true,
+          "devinReviewEnabled": true,
+          "isAdmin": true,
+          "orgId": "REDACTED",
+          "requestUsageAction": {
+            "kind": "KIND_TEXT_ONLY",
+            "label": "Ask your account admin to raise it"
+          },
+          "webappHost": "app.devin.ai"
+        },
+        "hasAutocompleteFastMode": true,
+        "hasTabToJump": true,
+        "isDevin": true,
+        "maxCustomChatInstructionCharacters": "100",
+        "maxLocalIndexSize": "5000",
+        "maxNumChatInputTokens": "4096",
+        "maxNumPinnedContextItems": "2",
+        "monthlyFlowCredits": 500,
+        "monthlyPromptCredits": 2500,
+        "planName": "Free",
+        "teamsTier": "TEAMS_TIER_DEVIN_FREE"
+      },
+      "weeklyQuotaRemainingPercent": 100,
+      "weeklyQuotaResetAtUnix": "1797148800"
+    },
+    "teamConfig": {
+      "allowArenaMode": true,
+      "allowBrowserExperimentalFeatures": true,
+      "allowBundlingDevinCli": true,
+      "allowCodemapSharing": "enabled",
+      "allowMcpServers": true,
+      "cascadeWebSearchEnabled": true,
+      "devinCloudAcpEnabled": true,
+      "devinTerminalAcpEnabled": true,
+      "disableLifeguard": true,
+      "maxCascadeAutoExecutionLevel": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
+      "subagentDefaultModelUid": "subagent-default"
+    },
+    "teamId": "REDACTED",
+    "teamStatus": "USER_TEAM_STATUS_APPROVED",
+    "teamsTier": "TEAMS_TIER_DEVIN_FREE",
+    "userId": "REDACTED"
+  }
+}

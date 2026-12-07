@@ -1,12 +1,13 @@
-import { Overlay, Scroll, Text, View, cleanup, effect, signal, type JSX, type TextStyle } from "nsh";
+import { Overlay, Scroll, Text, View, cleanup, effect, signal, type JSX } from "nsh";
 import { Input } from "nsh/base";
-import { AgentIcon } from "../../chrome/agentRail";
 import { Alert } from "../../chrome/alerts";
-import { SHEET_SHADOW, promptVeil } from "../../chrome/dialog";
+import { promptVeil } from "../../chrome/dialog";
+import { RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
+import { glassSurface } from "../../chrome/liquidGlass";
 import { createModalMotion, createVeilMotion } from "../../chrome/motion";
+import { SlideSwitch } from "../../chrome/slideSwitch";
 import { paletteToken } from "../../services/themeMode";
-import { t } from "../../services/translation";
 import { BackupsModalBody, ImportConflictModalBody } from "./backupsModal";
 import {
   formatShellArgs,
@@ -18,9 +19,16 @@ import {
 } from "./editorValidation";
 import { ms } from "./mcpStrings";
 import type { McpState } from "./state";
-import type { McpAgentTarget, McpServerRecord, McpTransport, StoreInputSpec } from "./types";
+import {
+  FieldLabel,
+  ModalFooter,
+  ModalHeader,
+  StoreInstallModalBody,
+  fieldStyle,
+} from "./storeInstallModal";
+import type { McpServerRecord, McpTransport } from "./types";
 
-const MODAL_SCROLL_MAX_H = 420;
+const MODAL_SCROLL_MAX_H = 440;
 
 export function McpModalHost(props: { state: McpState }): JSX.Element {
   return (
@@ -82,9 +90,7 @@ function McpModalDialog(props: { state: McpState }): JSX.Element {
             maxHeight: "90%",
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("panel"),
-            boxShadow: SHEET_SHADOW,
+            ...glassSurface("elevated"),
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
@@ -94,9 +100,6 @@ function McpModalDialog(props: { state: McpState }): JSX.Element {
             // Swallow press inside card so backdrop click does not dismiss.
           }}
         >
-          <If when={props.state.modal()?.kind === "paste"}>
-            <PasteModalBody state={props.state} />
-          </If>
           <If when={props.state.modal()?.kind === "editor"}>
             <EditorModalBody state={props.state} />
           </If>
@@ -115,205 +118,37 @@ function McpModalDialog(props: { state: McpState }): JSX.Element {
   );
 }
 
-function ModalHeader(props: {
-  title: () => string;
-  closeTestID?: string;
-  onClose: () => void;
-}): JSX.Element {
-  return (
-    <View
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 12,
-        paddingHorizontal: 18,
-        paddingTop: 16,
-        paddingBottom: 12,
-        borderBottomWidth: 1,
-        borderBottomColor: paletteToken("border_soft"),
-        flexShrink: 0,
-      }}
-    >
-      <Text
-        style={{
-          fontSize: 15,
-          fontWeight: "600",
-          color: paletteToken("fg"),
-          flex: 1,
-          minWidth: 0,
-          numberOfLines: 1,
-          textOverflow: "ellipsis",
-        }}
-      >
-        {props.title()}
-      </Text>
-      <View
-        testID={props.closeTestID}
-        role="button"
-        accessibilityLabel={t("common.close")}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: 26,
-          height: 26,
-          borderRadius: 7,
-          cursor: "pointer",
-          flexShrink: 0,
-        }}
-        hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-        onPress={props.onClose}
-      >
-        <Icon name="x" size={15} color={paletteToken("fg_muted")} />
-      </View>
-    </View>
-  );
-}
-
-function ModalFooter(props: {
-  submitTestID: string;
-  submitLabel: () => string;
-  onCancel: () => void;
-  onSubmit: () => void;
-}): JSX.Element {
-  return (
-    <View
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "flex-end",
-        gap: 8,
-        paddingHorizontal: 18,
-        paddingVertical: 12,
-        borderTopWidth: 1,
-        borderTopColor: paletteToken("border_soft"),
-        backgroundColor: paletteToken("well"),
-        flexShrink: 0,
-      }}
-    >
-      <View
-        role="button"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          height: 30,
-          paddingHorizontal: 14,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("card"),
-          cursor: "pointer",
-        }}
-        hoverStyle={{ backgroundColor: paletteToken("panel_hover"), borderColor: paletteToken("edge") }}
-        onPress={props.onCancel}
-      >
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
-          {t("common.cancel")}
-        </Text>
-      </View>
-      <View
-        testID={props.submitTestID}
-        role="button"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          height: 30,
-          paddingHorizontal: 14,
-          borderRadius: 8,
-          backgroundColor: paletteToken("accent"),
-          cursor: "pointer",
-        }}
-        hoverStyle={{ backgroundColor: paletteToken("accent_hover") }}
-        onPress={props.onSubmit}
-      >
-        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("on_accent") }}>
-          {props.submitLabel()}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-function PasteModalBody(props: { state: McpState }): JSX.Element {
-  const rawVal = () => {
-    const m = props.state.modal();
-    return m?.kind === "paste" ? m.raw : "";
-  };
-  const errVal = () => {
-    const m = props.state.modal();
-    return m?.kind === "paste" ? m.error : null;
-  };
-  return (
-    <View style={{ display: "flex", flexDirection: "column" }}>
-      <ModalHeader
-        title={() => ms().modalPasteTitle}
-        closeTestID="mcp-modal-close"
-        onClose={() => props.state.modal.set(null)}
-      />
-      <View style={{ display: "flex", flexDirection: "column", padding: 18, gap: 10 }}>
-        <Input
-          testID="mcp-paste-input"
-          multiline
-          value={rawVal()}
-          placeholder={ms().modalPastePlaceholder}
-          onChange={(e: { value: string }) =>
-            props.state.modal.set({ kind: "paste", raw: e.value, error: null })
-          }
-          style={{
-            minHeight: 120,
-            padding: 10,
-            fontSize: 12,
-            fontFamily: "monospace",
-            borderRadius: 10,
-            borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("bg"),
-            color: paletteToken("fg"),
-          }}
-        />
-        <If when={errVal() !== null}>
-          <Text style={{ fontSize: 11, color: paletteToken("danger") }}>{errVal() ?? ""}</Text>
-        </If>
-      </View>
-      <ModalFooter
-        submitTestID="mcp-paste-submit"
-        submitLabel={() => ms().modalPasteParseBtn}
-        onCancel={() => props.state.modal.set(null)}
-        onSubmit={() => void props.state.applyPaste(rawVal())}
-      />
-    </View>
-  );
-}
-
+/**
+ * Unified Add / Edit MCP Server dialog.
+ * When adding (`originalName === null`), offers Paste Config vs Manual Setup.
+ * Advanced options (loopback routing + startup timeout) collapse cleanly by default
+ * for new entries and auto-expand when editing an entry that uses them.
+ */
 function EditorModalBody(props: { state: McpState }): JSX.Element {
   const modalVal = () => {
     const m = props.state.modal();
     return m?.kind === "editor" ? m : null;
   };
+  const isNew = () => modalVal()?.originalName === null;
+  const isPasteMode = () => isNew() && modalVal()?.addMode === "paste";
+
   const validationError = signal<string | null>(null);
-  const updateDraft = (patch: Partial<McpServerRecord>) => {
-    const m = modalVal();
-    if (m) {
-      validationError.set(null);
-      props.state.modal.set({
-        kind: "editor",
-        originalName: m.originalName,
-        draft: { ...m.draft, ...patch },
-      });
-    }
-  };
+  const advancedOpen = signal(false);
   const argsText = signal("");
   const envText = signal("");
   const headersText = signal("");
   const timeoutText = signal("");
 
-  // Track the opened server identity + initial collection references so typing
-  // into name/command/url/transport never overwrites in-progress text helpers.
+  const updateDraft = (patch: Partial<McpServerRecord>) => {
+    const m = modalVal();
+    if (!m) return;
+    validationError.set(null);
+    props.state.modal.set({
+      ...m,
+      draft: { ...m.draft, ...patch },
+    });
+  };
+
   let lastSeed: {
     originalName: string | null;
     argsRef: string[];
@@ -321,14 +156,26 @@ function EditorModalBody(props: { state: McpState }): JSX.Element {
     headersRef: Record<string, string>;
     timeoutVal: number | undefined;
   } | null = null;
+  let lastSessionKey: string | null = null;
 
   effect(() => {
     const m = modalVal();
     if (!m) {
       lastSeed = null;
+      lastSessionKey = null;
       validationError.set(null);
       return;
     }
+
+    const sessionKey = m.originalName ?? "__new__";
+    if (lastSessionKey !== sessionKey) {
+      lastSessionKey = sessionKey;
+      advancedOpen.set(
+        m.originalName !== null &&
+          (m.draft.route === true || m.draft.startupTimeoutSec !== undefined),
+      );
+    }
+
     const changed =
       lastSeed === null ||
       lastSeed.originalName !== m.originalName ||
@@ -389,6 +236,7 @@ function EditorModalBody(props: { state: McpState }): JSX.Element {
     const timeoutRes = parseTimeoutSec(timeoutText());
     if (timeoutRes.error) {
       validationError.set(timeoutRes.error);
+      advancedOpen.set(true);
       return;
     }
 
@@ -403,369 +251,481 @@ function EditorModalBody(props: { state: McpState }): JSX.Element {
         env: envRes.env,
         headers: hdrRes.headers,
         startupTimeoutSec: timeoutRes.timeout,
+        route: m.draft.transport === "sse" ? false : m.draft.route,
       },
       m.originalName,
     );
   };
 
+  const advancedSummary = () => {
+    const parts: string[] = [];
+    const m = modalVal();
+    if (m && m.draft.transport !== "sse" && m.draft.route) {
+      parts.push(ms().callsRouteOn);
+    }
+    const tVal = timeoutText().trim();
+    if (tVal.length > 0) {
+      parts.push(`${tVal}s`);
+    }
+    return parts.join(" · ");
+  };
+
   return (
     <View style={{ display: "flex", flexDirection: "column" }}>
       <ModalHeader
-        title={() => (modalVal()?.originalName !== null ? ms().modalEditTitle : ms().modalNewTitle)}
+        title={() => (isNew() ? ms().modalNewTitle : ms().modalEditTitle)}
         closeTestID="mcp-editor-close"
         onClose={() => props.state.modal.set(null)}
       />
 
-      <Scroll
-        smoothWheel
-        style={{ maxHeight: MODAL_SCROLL_MAX_H }}
-        contentStyle={{ display: "flex", flexDirection: "column", padding: 18, gap: 12 }}
-      >
+      <If when={isNew()}>
         <View
           style={{
             display: "flex",
             flexDirection: "row",
-            alignItems: "flex-end",
-            gap: 12,
+            gap: 6,
+            paddingHorizontal: 18,
+            paddingTop: 12,
           }}
         >
-          <View style={{ display: "flex", flexDirection: "column", gap: 5, flex: 1, minWidth: 0 }}>
-            <FieldLabel text={() => ms().modalNameLabel} />
-            <Input
-              testID="mcp-editor-name"
-              value={modalVal()?.draft.name ?? ""}
-              onChange={(e: { value: string }) => updateDraft({ name: e.value })}
-              style={fieldStyle(true)}
+          <View
+            style={{
+              display: "flex",
+              flexDirection: "row",
+              gap: 3,
+              padding: 3,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: paletteToken("border"),
+              backgroundColor: paletteToken("bg"),
+              flex: 1,
+            }}
+          >
+            <AddModeButton
+              testID="mcp-add-mode-paste"
+              icon="clipboard"
+              label={ms().addModePaste}
+              active={modalVal()?.addMode === "paste"}
+              onPress={() => {
+                const m = modalVal();
+                if (m) props.state.modal.set({ ...m, addMode: "paste", pasteError: null });
+              }}
+            />
+            <AddModeButton
+              testID="mcp-add-mode-manual"
+              icon="sliders"
+              label={ms().addModeManual}
+              active={modalVal()?.addMode === "manual"}
+              onPress={() => {
+                const m = modalVal();
+                if (m) props.state.modal.set({ ...m, addMode: "manual", pasteError: null });
+              }}
             />
           </View>
-
-          <View style={{ display: "flex", flexDirection: "column", gap: 5, flexShrink: 0 }}>
-            <FieldLabel text={() => ms().modalTransportLabel} />
-            <View
-              style={{
-                display: "flex",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 3,
-                padding: 2,
-                height: 32,
-                borderRadius: 9,
-                borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: paletteToken("bg"),
-              }}
-            >
-              {(["stdio", "http", "sse"] as McpTransport[]).map((tr) => (
-                <View
-                  testID={`mcp-editor-transport-${tr}`}
-                  role="button"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    height: 26,
-                    paddingHorizontal: 10,
-                    borderRadius: 7,
-                    borderWidth: 1,
-                    borderColor:
-                      modalVal()?.draft.transport === tr
-                        ? paletteToken("accent_soft_edge")
-                        : "transparent",
-                    backgroundColor:
-                      modalVal()?.draft.transport === tr
-                        ? paletteToken("accent_soft")
-                        : "transparent",
-                    cursor: "pointer",
-                  }}
-                  hoverStyle={
-                    modalVal()?.draft.transport === tr
-                      ? undefined
-                      : { backgroundColor: paletteToken("panel_hover") }
-                  }
-                  onPress={() => updateDraft({ transport: tr })}
-                >
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: "600",
-                      fontFamily: "monospace",
-                      color:
-                        modalVal()?.draft.transport === tr
-                          ? paletteToken("accent_fg")
-                          : paletteToken("fg_muted"),
-                    }}
-                  >
-                    {tr.toUpperCase()}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        </View>
-
-        <If when={modalVal()?.draft.transport === "stdio"}>
-          <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <FieldLabel text={() => ms().modalCommandLabel} />
-              <Input
-                testID="mcp-editor-command"
-                value={modalVal()?.draft.command ?? ""}
-                onChange={(e: { value: string }) => updateDraft({ command: e.value })}
-                style={fieldStyle(true)}
-              />
-            </View>
-            <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <FieldLabel text={() => ms().modalArgsLabel} />
-              <Input
-                testID="mcp-editor-args"
-                multiline
-                value={argsText()}
-                onChange={(e: { value: string }) => {
-                  validationError.set(null);
-                  argsText.set(e.value);
-                }}
-                style={fieldStyle(true, true)}
-              />
-            </View>
-            <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <FieldLabel text={() => ms().modalEnvLabel} />
-              <Input
-                testID="mcp-editor-env"
-                multiline
-                value={envText()}
-                onChange={(e: { value: string }) => {
-                  validationError.set(null);
-                  envText.set(e.value);
-                }}
-                style={fieldStyle(true, true)}
-              />
-            </View>
-          </View>
-        </If>
-
-        <If when={modalVal()?.draft.transport !== "stdio"}>
-          <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <FieldLabel text={() => ms().modalUrlLabel} />
-              <Input
-                testID="mcp-editor-url"
-                value={modalVal()?.draft.url ?? ""}
-                onChange={(e: { value: string }) => {
-                  validationError.set(null);
-                  updateDraft({ url: e.value });
-                }}
-                style={fieldStyle(true)}
-              />
-            </View>
-            <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <FieldLabel text={() => ms().modalHeadersLabel} />
-              <Input
-                testID="mcp-editor-headers"
-                multiline
-                value={headersText()}
-                onChange={(e: { value: string }) => {
-                  validationError.set(null);
-                  headersText.set(e.value);
-                }}
-                style={fieldStyle(true, true)}
-              />
-            </View>
-          </View>
-        </If>
-
-        <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          <FieldLabel text={() => ms().modalTimeoutLabel} />
-          <Input
-            testID="mcp-editor-timeout"
-            value={timeoutText()}
-            placeholder="30"
-            onChange={(e: { value: string }) => {
-              validationError.set(null);
-              timeoutText.set(e.value);
-            }}
-            style={fieldStyle(true)}
-          />
-        </View>
-      </Scroll>
-
-      <If when={validationError() !== null}>
-        <View testID="mcp-editor-error" style={{ paddingHorizontal: 18, paddingTop: 10 }}>
-          <Alert tone="error" message={validationError() ?? ""} />
         </View>
       </If>
 
-      <ModalFooter
-        submitTestID="mcp-editor-save"
-        submitLabel={() => ms().modalSaveBtn}
-        onCancel={() => props.state.modal.set(null)}
-        onSubmit={submitSave}
-      />
-    </View>
-  );
-}
-
-function StoreInstallModalBody(props: { state: McpState }): JSX.Element {
-  const modalVal = () => {
-    const m = props.state.modal();
-    return m?.kind === "storeInstall" ? m : null;
-  };
-  return (
-    <View style={{ display: "flex", flexDirection: "column" }}>
-      <ModalHeader
-        title={() => `${ms().storeInstallModalTitle}: ${modalVal()?.item.title ?? ""}`}
-        closeTestID="mcp-store-install-close"
-        onClose={() => props.state.modal.set(null)}
-      />
-
-      <Scroll
-        smoothWheel
-        style={{ maxHeight: MODAL_SCROLL_MAX_H }}
-        contentStyle={{ display: "flex", flexDirection: "column", padding: 18, gap: 12 }}
-      >
-        <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          <FieldLabel text={() => ms().storeNameLabel} />
-          <Input
-            testID="mcp-store-install-name"
-            value={modalVal()?.customName ?? ""}
-            onChange={(e: { value: string }) => {
-              const m = modalVal();
-              if (m) props.state.modal.set({ ...m, customName: e.value });
-            }}
-            style={fieldStyle(true)}
-          />
-        </View>
-
-        <Each of={modalVal()?.item.inputs ?? []} key={(inp: StoreInputSpec) => inp.key}>
-          {(inp: () => StoreInputSpec) => (
-            <View style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
-                {`${inp().label}${inp().required ? " *" : ""}`}
-              </Text>
-              <If when={inp().description.length > 0}>
-                <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
-                  {inp().description}
-                </Text>
+      <If
+        when={isPasteMode()}
+        else={
+          <>
+            <Scroll
+              smoothWheel
+              style={{ maxHeight: MODAL_SCROLL_MAX_H }}
+              contentStyle={{ display: "flex", flexDirection: "column", padding: 18, gap: 12 }}
+            >
+              <If when={Boolean(modalVal()?.pasteHint)}>
+                <Alert tone="info" message={modalVal()?.pasteHint ?? ""} />
               </If>
-              <Input
-                testID={`mcp-store-input-${inp().key}`}
-                masked={inp().secret}
-                value={modalVal()?.values[inp().key] ?? ""}
-                placeholder={inp().placeholder}
-                onChange={(e: { value: string }) => {
-                  const m = modalVal();
-                  if (m) {
-                    props.state.modal.set({
-                      ...m,
-                      error: null,
-                      values: { ...m.values, [inp().key]: e.value },
-                    });
-                  }
-                }}
-                style={fieldStyle()}
-              />
-            </View>
-          )}
-        </Each>
 
-        <View style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <FieldLabel text={() => ms().storeAgentsLabel} />
-          <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            <Each of={props.state.visibleAgents()} key={(a: McpAgentTarget) => a.id}>
-              {(agent: () => McpAgentTarget) => (
+              <View
+                style={{
+                  display: "flex",
+                  flexDirection: "row",
+                  alignItems: "flex-end",
+                  gap: 12,
+                }}
+              >
+                <View style={{ display: "flex", flexDirection: "column", gap: 5, flex: 1, minWidth: 0 }}>
+                  <FieldLabel text={() => ms().modalNameLabel} />
+                  <Input
+                    testID="mcp-editor-name"
+                    value={modalVal()?.draft.name ?? ""}
+                    onChange={(e: { value: string }) => updateDraft({ name: e.value })}
+                    style={fieldStyle(true)}
+                  />
+                </View>
+
+                <View style={{ display: "flex", flexDirection: "column", gap: 5, flexShrink: 0 }}>
+                  <FieldLabel text={() => ms().modalTransportLabel} />
+                  <View
+                    style={{
+                      display: "flex",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 3,
+                      padding: 2,
+                      height: 32,
+                      borderRadius: 9,
+                      borderWidth: 1,
+                      borderColor: paletteToken("border"),
+                      backgroundColor: paletteToken("bg"),
+                    }}
+                  >
+                    {(["stdio", "http", "sse"] as McpTransport[]).map((tr) => (
+                      <View
+                        testID={`mcp-editor-transport-${tr}`}
+                        role="button"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          height: 26,
+                          paddingHorizontal: 10,
+                          borderRadius: 7,
+                          borderWidth: 1,
+                          borderColor:
+                            modalVal()?.draft.transport === tr
+                              ? paletteToken("accent_soft_edge")
+                              : "transparent",
+                          backgroundColor:
+                            modalVal()?.draft.transport === tr
+                              ? paletteToken("accent_soft")
+                              : "transparent",
+                          cursor: "pointer",
+                        }}
+                        hoverStyle={
+                          modalVal()?.draft.transport === tr
+                            ? undefined
+                            : { backgroundColor: paletteToken("panel_hover") }
+                        }
+                        onPress={() => updateDraft({ transport: tr })}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: "600",
+                            fontFamily: "monospace",
+                            color:
+                              modalVal()?.draft.transport === tr
+                                ? paletteToken("accent_fg")
+                                : paletteToken("fg_muted"),
+                          }}
+                        >
+                          {tr.toUpperCase()}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              </View>
+
+              <If when={modalVal()?.draft.transport === "stdio"}>
+                <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                    <FieldLabel text={() => ms().modalCommandLabel} />
+                    <Input
+                      testID="mcp-editor-command"
+                      value={modalVal()?.draft.command ?? ""}
+                      onChange={(e: { value: string }) => updateDraft({ command: e.value })}
+                      style={fieldStyle(true)}
+                    />
+                  </View>
+                  <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                    <FieldLabel text={() => ms().modalArgsLabel} />
+                    <Input
+                      testID="mcp-editor-args"
+                      multiline
+                      value={argsText()}
+                      onChange={(e: { value: string }) => {
+                        validationError.set(null);
+                        argsText.set(e.value);
+                      }}
+                      style={fieldStyle(true, true)}
+                    />
+                  </View>
+                  <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                    <FieldLabel text={() => ms().modalEnvLabel} />
+                    <Input
+                      testID="mcp-editor-env"
+                      multiline
+                      value={envText()}
+                      onChange={(e: { value: string }) => {
+                        validationError.set(null);
+                        envText.set(e.value);
+                      }}
+                      style={fieldStyle(true, true)}
+                    />
+                  </View>
+                </View>
+              </If>
+
+              <If when={modalVal()?.draft.transport !== "stdio"}>
+                <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                    <FieldLabel text={() => ms().modalUrlLabel} />
+                    <Input
+                      testID="mcp-editor-url"
+                      value={modalVal()?.draft.url ?? ""}
+                      onChange={(e: { value: string }) => {
+                        validationError.set(null);
+                        updateDraft({ url: e.value });
+                      }}
+                      style={fieldStyle(true)}
+                    />
+                  </View>
+                  <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                    <FieldLabel text={() => ms().modalHeadersLabel} />
+                    <Input
+                      testID="mcp-editor-headers"
+                      multiline
+                      value={headersText()}
+                      onChange={(e: { value: string }) => {
+                        validationError.set(null);
+                        headersText.set(e.value);
+                      }}
+                      style={fieldStyle(true, true)}
+                    />
+                  </View>
+                </View>
+              </If>
+
+              {/* Collapsible Advanced Options */}
+              <View
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                  paddingTop: 10,
+                  borderTopWidth: 1,
+                  borderTopColor: paletteToken("border_soft"),
+                }}
+              >
                 <View
-                  testID={`mcp-store-agent-${agent().id}`}
+                  testID="mcp-editor-advanced-toggle"
                   role="button"
+                  accessibilityState={{ expanded: advancedOpen() }}
                   style={{
                     display: "flex",
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 5,
-                    paddingHorizontal: 8,
-                    paddingVertical: 5,
-                    borderRadius: 8,
-                    borderWidth: 1,
-                    borderColor: modalVal()?.agents.includes(agent().id)
-                      ? paletteToken("accent_soft_edge")
-                      : paletteToken("border"),
-                    backgroundColor: modalVal()?.agents.includes(agent().id)
-                      ? paletteToken("accent_soft")
-                      : paletteToken("bg"),
+                    gap: 6,
+                    height: 26,
+                    paddingHorizontal: 6,
+                    borderRadius: 7,
                     cursor: "pointer",
                   }}
-                  hoverStyle={
-                    modalVal()?.agents.includes(agent().id)
-                      ? undefined
-                      : { backgroundColor: paletteToken("panel_hover"), borderColor: paletteToken("edge") }
-                  }
-                  onPress={() => {
-                    const m = modalVal();
-                    if (!m) return;
-                    const has = m.agents.includes(agent().id);
-                    const next = has
-                      ? m.agents.filter((a) => a !== agent().id)
-                      : [...m.agents, agent().id];
-                    props.state.modal.set({ ...m, error: null, agents: next });
-                  }}
+                  hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+                  onPress={() => advancedOpen.set(!advancedOpen())}
                 >
-                  <AgentIcon id={agent().id} size={13} />
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: modalVal()?.agents.includes(agent().id) ? "600" : "500",
-                      color: modalVal()?.agents.includes(agent().id)
-                        ? paletteToken("accent_fg")
-                        : paletteToken("fg"),
-                    }}
-                  >
-                    {agent().name}
+                  <RotatingChevron
+                    open={advancedOpen()}
+                    base="right"
+                    size={12}
+                    color={paletteToken("fg_muted")}
+                  />
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted") }}>
+                    {ms().modalAdvancedToggle}
                   </Text>
+                  <View style={{ flex: 1, minWidth: 0 }} />
+                  <If when={!advancedOpen() && advancedSummary().length > 0}>
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        fontFamily: "monospace",
+                        color: paletteToken("accent_fg"),
+                      }}
+                    >
+                      {advancedSummary()}
+                    </Text>
+                  </If>
                 </View>
-              )}
-            </Each>
-          </View>
-        </View>
-      </Scroll>
 
-      <If when={Boolean(modalVal()?.error)}>
-        <View testID="mcp-store-install-error" style={{ paddingHorizontal: 18, paddingTop: 10 }}>
-          <Alert tone="error" message={modalVal()?.error ?? ""} />
+                <If when={advancedOpen()}>
+                  <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    <RoutingField
+                      state={props.state}
+                      draft={() => modalVal()?.draft ?? null}
+                      updateDraft={updateDraft}
+                    />
+
+                    <View style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                      <FieldLabel text={() => ms().modalTimeoutLabel} />
+                      <Input
+                        testID="mcp-editor-timeout"
+                        value={timeoutText()}
+                        placeholder="30"
+                        onChange={(e: { value: string }) => {
+                          validationError.set(null);
+                          timeoutText.set(e.value);
+                        }}
+                        style={fieldStyle(true)}
+                      />
+                    </View>
+                  </View>
+                </If>
+              </View>
+            </Scroll>
+
+            <If when={validationError() !== null}>
+              <View testID="mcp-editor-error" style={{ paddingHorizontal: 18, paddingBottom: 10 }}>
+                <Alert tone="error" message={validationError() ?? ""} />
+              </View>
+            </If>
+
+            <ModalFooter
+              submitTestID="mcp-editor-save"
+              submitLabel={() => ms().modalSaveBtn}
+              onCancel={() => props.state.modal.set(null)}
+              onSubmit={submitSave}
+            />
+          </>
+        }
+      >
+        <View style={{ display: "flex", flexDirection: "column", padding: 18, gap: 10 }}>
+          <Text style={{ fontSize: 11, lineHeight: 18, color: paletteToken("fg_muted") }}>
+            {ms().modalPasteHintText}
+          </Text>
+          <Input
+            testID="mcp-paste-input"
+            multiline
+            value={modalVal()?.pasteRaw ?? ""}
+            placeholder={ms().modalPastePlaceholder}
+            onChange={(e: { value: string }) => {
+              const m = modalVal();
+              if (m) props.state.modal.set({ ...m, pasteRaw: e.value, pasteError: null });
+            }}
+            style={{
+              minHeight: 140,
+              padding: 12,
+              fontSize: 11,
+              fontFamily: "monospace",
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: paletteToken("border"),
+              backgroundColor: paletteToken("bg"),
+              color: paletteToken("fg"),
+            }}
+          />
+          <If when={modalVal()?.pasteError !== null}>
+            <Alert tone="error" message={modalVal()?.pasteError ?? ""} />
+          </If>
         </View>
+        <ModalFooter
+          submitTestID="mcp-paste-submit"
+          submitLabel={() => ms().modalPasteParseBtn}
+          onCancel={() => props.state.modal.set(null)}
+          onSubmit={() => void props.state.applyPaste(modalVal()?.pasteRaw ?? "")}
+        />
       </If>
-
-      <ModalFooter
-        submitTestID="mcp-store-install-confirm"
-        submitLabel={() => ms().storeInstall}
-        onCancel={() => props.state.modal.set(null)}
-        onSubmit={() => {
-          const m = modalVal();
-          if (m) {
-            void props.state.installStoreItem(m.item, m.customName, m.values, m.agents);
-          }
-        }}
-      />
     </View>
   );
 }
 
-function FieldLabel(props: { text: () => string }): JSX.Element {
+function AddModeButton(props: {
+  testID: string;
+  icon: "clipboard" | "sliders";
+  label: string;
+  active: boolean;
+  onPress: () => void;
+}): JSX.Element {
   return (
-    <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted") }}>
-      {props.text()}
-    </Text>
+    <View
+      testID={props.testID}
+      role="tab"
+      accessibilityState={{ selected: props.active }}
+      style={{
+        flex: 1,
+        height: 28,
+        borderRadius: 7,
+        borderWidth: 1,
+        borderColor: props.active ? paletteToken("border") : "transparent",
+        backgroundColor: props.active ? paletteToken("card") : "transparent",
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+        cursor: "pointer",
+      }}
+      hoverStyle={props.active ? undefined : { backgroundColor: paletteToken("panel_hover") }}
+      onPress={props.onPress}
+    >
+      <Icon
+        name={props.icon}
+        size={13}
+        color={props.active ? paletteToken("accent_fg") : paletteToken("fg_muted")}
+      />
+      <Text
+        style={{
+          fontSize: 11,
+          fontWeight: props.active ? "600" : "500",
+          color: props.active ? paletteToken("fg") : paletteToken("fg_muted"),
+        }}
+      >
+        {props.label}
+      </Text>
+    </View>
   );
 }
 
-function fieldStyle(mono = false, multi = false): TextStyle {
-  return {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    minHeight: multi ? 64 : undefined,
-    fontSize: 12,
-    fontFamily: mono ? "monospace" : undefined,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: paletteToken("border"),
-    backgroundColor: paletteToken("bg"),
-    color: paletteToken("fg"),
+function RoutingField(props: {
+  state: McpState;
+  draft: () => McpServerRecord | null;
+  updateDraft: (patch: Partial<McpServerRecord>) => void;
+}): JSX.Element {
+  const isSse = () => props.draft()?.transport === "sse";
+  const on = () => !isSse() && props.draft()?.route === true;
+  const hint = () => {
+    if (isSse()) return ms().callsRouteSseHint;
+    const port = props.state.routerStatus()?.port;
+    return port === undefined
+      ? ms().callsRouteHintNoPort
+      : ms().callsRouteHint.replace("{port}", String(port));
   };
+
+  return (
+    <View
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        padding: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: paletteToken("border_soft"),
+        backgroundColor: paletteToken("well"),
+      }}
+    >
+      <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Icon
+          name="server"
+          size={13}
+          color={on() ? paletteToken("accent_fg") : paletteToken("fg_muted")}
+        />
+        <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
+          {ms().callsRouteToggle}
+        </Text>
+        <View style={{ flex: 1, minWidth: 0 }} />
+        <If when={isSse()}>
+          <Text style={{ fontSize: 10, color: paletteToken("fg_faint"), flexShrink: 0 }}>
+            {ms().callsRouteOff}
+          </Text>
+        </If>
+        <SlideSwitch
+          testID="mcp-editor-route"
+          checked={on()}
+          disabled={isSse()}
+          accessibilityLabel={ms().callsRouteToggle}
+          onChange={(checked) => {
+            if (isSse()) return;
+            props.updateDraft({ route: checked });
+          }}
+        />
+      </View>
+      <Text style={{ fontSize: 10, lineHeight: 16, color: paletteToken("fg_muted") }}>
+        {hint()}
+      </Text>
+    </View>
+  );
 }

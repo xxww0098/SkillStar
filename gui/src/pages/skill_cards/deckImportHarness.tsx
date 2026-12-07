@@ -52,17 +52,17 @@ function Harness(): JSX.Element {
         }}
         onPress={() => openDeckImport()}
       >
-        <Text style={{ fontSize: 12, color: paletteToken("on_accent") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("on_accent") }}>
           open deck import
         </Text>
       </View>
       <If when={refreshes() > 0}>
-        <Text testID="deck-import-harness-refreshed" style={{ fontSize: 12 }}>
+        <Text testID="deck-import-harness-refreshed" style={{ fontSize: 11 }}>
           refreshes: {refreshes()}
         </Text>
       </If>
       <If when={handoffSource() !== null}>
-        <Text testID="deck-import-harness-handoff" style={{ fontSize: 12 }}>
+        <Text testID="deck-import-harness-handoff" style={{ fontSize: 11 }}>
           {`${handoffPage() ?? "none"}:${handoffSource()!.input}:${handoffSource()!.autoScan}`}
         </Text>
       </If>

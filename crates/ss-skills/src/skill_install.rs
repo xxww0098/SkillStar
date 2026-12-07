@@ -408,7 +408,9 @@ where
     }
     if let Err(error) = crate::local_skill::commit_preserved_staging(name) {
         return fail(
-            format!("Skill '{name}' was removed but promoting preserved local copy failed: {error:#}"),
+            format!(
+                "Skill '{name}' was removed but promoting preserved local copy failed: {error:#}"
+            ),
             true,
             true,
         );

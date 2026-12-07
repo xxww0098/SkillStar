@@ -311,10 +311,7 @@ fn collect_snapshot_files(
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
         let path = entry.path();
-        let is_dir = entry
-            .file_type()
-            .map(|kind| kind.is_dir())
-            .unwrap_or(false);
+        let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
         if crate::runtime_ignore::should_ignore_skill_entry(&entry.file_name(), is_dir) {
             continue;
         }

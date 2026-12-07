@@ -1,0 +1,9 @@
+{
+  "planInfo": {
+    "planName": "Ultra",
+    "price": "$200/mo",
+    "billingCycleEnd": "1797443017000",
+    "planOwner": "PLAN_OWNER_STRIPE",
+    "includedUsagePeriod": "INCLUDED_USAGE_PERIOD_MONTHLY"
+  }
+}

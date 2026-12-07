@@ -163,7 +163,7 @@ fn poll_for_tokens(
             tracing::debug!(attempt, "cursor login still waiting for the browser");
         }
         Err(OAuthError::Rejected(
-            "Cursor 登录轮询超时，请重新发起登录".to_string(),
+            "Grok Build 登录轮询超时，请重新发起登录".to_string(),
         ))
     })?
 }
@@ -300,7 +300,10 @@ mod tests {
     #[test]
     fn refresh_without_a_refresh_token_requires_a_login() {
         let error = refresh(&TokenSet::default()).expect_err("no refresh token");
-        assert!(matches!(error, OAuthError::AuthRequired(_)), "got {error:?}");
+        assert!(
+            matches!(error, OAuthError::AuthRequired(_)),
+            "got {error:?}"
+        );
     }
 
     #[test]
@@ -354,10 +357,16 @@ mod tests {
     #[test]
     fn user_id_comes_from_the_sub_claim_after_the_last_pipe() {
         let token = crate::oauth::jwt::test_token(&json!({ "sub": "auth0|user_123" }));
-        assert_eq!(user_id_from_access_token(&token).as_deref(), Some("user_123"));
+        assert_eq!(
+            user_id_from_access_token(&token).as_deref(),
+            Some("user_123")
+        );
 
         let plain = crate::oauth::jwt::test_token(&json!({ "sub": "user_456" }));
-        assert_eq!(user_id_from_access_token(&plain).as_deref(), Some("user_456"));
+        assert_eq!(
+            user_id_from_access_token(&plain).as_deref(),
+            Some("user_456")
+        );
 
         let not_a_user = crate::oauth::jwt::test_token(&json!({ "sub": "auth0|abc" }));
         assert_eq!(user_id_from_access_token(&not_a_user), None);
@@ -380,4 +389,3 @@ mod tests {
         assert_eq!(session_cookie(&anonymous), None);
     }
 }
-

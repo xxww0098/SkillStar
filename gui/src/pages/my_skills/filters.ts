@@ -2,7 +2,7 @@
 //
 // 排序与 needs_attention 语义逐行对齐 filters.rs，不自创规则：
 // - needs_attention = update_available || upstream_change.is_some()
-//   （updates 筛选、工具栏计数、smart 排序顶层共用这一个谓词）；
+//   （smart 排序顶层使用这一个谓词）；
 // - updated_at：RFC3339 严格解析（chrono parse_from_rfc3339 的宽松度不
 //   多给——Date.parse 会吃 "2026-01-01" 这类 chrono 拒收的串），空串与
 //   解析失败一律无日期，下沉；
@@ -162,12 +162,10 @@ export interface QueryState {
   sourceFilter: SourceFilter;
   repoFilter: string | null;
   agentFilterId: string | null;
-  onlyUpdates: boolean;
   sortBy: SortOption;
 }
 
-/** Search, agent, source, repo — the set the toolbar counts before the
- * updates toggle (filters.rs scoped_skills)。 */
+/** Search, agent, source, repo (filters.rs scoped_skills)。 */
 export function scopedSkills(
   skills: SkillRecord[],
   agents: AgentProfileRecord[],
@@ -183,16 +181,14 @@ export function scopedSkills(
   );
 }
 
-/** Returns skills matching search, source, repo, agent, updates and sort
+/** Returns skills matching search, source, repo, agent and sort
  * (filters.rs filtered_skills)。 */
 export function filteredSkills(
   skills: SkillRecord[],
   agents: AgentProfileRecord[],
   state: QueryState
 ): SkillRecord[] {
-  const scoped = scopedSkills(skills, agents, state);
-  const narrowed = state.onlyUpdates ? scoped.filter(needsAttention) : scoped;
-  return sortSkills(narrowed, state.sortBy);
+  return sortSkills(scopedSkills(skills, agents, state), state.sortBy);
 }
 
 /** Non-empty distinct sources, sorted then deduped (origin_menu.rs

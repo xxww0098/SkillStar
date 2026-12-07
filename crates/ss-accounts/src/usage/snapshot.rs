@@ -31,9 +31,26 @@ pub struct UsageWindow {
     #[serde(default)]
     pub total: Option<f64>,
     pub unit: UsageUnit,
-    /// Unix seconds when the window resets.
+    /// Unix seconds when the window ends: a reset, or the expiry when
+    /// `expiring`.
     #[serde(default)]
     pub resets_at: Option<i64>,
+    /// Unix seconds when the window opened, when the provider says so (the
+    /// start of a billing period). With `resets_at` it is the window's real
+    /// length: a billing month is 28..31 days, not a nominal 30.
+    #[serde(default)]
+    pub starts_at: Option<i64>,
+    /// The allowance does not start over when the window ends: a trial, a
+    /// bonus grant, a prepaid package. `resets_at` is then the expiry the
+    /// provider reported — never counted forward from anything — and the UI
+    /// reads the plate as the expiry date. A window that resets leaves it out.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub expiring: bool,
+}
+
+/// Keeps `expiring` out of the JSON for the windows that reset.
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Points or credits that are not a window (Codex credits, Grok reset cards).
@@ -47,6 +64,30 @@ pub struct Credits {
     #[serde(default)]
     pub unlimited: bool,
     pub unit: UsageUnit,
+}
+
+/// One kind of banked reset card: the quota window it resets, how many are
+/// still usable, and when each of them lapses.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetCardKind {
+    /// The window these cards reset, spelled like `UsageWindow::key`
+    /// (`five_hour`, `week`). Empty for cards the provider does not sort into
+    /// windows, it granting a single kind of card (Codex).
+    pub key: String,
+    /// Cards of this kind still usable.
+    pub count: u64,
+    /// Unix seconds when the soonest of them expires. Absent when the provider
+    /// does not date its cards.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    /// When each dated card of this kind expires, unix seconds, soonest first
+    /// and one entry per card: cards lapsing together repeat the same second.
+    /// Shorter than `count` only when the provider dates some of its cards and
+    /// not others. Empty for a kind stored before this existed or one the
+    /// provider does not date: `expires_at` then speaks for all of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expires_at_per_card: Vec<i64>,
 }
 
 /// One quota read.
@@ -70,10 +111,34 @@ pub struct UsageSnapshot {
     /// without asking the provider again. Absent for every other agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gcp_tos: Option<bool>,
-    /// Codex only: available banked rate-limit reset cards
-    /// (`rate_limit_reset_credits.available_count`). Absent for every other agent.
+    /// Available banked reset cards: Codex's `rate_limit_reset_credits.available_count`,
+    /// ZCode's unexpired `coding-plan/reset/status` opportunities. Absent for every
+    /// other agent, and when the provider's reset endpoint could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credits: Option<u64>,
+    /// When the available reset cards expire, unix seconds: the soonest of them,
+    /// which is the one that decides how long the row is worth anything. Absent
+    /// when the provider does not date its cards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_credits_expires_at: Option<i64>,
+    /// The same cards split by the window they reset, each of them dated on its
+    /// own: one entry per kind that still has a usable card. It is the
+    /// breakdown behind the two numbers above: the counts add up to
+    /// `reset_credits` and the earliest `expires_at` is
+    /// `reset_credits_expires_at`. A provider that banks separate kinds lists
+    /// each (ZCode's five-hour and weekly resets); one that grants a single
+    /// kind lists it under an empty key (Codex). Absent when the cards were
+    /// not read, or came only as a bare count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_credit_kinds: Option<Vec<ResetCardKind>>,
+    /// When the account's paid plan stops being paid for, unix seconds: the
+    /// end of the period the provider was paid for, copied from the
+    /// provider's own field and never counted forward from anything. A plan
+    /// that renews itself renews at this moment, so it doubles as the renewal
+    /// date; one that does not ends here. Absent when the provider does not
+    /// date its plans.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subscription_expires_at: Option<i64>,
 }
 
 #[cfg(test)]
@@ -82,11 +147,67 @@ mod tests {
 
     #[test]
     fn a_snapshot_written_before_gcp_tos_existed_still_loads() {
-        let stored = r#"{"fetchedAt":1,"windows":[],"plan":"PRO"}"#;
+        let stored = r#"{"fetchedAt":1,"windows":[{"key":"month","label":"Monthly","remainingPercent":50,"unit":"percent","resetsAt":10}],"plan":"PRO"}"#;
         let snapshot: UsageSnapshot = serde_json::from_str(stored).expect("an old snapshot");
         assert_eq!(snapshot.plan.as_deref(), Some("PRO"));
         assert_eq!(snapshot.gcp_tos, None);
         assert_eq!(snapshot.reset_credits, None);
+        assert_eq!(snapshot.reset_credits_expires_at, None);
+        assert_eq!(snapshot.reset_credit_kinds, None);
+        assert_eq!(
+            snapshot.windows[0].starts_at, None,
+            "a window stored before starts_at existed still loads"
+        );
+        assert!(
+            !snapshot.windows[0].expiring,
+            "a window stored before expiring existed reads as one that resets"
+        );
+    }
+
+    #[test]
+    fn a_window_start_serialises_as_camel_case() {
+        let window = UsageWindow {
+            key: "auto".to_string(),
+            label: "Auto + Composer".to_string(),
+            remaining_percent: 99.0,
+            used: None,
+            total: None,
+            unit: UsageUnit::Percent,
+            resets_at: Some(20),
+            starts_at: Some(10),
+            expiring: false,
+        };
+        let json = serde_json::to_string(&window).expect("json");
+        assert!(json.contains("\"resetsAt\":20"), "{json}");
+        assert!(json.contains("\"startsAt\":10"), "{json}");
+        assert!(
+            !json.contains("\"expiring\""),
+            "a window that resets reads the same as before the flag existed: {json}"
+        );
+        let decoded: UsageWindow = serde_json::from_str(&json).expect("round trip");
+        assert_eq!(decoded, window);
+    }
+
+    #[test]
+    fn an_expiring_window_says_so_and_keeps_its_expiry_as_the_window_end() {
+        let window = UsageWindow {
+            key: "bonus".to_string(),
+            label: "Trial credits".to_string(),
+            remaining_percent: 100.0,
+            used: Some(0.0),
+            total: Some(500.0),
+            unit: UsageUnit::Count,
+            resets_at: Some(1_827_627_514),
+            starts_at: Some(1_796_091_543),
+            expiring: true,
+        };
+        let json = serde_json::to_string(&window).expect("json");
+        assert!(
+            json.contains("\"resetsAt\":1827627514,\"startsAt\":1796091543,\"expiring\":true"),
+            "{json}"
+        );
+        let decoded: UsageWindow = serde_json::from_str(&json).expect("round trip");
+        assert_eq!(decoded, window);
     }
 
     #[test]
@@ -95,17 +216,122 @@ mod tests {
             fetched_at: 1,
             gcp_tos: Some(true),
             reset_credits: Some(2),
+            reset_credits_expires_at: Some(1_797_955_199),
+            reset_credit_kinds: Some(vec![ResetCardKind {
+                key: "five_hour".to_string(),
+                count: 1,
+                expires_at: Some(1_797_955_199),
+                expires_at_per_card: vec![1_797_955_199],
+            }]),
             ..UsageSnapshot::default()
         };
         let json = serde_json::to_string(&known).expect("json");
         assert!(json.contains("\"gcpTos\":true"), "{json}");
         assert!(json.contains("\"resetCredits\":2"), "{json}");
+        assert!(
+            json.contains("\"resetCreditsExpiresAt\":1797955199"),
+            "{json}"
+        );
+        assert!(
+            json.contains(
+                "\"resetCreditKinds\":[{\"key\":\"five_hour\",\"count\":1,\"expiresAt\":1797955199,\"expiresAtPerCard\":[1797955199]}]"
+            ),
+            "{json}"
+        );
         let decoded: UsageSnapshot = serde_json::from_str(&json).expect("round trip");
         assert_eq!(decoded.gcp_tos, Some(true));
         assert_eq!(decoded.reset_credits, Some(2));
+        assert_eq!(decoded.reset_credits_expires_at, Some(1_797_955_199));
+        assert_eq!(decoded.reset_credit_kinds, known.reset_credit_kinds);
+
+        // A kind the provider does not date still loads without its expiry, and
+        // one stored before the cards were dated one by one loads without them:
+        // its soonest `expires_at` then speaks for every card of the kind.
+        for (stored, expires_at) in [
+            (
+                r#"{"fetchedAt":1,"resetCreditKinds":[{"key":"week","count":4}]}"#,
+                None,
+            ),
+            (
+                r#"{"fetchedAt":1,"resetCreditKinds":[{"key":"week","count":4,"expiresAt":1797955199}]}"#,
+                Some(1_797_955_199),
+            ),
+        ] {
+            let snapshot: UsageSnapshot =
+                serde_json::from_str(stored).expect("a kind without per-card dates");
+            let kind = &snapshot.reset_credit_kinds.as_deref().expect("a kind")[0];
+            assert_eq!((kind.key.as_str(), kind.count), ("week", 4));
+            assert_eq!(kind.expires_at, expires_at);
+            assert!(kind.expires_at_per_card.is_empty());
+        }
 
         let unknown = serde_json::to_string(&UsageSnapshot::default()).expect("json");
         assert!(!unknown.contains("gcpTos"), "{unknown}");
         assert!(!unknown.contains("resetCredits"), "{unknown}");
+        assert!(!unknown.contains("resetCreditKinds"), "{unknown}");
+    }
+
+    #[test]
+    fn each_dated_card_keeps_its_own_expiry() {
+        // 同一秒到期的几张各记一条：ZCode 的周卡真机上就是 3 张同一秒、1 张晚 5 天。
+        let kind = ResetCardKind {
+            key: "week".to_string(),
+            count: 4,
+            expires_at: Some(100),
+            expires_at_per_card: vec![100, 100, 100, 500],
+        };
+        let json = serde_json::to_string(&kind).expect("json");
+        assert!(
+            json.contains("\"expiresAtPerCard\":[100,100,100,500]"),
+            "{json}"
+        );
+        assert_eq!(
+            serde_json::from_str::<ResetCardKind>(&json).expect("round trip"),
+            kind
+        );
+
+        // 不分窗口的卡（Codex）记在空 key 下。
+        let codex = ResetCardKind {
+            key: String::new(),
+            count: 2,
+            expires_at: Some(10),
+            expires_at_per_card: vec![10, 20],
+        };
+        let json = serde_json::to_string(&codex).expect("json");
+        assert!(json.contains(r#""key":"","count":2"#), "{json}");
+
+        // 没有逐张时刻的一类不写这一项：存下来的和这一项出现之前一样。
+        let bare = ResetCardKind {
+            key: "week".to_string(),
+            count: 4,
+            expires_at: None,
+            expires_at_per_card: Vec::new(),
+        };
+        let json = serde_json::to_string(&bare).expect("json");
+        assert!(!json.contains("expiresAtPerCard"), "{json}");
+    }
+
+    #[test]
+    fn the_subscription_end_serialises_as_camel_case_and_stays_out_when_undated() {
+        let known = UsageSnapshot {
+            fetched_at: 1,
+            subscription_expires_at: Some(1_797_955_199),
+            ..UsageSnapshot::default()
+        };
+        let json = serde_json::to_string(&known).expect("json");
+        assert!(
+            json.contains("\"subscriptionExpiresAt\":1797955199"),
+            "{json}"
+        );
+        let decoded: UsageSnapshot = serde_json::from_str(&json).expect("round trip");
+        assert_eq!(decoded.subscription_expires_at, Some(1_797_955_199));
+
+        // A snapshot stored before the field existed loads as undated, and an
+        // undated one does not carry the key.
+        let stored = r#"{"fetchedAt":1,"windows":[]}"#;
+        let old: UsageSnapshot = serde_json::from_str(stored).expect("an old snapshot");
+        assert_eq!(old.subscription_expires_at, None);
+        let undated = serde_json::to_string(&UsageSnapshot::default()).expect("json");
+        assert!(!undated.contains("subscriptionExpiresAt"), "{undated}");
     }
 }

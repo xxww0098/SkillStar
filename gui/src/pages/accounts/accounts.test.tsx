@@ -7,8 +7,6 @@ import { locale } from "../../services/locale";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import {
-  accountName,
-  chunkPairs,
   creditText,
   filterAndSortAccounts,
   formatCreditValue,
@@ -16,40 +14,42 @@ import {
   formatStamp,
   hasQuota,
   isServing,
-  lastUsedStamp,
-  liveAccountId,
   loginLine,
   maskAccountText,
   mergeAccountSnapshots,
   overallQuota,
   percentText,
+  planOf,
   planKind,
   planLabel,
   remainingTone,
   resetCardCount,
+  resetCardExpiry,
   resetState,
   sortAccounts,
   windowChip,
   windowLabel,
   windowOrder,
-  windowRows,
   type PlanKind,
 } from "./logic";
+import { resetCardTip } from "./resetCardTip";
+import { resetCountdownText, timeLinePercent, windowSpanSecs } from "./windowPace";
 import { planColors } from "./card";
 import {
   classifyRefreshError,
   computeBackoffMs,
   computeStaggeredDelayMs,
   createAutoRefreshScheduler,
-  nextQuickAutoRefreshMs,
   normalizeAutoRefreshMs,
   pickNextLruAccount,
   pickStaleAccounts,
   type AutoRefreshSlot,
 } from "./autoRefresh";
-import type { AccountView, UsageWindow } from "./types";
+import type { AccountView, UsageSnapshot, UsageWindow } from "./types";
 
 const HOST = "./accounts.test.host.tsx";
+/** 装置的起始墙钟（Unix 秒），与 host 的 NOW 同值。 */
+const NOW = 1_763_200_000;
 
 function win(over: Partial<UsageWindow>): UsageWindow {
   return { key: "week", label: "Weekly", remainingPercent: 50, unit: "percent", ...over };
@@ -69,6 +69,12 @@ function account(over: Partial<AccountView>): AccountView {
 
 // ---- 纯逻辑（语义钉死） --------------------------------------------------------
 
+/** 重置卡提示行的固定前缀（类别加冒号）：文案模板里时刻之前的那一段，剩余时长不参与匹配。 */
+function tipLinePrefix(kind: string): string {
+  const marker = "\u0000";
+  return tf("accountsPage.resetCardExpires", { kind, when: marker, span: "" }).split(marker)[0];
+}
+
 test("plan badges classify every agent's level vocabulary and fall back to neutral", () => {
   // 顶档：Claude Max、Cursor / Antigravity Ultra、Grok Heavy 同档同色。
   expect(planKind("Ultra")).toBe("ultra");
@@ -83,7 +89,7 @@ test("plan badges classify every agent's level vocabulary and fall back to neutr
   expect(planKind("MAX 5X")).toBe("ultra_lite");
   expect(planKind("KIRO PRO+")).toBe("ultra_lite");
   expect(planKind("PRO_PLUS")).toBe("ultra_lite");
-  // pro / plus / lite 家族；Codex 的 Pro 两档 slug 分开上色。
+  // pro / plus / lite 家族；Codex 的 Pro 三档 slug 分开上色：5X 降配、20X 满档、50X 顶档。
   expect(planKind(" pro 20x ")).toBe("pro");
   expect(planKind("pro")).toBe("pro");
   expect(planKind("SuperGrok")).toBe("pro");
@@ -92,6 +98,7 @@ test("plan badges classify every agent's level vocabulary and fall back to neutr
   expect(planKind("PRO_LITE")).toBe("pro_lite");
   expect(planKind("pro lite")).toBe("pro_lite");
   expect(planKind("pro 5x")).toBe("pro_lite");
+  expect(planKind("promax")).toBe("ultra");
   expect(planKind("Plus")).toBe("plus");
   expect(planKind("X Premium+")).toBe("plus");
   expect(planKind("lite")).toBe("lite");
@@ -109,8 +116,9 @@ test("plan badges classify every agent's level vocabulary and fall back to neutr
   expect(planKind(null)).toBe("none");
 });
 
-test("antigravity tier codes share one badge vocabulary and other plans stay verbatim", () => {
+test("tier codes share one badge vocabulary and other plans stay verbatim", () => {
   const antigravity = (plan: string) => account({ agent: "antigravity", plan });
+  const codex = (plan: string) => account({ agent: "codex", plan });
   expect(planLabel(antigravity("G1-ULTRA-TIER"))).toBe("ULTRA 20X");
   expect(planLabel(antigravity("G1-ULTRA-LITE-TIER"))).toBe("ULTRA 5X");
   // 代号大小写不敏感，表外的代号退回去前缀/后缀的通用归一大写。
@@ -118,9 +126,15 @@ test("antigravity tier codes share one badge vocabulary and other plans stay ver
   expect(planLabel(antigravity("G1-PRO-TIER"))).toBe("PRO");
   expect(planLabel(antigravity("standard-tier"))).toBe("STANDARD");
   expect(planLabel(antigravity("FREE"))).toBe("FREE");
-  // Codex 的拼接 slug 补空格，其他 Agent 的套餐名不动。
-  expect(planLabel(account({ agent: "codex", plan: "prolite" }))).toBe("PRO LITE");
-  expect(planLabel(account({ agent: "codex", plan: "pro" }))).toBe("pro");
+  // Codex 的 Pro 三档是三个 slug，各换成带倍率的短名；代号大小写不敏感。
+  expect(planLabel(codex("prolite"))).toBe("PRO 5X");
+  expect(planLabel(codex("pro"))).toBe("PRO 20X");
+  expect(planLabel(codex("promax"))).toBe("PRO 50X");
+  expect(planLabel(codex("ProLite"))).toBe("PRO 5X");
+  // 表外的 slug 与别家的套餐名不动：同一串代号换了家就不换文案。
+  expect(planLabel(codex("plus"))).toBe("plus");
+  expect(planLabel(account({ agent: "cursor", plan: "pro" }))).toBe("pro");
+  expect(planLabel(account({ agent: "kiro", plan: "promax" }))).toBe("promax");
   expect(planLabel(antigravity(""))).toBe("");
   expect(planLabel(account({ agent: "cursor", plan: "G1-ULTRA-LITE-TIER" }))).toBe(
     "G1-ULTRA-LITE-TIER",
@@ -134,9 +148,23 @@ test("antigravity tier codes share one badge vocabulary and other plans stay ver
       }),
     ),
   ).toBe("ULTRA 5X");
+  // 实时读到的档位优先于账号行上的旧值。
+  expect(
+    planLabel(
+      account({
+        agent: "codex",
+        plan: "pro",
+        usage: { fetchedAt: 0, windows: [], plan: "promax" },
+      }),
+    ),
+  ).toBe("PRO 50X");
   // 归一后的两档文案各自落一个色档：20X 与 5X 不再共用一套颜色。
   expect(planKind(planLabel(antigravity("G1-ULTRA-TIER")))).toBe("ultra");
   expect(planKind(planLabel(antigravity("G1-ULTRA-LITE-TIER")))).toBe("ultra_lite");
+  // Codex 三档三色：5X 软底、20X 实底、50X 顶档琥珀（同 Claude Max）。
+  expect(planKind(planOf(codex("prolite")))).toBe("pro_lite");
+  expect(planKind(planOf(codex("pro")))).toBe("pro");
+  expect(planKind(planOf(codex("promax")))).toBe("ultra");
 });
 
 test("every plan tier paints its own color pair and the Ultra filter keeps both", () => {
@@ -200,11 +228,9 @@ test("windows order five_hour -> week -> the rest, then credits stay apart", () 
   expect(windowChip(win({ used: 13, total: 100, unit: "count" }))).toBe("13/100");
   expect(windowChip(win({ used: 300, total: 1200, unit: "usd-cents" }))).toBe("$3.00/$12.00");
   expect(windowChip(win({ used: 13 }))).toBeNull();
-  expect(chunkPairs([1, 2, 3])).toEqual([[1, 2], [3]]);
-  expect(chunkPairs([])).toEqual([]);
 });
 
-test("long grouped window labels compact limit suffixes and avoid cramped 2-column pairing", () => {
+test("long grouped window labels compact limit suffixes", () => {
   expect(
     windowLabel(win({ key: "gemini-weekly", label: "Gemini Models · Weekly Limit" })),
   ).toBe("Gemini Models · Weekly");
@@ -215,25 +241,79 @@ test("long grouped window labels compact limit suffixes and avoid cramped 2-colu
     "User Prompt credits",
   );
   expect(windowLabel(win({ key: "auto", label: "Auto + Composer" }))).toBe("Auto + Composer");
+});
 
-  const compactRows = windowRows([
-    win({ key: "week", label: "Weekly" }),
-    win({ key: "five_hour", label: "5h" }),
-  ]);
-  expect(compactRows.map((row) => row.map((entry) => entry.key))).toEqual([["five_hour", "week"]]);
+test("a window's span is the real period when upstream gives its start, else a period word", () => {
+  const DAY = 86400;
+  const start = 1_794_297_600; // 2026-11-10T08:00:00Z
+  // 上游给了周期起点：时长是「重置时刻 − 起点」的实数——按月计费的周期 28 到 31 天不等。
+  const november = win({
+    key: "auto",
+    label: "Auto + Composer",
+    startsAt: start,
+    resetsAt: start + 30 * DAY,
+  });
+  expect(windowSpanSecs(november)).toBe(30 * DAY);
+  // 实际周期压过周期词：标称 30 天的月窗，这一段是 31 天就按 31 天算。
+  expect(windowSpanSecs(win({ key: "month", startsAt: start, resetsAt: start + 31 * DAY }))).toBe(
+    31 * DAY,
+  );
+  // 起点不早于重置时刻：不算周期，退回周期词；周期词也没有就不画线。
+  expect(windowSpanSecs(win({ key: "week", startsAt: start, resetsAt: start }))).toBe(7 * DAY);
+  expect(windowSpanSecs({ ...november, startsAt: november.resetsAt })).toBeNull();
+  expect(windowSpanSecs({ ...november, resetsAt: null })).toBeNull();
 
-  const groupedRows = windowRows([
-    win({ key: "gemini-weekly", label: "Gemini Models · Weekly Limit" }),
-    win({ key: "gemini-5h", label: "Gemini Models · Five Hour Limit" }),
-    win({ key: "claude-weekly", label: "Claude and GPT models · Weekly Limit" }),
-    win({ key: "claude-5h", label: "Claude and GPT models · Five Hour Limit" }),
-  ]);
-  expect(groupedRows.map((row) => row.map((entry) => entry.key))).toEqual([
-    ["gemini-weekly"],
-    ["gemini-5h"],
-    ["claude-weekly"],
-    ["claude-5h"],
-  ]);
+  expect(windowSpanSecs(win({ key: "five_hour", label: "anything" }))).toBe(5 * 3600);
+  expect(windowSpanSecs(win({ key: "week", label: "5h" }))).toBe(7 * 86400);
+  expect(windowSpanSecs(win({ key: "month" }))).toBe(30 * 86400);
+  // Antigravity 的桶以 bucketId 作 key，周期只在标签里；厂商的复数与数词写法都认。
+  expect(windowSpanSecs(win({ key: "gemini-weekly", label: "Gemini Models · Weekly" }))).toBe(
+    7 * 86400,
+  );
+  expect(
+    windowSpanSecs(win({ key: "opus", label: "Claude and GPT models · 5h" })),
+  ).toBe(5 * 3600);
+  expect(windowSpanSecs(win({ key: "x", label: "30 Day Limit" }))).toBe(30 * 86400);
+  // 数词与单位连写也认：`claude-5h`、`30d`。
+  expect(windowSpanSecs(win({ key: "claude-5h", label: "Claude · Five Hour Limit" }))).toBe(5 * 3600);
+  expect(windowSpanSecs(win({ key: "opus", label: "Sonnet · 30d" }))).toBe(30 * 86400);
+  // 周期认不出：不猜，这种窗口不画匀速线。
+  expect(windowSpanSecs(win({ key: "opus", label: "Opus" }))).toBeNull();
+  expect(windowSpanSecs(win({ key: "prompt", label: "User Prompt credits" }))).toBeNull();
+});
+
+test("the pace line sits where the window's time puts it, measured from the left edge", () => {
+  const now = 1_763_200_000;
+  const week = win({ key: "week", resetsAt: now + 95 * 3600 });
+  expect(Math.abs(timeLinePercent(week, now)! - (95 / 168) * 100)).toBeLessThan(1e-10);
+  // 窗口刚开（甚至重置时刻比整窗还远）钉在右端。
+  expect(timeLinePercent(win({ key: "five_hour", resetsAt: now + 5 * 3600 }), now)).toBe(100);
+  expect(timeLinePercent(win({ key: "five_hour", resetsAt: now + 9 * 3600 }), now)).toBe(100);
+  // 实际周期同理：30 天的订阅周期过去一半，线在一半处。
+  const start = now - 15 * 86400;
+  expect(
+    timeLinePercent(win({ key: "auto", label: "Auto + Composer", startsAt: start, resetsAt: start + 30 * 86400 }), now),
+  ).toBe(50);
+  // 到了重置时刻线回到右端重新走（下一窗已经开始），不钉在左端；错过整整一窗也照样往后推。
+  expect(timeLinePercent(week, now + 95 * 3600)).toBe(100);
+  expect(timeLinePercent(week, now + 95 * 3600 + 84 * 3600)).toBe(50);
+  expect(Math.abs(timeLinePercent(week, now + 95 * 3600 + 169 * 3600)! - (167 / 168) * 100)).toBeLessThan(1e-10);
+  // 周期认不出、没有重置时刻：不画线。
+  expect(timeLinePercent(win({ key: "opus", label: "Opus", resetsAt: now + 3600 }), now)).toBeNull();
+  expect(timeLinePercent(win({ key: "week", resetsAt: null }), now)).toBeNull();
+  expect(timeLinePercent(win({ key: "week" }), now)).toBeNull();
+  expect(timeLinePercent(win({ key: "week", resetsAt: 0 }), now)).toBeNull();
+});
+
+test("the reset countdown reads the wall clock and flips to reset once it passes", () => {
+  const now = 1_763_200_000;
+  expect(resetCountdownText(now + 3 * 86400 + 4 * 3600, now)).toBe("3d 4h");
+  expect(resetCountdownText(now + 4 * 3600 + 5 * 60, now)).toBe("4h 5m");
+  expect(resetCountdownText(now + 30, now)).toBe("1m");
+  expect(resetCountdownText(now - 1, now)).toBe(t("accountsPage.resetDone"));
+  expect(resetCountdownText(null, now)).toBeNull();
+  expect(resetCountdownText(undefined, now)).toBeNull();
+  expect(resetCountdownText(0, now)).toBeNull();
 });
 
 test("credits read as a value, a dollar amount, or unlimited", () => {
@@ -268,7 +348,7 @@ test("the reset line counts down and flips to reset once the time passes", () =>
   expect(resetState(0, now).kind).toBe("none");
 });
 
-test("the serving account sorts first and reconcile is the second reading", () => {
+test("the serving account sorts first and client reconciliation supersedes the list", () => {
   const rows = [
     account({ id: "a", createdAt: 1 }),
     account({ id: "b", createdAt: 2 }),
@@ -276,25 +356,18 @@ test("the serving account sorts first and reconcile is the second reading", () =
   ];
   expect(sortAccounts(rows, "c").map((row) => row.id)).toEqual(["c", "a", "b"]);
   expect(sortAccounts(rows, null).map((row) => row.id)).toEqual(["a", "b", "c"]);
-  expect(isServing(account({ id: "a", isActive: true }), null)).toBe(true);
-  expect(isServing(account({ id: "a" }), "a")).toBe(true);
-  expect(isServing(account({ id: "a" }), "b")).toBe(false);
-  const live = [
-    { agent: "codex", identity: null, accountId: "a", source: "cli" },
-    { agent: "cursor", identity: null, accountId: null, source: "cli" },
-  ];
-  expect(liveAccountId(live, "codex")).toBe("a");
-  expect(liveAccountId(live, "cursor")).toBeNull();
-  expect(liveAccountId(live, "claude-code")).toBeNull();
+  const cached = account({ id: "a", isActive: true });
+  const live = { agent: cached.agent, accountId: "b", source: "cli" };
+  expect(isServing(cached, undefined)).toBe(true);
+  expect(isServing(cached, { ...live, accountId: null })).toBe(false);
+  expect(isServing(cached, live)).toBe(false);
+  expect(isServing(rows[1], live)).toBe(true);
 });
 
-test("privacy masking, overall quota, lastUsedStamp, and filter/sort work together", () => {
+test("privacy masking, overall quota, and filter/sort work together", () => {
   expect(maskAccountText("primary@example.com", true)).toBe("prim***@example.com");
   expect(maskAccountText("primary@example.com", false)).toBe("primary@example.com");
   expect(maskAccountText("Primary Codex", true)).not.toBe("Primary Codex");
-
-  expect(lastUsedStamp(account({ lastUsedAt: null }))).toBeNull();
-  expect(lastUsedStamp(account({ lastUsedAt: 1763200000 }))).toBe(formatStamp(1763200000));
 
   const a = account({
     id: "a",
@@ -383,13 +456,6 @@ test("privacy masking, overall quota, lastUsedStamp, and filter/sort work togeth
   ).toEqual(["b", "c", "a"]);
 });
 
-test("username display excludes email and ID placeholders", () => {
-  expect(accountName(account({ displayName: "Google User", email: "user@example.com" }))).toBe("Google User");
-  expect(accountName(account({ displayName: " USER@example.com ", email: "user@example.com" }))).toBe("");
-  expect(accountName(account({ displayName: "Codex" }))).toBe("");
-  expect(accountName(account({ displayName: "u-99", accountId: "u-99" }))).toBe("");
-});
-
 test("the login line used by actions prefers email, then provider accountId, then the record id", () => {
   expect(locale()).toBe("zh-CN");
   expect(loginLine(account({ id: "c1", email: "me@example.com", accountId: "u-99" }))).toBe(
@@ -453,7 +519,7 @@ test("left sidebar lists the three agents with counts without duplicate top pill
   expect(app.texts()).toContain("Backup Ultra");
 });
 
-test("cards render active pill, ultra/pro badges, meter tones, and cockpit typography", async () => {
+test("cards render active pill, ultra/pro badges, meter tones, and card typography", async () => {
   const app = await openHost();
   await app.waitFor("id:acct-card-codex-main");
   await app.waitFor("id:acct-card-codex-ultra");
@@ -462,7 +528,7 @@ test("cards render active pill, ultra/pro badges, meter tones, and cockpit typog
   expect(app.texts()).toContain(t("accountsPage.current"));
   expect(app.shows("id:acct-plan-codex-main")).toBe(true);
   expect(app.shows("id:acct-plan-codex-ultra")).toBe(true);
-  expect(app.texts()).toContain("PRO");
+  expect(app.texts()).toContain("PRO 20X");
   expect(app.texts()).toContain("ULTRA");
 
   expect(app.shows("id:acct-pct-five_hour")).toBe(true);
@@ -473,16 +539,16 @@ test("cards render active pill, ultra/pro badges, meter tones, and cockpit typog
   expect(app.texts()).toContain("primary@example.com");
 
   const name = app.spanStyle("text:Primary Codex");
-  expect(name.fontSize).toBe(14);
+  expect(name.fontSize).toBe(13);
   expect(name.fontWeight).toBe(600);
 
   const currentStyle = app.spanStyle("id:acct-current-codex-main >> text:当前");
-  expect(currentStyle.fontSize).toBe(11);
+  expect(currentStyle.fontSize).toBe(10);
   expect(currentStyle.fontWeight).toBe(600);
   expect(currentStyle.color.toLowerCase()).toBe((paletteToken("ok") + "ff").toLowerCase());
 
   const okPercent = app.spanStyle("text:92%");
-  expect(okPercent.fontSize).toBe(11);
+  expect(okPercent.fontSize).toBe(10);
   expect(okPercent.fontWeight).toBe(700);
   expect(okPercent.color.toLowerCase()).toBe((paletteToken("ok") + "ff").toLowerCase());
 
@@ -492,9 +558,56 @@ test("cards render active pill, ultra/pro badges, meter tones, and cockpit typog
   const amberPercent = app.spanStyle("text:25%");
   expect(amberPercent.color.toLowerCase()).toBe((paletteToken("amber") + "ff").toLowerCase());
 
-  const plan = app.spanStyle("text:PRO");
-  expect(plan.fontSize).toBe(11);
+  const plan = app.spanStyle("text:PRO 20X");
+  expect(plan.fontSize).toBe(10);
   expect(plan.fontWeight).toBe(600);
+});
+
+/** 额度内框底到删除键顶：设计上只有行距和底栏内边距，多余高度由额度内框吸收，不留空洞。 */
+function quotaToActions(app: Awaited<ReturnType<typeof openHost>>, id: string): number {
+  const quota = app.layout(`id:acct-quota-${id}`)!;
+  const remove = app.layout(`id:acct-delete-${id}`)!;
+  return remove.y - (quota.y + quota.height);
+}
+
+test("grid cards match height within a row without leaving a hole above the actions", async () => {
+  const app = await openHost();
+  await app.waitFor("id:acct-card-codex-main");
+  await app.waitFor("id:acct-card-codex-ultra");
+
+  const mainGap = quotaToActions(app, "codex-main");
+  const ultraGap = quotaToActions(app, "codex-ultra");
+  // 同行卡片等高拉伸，多余高度由中段额度内框吸收，两张卡的额度框与底栏按钮齐平且不留空洞。
+  expect(app.layout("id:acct-card-codex-ultra")!.height).toBe(
+    app.layout("id:acct-card-codex-main")!.height,
+  );
+  expect(app.layout("id:acct-quota-codex-ultra")!.y).toBe(
+    app.layout("id:acct-quota-codex-main")!.y,
+  );
+  expect(app.layout("id:acct-quota-codex-ultra")!.height).toBe(
+    app.layout("id:acct-quota-codex-main")!.height,
+  );
+  expect(app.layout("id:acct-delete-codex-ultra")!.y).toBe(
+    app.layout("id:acct-delete-codex-main")!.y,
+  );
+  expect(Math.abs(mainGap - ultraGap)).toBeLessThan(4);
+  expect(mainGap).toBeGreaterThan(8);
+  expect(mainGap).toBeLessThan(36);
+  expect(ultraGap).toBeLessThan(36);
+
+  // 只有邮箱的卡副标题写「暂无用户名」，仍占一行，额度区与有邮箱副标题的卡对齐；单卡行保持紧凑。
+  const namedInset =
+    app.layout("id:acct-quota-codex-main")!.y - app.layout("id:acct-card-codex-main")!.y;
+  await app.press("rail-kiro");
+  await app.waitFor("id:acct-card-kiro-credits");
+  expect(app.shows("id:acct-email-kiro-credits")).toBe(true);
+  expect(app.layout("id:acct-card-kiro-credits")!.height).toBeLessThan(200);
+  const kiroInset =
+    app.layout("id:acct-quota-kiro-credits")!.y - app.layout("id:acct-card-kiro-credits")!.y;
+  expect(Math.abs(kiroInset - namedInset)).toBeLessThan(2);
+  const kiroGap = quotaToActions(app, "kiro-credits");
+  expect(kiroGap).toBeGreaterThan(8);
+  expect(kiroGap).toBeLessThan(36);
 });
 
 test("an expired login retains its email line and shows the re-authorize row", async () => {
@@ -527,6 +640,10 @@ test("switching activates, toasts the switch, and adds no banner", async () => {
   expect(app.texts().some((s) => s.includes("list:1"))).toBe(true);
   expect(app.texts()).toContain(tf("accountsPage.switchedBanner", { name: "cursor-1" }));
   expect(app.shows("id:acct-banner")).toBe(false);
+
+  await app.host.send("harness", { action: "cursor-logout" });
+  await app.press("acct-refresh-cursor-1");
+  await app.waitUntil(() => !app.shows("id:acct-current-cursor-1"));
 });
 
 test("a refused switch keeps the old active mark and reports the domain error", async () => {
@@ -544,7 +661,7 @@ test("a refused switch keeps the old active mark and reports the domain error", 
   await app.waitUntil(() => !app.shows("id:acct-banner"));
 });
 
-test("claude-code empty state opens directly to local tab and shows oauth hint on switch", async () => {
+test("claude-code signs in from the oauth tab, and its paste row names the code it is given", async () => {
   const app = await openHost();
   await app.waitFor("id:rail-claude-code");
   await app.press("rail-claude-code");
@@ -556,14 +673,88 @@ test("claude-code empty state opens directly to local tab and shows oauth hint o
 
   await app.press("acct-add-claude-code");
   await app.waitFor("id:acct-add-card");
-  expect(app.shows("id:acct-tab-oauth")).toBe(true);
-  expect(app.shows("id:acct-add-token")).toBe(true);
-  expect(app.shows("id:acct-tab-local")).toBe(true);
-  expect(app.shows("id:acct-add-local")).toBe(true);
-
-  await app.press("acct-tab-oauth");
+  // 它的浏览器登录是官方 CLI 自己的：直接落在 OAuth 页，不再说「不提供」。
   await app.waitFor("id:acct-add-oauth");
-  expect(app.texts()).toContain(tf("accountsPage.noOauthHint", { agent: "Claude Code" }));
+  const noOauth = tf("accountsPage.noOauthHint", { agent: "Claude Code" });
+  expect(app.texts().some((s) => s.includes(noOauth))).toBe(false);
+  // 另外两条路（Token / JSON、本地导入）还在页签上。
+  expect(app.texts()).toContain(t("accountsPage.tabToken"));
+  expect(app.texts()).toContain(t("accountsPage.tabLocal"));
+
+  await app.press("acct-add-oauth");
+  await app.waitFor("id:acct-add-waiting");
+  // 它收的不只是回调地址，还有授权页给的「授权码#state」：粘贴行照常在。
+  await app.waitFor("id:acct-add-callback");
+  expect(app.texts()).toContain(t("accountsPage.callbackLabel"));
+  expect(app.texts().some((s) => s.includes("start:1"))).toBe(true);
+
+  await app.press("acct-add-cancel");
+  await app.waitUntil(() => !app.shows("id:acct-add-card"));
+});
+
+test("a start that lands after the dialog moved on is cancelled, not applied to the new one", async () => {
+  const app = await openHost();
+  await app.host.send("harness", { action: "start-hold" });
+  await app.waitFor("id:rail-kiro");
+  await app.press("rail-kiro");
+  // Kiro 已有账号：从工具栏的「添加账号」进对话框。
+  await app.waitFor("id:acct-toolbar-add");
+  await app.press("acct-toolbar-add");
+  await app.waitFor("id:acct-add-oauth");
+  await app.press("acct-add-oauth");
+  // start 还没回来：等待段没出现，浏览器也还没打开。
+  await app.waitUntil(() => app.texts().some((s) => s.includes("start:1")));
+  expect(app.shows("id:acct-add-waiting")).toBe(false);
+  expect(app.openedUrls()).toEqual([]);
+
+  // 等不及了：关掉对话框，改给另一家 agent 添加。
+  await app.press("acct-add-close");
+  await app.waitUntil(() => !app.shows("id:acct-add-card"));
+  await app.press("rail-zcode");
+  await app.waitFor("id:acct-add-zcode");
+  await app.press("acct-add-zcode");
+  await app.waitFor("id:acct-add-oauth");
+
+  // 第一次 start 这才回来：它属于已经关掉的那次打开，当场取消，不落进新的对话框。
+  await app.host.send("harness", { action: "start-release" });
+  await app.waitUntil(() => app.texts().some((s) => s.includes("cancel:1")));
+  expect(app.shows("id:acct-add-waiting")).toBe(false);
+  expect(app.openedUrls()).toEqual([]);
+  expect(app.texts().some((s) => s.includes("finish:0"))).toBe(true);
+  // 新对话框还是自己的样子：停在 OAuth 页，按钮可以按。
+  expect(app.texts().some((s) => s.includes("dialog:zcode:oauth:idle"))).toBe(true);
+  expect(app.shows("id:acct-add-oauth")).toBe(true);
+
+  await app.press("acct-add-close");
+  await app.waitUntil(() => !app.shows("id:acct-add-card"));
+});
+
+test("a failed start after the dialog moved on leaves no error behind", async () => {
+  const app = await openHost();
+  await app.host.send("harness", { action: "start-hold" });
+  await app.waitFor("id:rail-kiro");
+  await app.press("rail-kiro");
+  await app.waitFor("id:acct-toolbar-add");
+  await app.press("acct-toolbar-add");
+  await app.waitFor("id:acct-add-oauth");
+  await app.press("acct-add-oauth");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("start:1")));
+
+  // 先关掉、再给另一家打开，失败这才回来：新对话框里不该出现那次失败的文案。
+  await app.press("acct-add-close");
+  await app.waitUntil(() => !app.shows("id:acct-add-card"));
+  await app.waitFor("id:rail-cursor");
+  await app.press("rail-cursor");
+  await app.waitFor("id:acct-toolbar-add");
+  await app.press("acct-toolbar-add");
+  await app.waitFor("id:acct-add-oauth");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("dialog:cursor:oauth:idle")));
+
+  await app.host.send("harness", { action: "start-fail" });
+  await app.waitFor("id:acct-add-oauth");
+  expect(app.texts().some((s) => s.includes("no claude command on this machine"))).toBe(false);
+  expect(app.shows("id:acct-banner")).toBe(false);
+  expect(app.texts().some((s) => s.includes("dialog:cursor:oauth:idle"))).toBe(true);
 
   await app.press("acct-add-close");
   await app.waitUntil(() => !app.shows("id:acct-add-card"));
@@ -675,14 +866,107 @@ test("toolbar search, clear filters, privacy masking, and 3-way view switcher wo
   await app.waitFor("id:acct-grid-view");
 });
 
-test("selection bar selects all, clears selection, and batch deletes after confirmation", async () => {
+/** 这张卡此刻在屏幕上，且没被滚动视口裁掉。 */
+function cardInView(app: Awaited<ReturnType<typeof open>>, cardId: string): boolean {
+  const card = app.layout(`id:acct-card-${cardId}`);
+  return card !== null && !card.clipped;
+}
+
+/** 这张卡整个落在它的列表视口里（布局取整到整点，留 1pt 余量）。 */
+function expectCardInsideView(
+  app: Awaited<ReturnType<typeof open>>,
+  cardId: string,
+  viewId: string,
+): void {
+  const card = app.layout(`id:acct-card-${cardId}`)!;
+  const view = app.layout(`id:${viewId}`)!;
+  expect(card !== null && view !== null).toBe(true);
+  expect(card.clipped).toBe(false);
+  expect(card.y).toBeGreaterThanOrEqual(view.y - 1);
+  expect(card.y + card.height).toBeLessThanOrEqual(view.y + view.height + 1);
+}
+
+/** 落地之后装置的状态读数：没有等着落地的请求，停在这家 agent 上，搜索词与筛选都清了。 */
+const LANDED = "reveal:- agent:devin-desktop query: filter:all";
+
+test("a jump from the tray lands on the card that needs attention: search and filter cleared, its row in view", async () => {
+  const app = await openHost(1280, 760);
+  await app.waitFor("id:acct-card-codex-main");
+  await app.host.send("harness", { action: "many-devin-accounts" });
+
+  // 搜索框里留着只匹配 Codex 的词。不清掉，Devin 的卡全在「无匹配」后面。
+  await app.type("id:acct-search-input", "Primary");
+  await app.waitUntil(() => !app.shows("id:acct-card-codex-ultra"));
+
+  // 网格视图：换 agent、清搜索词，再把排在末尾的那张卡滚进视口。
+  await app.host.send("harness", { action: "jump-devin-reauth" });
+  await app.waitUntil(() => cardInView(app, "devin-reauth"));
+  expect(app.value("id:acct-search-input")).toBe("");
+  expect(app.shows("id:acct-no-match")).toBe(false);
+  expect(app.shows("id:acct-card-codex-main")).toBe(false);
+  expect(app.texts()).toContain(LANDED);
+  expectCardInsideView(app, "devin-reauth", "acct-grid-view");
+
+  // 同一家 agent、筛选正卡在「需重新授权」上：跳到另一张卡时筛选要复位，不然那张卡不显示。
+  await app.press("id:acct-filter-trigger");
+  await app.waitFor("id:acct-filter-opt-reauth");
+  await app.press("id:acct-filter-opt-reauth");
+  await app.waitUntil(() => !app.shows("id:acct-card-devin-30"));
+  await app.host.send("harness", { action: "jump-devin-broken" });
+  await app.waitUntil(() => cardInView(app, "devin-broken"));
+  expect(app.texts()).toContain(LANDED);
+  expect(app.texts()).toContain(tf("accountsPage.filterAll", { count: 32 }));
+  expectCardInsideView(app, "devin-broken", "acct-grid-view");
+
+  // 列表视图与紧凑视图各自接同一份请求：列表一行一张卡，目标在最后一行。
+  await app.press("acct-view-list");
+  await app.waitFor("id:acct-list-view");
+  expect(cardInView(app, "devin-broken")).toBe(false);
+  await app.host.send("harness", { action: "jump-devin-broken" });
+  await app.waitUntil(() => cardInView(app, "devin-broken"));
+  expectCardInsideView(app, "devin-broken", "acct-list-view");
+
+  await app.press("acct-view-compact");
+  await app.waitFor("id:acct-compact-view");
+  expect(cardInView(app, "devin-broken")).toBe(false);
+  await app.host.send("harness", { action: "jump-devin-broken" });
+  await app.waitUntil(() => cardInView(app, "devin-broken"));
+  expectCardInsideView(app, "devin-broken", "acct-compact-view");
+
+  // 跳过来的路上那张卡已经没了：请求照样交回，不留着挡下一次换 agent 回顶。
+  await app.host.send("harness", { action: "jump-devin-gone" });
+  await app.waitUntil(() => app.texts().includes(LANDED));
+  await app.press("rail-codex");
+  await app.waitFor("id:acct-card-codex-main");
+  await app.press("rail-devin-desktop");
+  await app.waitUntil(() => cardInView(app, "devin-30"));
+  expect(cardInView(app, "devin-broken")).toBe(false);
+});
+
+test("a jump from the tray still finds the card while the accounts page is hidden behind another page", async () => {
+  const app = await openHost(1280, 760);
+  await app.waitFor("id:acct-card-codex-main");
+  await app.host.send("harness", { action: "many-devin-accounts" });
+
+  // 点托盘角标时账号页多半不是当前页：它是保活页，行还冻结在上次的 Codex 上。
+  // 选中 Agent 与切页必须一起落地，视图才会按新的 Agent 找那张卡。
+  await app.host.send("harness", { action: "leave-accounts-page" });
+  await app.host.send("harness", { action: "jump-devin-broken" });
+
+  await app.waitUntil(() => cardInView(app, "devin-broken"));
+  expect(app.shows("id:acct-card-codex-main")).toBe(false);
+  expect(app.texts()).toContain(LANDED);
+  expectCardInsideView(app, "devin-broken", "acct-grid-view");
+});
+
+test("selection bar selects all, toggles the selection off, and batch deletes after confirmation", async () => {
   const app = await openHost();
   await app.waitFor("id:acct-selection-bar");
   await app.press("acct-select-all");
   await app.waitFor("id:acct-selected-count");
   expect(app.texts()).toContain(tf("accountsPage.selectedCount", { count: 2 }));
 
-  await app.press("acct-select-clear");
+  await app.press("acct-select-all");
   await app.waitUntil(() => !app.shows("id:acct-selected-count"));
 
   await app.press("acct-select-codex-ultra");
@@ -846,7 +1130,41 @@ test("staggered auto-refresh picks LRU eligible account and skips cooling/reauth
   expect(classifyRefreshError("network timeout")).toBe("transient");
 });
 
-test("pickStaleAccounts selects expired or unfetched accounts and nextQuickAutoRefreshMs cycles cleanly", () => {
+test("pickNextLruAccount lets an account whose window reset after its last fetch jump the queue", () => {
+  const nowMs = 2_000_000_000;
+  const nowSecs = Math.floor(nowMs / 1000);
+  const rows = [
+    // 10 分钟前刷的，窗口 1 分钟前才重置：快照里的剩余率是上一窗的旧值，要插队。
+    account({
+      id: "due",
+      usage: { fetchedAt: nowSecs - 600, windows: [win({ key: "five_hour", resetsAt: nowSecs - 60 })] },
+    }),
+    // 20 秒前刚刷过（重置时刻在刷新之前就已过去）：上游就这么报的，不插队。
+    account({
+      id: "seen",
+      usage: { fetchedAt: nowSecs - 20, windows: [win({ key: "five_hour", resetsAt: nowSecs - 60 })] },
+    }),
+    // 窗口还没到期。
+    account({
+      id: "ahead",
+      usage: { fetchedAt: nowSecs - 600, windows: [win({ key: "five_hour", resetsAt: nowSecs + 600 })] },
+    }),
+  ];
+  const slots: Record<string, AutoRefreshSlot> = {
+    due: { lastRefreshedAt: nowMs - 1_000, cooldownUntil: null, consecutiveErrors: 0, isForbidden: false },
+    seen: { lastRefreshedAt: nowMs - 9_000, cooldownUntil: null, consecutiveErrors: 0, isForbidden: false },
+    ahead: { lastRefreshedAt: nowMs - 5_000, cooldownUntil: null, consecutiveErrors: 0, isForbidden: false },
+  };
+  // 不插队的话轮到 seen（最久没刷）；有窗口刚重置的先走。
+  expect(pickNextLruAccount(rows, slots, nowMs, new Set())).toBe("due");
+  // 插队的在途：其余照旧按 LRU。
+  expect(pickNextLruAccount(rows, slots, nowMs, new Set(["due"]))).toBe("seen");
+  // 插队的还在冷却里：同样跳过它。
+  slots.due.cooldownUntil = nowMs + 30_000;
+  expect(pickNextLruAccount(rows, slots, nowMs, new Set())).toBe("seen");
+});
+
+test("pickStaleAccounts selects expired or unfetched accounts", () => {
   const nowMs = 2_000_000_000;
   const nowSecs = Math.floor(nowMs / 1000);
   const rows = [
@@ -866,11 +1184,6 @@ test("pickStaleAccounts selects expired or unfetched accounts and nextQuickAutoR
   // stale-snap 内存刷新时刻仅过 10s，不再重复补刷；unfetched 尚无快照需补刷。
   expect(pickStaleAccounts(rows, slots, nowMs, new Set(), 60)).toEqual(["unfetched"]);
   expect(pickStaleAccounts(rows, {}, nowMs, new Set(), 60)).toEqual(["stale-snap", "unfetched"]);
-
-  expect(nextQuickAutoRefreshMs(null)).toBe(300_000);
-  expect(nextQuickAutoRefreshMs(60_000)).toBe(300_000);
-  expect(nextQuickAutoRefreshMs(300_000)).toBe(900_000);
-  expect(nextQuickAutoRefreshMs(900_000)).toBe(null);
 });
 
 test("computeBackoffMs applies exponential backoff capped at 10m for both transient and rate-limited errors", () => {
@@ -1039,6 +1352,291 @@ test("codex reset card count normalizes in logic and renders across grid, compac
   expect(app.texts()).toContain(tf("accountsPage.resetCardsCount", { count: 0 }));
 });
 
+test("the reset card tip dates each codex card, and only when the provider dates its cards", async () => {
+  const now = NOW;
+  const usage = (over: Partial<UsageSnapshot>): UsageSnapshot => ({
+    fetchedAt: 1,
+    windows: [],
+    resetCredits: 2,
+    ...over,
+  });
+  const line = (kind: string, at: number, span: string) =>
+    tf("accountsPage.resetCardExpires", { kind, when: formatStamp(at), span });
+  const prefix = (kind: string) => tipLinePrefix(kind);
+
+  // 上游没给过期时刻（或给了个非法的）：没有提示。
+  expect(resetCardExpiry(null)).toBeNull();
+  expect(resetCardExpiry(usage({}))).toBeNull();
+  expect(resetCardExpiry(usage({ resetCreditsExpiresAt: 0 }))).toBeNull();
+  expect(resetCardExpiry(usage({ resetCreditsExpiresAt: now + 3600 }))).toBe(now + 3600);
+
+  // Codex 的卡不分窗口，但就是周额度的重置卡：跟 ZCode 的周卡同一个叫法，只有合计的
+  // 时刻时是一行，记最早过期的那张与剩余时长，不写「最快」。
+  const week = t("accountsPage.resetCardKindWeek");
+  const expiresAt = now + 86400 + 3600;
+  expect(resetCardTip(usage({ resetCreditsExpiresAt: expiresAt }), now)).toEqual([
+    line(week, expiresAt, "1d 1h"),
+  ]);
+  // 上游逐张给了时刻（Codex 真机上两张隔两周）：一张一行，早的在前——只留最早的那张
+  // 会把第二张藏掉。
+  const later = now + 14 * 86400 + 3600;
+  expect(
+    resetCardTip(
+      usage({
+        resetCreditKinds: [{ key: "", count: 2, expiresAt, expiresAtPerCard: [later, expiresAt] }],
+      }),
+      now,
+    ),
+  ).toEqual([line(week, expiresAt, "1d 1h"), line(week, later, "14d 1h")]);
+  // 已经过期：那一行不挂提示。
+  expect(resetCardTip(usage({ resetCreditsExpiresAt: now - 1 }), now)).toBeNull();
+  expect(resetCardTip(usage({}), now)).toBeNull();
+
+  // 过期时刻变了也要换卡（否则提示停在旧时刻）。
+  const prev = [account({ id: "c1", usage: usage({ fetchedAt: 10, resetCreditsExpiresAt: 100 }) })];
+  const moved = [
+    account({ id: "c1", usage: usage({ fetchedAt: 10, resetCreditsExpiresAt: 200 }) }),
+  ];
+  const same = [account({ id: "c1", usage: usage({ fetchedAt: 10, resetCreditsExpiresAt: 100 }) })];
+  expect(mergeAccountSnapshots(prev, same)[0]).toBe(prev[0]);
+  expect(mergeAccountSnapshots(prev, moved)[0]).not.toBe(prev[0]);
+
+  // 卡片上：悬停「N 张」胶囊出提示（提示是桌面上的悬停气泡，装置按桌面平台打开）。
+  const app = await open(HOST, { width: 1280, height: 900, platform: "macos" });
+  await app.waitFor("id:acct-card-codex-main");
+  await app.hover("id:acct-card-codex-main >> id:acct-reset-cards");
+  const codexPrefix = prefix(week);
+  await app.waitUntil(() =>
+    app
+      .texts()
+      .some((text) => text.startsWith(codexPrefix) && text.includes(formatStamp(4_102_444_800))),
+  );
+  // 第二张卡自己的那一行也在（装置给的两张隔着 13 天），两张各说各的时刻。
+  expect(
+    app
+      .texts()
+      .some(
+        (text) =>
+          text.startsWith(codexPrefix) &&
+          text.includes(formatStamp(4_102_444_800 + 13 * 86400 + 3600)),
+      ),
+  ).toBe(true);
+});
+
+test("the reset card tip splits by the window the cards reset", async () => {
+  const now = NOW;
+  const fiveHourAt = now + 3600 + 43 * 60;
+  const weekAt = now + 16 * 86400 + 3 * 3600;
+  const split: UsageSnapshot = {
+    fetchedAt: 1,
+    windows: [],
+    resetCredits: 5,
+    resetCreditsExpiresAt: fiveHourAt,
+    resetCreditKinds: [
+      { key: "five_hour", count: 1, expiresAt: fiveHourAt },
+      { key: "week", count: 4, expiresAt: weekAt },
+    ],
+  };
+  const line = (kind: string, at: number, span: string) =>
+    tf("accountsPage.resetCardExpires", { kind, when: formatStamp(at), span });
+  const prefix = (kind: string) => tipLinePrefix(kind);
+  const fiveHour = t("accountsPage.resetCardKindFiveHour");
+  const week = t("accountsPage.resetCardKindWeek");
+
+  // 一类一行、从上往下：「类别：时刻（剩余时长）」，各记这一类里最早过期的那张。
+  expect(resetCardTip(split, now)).toEqual([
+    line(fiveHour, fiveHourAt, "1h 43m"),
+    line(week, weekAt, "16d 3h"),
+  ]);
+  // 5 小时那张过期了：那一行消失，周的照常；周也过期后不再挂提示。
+  expect(resetCardTip(split, fiveHourAt)).toEqual([
+    line(week, weekAt, formatSpan(weekAt - fiveHourAt)),
+  ]);
+  expect(resetCardTip(split, weekAt)).toBeNull();
+  // 上游分了类，只是手里一张能用的都没有：不退回合计的那一行。
+  expect(resetCardTip({ ...split, resetCreditKinds: [] }, now)).toBeNull();
+
+  // 同一类的几张也可以不同天到期（真机形状：4 张周卡里 3 张同一秒、1 张晚 5 天）：
+  // 每张卡自己的时刻都带出来，早的在前；同一时刻到期的那几张并成一行，行尾写 x 加张数。
+  const laterWeekAt = weekAt + 5 * 86400;
+  const sharedLine = (kind: string, count: number, at: number, span: string) =>
+    tf("accountsPage.resetCardExpiresShared", { kind, count, when: formatStamp(at), span });
+  // 并成的行和不并的行只差行尾的 x3：张数写在最后，不挪进行首的类别名里。
+  expect(sharedLine(week, 3, weekAt, "16d 3h")).toBe(`${line(week, weekAt, "16d 3h")}x3`);
+  const each: UsageSnapshot = {
+    ...split,
+    resetCreditKinds: [
+      { key: "five_hour", count: 1, expiresAt: fiveHourAt, expiresAtPerCard: [fiveHourAt] },
+      {
+        key: "week",
+        count: 4,
+        expiresAt: weekAt,
+        expiresAtPerCard: [laterWeekAt, weekAt, weekAt, weekAt],
+      },
+    ],
+  };
+  expect(resetCardTip(each, now)).toEqual([
+    line(fiveHour, fiveHourAt, "1h 43m"),
+    sharedLine(week, 3, weekAt, "16d 3h"),
+    line(week, laterWeekAt, "21d 3h"),
+  ]);
+  // 3 张一起到期的那一行到点就整行消失，晚 5 天的那张还在。
+  expect(resetCardTip(each, weekAt)).toEqual([line(week, laterWeekAt, "5d")]);
+  // 逐张时刻里的脏数不算；一个合法的都没有就只看这一类最早的那张。
+  expect(
+    resetCardTip(
+      {
+        ...split,
+        resetCreditKinds: [
+          { key: "week", count: 2, expiresAt: weekAt, expiresAtPerCard: [0, -1, Number.NaN] },
+        ],
+      },
+      now,
+    ),
+  ).toEqual([line(week, weekAt, "16d 3h")]);
+  expect(
+    resetCardTip(
+      {
+        ...split,
+        resetCreditKinds: [{ key: "week", count: 2, expiresAt: null, expiresAtPerCard: [0] }],
+      },
+      now,
+    ),
+  ).toBeNull();
+
+  // 明细里的脏数据：数量不合法的那类不算，没给时刻的那类不出行，认不得的类别退回「重置卡」。
+  expect(
+    resetCardTip(
+      {
+        ...split,
+        resetCreditKinds: [
+          { key: "week", count: 0, expiresAt: weekAt },
+          { key: "five_hour", count: 2.9, expiresAt: fiveHourAt },
+          { key: "week", count: 3, expiresAt: null },
+        ],
+      },
+      now,
+    ),
+  ).toEqual([line(fiveHour, fiveHourAt, "1h 43m")]);
+  expect(
+    resetCardTip(
+      { ...split, resetCreditKinds: [{ key: "month", count: 2, expiresAt: weekAt }] },
+      now,
+    ),
+  ).toEqual([line(t("accountsPage.resetCardKindAny"), weekAt, "16d 3h")]);
+
+  // 明细变了也要换卡（否则提示停在旧的类）。
+  const prev = [account({ id: "c1", usage: split })];
+  const same = [
+    account({
+      id: "c1",
+      usage: { ...split, resetCreditKinds: split.resetCreditKinds!.map((kind) => ({ ...kind })) },
+    }),
+  ];
+  const moved = [
+    account({
+      id: "c1",
+      usage: {
+        ...split,
+        resetCreditKinds: [
+          { key: "five_hour", count: 1, expiresAt: fiveHourAt },
+          { key: "week", count: 3, expiresAt: weekAt },
+        ],
+      },
+    }),
+  ];
+  expect(mergeAccountSnapshots(prev, same)[0]).toBe(prev[0]);
+  expect(mergeAccountSnapshots(prev, moved)[0]).not.toBe(prev[0]);
+  // 逐张的时刻变了也算变（哪怕合计、最早都没动）：少了一张卡，提示要跟着少一行。
+  const withEach = [account({ id: "c1", usage: each })];
+  const eachSame = [
+    account({
+      id: "c1",
+      usage: {
+        ...each,
+        resetCreditKinds: each.resetCreditKinds!.map((kind) => ({
+          ...kind,
+          expiresAtPerCard: [...kind.expiresAtPerCard!],
+        })),
+      },
+    }),
+  ];
+  expect(mergeAccountSnapshots(withEach, eachSame)[0]).toBe(withEach[0]);
+  const eachMoved = [
+    account({
+      id: "c1",
+      usage: {
+        ...each,
+        resetCreditKinds: [
+          each.resetCreditKinds![0],
+          { key: "week", count: 4, expiresAt: weekAt, expiresAtPerCard: [weekAt, weekAt, laterWeekAt] },
+        ],
+      },
+    }),
+  ];
+  expect(mergeAccountSnapshots(withEach, eachMoved)[0]).not.toBe(withEach[0]);
+
+  // 卡片上：悬停「N 张」胶囊出三行提示，从上往下是 5 小时 1 张、周的 3 张、周的 1 张。
+  // 装置给的是 2100 年的固定时刻（真墙钟下才算得出来），剩余时长随墙钟走，所以只钉类名。
+  const app = await open(HOST, { width: 1280, height: 900, platform: "macos" });
+  await app.host.send("harness", { action: "zcode-reset-kinds" });
+  await app.waitFor("id:rail-zcode");
+  await app.press("rail-zcode");
+  await app.waitFor("id:acct-card-zcode-kinds");
+  await app.hover("id:acct-card-zcode-kinds >> id:acct-reset-cards");
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith(prefix(fiveHour))));
+  // 装置的时刻是固定的（2100 年），周的两行靠各自的日子分得开；并成一行的那行行尾是 x3。
+  const weekHead = `${prefix(week)}${formatStamp(4_102_444_800 + 16 * 86400 + 3 * 3600)}`;
+  const laterWeekHead = `${prefix(week)}${formatStamp(4_102_444_800 + 21 * 86400 + 3 * 3600)}`;
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith(weekHead)));
+  expect(app.texts().some((text) => text.startsWith(laterWeekHead))).toBe(true);
+  // 并成一行的那行行尾是 x3；单独一张的那行不带。
+  expect(app.texts().some((text) => text.startsWith(weekHead) && text.endsWith("x3"))).toBe(true);
+  expect(
+    app.texts().some((text) => text.startsWith(laterWeekHead) && text.endsWith("x3")),
+  ).toBe(false);
+  // 三行在同一个气泡里竖排（隔着 2px 行距），左缘对齐。选择器的正则以斜杠收尾，而
+  // 时刻戳里有一个：正则里用 `.` 顶替它。
+  const escape = (text: string) =>
+    text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\//g, ".");
+  const rows = [prefix(fiveHour), weekHead, laterWeekHead].map((head) =>
+    app.layout(`text:/^${escape(head)}/`),
+  );
+  for (const row of rows) expect(row).not.toBeNull();
+  for (let index = 1; index < rows.length; index += 1) {
+    const gap = rows[index]!.y - rows[index - 1]!.y - rows[index - 1]!.height;
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(3);
+    expect(rows[index]!.x).toBe(rows[index - 1]!.x);
+  }
+});
+
+test("a reset card kind's tip line leaves on the minute clock once its card lapses", async () => {
+  const prefix = (kind: string) => tipLinePrefix(kind);
+  const fiveHour = t("accountsPage.resetCardKindFiveHour");
+  const week = t("accountsPage.resetCardKindWeek");
+  // 手动时钟拨到 5 小时那张卡过期前一小时（装置的时刻固定在 2100-01-01）。
+  const start = new Date(4_102_444_800_000 - 3600_000);
+  const app = await open(HOST, {
+    width: 1280,
+    height: 900,
+    platform: "macos",
+    clock: { time: start },
+  });
+  await app.host.send("harness", { action: "zcode-reset-kinds" });
+  await app.waitFor("id:rail-zcode");
+  await app.press("rail-zcode");
+  await app.waitFor("id:acct-card-zcode-kinds");
+  await app.hover("id:acct-card-zcode-kinds >> id:acct-reset-cards");
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith(prefix(fiveHour))));
+  expect(app.texts().some((text) => text.startsWith(prefix(week)))).toBe(true);
+
+  // 5 小时那张过期了：气泡还开着，只是少了那一行；周的还在。
+  await app.clock!.runFor(3600_000 + 60_000);
+  await app.waitUntil(() => !app.texts().some((text) => text.startsWith(prefix(fiveHour))));
+  expect(app.texts().some((text) => text.startsWith(prefix(week)))).toBe(true);
+});
+
 test("kiro idc and zcode bigmodel login options are forwarded and supportsOauth=false button is disabled", async () => {
   const app = await openHost();
   await app.waitFor("id:rail-kiro");
@@ -1078,9 +1676,11 @@ test("kiro idc and zcode bigmodel login options are forwarded and supportsOauth=
   await app.press("acct-add-cancel");
   await app.waitUntil(() => !app.shows("id:acct-add-card"));
 
-  await app.press("rail-claude-code");
-  await app.waitFor("id:acct-add-claude-code");
-  await app.press("acct-add-claude-code");
+  // 夹具把 devin-desktop 写成 supportsOauth=false，用来盖住「没有浏览器登录」这条界面。
+  // 产品里的 Devin 已经走浏览器 PKCE；这里只钉住按钮不可点、不会发出登录。
+  await app.press("rail-devin-desktop");
+  await app.waitFor("id:acct-add-devin-desktop");
+  await app.press("acct-add-devin-desktop");
   await app.waitFor("id:acct-tab-oauth");
   await app.press("acct-tab-oauth");
   await app.waitFor("id:acct-add-oauth");

@@ -61,6 +61,88 @@ fn install_copies_to_canonical_and_writes_lock() {
 }
 
 #[test]
+fn exhausted_coexistence_names_leave_the_whole_install_untouched() {
+    let _sandbox = Sandbox::new();
+    let checkout = tempfile::tempdir().unwrap();
+    make_skill(&checkout.path().join("foo"), "foo", "incoming");
+    make_skill(&checkout.path().join("other"), "other", "also incoming");
+    let root = paths::agents_skills_root();
+    for name in ["foo".to_owned(), "foo-b".to_owned()]
+        .into_iter()
+        .chain((2..=25).map(|n| format!("foo-b-{n}")))
+    {
+        make_skill(&root.join(&name), &name, "existing");
+    }
+    let before = std::fs::read(root.join("foo/SKILL.md")).unwrap();
+    let result = install_units(
+        checkout.path(),
+        &spec("https://github.com/b/two.git"),
+        &[unit("other", "other"), unit("foo", "foo")],
+    );
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(root.join("foo/SKILL.md")).unwrap(), before);
+    assert!(!root.join("other").exists());
+    assert!(skill_lock::load().skills.is_empty());
+}
+
+#[test]
+fn coexistence_and_restore_keep_maximum_length_manifests_installable() {
+    let _sandbox = Sandbox::new();
+    let base = "a".repeat(crate::validation::MAX_NAME_CHARS);
+    let root = paths::agents_skills_root();
+    make_skill(&root.join(&base), &base, "occupied");
+    let checkout = tempfile::tempdir().unwrap();
+    make_skill(checkout.path(), &base, "incoming");
+    let installed = install_units(
+        checkout.path(),
+        &spec("https://github.com/team/repo.git"),
+        &[unit(&base, "")],
+    )
+    .unwrap();
+    let name = &installed[0];
+    assert_eq!(
+        name,
+        &format!("{}-team", &base[..base.len() - "-team".len()])
+    );
+    crate::validation::ensure_installable(&root.join(name)).unwrap();
+
+    let similar = format!("{}b", &base[..base.len() - 1]);
+    make_skill(&root.join(&similar), &similar, "occupied too");
+    make_skill(&checkout.path().join("second"), &similar, "sibling");
+    let second = install_units(
+        checkout.path(),
+        &spec("https://github.com/team/repo.git"),
+        &[unit(&similar, "second")],
+    )
+    .unwrap();
+    assert!(second[0].ends_with("-team-2"));
+    assert_eq!(
+        crate::validation::inspect_skill_frontmatter(&root.join(name))
+            .description
+            .as_deref(),
+        Some("incoming")
+    );
+
+    let backup = crate::backup::archive_skill(
+        name,
+        &root.join(name),
+        crate::backup::BackupReason::Uninstall,
+    )
+    .unwrap()
+    .unwrap();
+    for suffix in ["-restored", "-restored-2"] {
+        let restored = crate::backup::restore_backup(&backup.id).unwrap();
+        assert_eq!(
+            restored,
+            format!("{}{suffix}", &base[..base.len() - suffix.len()])
+        );
+        let report = crate::validation::inspect_skill_frontmatter(&root.join(&restored));
+        assert!(report.is_installable(), "{:?}", report.issues);
+        assert_eq!(report.name.as_deref(), Some(restored.as_str()));
+    }
+}
+
+#[test]
 fn same_name_from_other_source_coexists_with_owner_suffix() {
     let _sandbox = Sandbox::new();
     let first = tempfile::tempdir().unwrap();
@@ -75,6 +157,11 @@ fn same_name_from_other_source_coexists_with_owner_suffix() {
 
     let second = tempfile::tempdir().unwrap();
     make_skill(&second.path().join("elsewhere/foo"), "foo", "from repo B");
+    std::fs::write(
+        second.path().join("elsewhere/foo/SKILL.md"),
+        "---\nmetadata:\n  name: nested\nname: foo\ndescription: from repo B\n---\n# Body\n",
+    )
+    .unwrap();
     let second_installed = install_units(
         second.path(),
         &spec("https://github.com/b/two.git"),
@@ -108,6 +195,10 @@ fn same_name_from_other_source_coexists_with_owner_suffix() {
     let content_b =
         std::fs::read_to_string(paths::agents_skill_dir("foo-b").join("SKILL.md")).unwrap();
     assert!(content_b.contains("from repo B"), "{content_b}");
+    let yaml: serde_yaml::Value =
+        serde_yaml::from_str(content_b.split("---").nth(1).unwrap()).unwrap();
+    assert_eq!(yaml["metadata"]["name"].as_str(), Some("nested"));
+    assert_eq!(yaml["name"].as_str(), Some("foo-b"));
     assert!(
         content_b.contains("name: foo-b"),
         "coexisting skill must rewrite frontmatter name: {content_b}"
@@ -449,10 +540,8 @@ fn non_ascii_fallback_folder_move_backup_and_runtime_carry_work() {
     assert!(canon.join(".venv/bin/python").is_file());
     let backups = crate::backup::list_backups().unwrap();
     assert!(
-        backups
-            .iter()
-            .any(|b| b.skill_name == "data-analysis"
-                && b.reason == crate::backup::BackupReason::UpdateOverwrite),
+        backups.iter().any(|b| b.skill_name == "data-analysis"
+            && b.reason == crate::backup::BackupReason::UpdateOverwrite),
         "{backups:?}"
     );
 }
@@ -560,7 +649,10 @@ fn dangling_symlink_slot_is_reclaimed_with_original_name() {
         lock.skills["impeccable"].source_url,
         "https://github.com/pbakaus/impeccable.git"
     );
-    assert_ne!(lock.skills["impeccable"].installed_at, "2020-01-01T00:00:00Z");
+    assert_ne!(
+        lock.skills["impeccable"].installed_at,
+        "2020-01-01T00:00:00Z"
+    );
     assert!(!lock.skills["impeccable"].extra.contains_key("called"));
     assert_eq!(crate::library::called_name("impeccable"), None);
 }

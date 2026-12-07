@@ -1,7 +1,7 @@
 use crate::edit::file::{read_lossless, write_lossless_with_backup, TextPreservation};
 use crate::edit::jsonc::{get_json_path, parse_jsonc, patch_json_path};
 use crate::env_refs::{normalize_imported_env_syntax, render_env_syntax, EnvRefStyle};
-use crate::error::McpHubResult;
+use crate::error::{McpHubError, McpHubResult};
 use crate::formats::json_extra::{
     read_liveagent_servers, remove_liveagent_server, write_liveagent_server,
 };
@@ -12,23 +12,51 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-fn container_path(format: McpFormat, existing_root: Option<&Value>) -> &'static [&'static str] {
-    match format {
-        McpFormat::OpenCode => {
-            if let Some(root) = existing_root
-                && get_json_path(root, &["mcp", "servers"]).is_some_and(|v| v.is_object())
+fn container_path(
+    format: McpFormat,
+    root: &Value,
+    file: &Path,
+) -> McpHubResult<&'static [&'static str]> {
+    let path: &[&str] = match format {
+        McpFormat::OpenCode
+            if get_json_path(root, &["mcp", "servers"]).is_some_and(Value::is_object) =>
+        {
+            &["mcp", "servers"]
+        }
+        McpFormat::OpenCode | McpFormat::Crush => &["mcp"],
+        McpFormat::Amp => &["amp.mcpServers"],
+        McpFormat::Muse => {
+            if root
+                .get("schema_version")
+                .is_some_and(|v| v.as_u64() != Some(1))
+                || (root.get("mcpServers").is_some() && root.get("mcp_servers").is_some())
             {
-                &["mcp", "servers"]
+                return Err(McpHubError::ConfigParse {
+                    path: file.display().to_string(),
+                    detail:
+                        "Muse settings require schema_version 1 and a single MCP server container"
+                            .into(),
+                });
+            }
+            if root.get("mcpServers").is_some() {
+                &["mcpServers"]
             } else {
-                &["mcp"]
+                &["mcp_servers"]
             }
         }
-        McpFormat::Crush => &["mcp"],
         McpFormat::ZCode => &["mcp", "servers"],
         McpFormat::Zed => &["context_servers"],
-        McpFormat::Pi => &["mcpServers"],
         _ => &["mcpServers"],
+    };
+    if matches!(format, McpFormat::Muse | McpFormat::Amp)
+        && get_json_path(root, path).is_some_and(|v| !v.is_object())
+    {
+        return Err(McpHubError::ConfigParse {
+            path: file.display().to_string(),
+            detail: format!("{} must contain named MCP servers", path[0]),
+        });
     }
+    Ok(path)
 }
 
 fn format_env_style(format: McpFormat, no_cmd_refs: bool) -> (EnvRefStyle, EnvRefStyle) {
@@ -56,7 +84,9 @@ fn owned_keys(format: McpFormat) -> &'static [&'static str] {
         ],
         McpFormat::Desktop => &["command", "args", "env"],
         McpFormat::Antigravity => &["command", "args", "env", "serverUrl", "headers"],
-        McpFormat::Cursor => &["command", "args", "env", "url", "headers"],
+        McpFormat::Amp => &["command", "args", "env", "url", "headers"],
+        McpFormat::Cursor => &["type", "command", "args", "env", "url", "headers"],
+        McpFormat::Muse => &["type", "transport", "command", "args", "env", "url", "headers"],
         McpFormat::OpenCode => &["type", "command", "environment", "url", "headers", "enabled"],
         McpFormat::PiNative => &["command", "args", "env", "url", "headers", "auth"],
         McpFormat::Omp => &["type", "command", "args", "env", "url", "headers"],
@@ -199,7 +229,7 @@ pub(super) fn build_json_entry(
 
     match server.transport {
         Transport::Stdio => {
-            if matches!(format, McpFormat::Omp | McpFormat::Crush | McpFormat::ZCode) {
+            if matches!(format, McpFormat::Omp | McpFormat::Crush | McpFormat::ZCode | McpFormat::Muse) {
                 out.insert("type".into(), Value::String("stdio".into()));
             } else if format == McpFormat::Copilot {
                 out.insert("type".into(), Value::String("local".into()));
@@ -250,6 +280,14 @@ pub(super) fn build_json_entry(
                     }
                     out.insert("url".into(), url_rendered);
                 }
+                McpFormat::Muse => {
+                    out.insert("type".into(), Value::String("streamable-http".into()));
+                    out.insert("url".into(), url_rendered);
+                    // Explicit stdio framing is invalid for a remote Muse server.
+                    if out.get("framing").is_some_and(|v| v != "auto") {
+                        out.remove("framing");
+                    }
+                }
                 McpFormat::CommandCode => {
                     out.insert("transport".into(), Value::String("http".into()));
                     out.insert("url".into(), url_rendered);
@@ -263,6 +301,17 @@ pub(super) fn build_json_entry(
                 out.insert("headers".into(), Value::Object(rendered_headers(&server.headers)));
             }
         }
+    }
+
+    if format == McpFormat::Muse {
+        if let Some(timeout) = server.startup_timeout_sec {
+            out.insert("startup_timeout_sec".into(), Value::from(timeout));
+        }
+        if let Some(enabled) = out.get_mut("enabled") {
+            *enabled = Value::Bool(true);
+        }
+    } else if format == McpFormat::Kiro && let Some(disabled) = out.get_mut("disabled") {
+        *disabled = Value::Bool(false);
     }
 
     let mut applied_tools = BTreeSet::new();
@@ -290,7 +339,7 @@ pub fn read_json_servers(spec: &BuiltInTargetSpec, path: &Path) -> McpHubResult<
         return Ok(Vec::new());
     };
     let root = parse_jsonc(&text)?;
-    let path_segs = container_path(spec.format, Some(&root));
+    let path_segs = container_path(spec.format, &root, path)?;
     let Some(container) = get_json_path(&root, path_segs).and_then(|v| v.as_object()) else {
         return Ok(Vec::new());
     };
@@ -409,6 +458,16 @@ pub fn decode_json_entry(
         }
     }
 
+    let paused = match format {
+        McpFormat::Muse => obj.get("enabled").and_then(Value::as_bool) == Some(false),
+        McpFormat::Kiro => obj.get("disabled").and_then(Value::as_bool) == Some(true),
+        _ => false,
+    };
+    let startup_timeout_sec = if format == McpFormat::Muse {
+        obj.get("startup_timeout_sec").and_then(Value::as_f64)
+    } else {
+        None
+    };
     let url = obj
         .get("serverUrl")
         .or_else(|| obj.get("url"))
@@ -449,6 +508,8 @@ pub fn decode_json_entry(
             transport,
             url: normalize_imported_env_syntax(url_raw),
             headers,
+            paused,
+            startup_timeout_sec,
             disabled_tools,
             ..Default::default()
         });
@@ -472,6 +533,8 @@ pub fn decode_json_entry(
         command: normalize_imported_env_syntax(cmd),
         args,
         env,
+        paused,
+        startup_timeout_sec,
         disabled_tools,
         ..Default::default()
     })
@@ -517,7 +580,7 @@ pub fn write_json_server(
     };
 
     let root = parse_jsonc(&text)?;
-    let cpath = container_path(spec.format, Some(&root));
+    let cpath = container_path(spec.format, &root, path)?;
     let old_entry = get_json_path(&root, cpath)
         .and_then(|v| v.as_object())
         .and_then(|m| m.get(&server.name))
@@ -540,9 +603,19 @@ pub fn write_json_server(
         });
     }
 
-    let (merged_obj, applied_tools) = build_json_entry(spec, server, old_entry, prev_tools_off)?;
-    let val = Value::Object(merged_obj);
-    let patched = patch_json_path(&text, cpath, &server.name, Some(&val))?;
+    let (mut merged_obj, applied_tools) = build_json_entry(spec, server, old_entry, prev_tools_off)?;
+    let mut text = text;
+    if spec.format == McpFormat::Muse {
+        if root.get("schema_version").is_none() {
+            text = patch_json_path(&text, &[], "schema_version", Some(&Value::from(1)))?;
+        }
+        if cpath == ["mcp_servers"] {
+            merged_obj.remove("type");
+            let transport = if server.transport == Transport::Stdio { "stdio" } else { "streamable_http" };
+            merged_obj.insert("transport".into(), Value::from(transport));
+        }
+    }
+    let patched = patch_json_path(&text, cpath, &server.name, Some(&Value::Object(merged_obj)))?;
     let _ = write_lossless_with_backup(path, raw_opt, &patched, &pres)?;
     Ok(FileSyncOutcome {
         warning: None,
@@ -565,7 +638,7 @@ pub fn remove_json_server(
         });
     };
     let root = parse_jsonc(&text)?;
-    let cpath = container_path(spec.format, Some(&root));
+    let cpath = container_path(spec.format, &root, path)?;
     let existing = get_json_path(&root, cpath)
         .and_then(|v| v.as_object())
         .and_then(|m| m.get(server_name))
@@ -701,57 +774,4 @@ pub fn sync_opencode_tools_map(
     }
     let _ = write_lossless_with_backup(config_path, Some(&raw), &text, &pres)?;
     Ok(new_ledger)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::targets::{McpPathRoots, resolve_target_spec};
-    use tempfile::TempDir;
-
-    #[test]
-    fn read_json_servers_decodes_claude_opencode_disabled_tools_and_paused_states() {
-        let dir = TempDir::new().unwrap();
-        let roots = McpPathRoots::from_sandbox(dir.path().to_path_buf());
-
-        // Claude with permissions.deny
-        let claude = resolve_target_spec(&roots, "claude").unwrap();
-        std::fs::create_dir_all(claude.claude_settings_path.as_ref().unwrap().parent().unwrap()).unwrap();
-        std::fs::write(
-            &claude.primary_path,
-            r#"{ "mcpServers": { "fs": { "command": "npx", "args": ["-y", "fs"] } } }"#,
-        )
-        .unwrap();
-        std::fs::write(
-            claude.claude_settings_path.as_ref().unwrap(),
-            r#"{ "permissions": { "deny": ["mcp__fs__write_file", "Bash(rm:*)"] } }"#,
-        )
-        .unwrap();
-        let claude_srvs = read_json_servers(&claude, &claude.primary_path).unwrap();
-        assert_eq!(claude_srvs[0].disabled_tools, vec!["write_file"]);
-
-        // OpenCode with tools.<srv>_<tool> = false and enabled: false
-        let opencode = resolve_target_spec(&roots, "opencode").unwrap();
-        std::fs::create_dir_all(opencode.primary_path.parent().unwrap()).unwrap();
-        std::fs::write(
-            &opencode.primary_path,
-            r#"{ "mcp": { "mem": { "type": "local", "command": ["npx", "mem"], "enabled": false } }, "tools": { "mem_drop_db": false, "other_tool": true } }"#,
-        )
-        .unwrap();
-        let oc_srvs = read_json_servers(&opencode, &opencode.primary_path).unwrap();
-        assert!(oc_srvs[0].paused);
-        assert_eq!(oc_srvs[0].disabled_tools, vec!["drop_db"]);
-
-        // Cline with disabled: true
-        let cline = resolve_target_spec(&roots, "cline").unwrap();
-        std::fs::create_dir_all(cline.primary_path.parent().unwrap()).unwrap();
-        std::fs::write(
-            &cline.primary_path,
-            r#"{ "mcpServers": { "off": { "disabled": true, "transport": { "type": "stdio", "command": "uvx", "args": ["tool"] } } } }"#,
-        )
-        .unwrap();
-        let cline_srvs = read_json_servers(&cline, &cline.primary_path).unwrap();
-        assert!(cline_srvs[0].paused);
-        assert_eq!(cline_srvs[0].command, "uvx");
-    }
 }

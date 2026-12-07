@@ -32,9 +32,9 @@
 //! anywhere on the engine thread"). Workers on the blocking pool never
 //! touch the callback — they only send on the channel.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
@@ -176,7 +176,10 @@ pub(crate) fn drain_latest<E>(rx: &Receiver<E>) -> Drained<E> {
             }
         }
     }
-    Drained { latest, disconnected }
+    Drained {
+        latest,
+        disconnected,
+    }
 }
 
 #[cfg(test)]
@@ -192,12 +195,19 @@ mod tests {
             tx.send(event).unwrap();
         }
         let drained = drain_latest(&rx);
-        assert_eq!(drained.latest, Some(3), "three queued events collapse to the last");
+        assert_eq!(
+            drained.latest,
+            Some(3),
+            "three queued events collapse to the last"
+        );
         assert!(!drained.disconnected);
 
         drop(tx);
         let drained = drain_latest(&rx);
-        assert_eq!(drained.latest, None, "nothing was queued after the first drain");
+        assert_eq!(
+            drained.latest, None,
+            "nothing was queued after the first drain"
+        );
         assert!(drained.disconnected, "a dropped sender ends the pump");
     }
 

@@ -1,4 +1,4 @@
-//! Model ids for an OpenAI-compatible account.
+//! Model ids of an OpenAI-compatible endpoint, listed with the typed key.
 //!
 //! The shell asks for this list only when the user fetches it. The parser
 //! accepts the OpenAI `{data:[{id}]}` catalog and Ollama's `{models:[{name}]}`.
@@ -22,7 +22,7 @@ pub enum ModelListError {
     Empty,
 }
 
-/// `GET {base}/models` with the account bearer token.
+/// `GET {base}/models` with the typed translation key as the bearer token.
 pub async fn list_models(base_url: &str, api_key: &str) -> Result<Vec<String>> {
     let key = api_key.trim();
     if key.is_empty() {

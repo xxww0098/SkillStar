@@ -9,6 +9,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
+use crate::checkin;
+use crate::checkin::CheckInDispatch;
 use crate::error::AccountResult;
 use crate::oauth::error::OAuthResult;
 use crate::oauth::session::StartOptions;
@@ -22,7 +24,7 @@ use crate::{Agent, identity};
 
 /// 与 `Agent::supported()` 同序的受管 agent registry id 列表。
 #[cfg(test)]
-pub(crate) const SUPPORTED_IDS: [&str; 8] = [
+pub(crate) const SUPPORTED_IDS: [&str; 10] = [
     "codex",
     "claude-code",
     "cursor",
@@ -31,6 +33,8 @@ pub(crate) const SUPPORTED_IDS: [&str; 8] = [
     "kiro",
     "zcode",
     "devin-desktop",
+    "workbuddy",
+    "qoder-cn",
 ];
 
 /// OAuth 登录与刷新能力分派。
@@ -43,11 +47,19 @@ pub(crate) struct OAuthDispatch {
 
 /// 本地客户端凭据切换能力分派。
 pub(crate) struct SwitchDispatch {
+    /// 切号写回做不做。客户端的登录不由 SkillStar 写的 agent 记 `false`：`write` 只会
+    /// 拒绝，界面也不出可点的切换。目前每一家都能切（WorkBuddy 自 D-130 起也是），没有
+    /// 记 `false` 的；这一位与它派生出的界面入口留作机制。
+    pub(crate) supported: bool,
     pub(crate) credential_path: fn(&PathRoots) -> PathBuf,
     pub(crate) write: fn(&PathRoots, &SwitchRequest<'_>) -> AccountResult<SwitchOutcome>,
-    pub(crate) read: fn(&PathRoots) -> AccountResult<Option<LocalCredential>>,
+    pub(crate) read: fn(&PathRoots, switch::ReadPurpose) -> AccountResult<Option<LocalCredential>>,
     pub(crate) snapshot: fn(&PathRoots) -> AccountResult<ClientSnapshot>,
     pub(crate) live_identity: fn(&Identity) -> Option<String>,
+    /// 读不出客户端的令牌时，它的存储里明文写着「在服务谁」的那一点身份（WorkBuddy 开着
+    /// 凭据保护又读不到主密钥时，只剩 uid）。够给「当前」做记号，不够导入；没有就回
+    /// `None`，读不出就是读不出。
+    pub(crate) identity_without_tokens: fn(&PathRoots) -> Option<Identity>,
 }
 
 /// 单个受管 Agent 的完整能力与子域描述符。
@@ -59,6 +71,8 @@ pub(crate) struct AgentSpec {
     pub(crate) usage: fn(&Credentials) -> UsageResult<UsageOutcome>,
     pub(crate) switch: SwitchDispatch,
     pub(crate) provider_account_id: fn(&str, Option<&str>) -> Option<String>,
+    /// 每日签到：查今天的状态与领取。没有的 agent 不出签到行。
+    pub(crate) check_in: Option<CheckInDispatch>,
 }
 
 /// 按 [Agent] 返回唯一的静态描述符（穷尽匹配，新增枚举项时由编译器强制补齐）。
@@ -76,38 +90,44 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             },
             usage: fetch::codex::fetch,
             switch: SwitchDispatch {
+                supported: true,
                 credential_path: switch::codex::credential_path,
                 write: switch::codex::write,
-                read: switch::codex::read,
+                read: |roots, _| switch::codex::read(roots),
                 snapshot: switch::codex::snapshot,
                 live_identity: switch::codex::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: codex_account_id,
+            check_in: None,
         },
         Agent::ClaudeCode => AgentSpec {
             id: "claude-code",
             display_name: "Claude Code",
             local_source: "~/.claude/.credentials.json",
             oauth: OAuthDispatch {
-                supported: false,
+                supported: true,
                 refresh_skew_seconds: DEFAULT_REFRESH_SKEW_SECONDS,
                 start: oauth::agents::claude_code::start,
                 refresh: |tokens, _| oauth::agents::claude_code::refresh(tokens),
             },
             usage: fetch::claude_code::fetch,
             switch: SwitchDispatch {
+                supported: true,
                 credential_path: switch::claude_code::credential_path,
                 write: switch::claude_code::write,
-                read: switch::claude_code::read,
+                read: |roots, _| switch::claude_code::read(roots),
                 snapshot: switch::claude_code::snapshot,
                 live_identity: switch::claude_code::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: no_account_id,
+            check_in: None,
         },
         Agent::Cursor => AgentSpec {
             id: "cursor",
-            display_name: "Cursor",
-            local_source: "Cursor state.vscdb",
+            display_name: "Grok Build",
+            local_source: "Grok Build state.vscdb",
             oauth: OAuthDispatch {
                 supported: true,
                 refresh_skew_seconds: DEFAULT_REFRESH_SKEW_SECONDS,
@@ -116,13 +136,16 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             },
             usage: fetch::cursor::fetch,
             switch: SwitchDispatch {
+                supported: true,
                 credential_path: switch::cursor::credential_path,
                 write: switch::cursor::write,
-                read: switch::cursor::read,
+                read: switch::cursor::read_for,
                 snapshot: switch::cursor::snapshot,
                 live_identity: switch::cursor::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: |access_token, _| identity::jwt_subject_tail(access_token),
+            check_in: None,
         },
         Agent::Antigravity => AgentSpec {
             id: "antigravity",
@@ -136,13 +159,16 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             },
             usage: fetch::antigravity::fetch,
             switch: SwitchDispatch {
+                supported: true,
                 credential_path: switch::antigravity::credential_path,
                 write: switch::antigravity::write,
-                read: switch::antigravity::read,
+                read: |roots, _| switch::antigravity::read(roots),
                 snapshot: switch::antigravity::snapshot,
                 live_identity: switch::antigravity::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: no_account_id,
+            check_in: None,
         },
         Agent::Grok => AgentSpec {
             id: "grok",
@@ -156,13 +182,16 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             },
             usage: fetch::grok::fetch,
             switch: SwitchDispatch {
+                supported: true,
                 credential_path: switch::grok::credential_path,
                 write: switch::grok::write,
-                read: switch::grok::read,
+                read: |roots, _| switch::grok::read(roots),
                 snapshot: switch::grok::snapshot,
                 live_identity: switch::grok::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: grok_account_id,
+            check_in: None,
         },
         Agent::Kiro => AgentSpec {
             id: "kiro",
@@ -176,13 +205,16 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             },
             usage: fetch::kiro::fetch,
             switch: SwitchDispatch {
+                supported: true,
                 credential_path: switch::kiro::credential_path,
                 write: switch::kiro::write,
-                read: switch::kiro::read,
+                read: |roots, _| switch::kiro::read(roots),
                 snapshot: switch::kiro::snapshot,
                 live_identity: switch::kiro::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: kiro_account_id,
+            check_in: None,
         },
         Agent::Zcode => AgentSpec {
             id: "zcode",
@@ -196,35 +228,103 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             },
             usage: fetch::zcode::fetch,
             switch: SwitchDispatch {
+                supported: true,
                 credential_path: switch::zcode::credential_path,
                 write: switch::zcode::write,
-                read: switch::zcode::read,
+                read: |roots, _| switch::zcode::read(roots),
                 snapshot: switch::zcode::snapshot,
                 live_identity: switch::zcode::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: no_account_id,
+            check_in: None,
         },
         Agent::DevinDesktop => AgentSpec {
             id: "devin-desktop",
-            display_name: "Devin Desktop",
-            local_source: "Devin Desktop state.vscdb",
+            display_name: "Devin",
+            local_source: "~/.local/share/devin/credentials.toml",
             oauth: OAuthDispatch {
-                supported: false,
+                supported: true,
                 refresh_skew_seconds: DEFAULT_REFRESH_SKEW_SECONDS,
-                start: oauth::agents::devin_desktop::start,
-                refresh: |tokens, _| oauth::agents::devin_desktop::refresh(tokens),
+                start: oauth::agents::devin::start,
+                refresh: |tokens, _| oauth::agents::devin::refresh(tokens),
             },
-            usage: fetch::devin_desktop::fetch,
+            usage: fetch::devin::fetch,
             switch: SwitchDispatch {
-                credential_path: switch::devin_desktop::credential_path,
-                write: switch::devin_desktop::write,
-                read: switch::devin_desktop::read,
-                snapshot: switch::devin_desktop::snapshot,
-                live_identity: switch::devin_desktop::live_identity,
+                supported: true,
+                credential_path: switch::devin::credential_path,
+                write: switch::devin::write,
+                read: |roots, _| switch::devin::read(roots),
+                snapshot: switch::devin::snapshot,
+                live_identity: switch::devin::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: no_account_id,
+            check_in: None,
+        },
+        Agent::Workbuddy => AgentSpec {
+            id: "workbuddy",
+            display_name: "Workbuddy CN",
+            local_source: "CodeBuddyExtension auth/workbuddy-desktop.info",
+            oauth: OAuthDispatch {
+                supported: true,
+                refresh_skew_seconds: DEFAULT_REFRESH_SKEW_SECONDS,
+                start: oauth::agents::workbuddy::start,
+                // 刷新即轮换 refresh token：客户端若拿着同一套会话，刷完要把新令牌交给它
+                // （D-130）。每条刷新 WorkBuddy 令牌的路径都从这里过。
+                refresh: switch::workbuddy::refresh,
+            },
+            usage: fetch::workbuddy::fetch,
+            switch: SwitchDispatch {
+                supported: true,
+                credential_path: switch::workbuddy::credential_path,
+                write: switch::workbuddy::write,
+                read: |roots, _| switch::workbuddy::read(roots),
+                snapshot: switch::workbuddy::snapshot,
+                live_identity: switch::workbuddy::live_identity,
+                identity_without_tokens: switch::workbuddy::sealed_identity,
+            },
+            provider_account_id: workbuddy_account_id,
+            // 「Buddy 加油站」每天的签到：请求头与额度读取同一份，不带官方的设备令牌。
+            check_in: Some(CheckInDispatch {
+                status: checkin::workbuddy::status,
+                claim: checkin::workbuddy::claim,
+            }),
+        },
+        Agent::QoderCn => AgentSpec {
+            id: "qoder-cn",
+            display_name: "Qoder CN",
+            local_source: "~/.qoder-cn/qoder_oauth_creds.json",
+            oauth: OAuthDispatch {
+                supported: true,
+                refresh_skew_seconds: DEFAULT_REFRESH_SKEW_SECONDS,
+                start: oauth::agents::qoder_cn::start,
+                refresh: |tokens, _| oauth::agents::qoder_cn::refresh(tokens),
+            },
+            usage: fetch::qoder_cn::fetch,
+            switch: SwitchDispatch {
+                supported: true,
+                credential_path: switch::qoder_cn::credential_path,
+                write: switch::qoder_cn::write,
+                read: |roots, _| switch::qoder_cn::read(roots),
+                snapshot: switch::qoder_cn::snapshot,
+                live_identity: switch::qoder_cn::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
+            },
+            // 设备令牌（`dt-…`）是不透明的，账号 id 只来自上游的答复。
+            provider_account_id: no_account_id,
+            check_in: Some(CheckInDispatch {
+                status: checkin::qoder_cn::status,
+                claim: checkin::qoder_cn::claim,
+            }),
         },
     }
+}
+
+/// WorkBuddy 的 access token 是 JWT，`sub` 就是账号的 uid（2026-12-06 真机核对）：
+/// 粘贴进来的裸令牌据此认出账号，与浏览器登录进来的同一个 uid 落在同一行。
+fn workbuddy_account_id(access_token: &str, _id_token: Option<&str>) -> Option<String> {
+    identity::jwt_claim(access_token, "sub")
 }
 
 fn no_account_id(_access_token: &str, _id_token: Option<&str>) -> Option<String> {
@@ -281,5 +381,39 @@ mod tests {
             assert!(!agent.display_name().is_empty(), "{}", agent.id());
             assert!(!agent.local_source().is_empty(), "{}", agent.id());
         }
+    }
+
+    #[test]
+    fn qoder_cn_and_workbuddy_have_a_check_in() {
+        let checking_in: Vec<&str> = Agent::supported()
+            .iter()
+            .filter(|agent| agent.supports_check_in())
+            .map(|agent| agent.id())
+            .collect();
+        assert_eq!(checking_in, ["workbuddy", "qoder-cn"]);
+    }
+
+    #[test]
+    fn workbuddy_refreshes_through_the_hand_back() {
+        // 这一家刷新即轮换：注册表里的刷新必须是「换到新令牌后交还客户端」的那一层，不是
+        // 裸的协议刷新——少了交还，共用一套会话的客户端下一次刷新就会被拒。
+        let hands_back: fn(&TokenSet, Option<&Value>) -> OAuthResult<TokenSet> =
+            switch::workbuddy::refresh;
+        assert!(std::ptr::fn_addr_eq(
+            spec(Agent::Workbuddy).oauth.refresh,
+            hands_back
+        ));
+    }
+
+    #[test]
+    fn every_agent_can_be_switched() {
+        // WorkBuddy 自 D-130 起也写回客户端：现在没有记「切不了」的 agent。新增一家客户端的
+        // 登录不由 SkillStar 写的，把这里改成点名它的清单。
+        let unswitchable: Vec<&str> = Agent::supported()
+            .iter()
+            .filter(|agent| !agent.supports_switch())
+            .map(|agent| agent.id())
+            .collect();
+        assert!(unswitchable.is_empty(), "{unswitchable:?}");
     }
 }

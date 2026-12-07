@@ -1,16 +1,20 @@
 // 全局账号额度下拉窗子部件：单 Agent 在役卡片、well 紧凑双列窗口槽、点数行、
-// 失效重授权条与手风琴展开的备选切号行。独立成模块以保持各文件低于 800 行。
+// 失效重授权条、手风琴展开的备选切号行与面板内提示条（分享长截图的结果）。
+// 独立成模块以保持各文件低于 800 行。
 
-import { Text, View, computed, type JSX } from "nsh";
+import { Text, View, computed, signal, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
 import { IconSpin, RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { openAccountContextMenu } from "./accountContextMenu";
+import { DragGrip } from "./dragGrip";
+import type { QuotaReorderHandle } from "./quotaPopoverDrag";
 import { PlanBadge, QuotaErrorBadge, ServingBadge } from "./card";
-import { maskAccountText } from "./logic";
+import { canSwitch, maskAccountText } from "./logic";
 import { AlternateAccountRow } from "./quotaPopoverAlternates";
 import { compactIdentity, type PopoverAgentGroup } from "./quotaPopoverLogic";
 import { CompactQuotaWell } from "./quotaPopoverMeters";
@@ -23,8 +27,11 @@ function isIdIn(ids: ReadonlySet<string> | readonly string[], id: string): boole
 
 export function AgentQuotaCard(props: {
   group: PopoverAgentGroup;
+  /** 非空时标题行可拖动改序；截长模式传 null，长图里不带拖动手势。 */
+  reorder?: QuotaReorderHandle | null;
   expanded: boolean;
   masked: boolean;
+  glass?: boolean;
   busyId: string | null;
   batchBusy: boolean;
   refreshingIds: ReadonlySet<string> | readonly string[];
@@ -55,6 +62,19 @@ export function AgentQuotaCard(props: {
     );
   });
   const isExpanded = computed(() => props.expanded && canExpand());
+  const aimed = signal(false);
+  let swallowPress = false;
+  const onHeaderPress = (): void => {
+    if (swallowPress) {
+      swallowPress = false;
+      return;
+    }
+    if (canExpand()) props.onToggleExpand();
+  };
+  const onHeaderPanEnd = (event: { cancelled: boolean; translation: { x: number; y: number } }): void => {
+    swallowPress = !event.cancelled && Math.abs(event.translation.y) >= 6;
+    props.reorder?.onPanEnd(event);
+  };
   const identityLine = (): string => {
     const p = primary();
     if (p !== null) {
@@ -69,6 +89,8 @@ export function AgentQuotaCard(props: {
   return (
     <View
       testID={`quota-group-${props.group.agentId}`}
+      onMouseEnter={() => aimed.set(true)}
+      onMouseLeave={() => aimed.set(false)}
       onContextMenu={(e) => {
         const p = primary();
         if (p === null) return;
@@ -89,20 +111,45 @@ export function AgentQuotaCard(props: {
         gap: 7,
         width: "100%",
         paddingVertical: 9,
-        paddingHorizontal: 10,
-        borderRadius: 11,
+        paddingHorizontal: 11,
+        position: "relative",
+        borderRadius: 12,
         borderWidth: 1,
-        borderColor: isExpanded()
-          ? paletteToken("accent_soft_edge")
-          : paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface(isExpanded() ? "cardSelected" : "card"),
         overflow: "hidden",
       }}
     >
+      <If when={props.reorder != null}>
+        <View
+          style={{
+            position: "absolute",
+            left: 2,
+            top: 10,
+            zIndex: 1,
+            pointerEvents: "none",
+          }}
+        >
+          <DragGrip
+            testID={`quota-grip-${props.group.agentId}`}
+            shown={() => aimed() || (props.reorder?.held() ?? false)}
+          />
+        </View>
+      </If>
       {/* 顶部身份行：品牌图标 + 当前账号脱敏标识 + 套餐徽标 + 备选折叠开关 */}
       <View
         testID={`quota-group-head-${props.group.agentId}`}
         role={canExpand() ? "button" : undefined}
+        accessibilityHint={
+          props.reorder != null ? t("accountsPage.reorderHint") : undefined
+        }
+        pan={props.reorder != null ? { y: props.reorder.panY } : undefined}
+        panActivation={
+          props.reorder != null ? { activeOffsetY: 6, failOffsetX: 16 } : undefined
+        }
+        desktop={{ windowDrag: false }}
+        onPanStart={props.reorder != null ? props.reorder.onPanStart : undefined}
+        onPanEnd={props.reorder != null ? onHeaderPanEnd : undefined}
+        onPress={props.reorder != null || canExpand() ? onHeaderPress : undefined}
         style={{
           display: "flex",
           flexDirection: "row",
@@ -110,9 +157,15 @@ export function AgentQuotaCard(props: {
           gap: 6,
           width: "100%",
           minWidth: 0,
-          cursor: canExpand() ? "pointer" : "default",
+          cursor:
+            props.reorder == null
+              ? canExpand()
+                ? "pointer"
+                : "default"
+              : props.reorder.held()
+                ? "grabbing"
+                : "grab",
         }}
-        onPress={canExpand() ? props.onToggleExpand : undefined}
       >
         <AgentIcon id={props.group.agentId} size={16} />
         <Text
@@ -122,7 +175,7 @@ export function AgentQuotaCard(props: {
             minWidth: 0,
             numberOfLines: 1,
             textOverflow: "ellipsis",
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: "600",
             color: primary() !== null ? paletteToken("fg") : paletteToken("fg_muted"),
           }}
@@ -150,10 +203,13 @@ export function AgentQuotaCard(props: {
             <If
               when={props.group.primaryServing}
               else={
-                <StandbyChip
-                  onActivate={() => props.onActivate(primaryId())}
-                  busy={primaryBusy()}
-                />
+                /* 切不了号的 agent 没有「待切换」可言：主卡只是排在前面的那张，不出切换胶囊。 */
+                <If when={canSwitch(primaryOrLast()!)}>
+                  <StandbyChip
+                    onActivate={() => props.onActivate(primaryId())}
+                    busy={primaryBusy()}
+                  />
+                </If>
               }
             >
               <ServingBadge id={`pop-${primaryId()}`} compact />
@@ -178,16 +234,14 @@ export function AgentQuotaCard(props: {
                     borderRadius: 6,
                     cursor: primaryBusy() ? "default" : "pointer",
                   }}
-                  hoverStyle={
-                    primaryBusy() ? undefined : { backgroundColor: paletteToken("panel_hover") }
-                  }
+                  hoverStyle={primaryBusy() ? undefined : glassHover("ghost")}
                   onPress={primaryBusy() ? undefined : () => props.onRefresh(primaryId())}
                 >
                   <IconSpin
                     name="refresh"
-                    size={11}
+                    size={12}
                     color={
-                      primaryRefreshing() ? paletteToken("accent") : paletteToken("fg_faint")
+                      primaryRefreshing() ? paletteToken("accent") : paletteToken("fg_muted")
                     }
                     spin={primaryRefreshing()}
                   />
@@ -205,9 +259,7 @@ export function AgentQuotaCard(props: {
                 paddingHorizontal: 5,
                 height: 18,
                 borderRadius: 6,
-                backgroundColor: isExpanded()
-                  ? paletteToken("accent_soft")
-                  : paletteToken("well"),
+                backgroundColor: paletteToken(isExpanded() ? "accent_soft" : "well"),
               }}
             >
               <Text
@@ -239,7 +291,7 @@ export function AgentQuotaCard(props: {
         else={
           <If
             when={Boolean(primaryOrLast()?.requiresReauth)}
-            else={<CompactQuotaWell account={primaryOrLast()!} />}
+            else={<CompactQuotaWell account={primaryOrLast()!} glass={props.glass} />}
           >
             <CompactReauthBar
               id={primaryId()}
@@ -261,11 +313,15 @@ export function AgentQuotaCard(props: {
             paddingVertical: 6,
             borderRadius: 8,
             borderWidth: 1,
-            borderColor: paletteToken("border_soft"),
-            backgroundColor: paletteToken("well"),
+            ...(props.glass
+              ? glassSurface("well")
+              : {
+                  borderColor: paletteToken("border_soft"),
+                  backgroundColor: paletteToken("well"),
+                }),
             cursor: "pointer",
           }}
-          hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+          hoverStyle={glassHover("ghost")}
           onPress={props.onOpenAgent}
         >
           <Text
@@ -274,7 +330,7 @@ export function AgentQuotaCard(props: {
               minWidth: 0,
               numberOfLines: 1,
               textOverflow: "ellipsis",
-              fontSize: 11,
+              fontSize: 10,
               color: paletteToken("fg_muted"),
             }}
           >
@@ -323,9 +379,7 @@ export function AgentQuotaCard(props: {
                   borderRadius: 5,
                   cursor: primaryBusy() ? "default" : "pointer",
                 }}
-                hoverStyle={
-                  primaryBusy() ? undefined : { backgroundColor: paletteToken("panel_hover") }
-                }
+                hoverStyle={primaryBusy() ? undefined : glassHover("ghost")}
                 onPress={primaryBusy() ? undefined : () => props.onRefresh(primaryId())}
               >
                 <IconSpin
@@ -345,7 +399,9 @@ export function AgentQuotaCard(props: {
             {(alt) => (
               <AlternateAccountRow
                 account={alt()}
+                agentName={props.group.agentName}
                 masked={props.masked}
+                glass={props.glass}
                 switching={props.busyId === alt().id}
                 refreshing={isIdIn(props.refreshingIds, alt().id)}
                 disabled={
@@ -362,6 +418,54 @@ export function AgentQuotaCard(props: {
           </Each>
         </View>
       </If>
+    </View>
+  );
+}
+
+/** 面板内的短提示条：info（已复制）与 error（失败原因）两种色调，无按钮、自动消失。 */
+export function PopoverNoticeStrip(props: { text: string; tone: "info" | "error" }): JSX.Element {
+  const isError = props.tone === "error";
+  return (
+    <View
+      testID="quota-popover-notice"
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        marginHorizontal: 8,
+        marginTop: 6,
+        marginBottom: 2,
+        paddingVertical: 5,
+        paddingHorizontal: 8,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: isError ? paletteToken("danger_border") : paletteToken("accent_soft_edge"),
+        backgroundColor: isError ? paletteToken("danger_bg") : paletteToken("accent_soft"),
+        flexShrink: 0,
+      }}
+    >
+      <View style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>
+        <Icon
+          name={isError ? "alertTriangle" : "checkCircle"}
+          size={12}
+          color={isError ? paletteToken("danger_fg") : paletteToken("accent_fg")}
+        />
+      </View>
+      <Text
+        testID="quota-popover-notice-text"
+        style={{
+          flex: 1,
+          minWidth: 0,
+          fontSize: 10,
+          lineHeight: 15,
+          numberOfLines: 2,
+          textOverflow: "ellipsis",
+          color: isError ? paletteToken("danger_fg") : paletteToken("accent_fg"),
+        }}
+      >
+        {props.text}
+      </Text>
     </View>
   );
 }
@@ -434,7 +538,7 @@ function CompactReauthBar(props: {
             minWidth: 0,
             numberOfLines: 1,
             textOverflow: "ellipsis",
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: "600",
             color: paletteToken("danger_fg"),
           }}
@@ -452,7 +556,7 @@ function CompactReauthBar(props: {
           height: 20,
           paddingHorizontal: 7,
           borderRadius: 5,
-          backgroundColor: paletteToken("danger"),
+          backgroundColor: paletteToken("danger_bg"),
           opacity: props.busy ? 0.5 : 1,
           cursor: props.busy ? "default" : "pointer",
           flexShrink: 0,
@@ -460,7 +564,7 @@ function CompactReauthBar(props: {
         hoverStyle={props.busy ? undefined : { backgroundColor: paletteToken("danger_hover") }}
         onPress={props.busy ? undefined : props.onReauth}
       >
-        <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("on_accent") }}>
+        <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("danger_fg") }}>
           {t("accountsPage.reauthorize")}
         </Text>
       </View>

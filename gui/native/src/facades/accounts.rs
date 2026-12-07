@@ -2,7 +2,8 @@
 //! (`Accounts` in TSX). The domain is `ss-accounts`, whose facade is:
 //! `list` / `refresh` / `activate` / `remove` / `reconcile` /
 //! `add_from_token` / `add_from_local` / `start_login` /
-//! `submit_login_callback` / `finish_login` / `cancel_login`. That crate owns
+//! `submit_login_callback` / `finish_login` / `cancel_login` /
+//! `check_in` / `set_auto_check_in`. That crate owns
 //! the account record, the encrypted store, the per-agent client switch
 //! writers and the login/quota orchestration (including OAuth and usage);
 //! this file only narrows to JSON.
@@ -314,6 +315,30 @@ impl Accounts {
         .map_err(|join| format!("import task failed: {join}"))?
     }
 
+    /// Claim the account's daily check-in now (`ss_accounts::check_in`), then
+    /// its fresh view: how it came out is the view's `checkIn`. Provider work:
+    /// blocking pool.
+    pub async fn check_in(id: String) -> Result<JsonValue, String> {
+        blocking(move || {
+            let view = ss_accounts::check_in(&id).map_err(|err| err.to_string())?;
+            account_json(&view)
+        })
+        .await
+        .map_err(|join| format!("check-in task failed: {join}"))?
+    }
+
+    /// Turn the account's automatic check-in on or off
+    /// (`ss_accounts::set_auto_check_in`). Turning it on asks the provider at
+    /// once, so it rides the blocking pool too.
+    pub async fn set_auto_check_in(id: String, enabled: bool) -> Result<JsonValue, String> {
+        blocking(move || {
+            let view =
+                ss_accounts::set_auto_check_in(&id, enabled).map_err(|err| err.to_string())?;
+            account_json(&view)
+        })
+        .await
+        .map_err(|join| format!("check-in task failed: {join}"))?
+    }
 }
 
 /// The login start's pool body (a plain fn so the pool hop stays in the
@@ -330,9 +355,7 @@ mod tests {
     /// Poll a facade future once, without a runtime: every branch these tests
     /// pin settles on the first poll (no pool hop, no socket), so a `Pending`
     /// here means the guard moved behind I/O.
-    fn first_poll<T>(
-        future: std::pin::Pin<&mut impl std::future::Future<Output = T>>,
-    ) -> T {
+    fn first_poll<T>(future: std::pin::Pin<&mut impl std::future::Future<Output = T>>) -> T {
         let mut future = future;
         let waker = std::task::Waker::noop();
         let mut cx = std::task::Context::from_waker(waker);
@@ -457,8 +480,14 @@ mod tests {
             .expect("kiro row");
         assert_eq!(kiro["oauthModes"][0]["id"].as_str(), Some("portal"));
         assert_eq!(kiro["oauthModes"][1]["id"].as_str(), Some("idc"));
-        assert_eq!(kiro["oauthModes"][1]["fields"][0].as_str(), Some("idcRegion"));
-        assert_eq!(kiro["oauthModes"][1]["fields"][1].as_str(), Some("idcStartUrl"));
+        assert_eq!(
+            kiro["oauthModes"][1]["fields"][0].as_str(),
+            Some("idcRegion")
+        );
+        assert_eq!(
+            kiro["oauthModes"][1]["fields"][1].as_str(),
+            Some("idcStartUrl")
+        );
 
         let zcode = rows
             .iter()

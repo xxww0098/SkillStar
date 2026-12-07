@@ -22,6 +22,7 @@ use crate::usage::UsageSnapshot;
 
 use crate::error::{AccountError, AccountResult};
 use crate::record::Account;
+use crate::CheckInState;
 
 /// The index file's name.
 pub const INDEX_FILE: &str = "accounts.json";
@@ -173,6 +174,12 @@ pub struct IndexEntry {
     pub requires_reauth: bool,
     #[serde(default)]
     pub usage: Option<UsageSnapshot>,
+    /// Whether the wake checks this account in by itself; the wake reads the
+    /// index to know which accounts to ask.
+    #[serde(default)]
+    pub auto_check_in: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_in: Option<CheckInState>,
     /// Cached non-secret token prefixes so live matching skips record reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_fingerprint: Option<String>,
@@ -194,6 +201,8 @@ impl IndexEntry {
             last_used_at: account.last_used_at,
             requires_reauth: account.requires_reauth,
             usage: account.usage.clone(),
+            auto_check_in: account.auto_check_in,
+            check_in: account.check_in.clone(),
             access_fingerprint: account.access_fingerprint(),
             refresh_fingerprint: account.refresh_fingerprint(),
         }
@@ -245,7 +254,7 @@ pub fn list() -> AccountResult<Vec<Account>> {
 /// One account by id.
 pub fn get(id: &str) -> AccountResult<Account> {
     let _guard = StorageLock::acquire()?;
-    read_record_locked(id)
+    load_record_locked(id)
 }
 
 /// Insert or replace one account, and keep the index in step.
@@ -265,7 +274,7 @@ where
     F: FnOnce(&mut Account) -> AccountResult<()>,
 {
     let _guard = StorageLock::acquire()?;
-    let mut account = read_record_locked(id)?;
+    let mut account = load_record_locked(id)?;
     apply(&mut account)?;
     write_record_locked(&account)?;
     sync_index_locked(Some(&account))?;
@@ -278,7 +287,8 @@ where
 ///
 /// The replacement keeps the old row's id, creation time and last-used time so
 /// nothing the page shows jumps around, and it keeps the old display name: a
-/// user may have renamed the row, and a re-login must not undo that.
+/// user may have renamed the row, and a re-login must not undo that. The
+/// automatic check-in choice and its last answer carry over the same way.
 pub fn upsert_replacing_identity(account: Account) -> AccountResult<Account> {
     let _guard = StorageLock::acquire()?;
     let mut incoming = account;
@@ -304,6 +314,8 @@ pub fn upsert_replacing_identity(account: Account) -> AccountResult<Account> {
         if incoming.account_id.is_none() {
             incoming.account_id = existing.account_id;
         }
+        incoming.auto_check_in = existing.auto_check_in;
+        incoming.check_in = existing.check_in;
     }
     write_record_locked(&incoming)?;
     sync_index_locked(Some(&incoming))?;
@@ -329,7 +341,13 @@ pub fn remove(id: &str) -> AccountResult<()> {
 fn ensure_index_locked() -> AccountResult<Vec<IndexEntry>> {
     match read_index_locked() {
         Some(mut entries) => {
-            if same_ids(&entries, &record_ids_locked()) {
+            // An index that still names a row `email · org` counts as out of step:
+            // the records put such a name right as they are read.
+            if same_ids(&entries, &record_ids_locked())
+                && !entries
+                    .iter()
+                    .any(|entry| is_composed_name(&entry.display_name, entry.email.as_deref()))
+            {
                 backfill_fingerprints_locked(&mut entries)?;
                 sort_entries(&mut entries);
                 return Ok(entries);
@@ -501,10 +519,41 @@ fn read_record_locked(id: &str) -> AccountResult<Account> {
     Ok(account)
 }
 
+/// Whether a row is still named `email · org`, the way an earlier Devin seat
+/// composer named it.
+fn is_composed_name(display_name: &str, email: Option<&str>) -> bool {
+    email.is_some_and(|email| crate::identity::is_email_with_org(display_name, email))
+}
+
+/// Read one record, putting a composed name right before it is handed out.
+///
+/// The organisation in `email · org` is not part of the identity, so such a row
+/// goes back to the email - what a row without a username is called everywhere
+/// else - and the next read that learns the username replaces it like any other
+/// placeholder. A row not named that way is not written. A write that fails is
+/// logged rather than raised: the caller still gets the row as it should read,
+/// and the next read tries again.
+fn load_record_locked(id: &str) -> AccountResult<Account> {
+    let mut account = read_record_locked(id)?;
+    if !is_composed_name(&account.display_name, account.email.as_deref()) {
+        return Ok(account);
+    }
+    account.display_name = account.email.clone().unwrap_or_default();
+    if let Err(error) = write_record_locked(&account) {
+        tracing::warn!(
+            target: "accounts",
+            account = %id,
+            error = %error,
+            "could not put the account's name right; the next read tries again"
+        );
+    }
+    Ok(account)
+}
+
 fn read_all_records_locked() -> AccountResult<Vec<Account>> {
     let mut accounts = Vec::new();
     for id in record_ids_locked() {
-        match read_record_locked(&id) {
+        match load_record_locked(&id) {
             Ok(account) => accounts.push(account),
             Err(error) => tracing::warn!(
                 target: "accounts",

@@ -299,13 +299,8 @@ pub(crate) fn materialize_secondary_agents_if_unshared(
                 std::fs::create_dir_all(&sec_profile.global_skills_dir)?;
                 let mode = effective_deploy_mode(&sec_profile.id);
                 let disallow = agent_disallows_junction(&sec_profile.id);
-                let was_copy = ownership::deploy_for_agent(
-                    &canonical,
-                    &target,
-                    skill_name,
-                    mode,
-                    disallow,
-                )?;
+                let was_copy =
+                    ownership::deploy_for_agent(&canonical, &target, skill_name, mode, disallow)?;
                 super::mirror::sync(&sec_profile.id, &sec_profile.global_skills_dir);
                 record_deployment(skill_name, &sec_profile.id, was_copy, false)?;
             }
@@ -315,11 +310,7 @@ pub(crate) fn materialize_secondary_agents_if_unshared(
                     let mode = effective_deploy_mode(&sec_profile.id);
                     let disallow = agent_disallows_junction(&sec_profile.id);
                     was_copy = ownership::deploy_for_agent(
-                        &canonical,
-                        staging,
-                        skill_name,
-                        mode,
-                        disallow,
+                        &canonical, staging, skill_name, mode, disallow,
                     )?;
                     Ok(())
                 })?;

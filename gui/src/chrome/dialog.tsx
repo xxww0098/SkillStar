@@ -1,6 +1,7 @@
 import { Overlay, Text, View, cleanup, effect, signal, untracked, type JSX } from "nsh";
 import { isLight, paletteToken } from "../services/themeMode";
 import { t } from "../services/translation";
+import { glassHover, glassPressStyle, glassSurface } from "./liquidGlass";
 import {
   createModalMotion,
   createVeilMotion,
@@ -129,7 +130,7 @@ function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
     if (entry.onOk() === false) return;
     close(entry.seq);
   };
-  const commitFill = () => (props.entry.danger ? paletteToken("danger") : paletteToken("accent"));
+  const commitFill = () => (props.entry.danger ? paletteToken("danger_bg") : paletteToken("accent"));
   const commitHover = () =>
     props.entry.danger ? paletteToken("danger_hover") : paletteToken("accent_hover");
   return (
@@ -184,11 +185,9 @@ function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
             width: 420,
             maxWidth: 520,
             padding: 20,
-            borderRadius: 12,
+            borderRadius: 16,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("panel"),
-            boxShadow: SHEET_SHADOW,
+            ...glassSurface("elevated"),
             ...cardMotion.style,
           }}
           onPress={() => {
@@ -196,9 +195,9 @@ function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
             // press reaches the nearest view that hears presses.
           }}
         >
-          <Text style={{ fontSize: 16, color: paletteToken("fg") }}>{props.entry.title}</Text>
+          <Text style={{ fontSize: 15, color: paletteToken("fg") }}>{props.entry.title}</Text>
           {props.entry.body ? (
-            <Text style={{ fontSize: 12, lineHeight: 18, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, lineHeight: 18, color: paletteToken("fg_muted") }}>
               {props.entry.body}
             </Text>
           ) : null}
@@ -222,6 +221,7 @@ function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
               label={props.entry.okText}
               fill={commitFill()}
               hoverFill={commitHover()}
+              danger={props.entry.danger}
               onPress={runOk}
             />
           </View>
@@ -236,9 +236,11 @@ function DialogButton(props: {
   label: string;
   fill?: string;
   hoverFill?: string;
+  danger?: boolean;
   onPress: () => void;
 }): JSX.Element {
   const filled = () => props.fill !== undefined;
+  const primary = () => filled() && !props.danger;
   return (
     <View
       testID={props.testID}
@@ -249,20 +251,39 @@ function DialogButton(props: {
         alignItems: "center",
         justifyContent: "center",
         paddingHorizontal: 16,
-        borderRadius: 6,
+        borderRadius: 8,
         cursor: "pointer",
+        borderCurve: "continuous",
         borderWidth: 1,
-        borderColor: filled() ? "transparent" : paletteToken("border"),
-        backgroundColor: props.fill ?? "transparent",
+        ...(primary()
+          ? glassSurface("primary")
+          : filled()
+            ? {
+                borderColor: paletteToken("danger_border"),
+                backgroundColor: props.fill,
+              }
+            : glassSurface("control")),
       }}
-      hoverStyle={{ backgroundColor: props.hoverFill ?? paletteToken("panel_hover") }}
-      activeStyle={pressScaleStyle(0.97)}
+      hoverStyle={
+        primary()
+          ? glassHover("primary")
+          : props.hoverFill
+            ? { backgroundColor: props.hoverFill }
+            : glassHover("control")
+      }
+      activeStyle={
+        primary()
+          ? { ...glassHover("primary"), ...glassPressStyle(1.02) }
+          : filled()
+            ? pressScaleStyle(0.97)
+            : { ...glassHover("control"), ...glassPressStyle(1.02) }
+      }
       onPress={props.onPress}
     >
       <Text
         style={{
-          fontSize: 12,
-          color: filled() ? paletteToken("on_accent") : paletteToken("fg"),
+          fontSize: 11,
+          color: props.danger ? paletteToken("danger_fg") : filled() ? paletteToken("on_accent") : paletteToken("fg"),
           fontWeight: "500",
         }}
       >

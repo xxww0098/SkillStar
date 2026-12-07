@@ -1,0 +1,47 @@
+{
+  "additional_rate_limits": null,
+  "code_review_rate_limit": null,
+  "credits": {
+    "approx_cloud_messages": [
+      1469,
+      9184
+    ],
+    "approx_local_messages": [
+      9184,
+      47756
+    ],
+    "balance": "36735.2962272500",
+    "has_credits": true,
+    "overage_limit_reached": false,
+    "unlimited": false
+  },
+  "model_usage": {
+    "gpt-6-astra": {
+      "available": true,
+      "available_at": null,
+      "credits_would_enable": false
+    }
+  },
+  "plan_type": "pro",
+  "promo": null,
+  "rate_limit": {
+    "allowed": true,
+    "limit_reached": false,
+    "primary_window": {
+      "limit_window_seconds": 604800,
+      "reset_after_seconds": 326310,
+      "reset_at": 1796894207,
+      "used_percent": 26
+    },
+    "secondary_window": null
+  },
+  "rate_limit_reached_type": null,
+  "rate_limit_reset_credits": {
+    "applicable_available_count": 0,
+    "available_count": 2
+  },
+  "spend_control": {
+    "individual_limit": null,
+    "reached": false
+  }
+}

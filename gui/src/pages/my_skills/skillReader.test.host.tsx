@@ -13,7 +13,7 @@
 import { Button } from "nsh/base";
 import { Text, View, host, mount, signal, type JSX } from "nsh";
 import { setThemeMode } from "../../services/themeMode";
-import { translationPrefsChanged } from "../../shell/events";
+import { subscribeNotify, translationPrefsChanged, type ToastRequest } from "../../shell/events";
 import { SkillReaderHost, openSkillReader, type ReaderBridge } from "./skillReaderSlot";
 import { READER_SAMPLES, type ReaderSampleId } from "./skillReader.samples";
 import { splitMarkdown } from "./readerBlocks";
@@ -33,6 +33,24 @@ const fillCount = signal(0);
 // 装置侧同样避免）。
 let reads = 0;
 let fills = 0;
+/** 桥调用计数（桥调用次数的断言用）：lookup / needsTranslation 是同步
+ * native 调用，读者每代每段该问几次由阅读器侧的记忆化决定。 */
+let lookups = 0;
+let needsCalls = 0;
+const lookupCount = signal(0);
+const needsCount = signal(0);
+
+/** 通知带收到的请求。宿主与应用同在一个引擎里；测试文件跑在另一个引擎，
+ * 在那边订阅应用的通知通道是看不到的，所以由装置代收并渲染成文字。 */
+const notices = signal<ToastRequest[]>([]);
+subscribeNotify((request) => notices.update((list) => [...list, request]));
+/** 只报条数与语气 / replaceKey / 是否钉住，不回显文案：既有用例靠「屏幕上
+ * 没有某句话」判断提示已清除，装置把通知文案印出来会让那些断言失真。 */
+function lastNotice(): string {
+  const list = notices();
+  const last = list[list.length - 1];
+  return last === undefined ? "-" : last.tone + ":" + (last.replaceKey ?? "-") + ":" + (last.pinned ? "pinned" : "auto");
+}
 
 const cache = new Map<string, string>();
 let failedOnce = false;
@@ -72,9 +90,17 @@ const bridge: ReaderBridge = {
       resolve(current === "empty" ? "" : READER_SAMPLES[current].markdown);
     }),
   skillMdEnabled: () => switchOn(),
-  lookup: (source) => cache.get(source) ?? null,
+  lookup: (source) => {
+    lookups += 1;
+    lookupCount.set(lookups);
+    return cache.get(source) ?? null;
+  },
   // zh-CN 目标：含拉丁字母的 prose 才需要翻译（needs_translation 语义）。
-  needsTranslation: (text) => /[A-Za-z]/.test(text),
+  needsTranslation: (text) => {
+    needsCalls += 1;
+    needsCount.set(needsCalls);
+    return /[A-Za-z]/.test(text);
+  },
   blocked: () => blockedOn(),
   fill: (sources) =>
     new Promise((resolve, reject) => {
@@ -184,6 +210,10 @@ const harnessActions: Record<string, () => void> = {
     fillCalls.length = 0;
     fills = 0;
     fillCount.set(0);
+    lookups = 0;
+    lookupCount.set(0);
+    needsCalls = 0;
+    needsCount.set(0);
     switchOn.set(false);
     blockedOn.set(false);
     setThemeMode("current");
@@ -239,7 +269,10 @@ function App(): JSX.Element {
         </Button>
       </View>
       <Text testID="host-counters" style={{ fontSize: 12 }}>
-        {`read:${readCount()} fill:${fillCount()} writes:${writeCount()}`}
+        {`read:${readCount()} fill:${fillCount()} writes:${writeCount()} needs:${needsCount()} lookups:${lookupCount()}`}
+      </Text>
+      <Text testID="host-notice" style={{ fontSize: 12 }}>
+        {"notices:" + notices().length + " last:" + lastNotice()}
       </Text>
       <View style={{ flex: 1, minHeight: 0 }}>
         <SkillReaderHost bridge={bridge} />

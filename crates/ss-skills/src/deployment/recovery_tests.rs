@@ -407,7 +407,8 @@ fn foreign_antigravity_symlink_skips_with_foreign_link_and_takes_over_with_mirro
         }
     }
 
-    let batch = batch_link_skills_to_agent_with_report(&["ego-browser".to_string()], "antigravity")?;
+    let batch =
+        batch_link_skills_to_agent_with_report(&["ego-browser".to_string()], "antigravity")?;
     assert_eq!(batch.linked, 0);
     assert_eq!(batch.skipped.len(), 1);
     assert_eq!(batch.skipped[0].code, SKIP_FOREIGN_LINK);

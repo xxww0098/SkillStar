@@ -98,7 +98,7 @@ test("headings and inline code hit the GPUI sizes and weights", async () => {
 // ---- 双主题（paletteToken 在渲染时读取 + 引擎外观跟随） ------------------------
 
 // 回归：排版表曾经是模块级常量，paletteToken() 在模块导入时取值，切到 paper
-// 后正文一直是 #f2efe9（白卡片上几乎看不见）、代码块仍是深色底。
+// 后正文一直是 dark fg（白卡片上几乎看不见）、代码块仍是深色底。
 test("a theme swap repaints the markdown already on screen", async () => {
   const app = await open(HOST, { width: 1200, height: 800, reducedMotion: true });
   await app.host.send("harness", { action: "open-askMatt" });
@@ -106,13 +106,13 @@ test("a theme swap repaints the markdown already on screen", async () => {
   const heading = () => app.spanStyle("id:skill-md-rest >> text:Ask Matt").color;
   const body = () => app.spanStyle("id:skill-md-rest >> text:The main flow: idea → ship").color;
   try {
-    expect(heading()).toBe("#f2efe9ff"); // current fg
-    expect(body()).toBe("#f2efe9ff");
+    expect(heading()).toBe("#ffffffff"); // current fg
+    expect(body()).toBe("#ffffffff");
     await app.host.send("harness", { action: "theme-paper" });
-    expect(heading()).toBe("#18181bff"); // paper fg
-    expect(body()).toBe("#18181bff");
+    expect(heading()).toBe("#0a0a0cff"); // paper fg
+    expect(body()).toBe("#0a0a0cff");
     await app.host.send("harness", { action: "theme-current" });
-    expect(heading()).toBe("#f2efe9ff");
+    expect(heading()).toBe("#ffffffff");
   } finally {
     // 主题是模块级 signal：断言失败也要把装置放回深色，后面的测试才不受影响。
     await app.host.send("harness", { action: "theme-current" });
@@ -125,15 +125,13 @@ test("paper mode reads the light palette and the light engine tokens", async () 
   await app.host.send("harness", { action: "open-cuaTable" });
   await app.waitFor("id:skill-md-body");
   try {
-    // 表头文字不吃 palette 部件样式，取引擎 token 的弱化墨色：引擎外观没跟着
-    // 切浅色的话这里是深色主题的 #9ca0ab。
-    expect(app.spanStyle("id:skill-md-rest >> text:Goal").color).toBe("#57534eff");
-    // 链接同理取引擎 primary（#b45309 而不是深色的 #ba5a08）。
-    expect(app.spanStyle("id:skill-md-rest >> text:Runtime").color).toBe("#b45309ff");
+    // 表头和链接分别使用引擎的 muted-foreground 与 primary。
+    expect(app.spanStyle("id:skill-md-rest >> text:Goal").color).toBe("#67676eff");
+    expect(app.spanStyle("id:skill-md-rest >> text:Runtime").color).toBe("#2f75c3ff");
     // 正文格子是应用调色板的 paper 墨色。
     expect(
       app.spanStyle("id:skill-md-rest >> text:Check installation and capabilities").color,
-    ).toBe("#18181bff");
+    ).toBe("#0a0a0cff");
   } finally {
     await app.host.send("harness", { action: "theme-current" });
   }
@@ -178,6 +176,50 @@ test("an empty SKILL.md paints the empty line and no translate buttons", async (
   expect(app.shows("id:skill-md-style")).toBe(false);
 });
 
+// ---- 头部行（标题 + 右上角按钮组）与关闭 -------------------------------------
+
+test("the header pins style, translate and close to the card's top-right corner", async () => {
+  const app = await open(HOST, { width: 1200, height: 800, reducedMotion: true });
+  await app.host.send("harness", { action: "open-askMatt" });
+  await app.waitFor("id:skill-md-body");
+  const box = (selector: string) => {
+    const found = app.layout(selector);
+    if (found === null) throw new Error(`no layout for ${selector}`);
+    return found;
+  };
+  const card = box("id:skill-md-card");
+  const close = box("id:skill-md-close");
+  const style = box("id:skill-md-style");
+  const translate = box("id:skill-md-translate");
+  const reader = box("id:skill-md-reader");
+  // 关闭按钮贴卡片右上角：1px 边框 + 8px 内缩。
+  expect(card.x + card.width - (close.x + close.width)).toBeLessThanOrEqual(9);
+  expect(close.y - card.y).toBeLessThanOrEqual(9);
+  // 样式与翻译按钮同一行、在关闭按钮左侧，整组都在正文之上。
+  expect(style.y).toBe(close.y);
+  expect(translate.y).toBe(close.y);
+  expect(style.x + style.width).toBeLessThanOrEqual(close.x);
+  expect(translate.x + translate.width).toBeLessThanOrEqual(close.x);
+  expect(close.y + close.height).toBeLessThanOrEqual(reader.y);
+});
+
+test("the close button stays when there is nothing to translate", async () => {
+  const app = await open(HOST, { width: 1200, height: 800, reducedMotion: true });
+  await app.host.send("harness", { action: "open-zhOnly" });
+  await app.waitFor("id:skill-md-body");
+  expect(app.shows("id:skill-md-translate")).toBe(false);
+  expect(app.shows("id:skill-md-style")).toBe(false);
+  expect(app.shows("id:skill-md-close")).toBe(true);
+});
+
+test("the close button dismisses the reader", async () => {
+  const app = await open(HOST, { width: 1200, height: 800, reducedMotion: true });
+  await app.host.send("harness", { action: "open-askMatt" });
+  await app.waitFor("id:skill-md-body");
+  await app.press("skill-md-close");
+  expect(app.shows("id:skill-md-card")).toBe(false);
+});
+
 // ---- 翻译模式（file_column :460-494 + schedule_when :206） -------------------
 
 test("chinese prose hides the translate and style buttons", async () => {
@@ -219,6 +261,49 @@ test("the translated line carries the GPUI 14px metrics under each prose block",
   expect(style.fontSize).toBe(14);
   // 译文行下原文仍是 markdown 块（frontmatter 是 yaml 代码块）。
   expect(app.texts().some((t) => t.startsWith("name: ask-matt\n"))).toBe(true);
+});
+
+test("the translated line renders markdown instead of printing its markers", async () => {
+  const app = await open(HOST, { width: 1200, height: 800, reducedMotion: true });
+  await app.host.send("harness", { action: "open-askMatt" });
+  await app.waitFor("id:skill-md-body");
+  await app.host.send("harness", { action: "prefill" });
+  await app.press("skill-md-translate");
+  await app.waitFor("id:skill-md-translation");
+  // 预填译文取源文前 12 个字符：「A **flow** i」——星号渲染成粗体，不再印出来。
+  expect(app.texts().some((t) => t.includes("**flow**"))).toBe(false);
+  const bold = app.spanStyle("id:skill-md-translation >> text:flow");
+  expect(bold.fontWeight).toBeGreaterThanOrEqual(600);
+  expect(bold.fontSize).toBe(14);
+});
+
+test("an in-flight paragraph shows a placeholder until its batch lands", async () => {
+  const app = await open(HOST, { width: 1200, height: 800, reducedMotion: true });
+  await app.host.send("harness", { action: "switch" });
+  await app.host.send("harness", { action: "open-askMatt" });
+  await app.waitFor("id:skill-md-body");
+  // 未缓存：每个在途段落下画一条脉冲占位（frontmatter 是第 0 块）。
+  await app.waitFor("id:skill-md-pending-1");
+  expect(app.shows("id:skill-md-translation")).toBe(false);
+  await app.host.send("harness", { action: "resolve-fill" });
+  await app.waitFor("id:skill-md-translation");
+  expect(app.shows("id:skill-md-pending-1")).toBe(false);
+});
+
+test("each paragraph asks the bridge once per document and once per generation", async () => {
+  const app = await open(HOST, { width: 1200, height: 800, reducedMotion: true });
+  await app.host.send("harness", { action: "switch" });
+  await app.host.send("harness", { action: "open-askMatt" });
+  await app.waitFor("id:skill-md-body");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("fill:1")));
+  await app.host.send("harness", { action: "resolve-fill" });
+  await app.waitFor("id:skill-md-translation");
+  const counters = app.texts().find((t) => t.includes("needs:")) ?? "";
+  const needs = Number(/needs:(\d+)/.exec(counters)?.[1] ?? "-1");
+  const lookups = Number(/lookups:(\d+)/.exec(counters)?.[1] ?? "-1");
+  // needs_translation 只随文档问一遍；lookup 一代之内每段一次（排程前与落地后各一代）。
+  expect(needs).toBeLessThanOrEqual(ASK_MATT_PROSE);
+  expect(lookups).toBeLessThanOrEqual(ASK_MATT_PROSE * 2);
 });
 
 test("an on switch translates before a click and schedules one fill batch", async () => {
@@ -266,6 +351,53 @@ test("a blocked engine shows the settings hint and stays quiet", async () => {
   await app.host.send("harness", { action: "resolve-fill" });
   await app.waitFor("id:skill-md-translation");
   expect(app.texts().some((t) => t.includes("设置 → 翻译"))).toBe(false);
+});
+
+/** 装置代收的通知（宿主与应用同在一个引擎；测试文件那边订阅不到应用的通知
+ * 通道）：`notices:<条数> last:<tone>:<replaceKey>:<pinned|auto>`，不回显文案。 */
+function notice(app: Awaited<ReturnType<typeof open>>): string {
+  return app.texts().find((t) => t.startsWith("notices:")) ?? "notices:? last:-";
+}
+
+test("a blocked engine answers the translate press with the config hint", async () => {
+  const app = await open(HOST, { width: 1200, height: 800, reducedMotion: true });
+  await app.host.send("harness", { action: "blocked" });
+  await app.host.send("harness", { action: "switch" });
+  await app.host.send("harness", { action: "open-askMatt" });
+  await app.waitFor("id:skill-md-column");
+  await app.wait(50);
+  // 打开时：正文顶部是灰字配置提示，还没有横幅；引擎被阻断，所以不排程。
+  expect(app.texts().some((t) => t.includes("设置 → 翻译"))).toBe(true);
+  expect(app.shows("id:skill-md-config-error")).toBe(false);
+  expect(app.texts().some((t) => t.includes("fill:0"))).toBe(true);
+  await app.press("skill-md-translate");
+  // 按下翻译：提示升格成卡片里的错误横幅；译文开关不翻面，仍不排程。
+  await app.waitFor("id:skill-md-config-error");
+  expect(app.shows("id:skill-md-column")).toBe(true);
+  expect(app.shows("id:skill-md-translation")).toBe(false);
+  expect(app.texts().some((t) => t.includes("fill:0"))).toBe(true);
+  // 不发通知：通知带在阅读器浮层下面，发了用户也看不见。
+  expect(notice(app).startsWith("notices:0 ")).toBe(true);
+  // 关掉再打开：横幅复位成灰字提示。
+  await app.press("skill-md-close");
+  await app.host.send("harness", { action: "open-askMatt" });
+  await app.waitFor("id:skill-md-column");
+  expect(app.shows("id:skill-md-config-error")).toBe(false);
+});
+
+test("a blocked engine does not flip the reader into translation", async () => {
+  const app = await open(HOST, { width: 1200, height: 800, reducedMotion: true });
+  await app.host.send("harness", { action: "blocked" });
+  await app.host.send("harness", { action: "open-askMatt" });
+  await app.waitFor("id:skill-md-body");
+  // 开关关着：按下翻译同样说清楚，并停在原文（不进译文模式、不排程、不画占位）。
+  await app.press("skill-md-translate");
+  await app.waitFor("id:skill-md-config-error");
+  await app.wait(50);
+  expect(app.shows("id:skill-md-column")).toBe(false);
+  expect(app.shows("id:skill-md-pending-1")).toBe(false);
+  expect(app.texts().some((t) => t.includes("fill:0"))).toBe(true);
+  expect(notice(app).startsWith("notices:0 ")).toBe(true);
 });
 
 test("translationPrefsChanged clears rejectionLine and failed marks so reader translates again", async () => {

@@ -12,7 +12,7 @@ use url::Url;
 
 use crate::oauth::agents::Started;
 use crate::oauth::error::OAuthResult;
-use crate::oauth::loopback::{CALLBACK_TIMEOUT, LoopbackServer, QueryMap};
+use crate::oauth::loopback::{CALLBACK_TIMEOUT, LoopbackCallback, LoopbackServer};
 use crate::oauth::pkce;
 use crate::oauth::session::{CancelSignal, LoginFlow, LoginStart, PendingLogin, StartOptions};
 use crate::oauth::token::{self, FormGrant, GrantKind};
@@ -142,7 +142,7 @@ fn ports(opts: &StartOptions) -> Vec<u16> {
 
 fn receive_and_exchange(
     server: LoopbackServer,
-    callbacks: mpsc::Receiver<QueryMap>,
+    callbacks: mpsc::Receiver<LoopbackCallback>,
     state: &str,
     redirect_uri: &str,
     verifier: &str,
@@ -189,9 +189,8 @@ pub(crate) fn identity_from_tokens(tokens: &TokenSet) -> Identity {
     Identity {
         email: jwt::claim(&payload, &["email"]),
         display_name: jwt::claim(&payload, &["name"]),
-        plan: jwt::claim(&payload, &[PLAN_CLAIM]).or_else(|| {
-            jwt::claim(&payload, &[AUTH_NAMESPACE, PLAN_CLAIM])
-        }),
+        plan: jwt::claim(&payload, &[PLAN_CLAIM])
+            .or_else(|| jwt::claim(&payload, &[AUTH_NAMESPACE, PLAN_CLAIM])),
         account_id: jwt::claim(&payload, &[AUTH_NAMESPACE, "chatgpt_account_id"]),
     }
 }
@@ -200,6 +199,7 @@ pub(crate) fn identity_from_tokens(tokens: &TokenSet) -> Identity {
 mod tests {
     use super::*;
     use crate::oauth::error::OAuthError;
+    use crate::oauth::loopback::QueryMap;
     use crate::oauth::token::{GrantKind, classify_status, form_pairs};
     use serde_json::json;
     use std::collections::BTreeMap;
@@ -287,7 +287,10 @@ mod tests {
     #[test]
     fn refresh_without_a_refresh_token_requires_a_login() {
         let error = refresh(&TokenSet::default()).expect_err("no refresh token");
-        assert!(matches!(error, OAuthError::AuthRequired(_)), "got {error:?}");
+        assert!(
+            matches!(error, OAuthError::AuthRequired(_)),
+            "got {error:?}"
+        );
     }
 
     #[test]
@@ -381,7 +384,10 @@ mod tests {
             ..TokenSet::default()
         };
         assert_eq!(identity_from_tokens(&opaque), Identity::default());
-        assert_eq!(identity_from_tokens(&TokenSet::default()), Identity::default());
+        assert_eq!(
+            identity_from_tokens(&TokenSet::default()),
+            Identity::default()
+        );
     }
 
     #[test]
@@ -407,4 +413,3 @@ mod tests {
         assert_eq!(ports(&duplicate), vec![1457, 1455]);
     }
 }
-

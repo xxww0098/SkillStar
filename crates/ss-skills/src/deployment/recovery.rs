@@ -337,7 +337,10 @@ pub fn take_over_unmanaged_agent_entry(
 
     let target = profile.global_skills_dir.join(skill_name);
     let current = ownership::owned_deployment(&target, skill_name);
-    if !matches!(current, Ownership::Foreign | Ownership::SkillStarModifiedCopy) {
+    if !matches!(
+        current,
+        Ownership::Foreign | Ownership::SkillStarModifiedCopy
+    ) {
         bail!(
             "Target '{}' is not an unmanaged or conflicted entry",
             target.display()
@@ -461,7 +464,12 @@ fn replace_agent_target_with_managed(
         && shared_coord::shared_agents_entry_is_active(skill_name, &lib, profiles)
     {
         materialize::remove_entry(target)?;
-        clear_mirrors_best_effort(&profile.id, &profile.global_skills_dir, skill_name, mirror_backup);
+        clear_mirrors_best_effort(
+            &profile.id,
+            &profile.global_skills_dir,
+            skill_name,
+            mirror_backup,
+        );
         mirror::sync(&profile.id, &profile.global_skills_dir);
         shared_coord::record_deployment(skill_name, &profile.id, false, true)?;
         return Ok(());
@@ -469,7 +477,12 @@ fn replace_agent_target_with_managed(
 
     let was_copy =
         shared_coord::swap_in_deployment_for_agent(canon, target, skill_name, &profile.id)?;
-    clear_mirrors_best_effort(&profile.id, &profile.global_skills_dir, skill_name, mirror_backup);
+    clear_mirrors_best_effort(
+        &profile.id,
+        &profile.global_skills_dir,
+        skill_name,
+        mirror_backup,
+    );
     mirror::sync(&profile.id, &profile.global_skills_dir);
     shared_coord::record_deployment(skill_name, &profile.id, was_copy, false)?;
     if uses_shared_agents_skills_root(profile) {
@@ -584,9 +597,9 @@ pub fn reconcile_deployments_for_mode_change(
                                 );
                                 report.updated += 1;
                             }
-                            Err(err) => {
-                                report.failures.push(format!("{}/{}: {err:#}", profile.id, name))
-                            }
+                            Err(err) => report
+                                .failures
+                                .push(format!("{}/{}: {err:#}", profile.id, name)),
                         }
                     }
                 }
@@ -609,9 +622,9 @@ pub fn reconcile_deployments_for_mode_change(
                                     report.updated += 1;
                                 }
                             }
-                            Err(err) => {
-                                report.failures.push(format!("{}/{}: {err:#}", profile.id, name))
-                            }
+                            Err(err) => report
+                                .failures
+                                .push(format!("{}/{}: {err:#}", profile.id, name)),
                         }
                     }
                 }

@@ -65,7 +65,7 @@ export function ChannelBtn(props: {
       </If>
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "500",
           color: props.primary
             ? paletteToken("on_accent")
@@ -133,7 +133,7 @@ export function ChannelSkillsSection(props: {
     <If when={sub() !== null}>
       {() => (
         <View style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
             {ct("ch.skillsSectionTitle")}
           </Text>
           <Each of={items()} key={(it: ChannelUpdateItem) => it.id}>
@@ -159,16 +159,16 @@ export function ChannelSkillsSection(props: {
                 >
                   <View style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
                     <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+                      <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
                         {item().id}
                       </Text>
-                      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+                      <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
                         {itemStateLabel(item().state)}
                       </Text>
                       <If when={pinned() !== null}>
                         <Text
                           testID={`channels-pin-badge-${sid()}`}
-                          style={{ fontSize: 11, color: paletteToken("accent_fg") }}
+                          style={{ fontSize: 10, color: paletteToken("accent_fg") }}
                         >
                           {ctf("ch.pinnedBadge", { tag: pinned()?.tag_name ?? "" })}
                         </Text>
@@ -241,7 +241,7 @@ export function ChannelSkillsSection(props: {
                   </View>
 
                   <If when={item().error !== null}>
-                    <Text style={{ fontSize: 11, color: paletteToken("danger") }}>
+                    <Text style={{ fontSize: 10, color: paletteToken("danger") }}>
                       {item().error}
                     </Text>
                   </If>
@@ -260,7 +260,7 @@ export function ChannelSkillsSection(props: {
                         backgroundColor: paletteToken("amber_bg"),
                       }}
                     >
-                      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+                      <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
                         {ct("ch.conflictNeedsChoice")}
                       </Text>
                       <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 }}>

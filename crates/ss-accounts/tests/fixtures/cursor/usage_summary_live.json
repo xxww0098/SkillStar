@@ -1,0 +1,32 @@
+{
+  "billingCycleStart": "2026-11-16T17:43:37.000Z",
+  "billingCycleEnd": "2026-12-16T17:43:37.000Z",
+  "membershipType": "ultra",
+  "limitType": "user",
+  "isUnlimited": false,
+  "autoModelSelectedDisplayMessage": "You've used 3% of your included total usage",
+  "namedModelSelectedDisplayMessage": "You've used 60% of your included API usage",
+  "individualUsage": {
+    "plan": {
+      "enabled": true,
+      "used": 8134,
+      "limit": 40000,
+      "remaining": 31866,
+      "breakdown": {
+        "included": 8134,
+        "bonus": 0,
+        "total": 8134
+      },
+      "autoPercentUsed": 0.6996666666666667,
+      "apiPercentUsed": 60.35,
+      "totalPercentUsed": 2.6238709677419356
+    },
+    "onDemand": {
+      "enabled": false,
+      "used": 0,
+      "limit": null,
+      "remaining": null
+    }
+  },
+  "teamUsage": {}
+}

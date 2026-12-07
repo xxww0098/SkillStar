@@ -119,9 +119,16 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
     let Some(root) = read_json_file(&path)? else {
         return Ok(None);
     };
-    let Some(segment) = root.get(OAUTH_SEGMENT) else {
-        return Ok(None);
-    };
+    Ok(credential_in(&root, &path.display().to_string()))
+}
+
+/// The sign-in inside a credentials document. The client's file holds that
+/// document, and so does the Keychain item that stands in for it when the CLI
+/// is given a config directory of its own on a Mac
+/// ([super::claude_code_store]), so both doors lead here. `source` is where
+/// it was read from, for error messages.
+pub(crate) fn credential_in(root: &Value, source: &str) -> Option<LocalCredential> {
+    let segment = root.get(OAUTH_SEGMENT)?;
     let text = |key: &str| {
         segment
             .get(key)
@@ -131,14 +138,14 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
             .map(str::to_string)
     };
     let Some(access_token) = text(ACCESS_TOKEN_FIELD) else {
-        return Ok(None);
+        return None;
     };
     let email = text(EMAIL_FIELD).or_else(|| crate::identity::jwt_email(&access_token));
     let plan = text("subscriptionType").or_else(|| text("rateLimitTier"));
     let provider_state = plan
         .as_ref()
         .map(|tier| serde_json::json!({ "plan": tier }));
-    Ok(Some(LocalCredential {
+    Some(LocalCredential {
         tokens: crate::oauth::TokenSet {
             expires_at: milliseconds_to_seconds(segment.get(EXPIRES_AT_FIELD))
                 .or_else(|| crate::identity::jwt_exp(&access_token)),
@@ -154,8 +161,8 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
             account_id: None,
         },
         provider_state,
-        source: path.display().to_string(),
-    }))
+        source: source.to_string(),
+    })
 }
 
 /// The identity a live Claude Code client is serving: the email it shows.

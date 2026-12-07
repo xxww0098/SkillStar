@@ -61,8 +61,7 @@ impl SkillCards {
     /// 「删除卡组…」 command after the name-confirm dialog). Hub skills stay
     /// intact — the domain only drops the group record.
     pub async fn delete_deck(deck_id: String) -> Result<(), String> {
-        run_group_job(move || skill_group::delete_group(&deck_id).map(|_| ()))
-            .await
+        run_group_job(move || skill_group::delete_group(&deck_id).map(|_| ())).await
     }
 
     /// Toggle a whole deck's link to one agent
@@ -325,7 +324,10 @@ mod tests {
             .map(|g| super::str(&g.id))
             .map_err(|err| format!("{err:#}"))
             .expect("duplicate in the isolated store");
-        let copy_id = copy_id.as_str().expect("duplicate returns the new id").to_owned();
+        let copy_id = copy_id
+            .as_str()
+            .expect("duplicate returns the new id")
+            .to_owned();
         assert_ne!(copy_id, group.id);
 
         let names: Vec<String> = skill_group::list_groups()
@@ -359,18 +361,26 @@ mod tests {
 
         let _iso = IsolatedDataDir::new();
         let issue = AgentLinkIssue {
-            agent_id: "agent".into(), skill: "demo".into(), reason: "busy".into(),
+            agent_id: "agent".into(),
+            skill: "demo".into(),
+            reason: "busy".into(),
         };
-        let json = super::link_job_body(|| Ok::<_, String>(AgentLinkReport {
-            applied: vec![("agent".into(), "installed".into())],
-            skipped: vec![issue.clone()],
-            failed: vec![issue],
-        })).unwrap();
-        assert_eq!(json, serde_json::json!({
-            "applied": [["agent", "installed"]],
-            "skipped": [{"agentId": "agent", "skill": "demo", "reason": "busy"}],
-            "failed": [{"agentId": "agent", "skill": "demo", "reason": "busy"}],
-        }));
+        let json = super::link_job_body(|| {
+            Ok::<_, String>(AgentLinkReport {
+                applied: vec![("agent".into(), "installed".into())],
+                skipped: vec![issue.clone()],
+                failed: vec![issue],
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "applied": [["agent", "installed"]],
+                "skipped": [{"agentId": "agent", "skill": "demo", "reason": "busy"}],
+                "failed": [{"agentId": "agent", "skill": "demo", "reason": "busy"}],
+            })
+        );
     }
 
     #[test]
@@ -436,7 +446,11 @@ mod tests {
         // cursor is linked on both members, but NOT declared in deck.agent_links -> stays "none".
         installed_links.insert(
             "alpha".to_owned(),
-            vec!["Claude Code".to_owned(), "codex".to_owned(), "cursor".to_owned()],
+            vec![
+                "Claude Code".to_owned(),
+                "codex".to_owned(),
+                "cursor".to_owned(),
+            ],
         );
         installed_links.insert(
             "beta".to_owned(),

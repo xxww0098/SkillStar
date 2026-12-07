@@ -1,10 +1,11 @@
 import { Overlay, Scroll, Text, View, cleanup, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { errorAlert } from "../../chrome/alerts";
-import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
+import { promptVeil } from "../../chrome/dialog";
 import { Icon } from "../../chrome/icons";
+import { glassSurface } from "../../chrome/liquidGlass";
 import { createModalMotion, createVeilMotion } from "../../chrome/motion";
-import { isLight, paletteToken } from "../../services/themeMode";
+import { paletteToken } from "../../services/themeMode";
 import type {
   ActiveModal,
   ChannelInvitationRecord,
@@ -76,9 +77,7 @@ function ChannelsModalDialog(props: { state: ChannelsState }): JSX.Element {
             gap: 12,
             borderRadius: 12,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: isLight() ? paletteToken("card") : paletteToken("panel"),
-            boxShadow: SHEET_SHADOW,
+            ...glassSurface("elevated"),
             ...cardMotion.style,
           }}
           onPress={() => {}}
@@ -145,7 +144,7 @@ function ModalHeader(props: { state: ChannelsState }): JSX.Element {
   const state = props.state;
   return (
     <View style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-      <Text style={{ fontSize: 15, fontWeight: "700", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 14, fontWeight: "700", color: paletteToken("fg") }}>
         {modalTitle(state.modal())}
       </Text>
       <View
@@ -163,7 +162,7 @@ function ModalHeader(props: { state: ChannelsState }): JSX.Element {
 function inputStyle() {
   return {
     width: "100%" as const,
-    fontSize: 12,
+    fontSize: 11,
     color: paletteToken("fg"),
     padding: 8,
     backgroundColor: paletteToken("input"),
@@ -208,7 +207,7 @@ function ActionButton(props: {
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "600",
           color: props.primary
             ? paletteToken("on_accent")
@@ -227,7 +226,7 @@ function CreateChannelBody(props: { state: ChannelsState }): JSX.Element {
   const state = props.state;
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.orgLabel")}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.orgLabel")}</Text>
       <If when={state.orgs().length === 0} else={
         <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           <Each of={state.orgs()} key={(org: GitHubOrgSummary) => String(org.id)}>
@@ -245,16 +244,16 @@ function CreateChannelBody(props: { state: ChannelsState }): JSX.Element {
                 }}
                 onPress={() => state.createOrg.set(org().login)}
               >
-                <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{org().login}</Text>
+                <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{org().login}</Text>
               </View>
             )}
           </Each>
         </View>
       }>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.noOrgs")}</Text>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.noOrgs")}</Text>
       </If>
 
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.repoNameLabel")}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.repoNameLabel")}</Text>
       <Input
         testID="channels-create-name-input"
         value={state.createName()}
@@ -264,7 +263,7 @@ function CreateChannelBody(props: { state: ChannelsState }): JSX.Element {
         style={inputStyle()}
       />
 
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.repoDescLabel")}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.repoDescLabel")}</Text>
       <Input
         testID="channels-create-desc-input"
         value={state.createDesc()}
@@ -292,7 +291,7 @@ function RegisterExistingBody(props: { state: ChannelsState }): JSX.Element {
   const state = props.state;
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.orgLabel")}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.orgLabel")}</Text>
       <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         <Each of={state.orgs()} key={(org: GitHubOrgSummary) => String(org.id)}>
           {(org: () => GitHubOrgSummary) => (
@@ -309,7 +308,7 @@ function RegisterExistingBody(props: { state: ChannelsState }): JSX.Element {
               }}
               onPress={() => void state.selectRegisterOrg(org().id)}
             >
-              <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{org().login}</Text>
+              <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{org().login}</Text>
             </View>
           )}
         </Each>
@@ -332,7 +331,7 @@ function RegisterExistingBody(props: { state: ChannelsState }): JSX.Element {
               backgroundColor: paletteToken("card"),
             }}
           >
-            <Text style={{ fontSize: 12, color: paletteToken("fg"), flex: 1 }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg"), flex: 1 }}>
               {`${cand().owner}/${cand().name} (${cand().role})`}
             </Text>
             <ActionButton
@@ -363,7 +362,7 @@ function RegisterExistingBody(props: { state: ChannelsState }): JSX.Element {
               backgroundColor: paletteToken("accent_soft"),
             }}
           >
-            <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
               {ctf("ch.exposureWarning", {
                 total: state.registerPreview()?.total_files ?? 0,
                 skills: state.registerPreview()?.skills.length ?? 0,
@@ -394,14 +393,14 @@ function ReviewSubscribeBody(props: { state: ChannelsState }): JSX.Element {
     <If when={state.reviewData() !== null}>
       {() => (
         <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Text testID="channels-review-header" style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+          <Text testID="channels-review-header" style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
             {ctf("ch.reviewHeader", {
               tag: state.reviewData()?.target.tag_name ?? "",
               title: state.reviewData()?.title ?? "",
               publisher: state.reviewData()?.publisher.login ?? "",
             })}
           </Text>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.reviewSkillsHint")}</Text>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.reviewSkillsHint")}</Text>
           <Each
             of={(state.reviewData()?.skills ?? []).filter((s) => s.status !== "removed")}
             key={(s: { id: string; status: string }) => s.id}
@@ -424,7 +423,7 @@ function ReviewSubscribeBody(props: { state: ChannelsState }): JSX.Element {
                 }}
                 onPress={() => state.toggleReviewSkill(sk().id)}
               >
-                <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{sk().id}</Text>
+                <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{sk().id}</Text>
                 <Icon
                   name={state.reviewSelected()[sk().id] === true ? "squareCheck" : "square"}
                   size={15}
@@ -455,7 +454,7 @@ function PublishReleaseBody(props: { state: ChannelsState }): JSX.Element {
     <If when={state.publishPreviewData() !== null}>
       {() => (
         <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Text testID="channels-publish-meta" style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text testID="channels-publish-meta" style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {ctf("ch.publishPreviewMeta", {
               tag: state.publishPreviewData()?.tag_name ?? "",
               commit: (state.publishPreviewData()?.commit_sha ?? "").slice(0, 10),
@@ -467,12 +466,12 @@ function PublishReleaseBody(props: { state: ChannelsState }): JSX.Element {
           >
             {(sk: () => { id: string; status: string }) => (
               <View style={{ display: "flex", flexDirection: "row", justifyContent: "space-between", paddingVertical: 3 }}>
-                <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{sk().id}</Text>
-                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{sk().status}</Text>
+                <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{sk().id}</Text>
+                <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>{sk().status}</Text>
               </View>
             )}
           </Each>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.releaseTitleLabel")}</Text>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.releaseTitleLabel")}</Text>
           <Input
             testID="channels-publish-title-input"
             value={state.publishTitle()}
@@ -481,7 +480,7 @@ function PublishReleaseBody(props: { state: ChannelsState }): JSX.Element {
             onChange={(e: { value: string }) => state.publishTitle.set(e.value)}
             style={inputStyle()}
           />
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.releaseNotesLabel")}</Text>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.releaseNotesLabel")}</Text>
           <Input
             testID="channels-publish-notes-input"
             value={state.publishNotes()}
@@ -544,7 +543,7 @@ function MembersModalBody(props: { state: ChannelsState }): JSX.Element {
       <If when={state.membershipData() !== null}>
         {() => (
           <View style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
               {ctf("ch.membersHeading", { count: state.membershipData()?.members.length ?? 0 })}
             </Text>
             <Each
@@ -553,7 +552,7 @@ function MembersModalBody(props: { state: ChannelsState }): JSX.Element {
             >
               {(m: () => ChannelMemberRecord) => (
                 <View style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 6, borderRadius: 6, backgroundColor: paletteToken("card") }}>
-                  <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+                  <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
                     {`@${m().user.login} (${m().role})`}
                   </Text>
                   <If when={m().role !== "owner"}>
@@ -569,7 +568,7 @@ function MembersModalBody(props: { state: ChannelsState }): JSX.Element {
               )}
             </Each>
 
-            <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
               {ctf("ch.invitationsHeading", { count: state.membershipData()?.invitations.length ?? 0 })}
             </Text>
             <Each
@@ -578,7 +577,7 @@ function MembersModalBody(props: { state: ChannelsState }): JSX.Element {
             >
               {(inv: () => ChannelInvitationRecord) => (
                 <View style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, padding: 6, borderRadius: 6, backgroundColor: paletteToken("card") }}>
-                  <Text style={{ fontSize: 12, color: paletteToken("fg"), flex: 1 }}>
+                  <Text style={{ fontSize: 11, color: paletteToken("fg"), flex: 1 }}>
                     {`@${inv().invitee?.login ?? "-"} (${inv().role} · ${inv().status})`}
                   </Text>
                   <ActionButton
@@ -608,7 +607,7 @@ function RollbackModalBody(props: { state: ChannelsState }): JSX.Element {
   const state = props.state;
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.rollbackHint")}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.rollbackHint")}</Text>
       <Each of={state.rollbackTargets()} key={(t: RollbackTargetItem) => String(t.target.revision)}>
         {(item: () => RollbackTargetItem) => (
           <View
@@ -630,10 +629,10 @@ function RollbackModalBody(props: { state: ChannelsState }): JSX.Element {
             }}
             onPress={() => state.rollbackRevision.set(item().target.revision)}
           >
-            <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
               {`${item().target.tag_name} · ${item().title}`}
             </Text>
-            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{item().published_at}</Text>
+            <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>{item().published_at}</Text>
           </View>
         )}
       </Each>
@@ -679,7 +678,7 @@ function ConvertLocalModalBody(props: { state: ChannelsState }): JSX.Element {
   const state = props.state;
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.convertTargetLabel")}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.convertTargetLabel")}</Text>
       <Input
         testID="channels-convert-name-input"
         value={state.convertLocalName()}
@@ -705,7 +704,7 @@ function ExportMarketplaceBody(props: { state: ChannelsState }): JSX.Element {
   const state = props.state;
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{ct("ch.exportOutLabel")}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{ct("ch.exportOutLabel")}</Text>
       <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Input

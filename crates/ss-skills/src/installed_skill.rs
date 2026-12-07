@@ -281,10 +281,7 @@ fn detect_agent_links(skill_name: &str, profiles: &[AgentProfile]) -> Vec<String
             canonical_present
         } else {
             crate::deployment::shared_coord::is_skill_visible_for_profile(
-                profile,
-                skill_name,
-                &lib,
-                profiles,
+                profile, skill_name, &lib, profiles,
             )
         };
         if visible {

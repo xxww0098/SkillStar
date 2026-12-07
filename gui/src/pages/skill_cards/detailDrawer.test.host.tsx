@@ -11,7 +11,7 @@ import type { DeckDrawerOps, DrawerDeck, LinkReport } from "./detailDrawerAction
 // 事件计数渲染成文本供 app.texts() 断言）。真实域写入由 native crate 的
 // cargo test 用隔离数据目录覆盖；这里验证的是抽屉的数据流与交互编排。
 
-type Scene = "rich" | "fifty" | "empty" | "noagents" | "mixed";
+type Scene = "rich" | "long" | "empty" | "noagents" | "mixed";
 
 /** 2 成员（1 已安装 1 缺装）、2 个可链接 agent、claude 已上链。 */
 const RICH: DrawerDeck = {
@@ -23,13 +23,13 @@ const RICH: DrawerDeck = {
   agentLinks: ["claude"],
 };
 
-/** 50 成员：超出任何视口，走 List 虚拟化分支（member-42 视口外）。 */
-const FIFTY: DrawerDeck = {
+/** 末行位于桌面视口和 List 预渲染范围之外。 */
+const LONG_DECK: DrawerDeck = {
   id: "g2",
   name: "长卡组",
   description: "",
   icon: "",
-  skills: Array.from({ length: 50 }, (_, ix) => `member-${String(ix).padStart(2, "0")}`),
+  skills: Array.from({ length: 100 }, (_, ix) => `member-${String(ix).padStart(2, "0")}`),
   agentLinks: null,
 };
 
@@ -105,8 +105,8 @@ const OPS: DeckDrawerOps = {
 
 function deckFor(scene: Scene): DrawerDeck {
   switch (scene) {
-    case "fifty":
-      return FIFTY;
+    case "long":
+      return LONG_DECK;
     case "empty":
       return EMPTY;
     case "mixed":
@@ -133,8 +133,8 @@ function App() {
         <Button testID="host-scene-rich" onPress={() => scene.set("rich")}>
           <Text>scene-rich</Text>
         </Button>
-        <Button testID="host-scene-fifty" onPress={() => scene.set("fifty")}>
-          <Text>scene-fifty</Text>
+        <Button testID="host-scene-long" onPress={() => scene.set("long")}>
+          <Text>scene-long</Text>
         </Button>
         <Button testID="host-scene-empty" onPress={() => scene.set("empty")}>
           <Text>scene-empty</Text>

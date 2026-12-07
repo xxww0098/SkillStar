@@ -28,12 +28,14 @@ import {
   type AddTab,
 } from "./addFlow";
 import type { AccountsBridge } from "./bridge";
+import { createCheckInActions } from "./checkInFlow";
 import {
   accountsEqual,
   applyAccountPatches,
-  applyActivatedOutcome,
+  canSwitch,
   countsEqual,
   findRolledBackAccountIds,
+  isServing,
   liveEqual,
   loginLine,
   maskAccountText,
@@ -58,8 +60,9 @@ import {
   pickStaleAccounts,
   type AutoRefreshSlot,
 } from "./autoRefresh";
-import type { AutoRefreshPrefs } from "./prefs";
-import { railAgents, railCounts, railSelected } from "./rail";
+import { applyAgentOrder } from "./agentOrder";
+import { noopAgentOrderPrefs, type AgentOrderPrefs, type AutoRefreshPrefs } from "./prefs";
+import { bindAgentOrderPrefs, railAgents, railCounts, railSelected } from "./rail";
 import type { AccountView, ActivateOutcome, AgentLive, AgentRow } from "./types";
 
 export {
@@ -85,6 +88,11 @@ export interface AccountsState {
   readonly loading: Signal<boolean>;
   /** 选中的 agent id（rail.tsx 的信号；null = 还在等 agents 装载）。 */
   readonly selected: Signal<string | null>;
+  /**
+   * 壳层跳进账号页时要落到的那张卡：列表把它所在的行滚进视口后交回（清空）。
+   * null = 没有等着落地的跳转。
+   */
+  readonly revealAccountId: Signal<string | null>;
   readonly error: Signal<string | null>;
   readonly status: Signal<string | null>;
   readonly banner: Signal<BannerState | null>;
@@ -117,7 +125,11 @@ export interface AccountsState {
   start(): void;
   load(): Promise<void>;
   reconcileLive(): void;
-  selectAgent(agent: string): void;
+  /**
+   * 从壳层（托盘下拉窗、原生菜单）跳进来：选中这家 agent，并清掉会把它旗下卡片藏起来的
+   * 搜索词与筛选；给了 `reveal`（一张账号卡的 id）就再把那张卡滚进视口。
+   */
+  selectAgent(agent: string, reveal?: string): void;
   onAgentChanged(): void;
   refresh(id: string): void;
   refreshAll(targetIds?: string[]): void;
@@ -127,13 +139,16 @@ export interface AccountsState {
   autoRefreshEligibleCount(): number;
   autoRefreshStepSeconds(): number | null;
   activate(id: string): void;
+  /** 现在问一遍并领今天的签到（判读与实现在 checkInFlow.ts）。 */
+  checkIn(id: string): void;
+  /** 开或关自动签到；打开时立刻签一次。 */
+  setAutoCheckIn(id: string, enabled: boolean): void;
   /** 删除走共享确认卡（破坏性动作不自绘遮罩）。 */
   requestDelete(id: string): void;
   requestBatchDelete(ids: string[]): void;
   remove(id: string): void;
   toggleSelect(id: string): void;
   toggleSelectAll(visibleIds: string[]): void;
-  clearSelection(): void;
   toggleSortDir(): void;
   togglePrivacy(): void;
   dismissBanner(): void;
@@ -156,9 +171,11 @@ export interface AccountsState {
 export function createAccountsState(
   bridge: AccountsBridge,
   autoRefreshPrefs: AutoRefreshPrefs,
+  agentOrderPrefs: AgentOrderPrefs = noopAgentOrderPrefs,
 ): AccountsState {
   const agents = railAgents;
   const selected = railSelected;
+  const revealAccountId = signal<string | null>(null);
   const accounts = signal<AccountView[]>([]);
   const live = signal<AgentLive[]>([]);
   const loading = signal(true);
@@ -179,6 +196,8 @@ export function createAccountsState(
   const privacyMode = signal(false);
   const selectedIds = signal<string[]>([]);
 
+  bindAgentOrderPrefs(agentOrderPrefs);
+
   let started = false;
   let hasLoadedOnce = false;
   let pendingStaleMaxAge: number | null = null;
@@ -198,6 +217,7 @@ export function createAccountsState(
   }
 
   function recordRefreshOutcome(accountId: string, updated: AccountView): void {
+    if (differsFromLive(updated)) reconcileLive();
     const snapshotErr = (updated.usage?.error ?? "").trim();
     if (snapshotErr.length > 0) {
       autoScheduler.markError(accountId, snapshotErr, Date.now(), {
@@ -273,16 +293,24 @@ export function createAccountsState(
   }
 
   function setLiveRows(rows: AgentLive[]): void {
+    // 切换或导入已经读回确认，先前发起的对账不能再覆盖这份结果。
+    liveEpoch += 1;
     if (!liveEqual(live(), rows)) {
       live.set(rows);
     }
   }
 
-  function applyCreatedAccount(created: AccountView | null | undefined): void {
-    if (created && typeof created.id === "string") {
-      setAccounts(upsertAccountRow(accounts(), created));
-      if (created.isActive) {
-        setLiveRows(upsertLiveFromAccount(live(), created));
+  function differsFromLive(row: AccountView): boolean {
+    return isServing(row, live().find((entry) => entry.agent === row.agent)) !== row.isActive;
+  }
+
+  function applyReturnedAccount(account: AccountView | null | undefined, source?: string): void {
+    if (account && typeof account.id === "string") {
+      setAccounts(upsertAccountRow(accounts(), account));
+      if (account.isActive) {
+        setLiveRows(upsertLiveFromAccount(live(), account, source));
+      } else if (differsFromLive(account)) {
+        reconcileLive();
       }
       return;
     }
@@ -296,7 +324,19 @@ export function createAccountsState(
     accounts,
     selected,
     succeed,
-    applyCreatedAccount,
+    applyCreatedAccount: applyReturnedAccount,
+  });
+
+  // 签到与切换、删除共用单动作锁；领到之后的额度刷新等锁放开了才跑。
+  const checkIns = createCheckInActions({
+    bridge,
+    busyId,
+    batchBusy,
+    status,
+    banner,
+    succeed,
+    patchAccount,
+    refreshQuota: refreshAccountSilently,
   });
 
   function createAccountBatchFlusher(onFlush?: () => void) {
@@ -384,6 +424,7 @@ export function createAccountsState(
             autoScheduler.forgetSlots(rolledBackIds);
           }
           setAccounts(rows);
+          if (rows.some(differsFromLive)) reconcileLive();
           if (error() !== null) error.set(null);
           hasLoadedOnce = true;
           if (pendingStaleMaxAge !== null) {
@@ -546,19 +587,15 @@ export function createAccountsState(
   function activate(id: string): void {
     if (isActionLocked()) return;
     const target = accounts().find((row) => row.id === id);
+    // 客户端的登录不由 SkillStar 写的 agent 没有切换可做：入口都禁着，这里是最后一道。
+    if (target !== undefined && !canSwitch(target)) return;
     const name = target ? loginLine(target) : id;
     busyId.set(id);
     void bridge
       .activate(id)
       .then(
         (outcome: ActivateOutcome | null | undefined) => {
-          if (outcome?.account && typeof outcome.account.id === "string") {
-            setAccounts(applyActivatedOutcome(accounts(), outcome));
-            setLiveRows(upsertLiveFromAccount(live(), outcome.account, outcome.target));
-          } else {
-            void load();
-            reconcileLive();
-          }
+          applyReturnedAccount(outcome?.account, outcome?.target);
           succeed(
             tf("accountsPage.switchedBanner", {
               name: maskAccountText(name, privacyMode()),
@@ -691,6 +728,7 @@ export function createAccountsState(
     live,
     loading,
     selected,
+    revealAccountId,
     error,
     status,
     banner,
@@ -713,7 +751,7 @@ export function createAccountsState(
     start() {
       if (started) return;
       started = true;
-      const rows = bridge.agents();
+      const rows = applyAgentOrder(bridge.agents(), agentOrderPrefs.load());
       agents.set(rows);
       selected.set(rows.length > 0 ? rows[0].id : null);
       setTimeout(() => {
@@ -722,11 +760,17 @@ export function createAccountsState(
     },
     load,
     reconcileLive,
-    selectAgent(agent: string) {
+    selectAgent(agent: string, reveal?: string) {
+      // 跳转要落得到那张卡：换 agent 时 onAgentChanged 会复位筛选，搜索词却留着——
+      // 留着就可能把要处理的卡挡在「无匹配」后面，所以一并清掉。
+      if (searchQuery() !== "") searchQuery.set("");
       if (selected() !== agent) {
         selected.set(agent);
         onAgentChanged();
+      } else if (filter() !== "all") {
+        filter.set("all");
       }
+      revealAccountId.set(reveal ?? null);
     },
     onAgentChanged,
     refresh,
@@ -738,6 +782,7 @@ export function createAccountsState(
     autoRefreshEligibleCount,
     autoRefreshStepSeconds,
     activate,
+    ...checkIns,
     requestDelete,
     requestBatchDelete,
     remove,
@@ -759,9 +804,6 @@ export function createAccountsState(
         for (const id of visibleIds) cur.add(id);
         selectedIds.set(Array.from(cur));
       }
-    },
-    clearSelection() {
-      if (selectedIds().length > 0) selectedIds.set([]);
     },
     toggleSortDir() {
       sortDir.set(sortDir() === "desc" ? "asc" : "desc");

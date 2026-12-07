@@ -7,6 +7,7 @@ import { paletteToken } from "../../../services/themeMode";
 import { t, tf } from "../../../services/translation";
 import { AgentIcon } from "../../../chrome/agentRail";
 import { Icon } from "../../../chrome/icons";
+import { glassSurface } from "../../../chrome/liquidGlass";
 import { ChoicePills, CollapseChevron, MONO_FONT, SettingsSwitch, StatusPill } from "../parts";
 import { st } from "../settingsStrings";
 import {
@@ -248,7 +249,7 @@ function AgentIdentity(props: {
       >
         <Text
           style={{
-            fontSize: 14,
+            fontSize: 13,
             fontWeight: "600",
             color: profile()?.enabled ? paletteToken("fg") : paletteToken("fg_muted"),
             numberOfLines: 1,
@@ -275,7 +276,7 @@ function AgentIdentity(props: {
       <If when={paths().length > 0}>
         <Text
           style={{
-            fontSize: 12,
+            fontSize: 11,
             fontFamily: MONO_FONT,
             color: paletteToken("fg_muted"),
             numberOfLines: 1,
@@ -285,7 +286,7 @@ function AgentIdentity(props: {
         </Text>
       </If>
       <If when={shared().length > 0}>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), numberOfLines: 1 }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), numberOfLines: 1 }}>
           {tf("settings.sharedSkillsTarget", {
             names: shared().join(", "),
           })}
@@ -340,7 +341,7 @@ function AgentLinkedChip(props: {
       >
         <Text
           style={{
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: "500",
             fontVariant: ["tabular-nums"],
             color: info().expanded ? paletteToken("accent_fg") : paletteToken("tag"),
@@ -416,8 +417,8 @@ export function LinkedPanel(props: {
                 paddingHorizontal: 10,
                 borderRadius: 8,
                 borderWidth: 1,
-                borderColor: pending() ? paletteToken("border") : paletteToken("danger_border"),
-                backgroundColor: paletteToken("card"),
+                ...glassSurface("well"),
+                ...(pending() ? {} : { borderColor: paletteToken("danger_border") }),
                 cursor: pending() ? "default" : "pointer",
                 ...(pending() ? { opacity: 0.5 } : {}),
               }}
@@ -436,7 +437,7 @@ export function LinkedPanel(props: {
               />
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: "500",
                   color: pending() ? paletteToken("fg_muted") : paletteToken("danger_fg"),
                 }}
@@ -467,13 +468,12 @@ export function LinkedPanel(props: {
                     paddingVertical: 4,
                     borderRadius: 8,
                     borderWidth: 1,
-                    borderColor: paletteToken("border"),
-                    backgroundColor: paletteToken("card"),
+                    ...glassSurface("well"),
                   }}
                 >
                   <Text
                     style={{
-                      fontSize: 12,
+                      fontSize: 11,
                       fontFamily: MONO_FONT,
                       color: paletteToken("fg"),
                       numberOfLines: 1,
@@ -520,7 +520,7 @@ export function LinkedPanel(props: {
           </View>
         }
       >
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {t("settings.noSkillsLinked")}
         </Text>
       </If>
@@ -558,14 +558,14 @@ export function ManagedSkillsRow(props: {
         minWidth: 0,
       }}
     >
-      <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg"), flexShrink: 0 }}>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg"), flexShrink: 0 }}>
         {t("settings.managedSkills")}
       </Text>
       <Text
         style={{
           minWidth: 0,
           numberOfLines: 1,
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "500",
           color: managedStatusColor(pendingOf(), snapshotOf().status),
         }}
@@ -607,7 +607,7 @@ function AgentDeployModeRow(props: {
           opacity: state.deployModePending() ? 0.65 : 1,
         }}
       >
-        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
           {st("settings.agentDeployMode")}
         </Text>
         <ChoicePills
@@ -628,7 +628,7 @@ function AgentDeployModeRow(props: {
       <If when={disallowJunction()}>
         <Text
           testID={`disallow-junction-${slugId}`}
-          style={{ fontSize: 11, color: paletteToken("fg_muted") }}
+          style={{ fontSize: 10, color: paletteToken("fg_muted") }}
         >
           {st("settings.disallowJunctionHint")}
         </Text>

@@ -13,6 +13,7 @@ import {
   type AboutBridge,
   type ReleaseRecordDto,
 } from "./about";
+import { releaseDay, upgradeUrl } from "./aboutUpgrade";
 
 function harness(checkResult: Promise<ReleaseRecordDto> | Error = Promise.resolve({
   last_checked_unix: 1,
@@ -101,6 +102,22 @@ test("displayHome folds the home prefix into ~ and passes the rest through", () 
   expect(displayHome("/opt/data", "")).toBe("/opt/data");
 });
 
+test("the upgrade link prefers this machine's asset and otherwise the release page", () => {
+  expect(releaseDay("2026-12-08T01:02:03Z")).toBe("2026-12-08");
+  expect(releaseDay("not-a-date")).toBe("");
+  expect(
+    upgradeUrl({
+      kind: "available",
+      tag: "v0.0.3",
+      url: "https://example.com/notes",
+      asset_url: "https://example.com/skillstar",
+    }),
+  ).toBe("https://example.com/skillstar");
+  expect(
+    upgradeUrl({ kind: "available", tag: "v0.0.3", url: "https://example.com/notes" }),
+  ).toBe("https://example.com/notes");
+});
+
 test("platform keys and labels follow the GPUI cfg ladder", () => {
   expect(platformKey("macos")).toBe("macos");
   expect(platformKey("windows")).toBe("windows");
@@ -128,9 +145,11 @@ test("the about card paints tool badges, version chip and the update chip", asyn
   // Git/GitHub CLI 双装：两枚 installed 徽章。
   expect(app.texts()).toContain(t("settings.gitInstalled"));
   expect(app.texts()).toContain(t("settings.ghInstalled"));
-  // 上一轮 available 记录：chip 带 tag 文案。
-  const found = t("settings.updateFoundDesc").replace("{{version}}", "v1.3.0");
+  // 上一轮 available 记录没有本机安装包：升级卡给出标题、发布页和说明。
+  const found = t("settings.updateAvailableTitle").replace("{{version}}", "v1.3.0");
   expect(app.texts()).toContain(found);
+  expect(app.texts()).toContain(t("settings.updateViewRelease"));
+  expect(app.texts()).toContain(t("settings.updateNoAsset"));
   // data root 原样显示（不在 $HOME 下不折算 ~）。
   expect(app.texts()).toContain("/opt/skillstar-data");
 });

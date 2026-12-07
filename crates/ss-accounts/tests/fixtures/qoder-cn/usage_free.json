@@ -1,0 +1,29 @@
+{
+  "displayMode": "qoder",
+  "qoderUsage": {
+    "userId": "u-10002",
+    "userType": "personal_standard",
+    "usageType": "credits",
+    "totalUsagePercentage": 0,
+    "isQuotaExceeded": true,
+    "isHighestTier": false,
+    "isPlanQuotaProrated": false,
+    "expiresAt": 0,
+    "upgradeUrl": "https://qoder.cn/pricing",
+    "userQuota": {
+      "total": 0,
+      "used": 0,
+      "remaining": 0,
+      "percentage": 0,
+      "unit": "credits"
+    },
+    "addOnQuota": {
+      "total": 0,
+      "used": 0,
+      "remaining": 0,
+      "percentage": 0,
+      "unit": "credits",
+      "detailUrl": ""
+    }
+  }
+}

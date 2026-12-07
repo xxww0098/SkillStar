@@ -82,6 +82,10 @@ export function createAddFlow(deps: {
   };
 
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
+  // 每次重置加一：一次打开里发起的异步动作，晚到的结果只属于发起它的那一次。
+  // start 可能要等上几秒（Claude Code 要等它自己的 CLI 给出链接），期间对话框
+  // 可以被关掉再为另一个 agent 打开，那次的结果不能落进新的对话框。
+  let generation = 0;
 
   function clearCopyFeedback(): void {
     if (copyTimer !== null) {
@@ -137,6 +141,7 @@ export function createAddFlow(deps: {
   }
 
   function resetAdd(): void {
+    generation += 1;
     clearCopyFeedback();
     add.agent.set(null);
     add.step.set("oauth");
@@ -187,6 +192,7 @@ export function createAddFlow(deps: {
   function startLogin(): void {
     const agent = add.agent();
     if (agent === null || add.busy() !== null || !supportsOauthFor(agent)) return;
+    const own = generation;
     add.busy.set("start");
     add.error.set(null);
     add.step.set("oauth");
@@ -194,7 +200,8 @@ export function createAddFlow(deps: {
     const loginPromise = opts !== undefined ? bridge.startLogin(agent, opts) : bridge.startLogin(agent);
     loginPromise.then(
       (start) => {
-        if (add.agent() === null) {
+        if (own !== generation) {
+          // 对话框已经重置：这次登录没人等了，当场取消。
           try {
             bridge.cancelOAuthLogin(start.loginId);
           } catch {
@@ -210,12 +217,14 @@ export function createAddFlow(deps: {
         }
         bridge.finishLogin(start.loginId).then(
           (created) => {
+            // 账号在域层已经建好，无论对话框还在不在都要收进列表。
+            applyCreatedAccount(created);
+            if (own !== generation) return;
             resetAdd();
             succeed(t("accountsPage.added"));
-            applyCreatedAccount(created);
           },
           (err) => {
-            if (add.agent() === null) return;
+            if (own !== generation) return;
             // 后端 oauth::complete 已销毁会话：必须清 login，避免等待框与旋转图标永久空转。
             add.login.set(null);
             add.callback.set("");
@@ -225,6 +234,7 @@ export function createAddFlow(deps: {
         );
       },
       (err) => {
+        if (own !== generation) return;
         add.busy.set(null);
         add.error.set(String(err));
         add.step.set("oauth");
@@ -240,13 +250,16 @@ export function createAddFlow(deps: {
       add.error.set(FORM_NEED_CALLBACK);
       return;
     }
+    const own = generation;
     add.busy.set("callback");
     add.error.set(null);
     bridge.submitOAuthCallback(pending.loginId, text).then(
       () => {
+        if (own !== generation) return;
         add.busy.set("finish");
       },
       (err) => {
+        if (own !== generation) return;
         add.busy.set("finish");
         add.error.set(String(err));
       },
@@ -256,15 +269,18 @@ export function createAddFlow(deps: {
   function importLocal(): void {
     const agent = add.agent();
     if (agent === null || add.busy() !== null) return;
+    const own = generation;
     add.busy.set("import");
     add.error.set(null);
     bridge.importLocal(agent).then(
       (created) => {
+        applyCreatedAccount(created);
+        if (own !== generation) return;
         resetAdd();
         succeed(t("accountsPage.importedLocal"));
-        applyCreatedAccount(created);
       },
       (err) => {
+        if (own !== generation) return;
         add.busy.set(null);
         add.error.set(String(err));
       },
@@ -279,15 +295,18 @@ export function createAddFlow(deps: {
       add.error.set(FORM_NEED_TOKEN);
       return;
     }
+    const own = generation;
     add.busy.set("token");
     add.error.set(null);
     bridge.importToken(agent, payload).then(
       (created) => {
+        applyCreatedAccount(created);
+        if (own !== generation) return;
         resetAdd();
         succeed(t("accountsPage.importedToken"));
-        applyCreatedAccount(created);
       },
       (err) => {
+        if (own !== generation) return;
         add.busy.set(null);
         add.error.set(String(err));
       },

@@ -8,8 +8,12 @@
 //   rail keeps a top spacer for them (36px, the design's lane).
 // - Windows draws its three caption buttons (46pt each) at the top RIGHT, over
 //   the main panel, so the page bands stop before them instead.
+import { context, type ViewProps } from "nsh";
 import { titleBar } from "nsh/desktop";
-import { PAGE_PAD, SHELL_GAP } from "../layout";
+import { SHELL_GAP } from "../layout";
+
+/** Reports this page's toolbar height to the shell so notices clear every row. */
+export const PageBarLayout = context<ViewProps["onLayout"]>(undefined);
 
 /** Height of the rail's top spacer on macOS (the traffic-light lane). */
 export const TRAFFIC_LIGHT_LANE = 36;
@@ -24,13 +28,13 @@ export function trafficLightLane(): number {
 }
 
 /**
- * A page band's right gutter for caption buttons `captionWidth` wide: PAGE_PAD
- * normally, or far enough in that the band's card ends beside the buttons
- * instead of under them. The page sits `SHELL_GAP` inside the window, so that
- * is what the width is measured from.
+ * A page band's right gutter for caption buttons `captionWidth` wide: 0
+ * normally (flush with `WorkspacePane`), or far enough in that the band's
+ * controls end beside the buttons instead of under them. The page sits
+ * `SHELL_GAP` inside the window, so that is what the width is measured from.
  */
 export function bandPadRight(captionWidth: number): number {
-  return Math.max(PAGE_PAD, captionWidth - SHELL_GAP);
+  return Math.max(0, captionWidth - SHELL_GAP);
 }
 
 /** `bandPadRight` of this window now (reactive): what both page bands use. */

@@ -1,0 +1,39 @@
+{
+  "code": 0,
+  "data": {
+    "action_button": {
+      "action": "workbuddy://home?openBuddySwitcher=true",
+      "show": true,
+      "text": "体验Buddy应用"
+    },
+    "active": true,
+    "activity_name": "Buddy应用",
+    "checkin_dates": null,
+    "claim_button_text": "立即领取",
+    "daily_credit": 100,
+    "end_time": "2026-12-31 23:59:59",
+    "is_streak_day": false,
+    "next_streak_day": 0,
+    "season": 10,
+    "start_time": "2026-09-30 00:00:00",
+    "streak_bonus_credit": 0,
+    "streak_bonus_days": 0,
+    "streak_days": 0,
+    "theme_name": "Buddy加油站",
+    "today_checked_in": true,
+    "today_credit": 100,
+    "total_credits": 0,
+    "week_checkin_days": 0,
+    "week_progress": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "msg": "OK",
+  "requestId": "redacted"
+}

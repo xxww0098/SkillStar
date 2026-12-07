@@ -1,5 +1,6 @@
 import { Text, View, signal, type JSX } from "nsh";
 import { Icon } from "../chrome/icons";
+import { glassHover, glassSurface } from "../chrome/liquidGlass";
 import { Tip } from "../chrome/tooltip";
 import { locale } from "../services/locale";
 import { paletteToken } from "../services/themeMode";
@@ -110,9 +111,18 @@ export function SidebarGitHubEntry(props: {
         paddingHorizontal: props.collapsed ? 0 : 8,
         height: 30,
         borderRadius: 8,
-        borderWidth: props.collapsed ? 0 : 1,
-        borderColor: paletteToken("border_soft"),
-        backgroundColor: props.collapsed ? "transparent" : paletteToken("panel"),
+        borderCurve: "continuous",
+        ...(props.collapsed
+          ? {
+              borderWidth: 0,
+              borderColor: "transparent",
+              backgroundColor: "transparent",
+              boxShadow: "none",
+            }
+          : {
+              borderWidth: 1,
+              ...glassSurface("well"),
+            }),
       }}
     >
       <View
@@ -135,7 +145,7 @@ export function SidebarGitHubEntry(props: {
           borderRadius: 6,
           cursor: "pointer",
         }}
-        hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+        hoverStyle={glassHover("ghost")}
         onPress={handlePrimaryPress}
       >
         <Icon
@@ -147,7 +157,7 @@ export function SidebarGitHubEntry(props: {
           testID="sidebar-github-status"
           style={{
             display: props.collapsed ? "none" : "flex",
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: "500",
             color: isConnected()
               ? paletteToken("fg")
@@ -185,7 +195,7 @@ export function SidebarGitHubEntry(props: {
               cursor: busy() ? "default" : "pointer",
               opacity: busy() ? 0.5 : 1,
             }}
-            hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+            hoverStyle={glassHover("ghost")}
             onPress={handleRefresh}
           >
             <Icon name="refresh" size={12} color={paletteToken("fg_muted")} />
@@ -205,7 +215,7 @@ export function SidebarGitHubEntry(props: {
                 cursor: busy() ? "default" : "pointer",
                 opacity: busy() ? 0.5 : 1,
               }}
-              hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+              hoverStyle={glassHover("ghost")}
               onPress={handleLogout}
             >
               <Icon name="x" size={12} color={paletteToken("fg_muted")} />

@@ -36,8 +36,12 @@ export const PANEL_BORDER_X = 2;
 
 /** Page horizontal padding, each side (PAGE_PAD). */
 export const PAGE_PAD = 20;
-/** Page toolbar band height, every page (TOOLBAR_H). */
-export const TOOLBAR_H = 56;
+/** Height of a toolbar control and the visible gap at each end of the stack. */
+export const BAR_H = 32;
+export const TOOLBAR_EDGE_GAP = 10;
+export const WORKSPACE_PANE_GAP = 4;
+/** The shell and the pane already contribute part of the two edge gaps. */
+export const TOOLBAR_H = BAR_H + 2 * TOOLBAR_EDGE_GAP - SHELL_GAP - WORKSPACE_PANE_GAP;
 
 /** Vertical padding of the skills page scroll region. */
 export const SKILL_SCROLL_PT = 12;
@@ -51,13 +55,16 @@ export const WINDOW_H = 800;
 export const WINDOW_MIN_W = 960;
 export const WINDOW_MIN_H = 600;
 
-/** SkillStar `--radius-xl`: panel corner radius (shell.rs PANEL_RADIUS_PX). */
-export const PANEL_RADIUS = 16;
+/** Corner radius of the workspace beneath the top bar. */
+export const PANEL_RADIUS = 12;
 
 /** The nav selection box travels through rows of this stride (32 + 2 gap). */
 export const NAV_ROW_H = 32;
 export const NAV_GAP = 2;
 export const NAV_STRIDE = NAV_ROW_H + NAV_GAP;
+
+const defaultSkillGridHeight = WINDOW_H - 2 * SHELL_GAP - TOOLBAR_H - WORKSPACE_PANE_GAP
+  - PANEL_BORDER_X - SKILL_SCROLL_PT - SKILL_SCROLL_PB;
 
 // layout.rs's const-assertion block, as data: [description, passed].
 // `checkLayoutInvariants()` runs it; the app self-check test calls it.
@@ -89,8 +96,7 @@ export const LAYOUT_ASSERTIONS: [string, boolean][] = [
   ],
   [
     "default window shows four card rows without scrolling",
-    WINDOW_H - SHELL_GAP * 2 - PANEL_BORDER_X - TOOLBAR_H - SKILL_SCROLL_PT - SKILL_SCROLL_PB ===
-      (SKILL_CARD_H + CARD_GAP) * 4,
+    Math.floor((defaultSkillGridHeight + CARD_GAP) / (SKILL_CARD_H + CARD_GAP)) === 4,
   ],
 ];
 

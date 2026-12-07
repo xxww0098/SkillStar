@@ -108,13 +108,14 @@ const MAX_CONCURRENT_UPDATE_SOURCES: usize = 4;
 /// vanished are reported as [`UpdateResult::Removed`] for the UI's
 /// remove/convert exits.
 pub fn apply_updates(names: &[String], session: &GitOperationSession) -> Vec<AppliedUpdate> {
-    apply_updates_admitting(names, session, OverwriteAdmission::Overwrite)
+    apply_updates_admitting(names, session, OverwriteAdmission::Overwrite, &|_| {})
 }
 
 pub(crate) fn apply_updates_admitting(
     names: &[String],
     session: &GitOperationSession,
     admission: OverwriteAdmission,
+    on_settled: &(dyn Fn(&str) + Sync),
 ) -> Vec<AppliedUpdate> {
     let lock = skill_lock::load();
     let mut outcomes: BTreeMap<String, UpdateResult> = BTreeMap::new();
@@ -128,9 +129,11 @@ pub(crate) fn apply_updates_admitting(
                     name.clone(),
                     UpdateResult::Failed(format!("'{name}' is not recorded in the lock")),
                 );
+                on_settled(name);
             }
             Some((_, entry)) if !entry.source_type.is_updatable() => {
                 outcomes.insert(name.clone(), UpdateResult::NotUpdatable);
+                on_settled(name);
             }
             Some((_, entry)) => groups
                 .entry((
@@ -142,7 +145,7 @@ pub(crate) fn apply_updates_admitting(
         }
     }
 
-    apply_source_groups(groups, session, admission, &mut outcomes);
+    apply_source_groups(groups, session, admission, on_settled, &mut outcomes);
 
     names
         .iter()
@@ -164,6 +167,7 @@ fn apply_source_groups(
     groups: skill_lock::SourceGroups,
     session: &GitOperationSession,
     admission: OverwriteAdmission,
+    on_settled: &(dyn Fn(&str) + Sync),
     outcomes: &mut BTreeMap<String, UpdateResult>,
 ) {
     let queue = std::sync::Mutex::new(VecDeque::from_iter(groups));
@@ -177,8 +181,14 @@ fn apply_source_groups(
                     let Some(((source_url, git_ref), members)) = group else {
                         break;
                     };
-                    let results =
-                        fetch_and_apply_group(&source_url, git_ref, members, session, admission);
+                    let results = fetch_and_apply_group(
+                        &source_url,
+                        git_ref,
+                        members,
+                        session,
+                        admission,
+                        on_settled,
+                    );
                     applied.lock().expect("group results").extend(results);
                 }
             });
@@ -196,11 +206,17 @@ fn fetch_and_apply_group(
     members: Vec<(String, SkillLockEntry)>,
     session: &GitOperationSession,
     admission: OverwriteAdmission,
+    on_settled: &(dyn Fn(&str) + Sync),
 ) -> Vec<(String, UpdateResult)> {
-    let fail_all = |members: Vec<(String, SkillLockEntry)>, reason: String| {
+    let fail_group = |members: Vec<(String, SkillLockEntry)>,
+                      reason: String,
+                      on_settled: &(dyn Fn(&str) + Sync)| {
         members
             .into_iter()
-            .map(|(name, _)| (name, UpdateResult::Failed(reason.clone())))
+            .map(|(name, _)| {
+                on_settled(&name);
+                (name, UpdateResult::Failed(reason.clone()))
+            })
             .collect::<Vec<_>>()
     };
     let spec = match Source::parse(source_url) {
@@ -210,7 +226,7 @@ fn fetch_and_apply_group(
             spec.skill_filter = None;
             spec
         }
-        Err(error) => return fail_all(members, error.to_string()),
+        Err(error) => return fail_group(members, error.to_string(), on_settled),
     };
     let folders = members
         .iter()
@@ -219,12 +235,15 @@ fn fetch_and_apply_group(
     let folder_refs = folders.iter().map(String::as_str).collect::<Vec<&str>>();
     let checkout = match fetch::fetch_for_update(&spec, &folder_refs, session) {
         Ok(checkout) => checkout,
-        Err(error) => return fail_all(members, format!("{error:#}")),
+        Err(error) => return fail_group(members, format!("{error:#}"), on_settled),
     };
     members
         .into_iter()
         .map(|(name, entry)| {
             let result = apply_from_checkout(checkout.dir(), &spec, &name, &entry, admission);
+            // This member is done even if a sibling in the same checkout is
+            // still installing, and even if another source is still fetching.
+            on_settled(&name);
             (name, result)
         })
         .collect()
@@ -319,8 +338,11 @@ pub async fn auto_update_locked_skills(session: &GitOperationSession) -> AutoUpd
     // the async worker the way the channel installers do.
     let session = session.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        crate::git_skill::GitSkillFacade::new(session)
-            .update_skills_admitting(&pending, OverwriteAdmission::ProtectBaseline)
+        crate::git_skill::GitSkillFacade::new(session).update_skills_admitting(
+            &pending,
+            OverwriteAdmission::ProtectBaseline,
+            &|_| {},
+        )
     })
     .await;
 

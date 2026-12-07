@@ -14,9 +14,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
-use ss_skills::share_install::{ShareCodeKind, ShareCodePayload, ShareCodeSkill, encode_share_code};
+use nsh_core::prelude::*;
+use ss_skills::share_install::{
+    ShareCodeKind, ShareCodePayload, ShareCodeSkill, encode_share_code,
+};
 
 /// The deck-share seam (`SkillCardsShare` in TSX).
 #[module]
@@ -137,11 +139,7 @@ fn outcome(code: String, remote: usize, local: usize) -> JsonValue {
 /// The explicit-directory branch of the export: the same
 /// `<deck>-bundle-<stamp>.agd` name shape as the domain's download-directory
 /// writer, with a Unix-millisecond stamp (the bridge keeps off `chrono`).
-fn export_to_dir(
-    skill_names: &[String],
-    deck_name: &str,
-    dir: PathBuf,
-) -> Result<PathBuf, String> {
+fn export_to_dir(skill_names: &[String], deck_name: &str, dir: PathBuf) -> Result<PathBuf, String> {
     let safe: String = deck_name
         .chars()
         .map(|c| {
@@ -174,7 +172,10 @@ mod tests {
     fn the_split_prefers_deck_sources_then_hub_remotes() {
         let members = ["alpha", "beta", "gamma", "delta"].map(String::from);
         let mut sources = BTreeMap::new();
-        sources.insert("alpha".to_owned(), "https://github.com/owner/alpha".to_owned());
+        sources.insert(
+            "alpha".to_owned(),
+            "https://github.com/owner/alpha".to_owned(),
+        );
         // An empty deck source is no source: beta falls through to the hub.
         sources.insert("beta".to_owned(), String::new());
         // gamma's deck source wins over a different hub URL.
@@ -184,7 +185,10 @@ mod tests {
         );
         let hub = vec![
             ("beta".to_owned(), "https://github.com/hub/beta".to_owned()),
-            ("gamma".to_owned(), "https://github.com/hub/gamma".to_owned()),
+            (
+                "gamma".to_owned(),
+                "https://github.com/hub/gamma".to_owned(),
+            ),
             // delta is in the hub but with an empty git URL: local-only.
             ("delta".to_owned(), String::new()),
         ];
@@ -230,7 +234,10 @@ mod tests {
             s: entries,
         };
         let code = encode_share_code(ShareCodeKind::Deck, &payload);
-        assert!(code.starts_with("agd-"), "a deck code rides the agd- prefix");
+        assert!(
+            code.starts_with("agd-"),
+            "a deck code rides the agd- prefix"
+        );
         let parsed = parse_share_code(&code).expect("the paste side reads it back");
         assert_eq!(parsed.payload.n, "我的卡组");
         assert_eq!(parsed.payload.s.len(), 1);
@@ -271,7 +278,10 @@ mod tests {
         // The domain's fold: spaces become `-` (letters, digits, `-`, `_`
         // and CJK letters stay), and the `-bundle-<stamp>.agd` tail rides
         // the same shape as the download-directory writer.
-        assert!(shown.contains("My-测试-Deck-bundle-"), "name folds to {shown}");
+        assert!(
+            shown.contains("My-测试-Deck-bundle-"),
+            "name folds to {shown}"
+        );
         assert!(shown.ends_with(".agd"));
         assert!(path.exists(), "the bundle is really on disk");
         assert!(path.is_file());

@@ -5,7 +5,7 @@
 // 方法切面与 ss-accounts 的 facade 一一对应：
 //   list / reconcile / refresh / activate / remove / agents /
 //   start_login / submit_oauth_callback / finish_login / cancel_login /
-//   add_from_token / add_from_local。
+//   add_from_token / add_from_local / check_in / set_auto_check_in。
 // 同步方法（纯表 / 无 IO 的取消）保持同步；其余返回 Promise。
 
 import { Accounts } from "skillstar-gui/native";
@@ -106,6 +106,10 @@ export interface AccountsBridge {
   importToken(agent: string, payload: string): Promise<AccountView>;
   /** ss_accounts::add_from_local：把本机客户端已有的登录收编成账号。 */
   importLocal(agent: string): Promise<AccountView>;
+  /** ss_accounts::check_in：现在问一遍并领今天的签到，返回新视图（怎么收的场读 checkIn）。 */
+  checkIn(id: string): Promise<AccountView>;
+  /** ss_accounts::set_auto_check_in：开关自动签到；打开时立刻签一次，返回新视图。 */
+  setAutoCheckIn(id: string, enabled: boolean): Promise<AccountView>;
 }
 
 /** 真桥：native facade 直调（页面默认使用）。 */
@@ -147,5 +151,11 @@ export const realAccountsBridge: AccountsBridge = {
   },
   async importLocal(agent) {
     return asAccount(await Accounts.importLocal(agent));
+  },
+  async checkIn(id) {
+    return asAccount(await Accounts.checkIn(id));
+  },
+  async setAutoCheckIn(id, enabled) {
+    return asAccount(await Accounts.setAutoCheckIn(id, enabled));
   },
 };

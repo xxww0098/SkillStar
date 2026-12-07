@@ -1,11 +1,11 @@
 //! GUI preferences and proxy settings. Accounts and Settings update different keys
 //! in the same preferences map. The settings file cache serializes those edits.
 
-use std::path::{Path, PathBuf};
 use super::settings_file::SettingsFile;
+use std::path::{Path, PathBuf};
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
+use nsh_core::prelude::*;
 
 use nsh_core::element::__private::JsonMap;
 
@@ -18,6 +18,11 @@ pub struct Settings;
 /// explicit `null` or `0` means the user turned auto-refresh off.
 const ACCOUNTS_AUTO_REFRESH_KEY: &str = "accounts_auto_refresh_ms";
 const DEFAULT_ACCOUNTS_AUTO_REFRESH_MS: u64 = 300_000;
+/// User-facing agent order shared by the accounts rail and the quota popover.
+/// Missing key means "registry order". Capped so a corrupt file cannot grow the list.
+const ACCOUNTS_AGENT_ORDER_KEY: &str = "accounts_agent_order";
+const AGENT_ORDER_LIMIT: usize = 64;
+const AGENT_ID_LIMIT: usize = 64;
 const TRAY_QUOTA_ENABLED_KEY: &str = "tray_quota_enabled";
 const LEGACY_TRAY_SHOW_PERCENT_KEY: &str = "tray_show_percent";
 
@@ -47,15 +52,12 @@ fn prefs_path() -> PathBuf {
 }
 
 type PrefsMap = JsonMap<String, JsonValue>;
-static PREFS: SettingsFile<PrefsMap> = SettingsFile::new(
-    "ss-gui-prefs-writer",
-    read_map_from_disk,
-    |path, map| {
+static PREFS: SettingsFile<PrefsMap> =
+    SettingsFile::new("ss-gui-prefs-writer", read_map_from_disk, |path, map| {
         let mut bytes = serde_json::to_vec_pretty(map).map_err(|err| err.to_string())?;
         bytes.push(b'\n');
         ss_core::infra::fs_ops::atomic_write(path, &bytes).map_err(|err| err.to_string())
-    },
-);
+    });
 
 fn read_map_from_disk(path: &Path) -> JsonMap<String, JsonValue> {
     std::fs::read_to_string(path)
@@ -74,6 +76,31 @@ fn read_raw() -> PrefsMap {
 
 fn mutate_raw(edit: impl FnOnce(&mut PrefsMap)) -> Result<(), String> {
     PREFS.edit(prefs_path(), edit)
+}
+
+fn sanitize_agent_order<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut order = Vec::new();
+    for id in ids {
+        let id = id.trim();
+        if id.is_empty() || id.len() > AGENT_ID_LIMIT {
+            continue;
+        }
+        if order.iter().any(|seen| seen == id) {
+            continue;
+        }
+        order.push(id.to_owned());
+        if order.len() == AGENT_ORDER_LIMIT {
+            break;
+        }
+    }
+    order
+}
+
+fn accounts_agent_order(raw: &PrefsMap) -> Vec<String> {
+    let Some(JsonValue::Array(items)) = raw.get(ACCOUNTS_AGENT_ORDER_KEY) else {
+        return Vec::new();
+    };
+    sanitize_agent_order(items.iter().filter_map(|item| item.as_str()))
 }
 
 fn read_prefs() -> GuiPrefs {
@@ -105,7 +132,10 @@ fn read_prefs() -> GuiPrefs {
 
 fn prefs_value(prefs: &GuiPrefs) -> JsonValue {
     let mut map = JsonMap::new();
-    map.insert("language".to_owned(), JsonValue::String(prefs.language.clone()));
+    map.insert(
+        "language".to_owned(),
+        JsonValue::String(prefs.language.clone()),
+    );
     map.insert(
         "background_style".to_owned(),
         JsonValue::String(prefs.background_style.clone()),
@@ -120,12 +150,17 @@ fn prefs_value(prefs: &GuiPrefs) -> JsonValue {
 static PROXY: SettingsFile<ss_core::config::proxy::ProxyConfig> = SettingsFile::new(
     "ss-gui-proxy-writer",
     |path| ss_core::config::proxy::load_config_at(path).unwrap_or_default(),
-    |path, value| ss_core::config::proxy::write_config_at(path, value).map_err(|err| format!("{err:#}")),
+    |path, value| {
+        ss_core::config::proxy::write_config_at(path, value).map_err(|err| format!("{err:#}"))
+    },
 );
 
 #[cfg(test)]
 fn field_str(value: &JsonValue, key: &str) -> Option<String> {
-    value.get(key).and_then(|item| item.as_str()).map(str::to_owned)
+    value
+        .get(key)
+        .and_then(|item| item.as_str())
+        .map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -215,6 +250,23 @@ impl Settings {
         })
     }
 
+    /// Agent ids in the order the accounts rail and the quota popover share.
+    /// A missing key, a non-array, or a file of junk is an empty list: the UI
+    /// then keeps `Agent::supported()` order. Read-only.
+    pub fn load_accounts_agent_order() -> Vec<String> {
+        accounts_agent_order(&read_raw())
+    }
+
+    /// Persist that order. Blank, over-long, and duplicate ids are dropped.
+    /// Read-modify-write, same discipline as `save_prefs`: the other keys stay.
+    pub fn save_accounts_agent_order(order: Vec<String>) -> Result<(), String> {
+        let cleaned = sanitize_agent_order(order.iter().map(String::as_str));
+        let value = JsonValue::Array(cleaned.into_iter().map(JsonValue::String).collect());
+        mutate_raw(|raw| {
+            raw.insert(ACCOUNTS_AGENT_ORDER_KEY.to_owned(), value);
+        })
+    }
+
     /// Read the menu-bar / system-tray quota popover preference from
     /// `gui_prefs.json` (`enabled` defaults to `true`).
     pub fn load_tray_quota_prefs() -> JsonValue {
@@ -248,6 +300,12 @@ impl Settings {
     /// its AppKit event monitors.
     pub fn cancel_popover_outside_click() {
         crate::popover_dismiss::cancel_outside_click();
+    }
+
+    /// True when a mouse-down just landed inside the quota popover, so the
+    /// panel's blur from that same press is not an outside click.
+    pub fn popover_press_guards_blur() -> bool {
+        crate::popover_dismiss::popover_press_guards_blur()
     }
 
     /// Read `proxy.json` (`proxy::load_config` parity — the identical domain
@@ -315,7 +373,10 @@ mod tests {
 
         let path = ss_core::infra::paths::config_dir().join("gui_prefs.json");
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("\"background_run\": true"), "pretty JSON on disk");
+        assert!(
+            text.contains("\"background_run\": true"),
+            "pretty JSON on disk"
+        );
     }
 
     /// The accounts page's cycle shares `gui_prefs.json` with the settings
@@ -364,6 +425,48 @@ mod tests {
         );
     }
 
+    /// The shared rail / quota order is its own key: junk is dropped, a
+    /// non-array reads back as "no custom order", and a settings-page save
+    /// does not wipe it.
+    #[test]
+    fn accounts_agent_order_survives_a_base_prefs_save() {
+        let _iso = IsolatedDataDir::new();
+        assert!(Settings::load_accounts_agent_order().is_empty());
+
+        Settings::save_accounts_agent_order(vec![
+            "cursor".into(),
+            "  ".into(),
+            "codex".into(),
+            "cursor".into(),
+            "x".repeat(80),
+        ])
+        .unwrap();
+        assert_eq!(
+            Settings::load_accounts_agent_order(),
+            vec!["cursor".to_owned(), "codex".to_owned()]
+        );
+
+        Settings::save_prefs("en".into(), "paper".into(), true).unwrap();
+        assert_eq!(
+            Settings::load_accounts_agent_order(),
+            vec!["cursor".to_owned(), "codex".to_owned()]
+        );
+        assert_eq!(
+            field_str(&Settings::load_prefs(), "language").as_deref(),
+            Some("en")
+        );
+
+        let path = ss_core::infra::paths::config_dir().join("gui_prefs.json");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+        raw["accounts_agent_order"] = serde_json::json!("codex");
+        std::fs::write(&path, serde_json::to_string_pretty(&raw).unwrap()).unwrap();
+        assert!(
+            Settings::load_accounts_agent_order().is_empty(),
+            "a non-array is the registry order, not a parse error"
+        );
+    }
+
     /// proxy.rs parity through the same domain calls the GPUI page makes:
     /// defaults on a missing file, full round trip on a written one, and
     /// `socks5h` stays distinct from `socks5` across the wire.
@@ -375,7 +478,9 @@ mod tests {
         assert_eq!(field_str(&defaults, "proxy_type").as_deref(), Some("http"));
         assert_eq!(defaults.get("port").and_then(|v| v.as_u64()), Some(7897));
         assert!(
-            field_str(&defaults, "bypass").unwrap().contains(".deepseek.com"),
+            field_str(&defaults, "bypass")
+                .unwrap()
+                .contains(".deepseek.com"),
             "the default NO_PROXY list ships with a missing file"
         );
 

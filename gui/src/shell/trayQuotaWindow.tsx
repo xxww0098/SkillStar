@@ -3,9 +3,12 @@
 // 250ms first_frame 首帧等待延迟。
 // 注意：无边框（frame="none"）透明窗口必须显式设 backdrop="none"，避免 macOS
 // NSVisualEffectView 铺满矩形窗口底板导致四角露出直角灰边。
+// 长截图不在这扇窗上出图：另有按需挂载、从不上屏的后台截图窗（trayQuotaShotWindow.tsx），
+// 弹出窗不为了截图拉伸。
 
-import { ErrorBoundary, effect, keymap, type JSX } from "nsh";
+import { ErrorBoundary, effect, keymap, signal, type JSX, type Signal } from "nsh";
 import { Window, isAvailable as isDesktopAvailable } from "nsh/desktop";
+import { Settings } from "skillstar-gui/native";
 import { sharedAccountsState } from "../pages/accounts";
 import { QuotaPopoverPanel } from "../pages/accounts/quotaPopover";
 import {
@@ -13,6 +16,12 @@ import {
   QUOTA_POPOVER_W,
 } from "../pages/accounts/quotaPopoverLogic";
 import { qt } from "../pages/accounts/quotaPopoverStrings";
+import {
+  quotaShotBusy,
+  quotaShotNotice,
+  quotaShotRendering,
+  shareQuotaLongShot,
+} from "./quotaLongShot";
 import { ShellErrorFallback } from "./Shell";
 import {
   bindPopupWindowRef,
@@ -23,9 +32,37 @@ import {
   trayPopupWarm,
   watchTrayPopoverOutsideClick,
 } from "./residentWindow";
+import { QuotaShotWindow } from "./trayQuotaShotWindow";
 import { trayQuotaEnabled } from "./trayQuotaPrefs";
 
+/**
+ * 托盘的额度弹出窗与它的后台截图窗。展开的分组由这里持有、两扇窗共用一份：截图窗里是
+ * 另一块面板实例，弹出窗里展开的备选账号也要进长图。
+ */
 export function TrayQuotaWindow(): JSX.Element {
+  const expandedAgent = signal<string | null>(null);
+  return (
+    <>
+      <TrayQuotaPopoverWindow expandedAgent={expandedAgent} />
+      <QuotaShotWindow
+        state={sharedAccountsState}
+        expandedAgent={expandedAgent}
+        open={quotaShotRendering()}
+      />
+    </>
+  );
+}
+
+function insidePressGuardsBlur(): boolean {
+  if (typeof Settings.popoverPressGuardsBlur !== "function") return false;
+  try {
+    return Settings.popoverPressGuardsBlur();
+  } catch {
+    return false;
+  }
+}
+
+function TrayQuotaPopoverWindow(props: { expandedAgent: Signal<string | null> }): JSX.Element {
   effect(() => {
     if (!trayPopoverOpen()) return;
     const stopEscape = keymap.bind("escape", () => {
@@ -74,7 +111,10 @@ export function TrayQuotaWindow(): JSX.Element {
           }
         }}
         onFocusChange={(event) => {
-          if (!event.focused && trayPopoverOpen()) {
+          // 点在面板上会让这扇非激活窗先变成 key 再立刻失焦。那一下不是「点外面」：
+          // 外点由 popover_dismiss 收，回到 SkillStar 由 lifecycle 收。按下后的一小段
+          // 失焦留着，否则卡片还没拖动窗口就没了。
+          if (!event.focused && trayPopoverOpen() && !insidePressGuardsBlur()) {
             closeTrayQuotaPopover(true);
           }
         }}
@@ -88,7 +128,13 @@ export function TrayQuotaWindow(): JSX.Element {
             state={sharedAccountsState}
             inPopupWindow
             active={trayPopoverOpen()}
-            onOpenWorkbench={(agentId) => focusWorkbenchFromTray(agentId)}
+            expandedAgent={props.expandedAgent}
+            shareBusy={quotaShotBusy()}
+            notice={quotaShotNotice()}
+            onShareLongShot={() => {
+              void shareQuotaLongShot();
+            }}
+            onOpenWorkbench={(agentId, accountId) => focusWorkbenchFromTray(agentId, accountId)}
             onOpenAdd={(agentId) => {
               const fallback =
                 agentId ??

@@ -6,6 +6,7 @@ import { SettingsNetwork } from "skillstar-gui/native";
 import { paletteToken } from "../../../services/themeMode";
 import { t } from "../../../services/translation";
 import { Icon, type IconName } from "../../../chrome/icons";
+import { glassDividerColor } from "../../../chrome/liquidGlass";
 import { IconSpin } from "../../../chrome/feedback";
 import { bindSlow } from "../../../chrome/delayedFlag";
 import {
@@ -155,8 +156,8 @@ export function DoctorInlinePanel(props: { state: DoctorState }): JSX.Element | 
               paddingHorizontal: 18,
               paddingVertical: 11,
               borderBottomWidth: 1,
-              borderBottomColor: paletteToken("border_soft"),
-              backgroundColor: paletteToken("panel"),
+              borderBottomColor: glassDividerColor(),
+              backgroundColor: paletteToken("well"),
               display: "flex",
               flexDirection: "row",
               alignItems: "center",
@@ -178,7 +179,7 @@ export function DoctorInlinePanel(props: { state: DoctorState }): JSX.Element | 
               <Icon name="activity" size={14} color={paletteToken("accent")} />
               <Text
                 style={{
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: "600",
                   color: paletteToken("fg"),
                   numberOfLines: 1,
@@ -229,7 +230,7 @@ export function DoctorInlinePanel(props: { state: DoctorState }): JSX.Element | 
                 <View style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
                   <Text
                     style={{
-                      fontSize: 12,
+                      fontSize: 11,
                       color: paletteToken("fg_muted"),
                       lineHeight: 18,
                     }}
@@ -238,7 +239,7 @@ export function DoctorInlinePanel(props: { state: DoctorState }): JSX.Element | 
                   </Text>
                   <If when={slow()}>
                     {() => (
-                      <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+                      <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
                         {t("wait.takingLonger")}
                       </Text>
                     )}
@@ -327,7 +328,7 @@ function DoctorBody(props: { state: DoctorState }): JSX.Element {
           borderBottomColor: paletteToken("border_soft"),
         }}
       >
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
           {t("settings.networkDoctorHint")}
         </Text>
       </View>
@@ -364,7 +365,7 @@ function DoctorErrorBox(props: { error: string }): JSX.Element {
           style={{
             flex: 1,
             minWidth: 0,
-            fontSize: 12,
+            fontSize: 11,
             color: paletteToken("danger_fg"),
             lineHeight: 18,
           }}
@@ -413,13 +414,13 @@ function DoctorFindings(props: { state: DoctorState }): JSX.Element {
             >
               <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Icon name="alertTriangle" size={13} color={paletteToken("warn")} />
-                <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("warn") }}>
+                <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("warn") }}>
                   {t("settings.networkDoctorRecommendations")}
                 </Text>
               </View>
               <Each of={recommendations()} key={(key) => key}>
                 {(key) => (
-                  <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+                  <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
                     {`• ${t(recommendationKey(key()))}`}
                   </Text>
                 )}
@@ -472,7 +473,7 @@ function CheckRow(props: { check: HostCheckDto; borderTop: boolean }): JSX.Eleme
         <View style={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
           <Text
             style={{
-              fontSize: 13,
+              fontSize: 12,
               fontWeight: "500",
               color: paletteToken("fg"),
               numberOfLines: 1,
@@ -501,7 +502,7 @@ function CheckRow(props: { check: HostCheckDto; borderTop: boolean }): JSX.Eleme
                   {() => (
                     <Text
                       style={{
-                        fontSize: 12,
+                        fontSize: 11,
                         fontFamily: MONO_FONT,
                         color: paletteToken("fg_muted"),
                         numberOfLines: 1,
@@ -517,7 +518,7 @@ function CheckRow(props: { check: HostCheckDto; borderTop: boolean }): JSX.Eleme
                   {() => (
                     <Text
                       style={{
-                        fontSize: 12,
+                        fontSize: 11,
                         fontFamily: MONO_FONT,
                         color:
                           props.check.status === "fail"

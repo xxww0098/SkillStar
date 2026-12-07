@@ -2,6 +2,7 @@ import { Scroll, Text, View, computed, type Accessor, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { bindSlow } from "../../chrome/delayedFlag";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
@@ -65,7 +66,7 @@ export function CountPill(props: { label: string }): JSX.Element {
         borderColor: paletteToken("well"),
       }}
     >
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
         {props.label}
       </Text>
     </View>
@@ -95,7 +96,7 @@ export function GhostButton(props: {
       hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
       onPress={props.onPress}
     >
-      <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{props.label}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{props.label}</Text>
     </View>
   );
 }
@@ -115,14 +116,15 @@ export function PrimaryButton(props: {
         justifyContent: "center",
         height: 28,
         paddingHorizontal: 20,
-        borderRadius: 6,
-        backgroundColor: paletteToken("accent"),
+        borderRadius: 7,
+        borderWidth: 1,
+        ...glassSurface("primary"),
         cursor: "pointer",
       }}
-      hoverStyle={{ backgroundColor: paletteToken("accent_hover") }}
+      hoverStyle={glassHover("primary")}
       onPress={props.onPress}
     >
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("on_accent") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("on_accent") }}>
         {props.label}
       </Text>
     </View>
@@ -133,7 +135,7 @@ export function PrimaryButton(props: {
 function ChipGroup(props: { title: string; names: string[]; fg: string; bg: string }): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
         {props.title}
       </Text>
       <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -147,7 +149,7 @@ function ChipGroup(props: { title: string; names: string[]; fg: string; bg: stri
                 backgroundColor: props.bg,
               }}
             >
-              <Text style={{ fontSize: 12, color: props.fg }}>{name()}</Text>
+              <Text style={{ fontSize: 11, color: props.fg }}>{name()}</Text>
             </View>
           )}
         </Each>
@@ -162,7 +164,7 @@ export function InputBody(): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", paddingHorizontal: 24, paddingTop: 16, paddingBottom: 20, gap: 16 }}>
       <View style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
           {t("shareCodeImport.smartInputHint")}
         </Text>
         <If when={shareDetected()}>
@@ -182,7 +184,7 @@ export function InputBody(): JSX.Element {
             }}
           >
             <Icon name="share" size={14} color={paletteToken("accent")} />
-            <Text style={{ fontSize: 12, color: paletteToken("accent") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("accent") }}>
               {t("shareCodeImport.detected")}
             </Text>
           </View>
@@ -207,7 +209,7 @@ export function InputBody(): JSX.Element {
       <View style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 16 }}>
           <View style={{ flex: 1, height: 1, backgroundColor: paletteToken("border_soft") }} />
-          <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
             {t("common.or")}
           </Text>
           <View style={{ flex: 1, height: 1, backgroundColor: paletteToken("border_soft") }} />
@@ -245,7 +247,7 @@ function UrlField(): JSX.Element {
         borderWidth: 1,
         borderColor: paletteToken("border"),
         backgroundColor: paletteToken("input"),
-        fontSize: 14,
+        fontSize: 13,
         fontWeight: "400",
         color: paletteToken("fg"),
         placeholderColor: paletteToken("fg_muted"),
@@ -271,22 +273,21 @@ function ScanButton(props: {
         alignItems: "center",
         justifyContent: "center",
         height: 32,
-        borderRadius: 6,
+        borderRadius: 7,
         cursor: "pointer",
         opacity: enabled() ? 1 : 0.5,
-        backgroundColor: props.primary ? paletteToken("accent") : "transparent",
         borderWidth: 1,
-        borderColor: props.primary ? "transparent" : paletteToken("border"),
+        ...(props.primary
+          ? glassSurface("primary")
+          : { backgroundColor: "transparent", borderColor: paletteToken("border") }),
       }}
-      hoverStyle={{
-        backgroundColor: enabled()
+      hoverStyle={
+        enabled()
           ? props.primary
-            ? paletteToken("accent_hover")
-            : paletteToken("panel_hover")
-          : props.primary
-            ? paletteToken("accent")
-            : "transparent",
-      }}
+            ? glassHover("primary")
+            : { backgroundColor: paletteToken("panel_hover") }
+          : undefined
+      }
       onPress={() => {
         if (!enabled()) return;
         props.onPress();
@@ -294,7 +295,7 @@ function ScanButton(props: {
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "500",
           color: props.primary ? paletteToken("on_accent") : paletteToken("fg"),
         }}
@@ -329,7 +330,7 @@ function SourceButton(props: {
       onPress={props.onPress}
     >
       <Icon name={props.glyph} size={14} color={paletteToken("fg_muted")} />
-      <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{props.label}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{props.label}</Text>
     </View>
   );
 }
@@ -339,7 +340,7 @@ function RecentList(): JSX.Element {
   const scrollable = computed(() => entries().length > RECENT_VISIBLE);
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
         {t("githubImportModal.recentRepos")}
       </Text>
       {/* 滚动盒外层是明确像素高度视口框（禁 max_h——波 4 硬契约）。 */}
@@ -383,7 +384,7 @@ function Rows(props: { entries: Accessor<string[]> }): JSX.Element {
             <Icon name="rotateCcw" size={14} color={paletteToken("fg_muted")} />
             <Text
               style={{
-                fontSize: 14,
+                fontSize: 13,
                 color: paletteToken("fg"),
                 minWidth: 0,
                 textOverflow: "ellipsis",
@@ -429,7 +430,7 @@ export function LoadingBody(): JSX.Element {
       >
         <IconSpin name="loader" size={24} color={paletteToken("accent")} spin />
       </View>
-      <Text testID="import-progress-label" style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+      <Text testID="import-progress-label" style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
         {progressLabel()}
       </Text>
       <If when={cancellable()}>
@@ -533,8 +534,8 @@ export function CompletedBody(): JSX.Element {
         <Icon name="checkBig" size={28} color={paletteToken("ok")} />
       </View>
       <View style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, width: "100%" }}>
-        <Text style={{ fontSize: 16, fontWeight: "600" }}>{t("githubImportModal.titleComplete")}</Text>
-        <Text style={{ fontSize: 14, color: paletteToken("fg_muted"), textAlign: "center" }}>
+        <Text style={{ fontSize: 15, fontWeight: "600" }}>{t("githubImportModal.titleComplete")}</Text>
+        <Text style={{ fontSize: 13, color: paletteToken("fg_muted"), textAlign: "center" }}>
           {summaryText()}
         </Text>
       </View>
@@ -551,7 +552,7 @@ export function CompletedBody(): JSX.Element {
         </If>
       </If>
       <If when={error() !== null}>
-        <Text style={{ width: "100%", fontSize: 12, color: paletteToken("warn") }}>{error() ?? ""}</Text>
+        <Text style={{ width: "100%", fontSize: 11, color: paletteToken("warn") }}>{error() ?? ""}</Text>
       </If>
       <View style={{ display: "flex", gap: 8, marginTop: 8 }}>
         <PrimaryButton
@@ -569,7 +570,7 @@ export function CompletedBody(): JSX.Element {
 function SkippedRows(props: { skipped: { name: string; reason: string }[] }): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
         {tf("shareCodeImport.skippedTitle", { count: props.skipped.length })}
       </Text>
       <Each of={props.skipped} key={(entry) => entry.name}>
@@ -591,7 +592,7 @@ function SkippedRows(props: { skipped: { name: string; reason: string }[] }): JS
           >
             <Text
               style={{
-                fontSize: 12,
+                fontSize: 11,
                 minWidth: 0,
                 textOverflow: "ellipsis",
                 numberOfLines: 1,
@@ -599,7 +600,7 @@ function SkippedRows(props: { skipped: { name: string; reason: string }[] }): JS
             >
               {entry().name}
             </Text>
-            <Text style={{ fontSize: 12, flexShrink: 0, color: paletteToken("warn") }}>
+            <Text style={{ fontSize: 11, flexShrink: 0, color: paletteToken("warn") }}>
               {t(
                 `shareCodeImport.skipReason.${KNOWN_SKIP_REASONS.has(entry().reason) ? entry().reason : "install_failed"}`,
               )}
@@ -641,10 +642,10 @@ export function FailedBody(): JSX.Element {
         <Icon name="alertTriangle" size={28} color={paletteToken("warn")} />
       </View>
       <View style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-        <Text style={{ fontSize: 16, fontWeight: "600" }}>{t("githubImportModal.somethingWrong")}</Text>
+        <Text style={{ fontSize: 15, fontWeight: "600" }}>{t("githubImportModal.somethingWrong")}</Text>
         <Text
           testID="import-failed-message"
-          style={{ maxWidth: 320, fontSize: 14, color: paletteToken("fg_muted"), textAlign: "center" }}
+          style={{ maxWidth: 320, fontSize: 13, color: paletteToken("fg_muted"), textAlign: "center" }}
         >
           {error() ?? ""}
         </Text>
@@ -666,7 +667,7 @@ export function FailedBody(): JSX.Element {
         onPress={() => resetToInput()}
       >
         <Icon name="rotateCcw" size={14} color={paletteToken("fg_muted")} />
-        <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{t("githubImportModal.tryAgain")}</Text>
+        <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{t("githubImportModal.tryAgain")}</Text>
       </View>
     </View>
   );

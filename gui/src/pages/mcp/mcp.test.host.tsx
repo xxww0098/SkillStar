@@ -9,7 +9,9 @@ import type {
   CheckResult,
   FoundServer,
   LibrarySnapshot,
+  McpActivity,
   McpAgentTarget,
+  McpRouterStatus,
   McpServerRecord,
   StoreItem,
 } from "./types";
@@ -78,6 +80,7 @@ const STORE_CATALOG: StoreItem[] = [
       url: "",
       headers: {},
       paused: false,
+      route: false,
       agents: [],
       disabledTools: [],
     },
@@ -117,6 +120,7 @@ const STORE_CATALOG: StoreItem[] = [
       url: "",
       headers: {},
       paused: false,
+      route: false,
       agents: [],
       disabledTools: [],
     },
@@ -145,6 +149,7 @@ const STORE_CATALOG: StoreItem[] = [
       url: "https://mcp.sentry.dev/mcp",
       headers: {},
       paused: false,
+      route: false,
       agents: [],
       disabledTools: [],
     },
@@ -173,11 +178,179 @@ const STORE_CATALOG: StoreItem[] = [
       url: "https://mcp.datadoghq.com/sse",
       headers: {},
       paused: false,
+      route: false,
       agents: [],
       disabledTools: [],
     },
   },
 ];
+
+const ROUTER_PORT = 27316;
+
+function emptyActivity(period: string, bucket: "hour" | "day", buckets: number): McpActivity {
+  const untilMs = Date.now();
+  const stepMs = bucket === "hour" ? 3_600_000 : 86_400_000;
+  const startsMs = Array.from(
+    { length: buckets },
+    (_unused, index) => untilMs - (buckets - 1 - index) * stepMs,
+  );
+  return {
+    period,
+    bucket,
+    startsMs,
+    untilMs,
+    calls: 0,
+    failed: 0,
+    p50Ms: 0,
+    p95Ms: 0,
+    prevCalls: 0,
+    prevFailed: 0,
+    series: startsMs.map(() => 0),
+    failedSeries: startsMs.map(() => 0),
+    servers: [],
+    agents: [],
+    failures: [],
+  };
+}
+
+/** Seven days of activity: two servers (one with tools), two failure groups. */
+function weekActivity(): McpActivity {
+  const base = emptyActivity("7d", "day", 7);
+  const now = base.untilMs;
+  return {
+    ...base,
+    calls: 12,
+    failed: 3,
+    p50Ms: 8,
+    p95Ms: 42,
+    prevCalls: 9,
+    prevFailed: 1,
+    series: [1, 2, 1, 3, 2, 0, 3],
+    failedSeries: [0, 1, 0, 1, 0, 0, 1],
+    servers: [
+      {
+        name: "filesystem",
+        calls: 9,
+        failed: 2,
+        p50Ms: 7,
+        p95Ms: 31,
+        lastMs: now - 4 * 60_000,
+        series: [1, 1, 1, 2, 2, 0, 2],
+        failedSeries: [0, 1, 0, 1, 0, 0, 0],
+        tools: [
+          {
+            name: "read_file",
+            calls: 6,
+            failed: 0,
+            p50Ms: 5,
+            p95Ms: 12,
+            lastMs: now - 4 * 60_000,
+            lastErrorMs: 0,
+          },
+          {
+            name: "write_file",
+            calls: 3,
+            failed: 2,
+            p50Ms: 18,
+            p95Ms: 31,
+            lastMs: now - 9 * 60_000,
+            lastError: "permission denied",
+            lastErrorMs: now - 9 * 60_000,
+          },
+        ],
+      },
+      {
+        name: "legacy-git",
+        calls: 3,
+        failed: 1,
+        p50Ms: 4,
+        p95Ms: 42,
+        lastMs: now - 120 * 60_000,
+        series: [0, 1, 0, 1, 0, 0, 1],
+        failedSeries: [0, 0, 0, 0, 0, 0, 1],
+        tools: [
+          {
+            name: "git_log",
+            calls: 3,
+            failed: 1,
+            p50Ms: 4,
+            p95Ms: 42,
+            lastMs: now - 120 * 60_000,
+            lastError: "spawn uvx ENOENT",
+            lastErrorMs: now - 120 * 60_000,
+          },
+        ],
+      },
+    ],
+    agents: [
+      { agent: "claude", calls: 8, failed: 2 },
+      { agent: "codex", calls: 4, failed: 1 },
+    ],
+    failures: [
+      {
+        server: "filesystem",
+        tool: "write_file",
+        error: "tool timeout",
+        count: 2,
+        lastMs: now - 9 * 60_000,
+        calls: [
+          { atMs: now - 9 * 60_000, agent: "claude", durationMs: 31 },
+          { atMs: now - 60 * 60_000, agent: "claude", durationMs: 28 },
+        ],
+      },
+      {
+        server: "legacy-git",
+        tool: "git_log",
+        error: "spawn uvx ENOENT",
+        count: 1,
+        lastMs: now - 120 * 60_000,
+        calls: [{ atMs: now - 120 * 60_000, agent: "codex", durationMs: 3 }],
+      },
+    ],
+  };
+}
+
+/** Thirty days of activity with zero failures to test failure card hiding. */
+function cleanMonthActivity(): McpActivity {
+  const base = emptyActivity("30d", "day", 30);
+  const now = base.untilMs;
+  return {
+    ...base,
+    calls: 5,
+    failed: 0,
+    p50Ms: 4,
+    p95Ms: 11,
+    prevCalls: 2,
+    prevFailed: 0,
+    series: [...Array(29).fill(0), 5],
+    failedSeries: Array(30).fill(0),
+    servers: [
+      {
+        name: "filesystem",
+        calls: 5,
+        failed: 0,
+        p50Ms: 4,
+        p95Ms: 11,
+        lastMs: now - 60_000,
+        series: [...Array(29).fill(0), 5],
+        failedSeries: Array(30).fill(0),
+        tools: [
+          {
+            name: "read_file",
+            calls: 5,
+            failed: 0,
+            p50Ms: 4,
+            p95Ms: 11,
+            lastMs: now - 60_000,
+            lastErrorMs: 0,
+          },
+        ],
+      },
+    ],
+    agents: [{ agent: "claude", calls: 5, failed: 0 }],
+    failures: [],
+  };
+}
 
 function createFakeBridge(): McpBridge {
   let servers: McpServerRecord[] = [
@@ -190,6 +363,7 @@ function createFakeBridge(): McpBridge {
       url: "",
       headers: {},
       paused: false,
+      route: false,
       agents: ["claude"],
       disabledTools: [],
     },
@@ -209,6 +383,7 @@ function createFakeBridge(): McpBridge {
         url: "",
         headers: {},
         paused: false,
+        route: false,
         agents: [],
         disabledTools: [],
       },
@@ -227,6 +402,7 @@ function createFakeBridge(): McpBridge {
         url: "",
         headers: {},
         paused: false,
+        route: false,
         agents: [],
         disabledTools: [],
       },
@@ -245,6 +421,7 @@ function createFakeBridge(): McpBridge {
         url: "",
         headers: {},
         paused: false,
+        route: false,
         agents: [],
         disabledTools: [],
       },
@@ -268,6 +445,14 @@ function createFakeBridge(): McpBridge {
     return `${base}-${i}`;
   };
 
+  let router: McpRouterStatus = {
+    enabled: false,
+    port: ROUTER_PORT,
+    running: false,
+    url: `http://127.0.0.1:${ROUTER_PORT}`,
+  };
+  let callsCleared = false;
+
   const makeSnap = (): LibrarySnapshot => ({
     servers: servers.map((s) => ({ ...s, agents: [...s.agents], disabledTools: [...s.disabledTools] })),
     agents: FAKE_AGENTS,
@@ -275,22 +460,32 @@ function createFakeBridge(): McpBridge {
     warnings: [],
   });
 
+  const upsert = (server: McpServerRecord, originalName?: string | null, conflict?: string) => {
+    if (originalName) {
+      servers = servers.map((s) => (s.name === originalName ? { ...server } : s));
+    } else if (servers.some((s) => s.name === server.name)) {
+      if (conflict === "replace") {
+        servers = servers.map((s) => (s.name === server.name ? { ...server } : s));
+      } else {
+        const unique = makeUniqueName(server.name);
+        servers = [...servers, { ...server, name: unique }];
+      }
+    } else {
+      servers = [...servers, { ...server }];
+    }
+  };
+
   return {
     async snapshot() {
       return makeSnap();
     },
     async saveServer(server, originalName, conflict) {
-      if (originalName) {
-        servers = servers.map((s) => (s.name === originalName ? { ...server } : s));
-      } else if (servers.some((s) => s.name === server.name)) {
-        if (conflict === "replace") {
-          servers = servers.map((s) => (s.name === server.name ? { ...server } : s));
-        } else {
-          const unique = makeUniqueName(server.name);
-          servers = [...servers, { ...server, name: unique }];
-        }
-      } else {
-        servers = [...servers, { ...server }];
+      upsert(server, originalName, conflict);
+      return makeSnap();
+    },
+    async saveServers(batch, conflict) {
+      for (const srv of batch) {
+        upsert(srv, null, conflict);
       }
       return makeSnap();
     },
@@ -310,6 +505,11 @@ function createFakeBridge(): McpBridge {
     },
     async setServerPaused(name, paused) {
       servers = servers.map((s) => (s.name === name ? { ...s, paused } : s));
+      return makeSnap();
+    },
+    async batchSetPaused(names, paused) {
+      const target = new Set(names);
+      servers = servers.map((s) => (target.has(s.name) ? { ...s, paused } : s));
       return makeSnap();
     },
     async removeServer(name) {
@@ -382,6 +582,7 @@ function createFakeBridge(): McpBridge {
               url: "https://mcp.linear.app/mcp",
               headers: {},
               paused: false,
+              route: false,
               agents: [],
               disabledTools: [],
             },
@@ -405,6 +606,13 @@ function createFakeBridge(): McpBridge {
         )
         .join("\n");
       return [
+        {
+          agentId: "antigravity",
+          agentName: "Antigravity",
+          relPath: ".gemini/mcp_config.json",
+          format: "antigravity",
+          content: JSON.stringify({ mcpServers: claudeEntries }, null, 2),
+        },
         {
           agentId: "claude",
           agentName: "Claude Code",
@@ -478,6 +686,27 @@ function createFakeBridge(): McpBridge {
         removedNewFile: foundBak ? !foundBak.existed : false,
         restoredBytes: foundBak?.sizeBytes ?? 128,
       };
+    },
+    async callsActivity(period) {
+      if (period === "7d" && !callsCleared) return weekActivity();
+      if (period === "30d" && !callsCleared) return cleanMonthActivity();
+      return emptyActivity("24h", "hour", 24);
+    },
+    async callsClear() {
+      callsCleared = true;
+    },
+    async routerStatus() {
+      return { ...router };
+    },
+    async setRouterConfig(enabled, port) {
+      const nextPort = port ?? router.port;
+      router = {
+        enabled,
+        port: nextPort,
+        running: enabled,
+        url: `http://127.0.0.1:${nextPort}`,
+      };
+      return { status: { ...router } };
     },
   };
 }

@@ -11,6 +11,7 @@ import {
   BarTextChip,
   BarViewToggle,
   PageBar,
+  WorkspacePane,
 } from "../../chrome/toolbar";
 import { openUninstallConfirm, uninstallTitleNamed } from "../../chrome/dialog";
 import { endJob, putJob } from "../../shell/jobBoard";
@@ -184,7 +185,6 @@ function MarketplaceBody(): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, width: "100%" }}>
       <PageBar
-        title={mt("sidebar.market")}
         dragId="market-toolbar-drag"
         search={
           <MarketSearch
@@ -203,7 +203,7 @@ function MarketplaceBody(): JSX.Element {
         ]}
         actions={[
           <If when={snapshotLabel(gSnapshotStatus(), false) !== null}>
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), flexShrink: 0 }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), flexShrink: 0 }}>
               {snapshotLabel(gSnapshotStatus(), false) ?? ""}
             </Text>
           </If>,
@@ -223,16 +223,7 @@ function MarketplaceBody(): JSX.Element {
           />,
         ]}
       />
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          flex: 1,
-          minHeight: 0,
-          minWidth: 0,
-          width: "100%",
-        }}
-      >
+      <WorkspacePane testID="market-content">
         <View
           style={{
             display: "flex",
@@ -294,7 +285,7 @@ function MarketplaceBody(): JSX.Element {
             />
           </View>
         </If>
-      </View>
+      </WorkspacePane>
     </View>
   );
 }
@@ -335,10 +326,10 @@ function DirectSourceBanner(props: {
         }}
       >
         <View style={{ flex: 1, minWidth: 220, display: "flex", flexDirection: "column", gap: 2 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("accent_fg") }}>
+          <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("accent_fg") }}>
             {headline()}
           </Text>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {mt("marketplace.directSourceHint")}
           </Text>
         </View>
@@ -360,7 +351,7 @@ function DirectSourceBanner(props: {
           onPress={props.onImport}
         >
           <Icon name="download" size={13} color={paletteToken("on_accent")} />
-          <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("on_accent") }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("on_accent") }}>
             {mt("marketplace.directSourceAction")}
           </Text>
         </View>

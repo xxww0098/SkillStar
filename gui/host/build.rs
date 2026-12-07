@@ -21,7 +21,7 @@
 //!    green; `run()` refuses an empty stub, so a stub never silently becomes
 //!    the shipped UI.
 //!
-//! The script never modifies anything outside `gen/` next to this crate.
+//! The bundle goes into `gen/` and nested Cargo artifacts stay in `OUT_DIR`.
 
 use std::{
     env, fs,
@@ -67,7 +67,12 @@ fn main() {
 
     let nsh = which_nsh();
     let rebuilt = nsh.as_ref().is_some_and(|nsh| {
+        // Outer Cargo holds its directory locks until this script exits.
+        let nested_target = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join("nsh");
         let status = Command::new(nsh)
+            .env_remove("CARGO_BUILD_TARGET_DIR")
+            .env("CARGO_TARGET_DIR", &nested_target)
+            .env("CARGO_BUILD_BUILD_DIR", &nested_target)
             .arg("build")
             .arg("-o")
             .arg(&gen_dir)

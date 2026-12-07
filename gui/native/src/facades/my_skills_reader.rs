@@ -24,8 +24,8 @@
 //! spike's GPUI-mapped styles; no restricted-subset renderer needed — the
 //! spike verdict). Page mount: `src/pages/my_skills/skillReaderSlot.tsx`.
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
+use nsh_core::prelude::*;
 
 use nsh_core::element::__private::JsonMap;
 
@@ -74,10 +74,9 @@ impl MySkillsReader {
     /// `blocked_hint` gate): the translate button stays quiet instead of
     /// sweeping forever. Read-only.
     ///
-    /// Same divergence as `MarketplaceTranslation::descriptions_blocked`
-    /// (this crate does not query subscription accounts from `ss-accounts`):
-    /// the key check reads the typed key file only, so an account-only setup
-    /// reports blocked even when a subscription key would be available.
+    /// Same gate as `MarketplaceTranslation::descriptions_blocked`: the key
+    /// check reads the typed key file only, and an account on the accounts
+    /// page leaves an unkeyed LLM engine blocked (D-126).
     pub fn blocked() -> bool {
         let Ok(config) = ss_core::translation::load_config() else {
             return false;
@@ -85,8 +84,7 @@ impl MySkillsReader {
         if config.engine != ss_core::translation::Engine::Llm {
             return false;
         }
-        config.llm_model.trim().is_empty()
-            || ss_core::translation::load_api_key().trim().is_empty()
+        config.llm_model.trim().is_empty() || ss_core::translation::load_api_key().trim().is_empty()
     }
 
     /// The live engine call the reader schedules for its prose blocks
@@ -97,8 +95,8 @@ impl MySkillsReader {
     /// TSX session surfaces it once and the next translate press clears it
     /// (`retry_rejected` parity, client-side).
     ///
-    /// Same subscription-account divergence as `blocked`: the LLM auth carries
-    /// the typed key file, not a subscription account key.
+    /// The LLM auth is the configured endpoint plus the typed key file, never
+    /// an account credential (D-126), as in `blocked`.
     pub async fn fill(sources: Vec<String>) -> Result<JsonValue, String> {
         let config = ss_core::translation::load_config().map_err(|err| format!("{err:#}"))?;
         let target = ss_core::translation::active_target().to_owned();
@@ -129,7 +127,10 @@ impl MySkillsReader {
                 Some(reject) => {
                     let mut entry = JsonMap::new();
                     entry.insert("model".to_owned(), JsonValue::String(reject.model.clone()));
-                    entry.insert("detail".to_owned(), JsonValue::String(reject.detail.clone()));
+                    entry.insert(
+                        "detail".to_owned(),
+                        JsonValue::String(reject.detail.clone()),
+                    );
                     JsonValue::Object(entry)
                 }
                 None => JsonValue::Null,
@@ -283,9 +284,10 @@ mod tests {
             ],
             "the menu order is themes.rs THEMES"
         );
-        assert!(list
-            .iter()
-            .all(|theme| theme["labelKey"].as_str().is_some()));
+        assert!(
+            list.iter()
+                .all(|theme| theme["labelKey"].as_str().is_some())
+        );
 
         assert_eq!(MySkillsReader::reader_theme(), "quote");
         super::set_reader_theme_body("line".to_owned()).expect("style write");
@@ -314,6 +316,26 @@ mod tests {
     #[test]
     fn the_default_engine_is_never_blocked() {
         let _iso = IsolatedDataDir::new();
+        assert!(!MySkillsReader::blocked());
+    }
+
+    /// An account holding a live OAuth token does not unblock the reader
+    /// either: the SKILL.md path takes the typed key only (D-126).
+    #[test]
+    fn a_stored_account_does_not_unblock_the_reader() {
+        let _iso = IsolatedDataDir::new();
+        crate::test_support::store_oauth_account("acc-oauth", "zcode");
+        let mut config = ss_core::translation::TranslationConfig::default();
+        config.engine = ss_core::translation::Engine::Llm;
+        config.llm_model = "demo".into();
+        ss_core::translation::save_config(&config).unwrap();
+
+        assert!(
+            MySkillsReader::blocked(),
+            "an account's OAuth token must not stand in for the typed key"
+        );
+
+        ss_core::translation::save_api_key("sk-typed").unwrap();
         assert!(!MySkillsReader::blocked());
     }
 }

@@ -24,6 +24,7 @@ pub use commands::*;
 pub use install::cmd_install;
 pub use manage::{cmd_publish, cmd_remove};
 pub use mcp_args::{McpBackupsCommand, McpCliCommand};
+mod mcp_router;
 pub use update::{UpdateOpts, cmd_update};
 
 mod helpers;

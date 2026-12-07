@@ -1,18 +1,27 @@
-import { View, computed, effect, signal, type JSX } from "nsh";
+import { Overlay, Text, View, computed, effect, signal, type JSX, type ViewRef } from "nsh";
 import { DETAIL_COLUMN_W } from "../../layout";
 import { currentPage, shellPanelInnerWidth } from "../../shell/nav";
+import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
-import { crossfadeTransition } from "../../chrome/motion";
-import { Sheet } from "../../chrome/sheet";
 import {
-  BarCount,
+  BAR_FONT,
+  BAR_GAP,
+  BAR_ICON,
+  BAR_SLOT_RADIUS,
   BarIconButton,
   BarPrimary,
   BarSearchInput,
   BarSegmentSlot,
   BarSegmented,
   PageBar,
+  WorkspacePane,
 } from "../../chrome/toolbar";
+import { BAR_MENU_GLYPH, BAR_MENU_ROW_H, BAR_MENU_W, BarMenuPanel } from "../../chrome/barMenu";
+import { openConfirm } from "../../chrome/dialog";
+import { Icon, type IconName } from "../../chrome/icons";
+import { crossfadeTransition } from "../../chrome/motion";
+import { Sheet } from "../../chrome/sheet";
+import { McpCallsView } from "./callsView";
 import { realMcpBridge } from "./bridge";
 import { McpDetailDrawer } from "./detailDrawer";
 import { McpModalHost } from "./editorModal";
@@ -45,7 +54,9 @@ function McpScopePane(props: {
         flexDirection: "column",
         opacity: props.shown() ? 1 : 0,
         pointerEvents: props.shown() ? "auto" : "none",
-        zIndex: props.shown() ? 1 : 0,
+        // Layers stack in DOM order; a per-toggle zIndex is a layout key that
+        // re-orders the native stacking and costs ~25 ms of apply per switch
+        // (docs/errors.md, 2026-12-04).
         ...crossfadeTransition(),
       }}
     >
@@ -60,7 +71,10 @@ export function McpWorkbench(props: {
 }): JSX.Element {
   const visitedStore = signal(props.state.tab() === "store");
   const visitedProject = signal(props.state.tab() === "project");
-  const showSearch = computed(() => props.state.tab() !== "project");
+  const visitedCalls = signal(props.state.tab() === "calls");
+  const showSearch = computed(
+    () => props.state.tab() === "managed" || props.state.tab() === "store",
+  );
 
   effect(() => {
     const isActive = props.active ? props.active() : true;
@@ -74,6 +88,7 @@ export function McpWorkbench(props: {
     const cur = props.state.tab();
     if (cur === "store" && !visitedStore()) visitedStore.set(true);
     if (cur === "project" && !visitedProject()) visitedProject.set(true);
+    if (cur === "calls" && !visitedCalls()) visitedCalls.set(true);
   });
 
   const isPageActive = (): boolean => (props.active ? props.active() : true);
@@ -98,6 +113,13 @@ export function McpWorkbench(props: {
     if (!visible && prev !== undefined) return prev;
     return w;
   });
+  const callsPaneW = computed<number | undefined>((prev) => {
+    const w = shellPanelInnerWidth();
+    if (w <= 0) return undefined;
+    const visible = isPageActive() && props.state.tab() === "calls";
+    if (!visible && prev !== undefined) return prev;
+    return w;
+  });
 
   return (
     <View
@@ -113,54 +135,14 @@ export function McpWorkbench(props: {
       }}
     >
       <PageBar
-        title={t("sidebar.mcp")}
         dragId="mcp-toolbar-drag"
         titleExtras={[<McpTabBar state={props.state} />]}
         search={showSearch() ? <McpSearchBox state={props.state} /> : undefined}
-        filters={showSearch() ? [<McpCountChip state={props.state} />] : []}
-        actions={[
-          <BarIconButton
-            testID="mcp-btn-backups"
-            glyph="rotateCcw"
-            disabled={props.state.busy()}
-            tip={ms().btnBackups}
-            onPress={() => props.state.openBackupsModal()}
-          />,
-          <BarIconButton
-            testID="mcp-btn-sync"
-            glyph="refresh"
-            loading={props.state.busy()}
-            tip={ms().btnSync}
-            onPress={() => void props.state.syncAll()}
-          />,
-          <BarIconButton
-            testID="mcp-btn-paste"
-            glyph="clipboard"
-            disabled={props.state.busy()}
-            tip={ms().btnPaste}
-            onPress={() => props.state.openPasteModal()}
-          />,
-          <BarPrimary
-            testID="mcp-btn-new"
-            glyph="plus"
-            label={ms().btnNew}
-            disabled={props.state.busy()}
-            onPress={() => props.state.openNewModal()}
-          />,
-        ]}
+        filters={[]}
+        actions={[<McpBarActions state={props.state} />]}
       />
 
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "stretch",
-          flex: 1,
-          minHeight: 0,
-          width: "100%",
-          overflow: "hidden",
-        }}
-      >
+      <WorkspacePane testID="mcp-content">
         <View
           style={{
             position: "relative",
@@ -185,6 +167,11 @@ export function McpWorkbench(props: {
               <ProjectSnippetsView state={props.state} />
             </McpScopePane>
           </If>
+          <If when={visitedCalls()}>
+            <McpScopePane shown={() => props.state.tab() === "calls"} width={callsPaneW}>
+              <McpCallsView state={props.state} />
+            </McpScopePane>
+          </If>
         </View>
 
         <If when={props.state.tab() === "managed" && props.state.selectedServer() !== null}>
@@ -192,7 +179,7 @@ export function McpWorkbench(props: {
             <McpDetailDrawer state={props.state} />
           </Sheet>
         </If>
-      </View>
+      </WorkspacePane>
 
       <McpModalHost state={props.state} />
     </View>
@@ -233,6 +220,16 @@ function McpTabBar(props: { state: McpState }): JSX.Element {
             void props.state.loadProjectSnippets();
           }}
         />,
+        <BarSegmentSlot
+          testID="mcp-calls-tab"
+          tone="mode"
+          label={ms().tabCalls}
+          selected={props.state.tab() === "calls"}
+          onPress={() => {
+            props.state.tab.set("calls");
+            void props.state.ensureCallsLoaded();
+          }}
+        />,
       ]}
     />
   );
@@ -263,15 +260,198 @@ function McpSearchBox(props: { state: McpState }): JSX.Element {
   );
 }
 
-function McpCountChip(props: { state: McpState }): JSX.Element {
+/**
+ * Context-aware right toolbar actions:
+ * - Servers / Store: Overflow menu (`...`) + primary `Add` button
+ * - Activity: `Refresh` + `Clear log`
+ * - Project: clean (copy action lives in the snippet card)
+ */
+function McpBarActions(props: { state: McpState }): JSX.Element {
   return (
-    <BarCount
-      glyph={props.state.tab() === "store" ? "store" : "server"}
-      label={
-        props.state.tab() === "store"
-          ? `${props.state.filteredStoreItems().length} ${ms().countSuffix}`
-          : `${props.state.servers().length} ${ms().countSuffix}`
-      }
-    />
+    <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <If when={props.state.tab() === "managed" || props.state.tab() === "store"}>
+        <>
+          <McpMoreMenu state={props.state} />
+          <BarPrimary
+            testID="mcp-btn-new"
+            glyph="plus"
+            label={ms().btnNew}
+            disabled={props.state.busy()}
+            onPress={() => props.state.openNewModal("paste")}
+          />
+        </>
+      </If>
+
+      <If when={props.state.tab() === "calls"}>
+        <>
+          <BarIconButton
+            testID="mcp-calls-refresh"
+            glyph="refresh"
+            loading={props.state.activityLoading()}
+            tip={ms().callsRefresh}
+            onPress={() => void props.state.refreshCalls()}
+          />
+          <BarIconButton
+            testID="mcp-calls-clear"
+            glyph="trash"
+            tip={ms().callsClear}
+            onPress={() =>
+              openConfirm({
+                title: ms().callsClearConfirmTitle,
+                body: ms().callsClearConfirmBody,
+                okText: ms().callsClearConfirmOk,
+                danger: true,
+                onOk: () => {
+                  void props.state.clearCalls();
+                },
+              })
+            }
+          />
+        </>
+      </If>
+    </View>
+  );
+}
+
+function McpMoreMenu(props: { state: McpState }): JSX.Element {
+  const menuOpen = signal(false);
+  const triggerRef = signal<ViewRef | null>(null);
+
+  return (
+    <View style={{ position: "relative", flexShrink: 0, display: "flex" }}>
+      <View
+        ref={(node) => {
+          triggerRef.set(node);
+        }}
+      >
+        <BarIconButton
+          testID="mcp-btn-more"
+          glyph="ellipsis"
+          disabled={props.state.busy()}
+          active={() => menuOpen()}
+          tip={ms().btnMore}
+          onPress={() => menuOpen.set(!menuOpen())}
+        />
+      </View>
+
+      <If when={menuOpen()}>
+        <Overlay
+          anchor={triggerRef()}
+          placement="bottom"
+          align="end"
+          offset={6}
+          onPressOutside={() => menuOpen.set(false)}
+          onCancel={() => menuOpen.set(false)}
+        >
+          <BarMenuPanel testID="mcp-more-menu">
+            <MoreMenuItem
+              testID="mcp-btn-sync"
+              glyph="refresh"
+              label={ms().btnSync}
+              onPress={() => {
+                menuOpen.set(false);
+                void props.state.syncAll();
+              }}
+            />
+            <If when={props.state.tab() === "managed"}>
+              <>
+                <MoreMenuItem
+                  testID="mcp-btn-probe-all"
+                  glyph="activity"
+                  label={ms().libraryProbeAll}
+                  onPress={() => {
+                    menuOpen.set(false);
+                    void props.state.probeAllServers();
+                  }}
+                />
+                <MoreMenuItem
+                  testID="mcp-sort-toggle"
+                  glyph="arrowUpDown"
+                  label={props.state.sortOrder() === "asc" ? ms().sortAsc : ms().sortDesc}
+                  onPress={() => {
+                    menuOpen.set(false);
+                    props.state.sortOrder.set(props.state.sortOrder() === "asc" ? "desc" : "asc");
+                  }}
+                />
+                <MoreMenuItem
+                  testID="mcp-select-toggle"
+                  glyph={props.state.selectionMode() ? "check" : "squareCheck"}
+                  label={props.state.selectionMode() ? ms().cancelSelectBtn : ms().selectBtn}
+                  active={props.state.selectionMode()}
+                  onPress={() => {
+                    menuOpen.set(false);
+                    props.state.toggleSelectMode();
+                  }}
+                />
+              </>
+            </If>
+            <View
+              style={{
+                height: 1,
+                marginVertical: 2,
+                backgroundColor: paletteToken("border_soft"),
+              }}
+            />
+            <MoreMenuItem
+              testID="mcp-btn-backups"
+              glyph="rotateCcw"
+              label={ms().btnBackups}
+              onPress={() => {
+                menuOpen.set(false);
+                props.state.openBackupsModal();
+              }}
+            />
+          </BarMenuPanel>
+        </Overlay>
+      </If>
+    </View>
+  );
+}
+
+function MoreMenuItem(props: {
+  testID: string;
+  glyph: IconName;
+  label: string;
+  active?: boolean;
+  onPress: () => void;
+}): JSX.Element {
+  return (
+    <View
+      testID={props.testID}
+      role="button"
+      accessibilityLabel={props.label}
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        width: BAR_MENU_W - 12,
+        height: BAR_MENU_ROW_H,
+        paddingHorizontal: 8,
+        gap: BAR_GAP,
+        borderRadius: BAR_SLOT_RADIUS,
+        cursor: "pointer",
+        backgroundColor: props.active ? paletteToken("accent_soft") : "transparent",
+      }}
+      hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+      onPress={props.onPress}
+    >
+      <Icon
+        name={props.glyph}
+        size={BAR_MENU_GLYPH}
+        color={props.active ? paletteToken("accent_fg") : paletteToken("fg_muted")}
+      />
+      <Text
+        style={{
+          flex: 1,
+          minWidth: 0,
+          fontSize: BAR_FONT,
+          fontWeight: props.active ? "600" : "500",
+          color: props.active ? paletteToken("accent_fg") : paletteToken("fg"),
+          numberOfLines: 1,
+        }}
+      >
+        {props.label}
+      </Text>
+    </View>
   );
 }

@@ -14,11 +14,15 @@ import {
   QUOTA_POPOVER_BODY_MAX_H,
   QUOTA_POPOVER_MAX_H,
   QUOTA_POPOVER_W,
+  accountNeedsAttention,
   buildPopoverAgentGroups,
   computeTrayPopoverOrigin,
   countPopoverAlerts,
+  firstPopoverAlert,
 } from "./quotaPopoverLogic";
-import type { AccountView, AgentLive, AgentRow } from "./types";
+import { qt, qtf } from "./quotaPopoverStrings";
+import { maskAccountText } from "./logic";
+import type { AccountView, AgentLive, AgentRow, UsageSnapshot, UsageWindow } from "./types";
 
 const HOST = "./quotaPopover.test.host.tsx";
 
@@ -89,7 +93,16 @@ test("buildPopoverAgentGroups keeps configured or live agents only and sorts alt
   expect(groups[1].untrackedIdentity).toBe("local@cursor.sh");
 });
 
-test("countPopoverAlerts counts groups needing reauth, error recovery, or <10% quota", () => {
+test("a client logout or external switch supersedes an older active account row", () => {
+  const saved = makeAccount({ id: "old", agent: "cursor", isActive: true });
+  const other = makeAccount({ id: "new", agent: "cursor" });
+  const group = (live: AgentLive[]) => buildPopoverAgentGroups([], [saved, other], live)[0];
+  expect(group([]).primaryServing).toBe(true);
+  expect(group([{ agent: "cursor", accountId: null, source: "client" }]).primaryServing).toBe(false);
+  expect(group([{ agent: "cursor", accountId: "new", source: "client" }]).primary?.id).toBe("new");
+});
+
+test("countPopoverAlerts counts account trouble (reauth, an unreadable quota), never a spent quota", () => {
   const agents: AgentRow[] = [
     { id: "codex", displayName: "Codex" },
     { id: "claude-code", displayName: "Claude Code" },
@@ -114,6 +127,28 @@ test("countPopoverAlerts counts groups needing reauth, error recovery, or <10% q
   );
   expect(countPopoverAlerts(healthyGroups)).toBe(0);
 
+  // 2026-12-07 真机：ZCode 的 5 小时窗口剩 2%、Qoder CN 的积分归零。额度用完是正常消耗，
+  // 窗口一重置就回来，不占「需关注」——用户当天看到这两家被标成「2 项需关注」后定的口径。
+  const spentGroups = buildPopoverAgentGroups(
+    agents,
+    [
+      makeAccount({
+        id: "cx",
+        agent: "codex",
+        isActive: true,
+        usage: {
+          fetchedAt: 100,
+          windows: [
+            { key: "five_hour", label: "5h", remainingPercent: 2, unit: "percent" },
+            { key: "credits", label: "Credits", remainingPercent: 0, unit: "percent" },
+          ],
+        },
+      }),
+    ],
+    [],
+  );
+  expect(countPopoverAlerts(spentGroups)).toBe(0);
+
   const reauthGroups = buildPopoverAgentGroups(
     agents,
     [
@@ -127,6 +162,123 @@ test("countPopoverAlerts counts groups needing reauth, error recovery, or <10% q
     [],
   );
   expect(countPopoverAlerts(reauthGroups)).toBe(1);
+
+  // 读不出读数、调度器自己好不了的失败是账号异常：占 1。
+  const unreadableGroups = buildPopoverAgentGroups(
+    agents,
+    [
+      makeAccount({
+        id: "cc",
+        agent: "claude-code",
+        isActive: true,
+        usage: { fetchedAt: 100, windows: [], error: "usage unavailable: HTTP 403" },
+      }),
+    ],
+    [],
+  );
+  expect(countPopoverAlerts(unreadableGroups)).toBe(1);
+});
+
+test("a transient read failure on top of the last good numbers is not an alert", () => {
+  // 2026-12-06 真机：本机代理拒连，反重力这一次读取失败，卡上仍是上一次的读数。
+  const transient =
+    "provider temporarily unavailable: antigravity loadCodeAssist: request failed: error sending request for url (https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist): client error (Connect): tunnel error: failed to create underlying connection: tcp connect error: Connection refused (os error 61)";
+  const snapshot = (over: Partial<UsageSnapshot>): UsageSnapshot => ({
+    fetchedAt: 100,
+    windows: [],
+    ...over,
+  });
+  const account = (usage: UsageSnapshot): AccountView => makeAccount({ usage });
+  const windows: UsageWindow[] = [
+    { key: "week", label: "Gemini Models · Weekly", remainingPercent: 83, unit: "percent" },
+  ];
+
+  // 瞬时失败 + 还显示着上次读数：不算（调度器自己会重试）。
+  expect(accountNeedsAttention(account(snapshot({ windows, error: transient })))).toBe(false);
+  // 卡上只有点数可显示，同样是「还有读数」。
+  expect(
+    accountNeedsAttention(
+      account(
+        snapshot({
+          credits: { label: "可用积分", remaining: 5, unlimited: false, unit: "count" },
+          error: transient,
+        }),
+      ),
+    ),
+  ).toBe(false);
+  // 瞬时失败 + 没有读数可显示：照旧算。
+  expect(accountNeedsAttention(account(snapshot({ error: transient })))).toBe(true);
+  // 自己不会好的失败（4xx、解析不了）：有读数也算。
+  expect(
+    accountNeedsAttention(
+      account(snapshot({ windows, error: "usage unavailable: antigravity loadCodeAssist: HTTP 403" })),
+    ),
+  ).toBe(true);
+  // 需重新授权不被瞬时失败盖掉。
+  expect(accountNeedsAttention(makeAccount({ requiresReauth: true }))).toBe(true);
+  // 额度用完本身不算（窗口剩 0% / 点数归零都是正常消耗），叠着一次还有读数的瞬时失败也不算。
+  const spent: UsageWindow[] = [
+    { key: "five_hour", label: "5h", remainingPercent: 0, unit: "percent" },
+  ];
+  expect(accountNeedsAttention(account(snapshot({ windows: spent })))).toBe(false);
+  expect(accountNeedsAttention(account(snapshot({ windows: spent, error: transient })))).toBe(false);
+  expect(
+    accountNeedsAttention(
+      account(
+        snapshot({
+          credits: { label: "可用积分", remaining: 0, unlimited: false, unit: "count" },
+        }),
+      ),
+    ),
+  ).toBe(false);
+  expect(accountNeedsAttention(account(snapshot({ windows })))).toBe(false);
+  expect(accountNeedsAttention(null)).toBe(false);
+
+  // 顶栏胶囊按 Agent 计：反重力那次抖动不占数，读不出读数的那家占 1。
+  const groups = buildPopoverAgentGroups(
+    [
+      { id: "antigravity", displayName: "Antigravity" },
+      { id: "codex", displayName: "Codex" },
+    ],
+    [
+      makeAccount({ id: "ag", agent: "antigravity", usage: snapshot({ windows, error: transient }) }),
+      makeAccount({ id: "cx", agent: "codex", usage: snapshot({ error: transient }) }),
+    ],
+    [],
+  );
+  expect(countPopoverAlerts(groups)).toBe(1);
+});
+
+test("firstPopoverAlert is the first group needing attention in list order, and nothing when all is well", () => {
+  const agents: AgentRow[] = [
+    { id: "codex", displayName: "Codex" },
+    { id: "claude-code", displayName: "Claude Code" },
+    { id: "antigravity", displayName: "Antigravity" },
+  ];
+  const healthy = makeAccount({
+    id: "cx",
+    agent: "codex",
+    usage: { fetchedAt: 1, windows: [] },
+  });
+  const reauth = makeAccount({ id: "cc", agent: "claude-code", requiresReauth: true });
+  const broken = makeAccount({
+    id: "ag",
+    agent: "antigravity",
+    usage: {
+      fetchedAt: 1,
+      windows: [],
+      error: "usage unavailable: antigravity loadCodeAssist: HTTP 403",
+    },
+  });
+
+  expect(firstPopoverAlert(buildPopoverAgentGroups(agents, [healthy], []))).toBeNull();
+
+  // 两项时落到列表里排在前的那一家（不是账号数组里的第一个，也不是最靠后的 agent），带着它主账号的 id。
+  const groups = buildPopoverAgentGroups(agents, [broken, reauth, healthy], []);
+  expect(countPopoverAlerts(groups)).toBe(2);
+  expect(firstPopoverAlert(groups)?.agentId).toBe("claude-code");
+  expect(firstPopoverAlert(groups)?.primary?.id).toBe("cc");
+  expect(firstPopoverAlert(groups)?.agentName).toBe("Claude Code");
 });
 
 test("computeTrayPopoverOrigin centers below macOS menu bar and above Windows taskbar within display bounds", () => {
@@ -171,6 +323,21 @@ test("trayQuotaPrefs bridge persists enabled switch without side effects", () =>
   expect(saved).toEqual({ enabled: true });
 });
 
+test("dragging a quota card header reorders that agent and leaves hidden agents in place", async () => {
+  const app = await open(HOST, { width: 420, height: 720, platform: "macos" });
+  await app.waitUntil(() => app.shows("id:quota-group-codex") && app.shows("id:agent-order"));
+  expect(app.texts()).toContain("codex,claude-code,cursor,antigravity,grok,zcode");
+  expect(app.viewStyle("id:quota-grip-codex")?.opacity).toBe(0);
+  await app.hover("id:quota-group-codex");
+  expect(app.viewStyle("id:quota-grip-codex")?.opacity).toBe(1);
+
+  await app.drag("id:quota-group-head-codex", { y: 800 });
+  await app.waitUntil(() =>
+    app.texts().includes("claude-code,cursor,codex,antigravity,grok,zcode"),
+  );
+  expect(app.shows("id:quota-group-codex")).toBe(true);
+});
+
 test("popover renders active groups, expands alternates sorted by quota, switches, masks, and refreshes", async () => {
   const app = await open(HOST, { width: 420, height: 640 });
   await app.waitUntil(() => app.shows("id:quota-group-codex"));
@@ -206,14 +373,6 @@ test("popover renders active groups, expands alternates sorted by quota, switche
   await app.press("id:quota-popover-refresh-all");
   await app.waitUntil(() => app.texts().some((s) => s.includes("refreshes:4")));
 
-  // 底栏点击可快捷切换自动刷新周期（2m -> 5m -> 15m -> 关闭）。
-  await app.press("id:quota-popover-auto-cycle");
-  await app.waitUntil(() => app.texts().some((s) => s.includes("自动每 5 分钟")));
-  await app.press("id:quota-popover-auto-cycle");
-  await app.waitUntil(() => app.texts().some((s) => s.includes("自动每 15 分钟")));
-  await app.press("id:quota-popover-auto-cycle");
-  await app.waitUntil(() => app.texts().some((s) => s.includes("自动刷新未开启")));
-
   // 重置为旧时间戳快照后触发展开补刷：自动静默刷新 3 张可用卡（跳过需重授权的 cc-expired），再次触发不再重复请求。
   await app.host.send("popover-harness", { cmd: "reset" });
   await app.waitUntil(() => app.texts().some((s) => s.includes("refreshes:0")));
@@ -227,6 +386,133 @@ test("popover renders active groups, expands alternates sorted by quota, switche
   await app.waitUntil(() => app.shows("id:quota-popover-empty"));
   await app.press("id:quota-popover-empty-cta");
   await app.waitUntil(() => app.texts().some((s) => s.includes("workbench:all")));
+});
+
+test("tray and workbench share the auto-refresh menu and selection", async () => {
+  const app = await open(HOST, { width: 1000, height: 720, platform: "macos" });
+  await app.host.send("popover-harness", { cmd: "show-toolbar" });
+  await app.waitFor("id:acct-auto-refresh-trigger");
+
+  const trayTrigger = "id:quota-popover-auto-trigger";
+  const trayAdd = "id:quota-popover-add";
+  expect(app.layout(trayTrigger)?.height).toBe(24);
+  expect(app.layout(trayTrigger)?.height).toBe(app.layout(trayAdd)?.height);
+  expect(app.layout("id:acct-auto-refresh-trigger")?.height).toBe(32);
+  expect(app.viewStyle(trayTrigger)?.backgroundColor).toBe(
+    app.viewStyle(trayAdd)?.backgroundColor,
+  );
+  const initialLabel = tf("accountsPage.autoRefreshLabel", {
+    label: tf("accountsPage.autoRefreshMin", { n: 2 }),
+  });
+  expect(app.spanStyle(`${trayTrigger} >> text:${initialLabel}`)?.color).toBe("#c2c1c7ff");
+
+  await app.press("id:quota-popover-auto-trigger");
+  await app.waitFor("id:quota-popover-auto-panel");
+  expect(app.viewStyle(trayTrigger)?.backgroundColor).toBe("#201e25ff");
+  for (const option of ["off", 30_000, 60_000, 120_000, 300_000, 900_000]) {
+    expect(app.shows(`id:quota-popover-auto-opt-${option}`)).toBe(true);
+  }
+  // 打开仍是装置的 2 分钟，3 个可用账号的预估步进为 40 秒。
+  expect(app.texts()).toContain(tf("accountsPage.autoRefreshPreview", { count: 3, step: 40 }));
+  await app.press("id:quota-popover-auto-opt-30000");
+  await app.waitUntil(() => !app.shows("id:quota-popover-auto-panel"));
+  expect(app.viewStyle(trayTrigger)?.backgroundColor).toBe(
+    app.viewStyle(trayAdd)?.backgroundColor,
+  );
+  const short = tf("accountsPage.autoRefreshLabel", {
+    label: tf("accountsPage.autoRefreshSec", { n: 30 }),
+  });
+  expect(app.texts().filter((text) => text === short).length).toBe(2);
+  expect(app.texts()).toContain("log:idle refreshes:0");
+
+  await app.press("id:acct-auto-refresh-trigger");
+  await app.press("id:acct-auto-refresh-opt-off");
+  await app.waitUntil(() => !app.shows("id:acct-auto-refresh-panel"));
+  expect(app.texts().filter((text) => text === t("accountsPage.autoRefreshOff")).length).toBe(2);
+  expect(
+    app.spanStyle(`${trayTrigger} >> text:${t("accountsPage.autoRefreshOff")}`)?.color,
+  ).toBe("#a4a3aaff");
+
+  // 隐藏托盘也收起菜单，重新打开仍保留工作台的设置。
+  await app.press("id:quota-popover-auto-trigger");
+  expect(app.shows("id:quota-popover-auto-preview")).toBe(false);
+  await app.host.send("popover-harness", { cmd: "set-active", active: false });
+  await app.host.send("popover-harness", { cmd: "set-active", active: true });
+  expect(app.shows("id:quota-popover-auto-trigger")).toBe(true);
+  expect(app.shows("id:quota-popover-auto-panel")).toBe(false);
+});
+
+test("a short tray can scroll to the last auto-refresh interval", async () => {
+  const app = await open(HOST, { width: 365, height: 245, platform: "macos" });
+  await app.host.send("popover-harness", { cmd: "local-only" });
+  await app.waitUntil(
+    () => app.shows("id:quota-untracked-cursor") && !app.shows("id:quota-group-codex"),
+  );
+  await app.press("id:quota-popover-auto-trigger");
+  await app.waitFor("id:quota-popover-auto-panel");
+
+  const last = "id:quota-popover-auto-opt-900000";
+  expect(app.layout(last)?.clipped).toBe(true);
+  await app.scroll("id:quota-popover-auto-scroll", 250);
+  expect(app.layout(last)?.clipped).toBe(false);
+  await app.press(last);
+  await app.waitUntil(() => !app.shows("id:quota-popover-auto-panel"));
+  expect(app.texts()).toContain(tf("accountsPage.autoRefreshLabel", {
+    label: tf("accountsPage.autoRefreshMin", { n: 15 }),
+  }));
+});
+
+test("the alerts pill opens the workbench on the first agent that needs attention", async () => {
+  // 提示是桌面上的悬停气泡，装置按桌面平台打开。
+  const app = await open(HOST, { width: 420, height: 640, platform: "macos" });
+  await app.waitUntil(() => app.shows("id:quota-popover-alerts"));
+
+  // 悬停点名落到哪一家：只有 Claude Code 登录失效。
+  await app.hover("id:quota-popover-alerts");
+  await app.waitUntil(() =>
+    app.texts().some((s) =>
+      s.includes(qtf("quotaPopover.alertsJump", { name: "Claude Code" })),
+    ),
+  );
+
+  // 点下去带着 agent 与它主账号卡的 id：Codex 排在列表最前面但没问题，落到的不是它。
+  await app.press("id:quota-popover-alerts");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("workbench:claude-code:cc-expired")));
+});
+
+test("with several alerts the pill names the one it lands on and the total, then lands on the first", async () => {
+  const app = await open(HOST, { width: 420, height: 640, platform: "macos" });
+  await app.host.send("popover-harness", { cmd: "set-two-alerts" });
+  await app.waitUntil(() =>
+    app.texts().some((s) => s.includes(qtf("quotaPopover.alertsCount", { count: 2 }))),
+  );
+
+  await app.hover("id:quota-popover-alerts");
+  await app.waitUntil(() =>
+    app.texts().some((s) =>
+      s.includes(qtf("quotaPopover.alertsJumpMany", { name: "Claude Code", count: 2 })),
+    ),
+  );
+
+  await app.press("id:quota-popover-alerts");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("workbench:claude-code:cc-expired")));
+});
+
+test("a spent quota never raises the alerts pill", async () => {
+  const app = await open(HOST, { width: 420, height: 640 });
+  await app.waitUntil(() => app.shows("id:quota-popover-alerts"));
+
+  // 「额度没了不需要关注，账号异常才需要」：5 小时窗口剩 2%、另一家积分归零，账号本身都没问题。
+  // 读数照常显示，顶栏不出「需关注」——原先按「任一窗口低于 10%」计数时这里是 2 项。
+  await app.host.send("popover-harness", { cmd: "set-spent" });
+  await app.waitUntil(
+    () => app.shows("id:quota-group-zcode") && app.shows("id:quota-group-grok"),
+  );
+  await app.waitUntil(
+    () => app.texts().some((s) => s.includes("2%")) && app.texts().some((s) => s.includes("0%")),
+  );
+  expect(app.shows("id:quota-popover-alerts")).toBe(false);
+  expect(app.shows("id:quota-group-codex")).toBe(false);
 });
 
 /** 面板高度：测试装置用 ref 量面板外层包裹框，回填到 popover-panel-h 文本。 */
@@ -269,6 +555,102 @@ test("popover body is a scroll box for every group count and never clips the car
   await app.scroll("id:quota-popover-scroll", 200);
 });
 
+test("header offers the long screenshot in place of the workbench entry, and the footer keeps the workbench", async () => {
+  const app = await open(HOST, { width: 420, height: 640 });
+  await app.waitUntil(() => app.shows("id:quota-group-codex"));
+
+  // 顶栏最右不再是「打开工作台」（底栏已有），改为「分享长截图」。
+  expect(app.shows("id:quota-popover-open-workbench")).toBe(false);
+  expect(app.shows("id:quota-popover-share-shot")).toBe(true);
+  expect(app.shows("id:quota-popover-footer-workbench")).toBe(true);
+
+  expect(app.enabled("id:quota-popover-share-shot")).toBe(true);
+  await app.press("id:quota-popover-share-shot");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("share:requested")));
+
+  // 分享流程进行中按钮置灰：不可再按。
+  await app.host.send("popover-harness", { cmd: "set-share-busy", active: true });
+  expect(app.enabled("id:quota-popover-share-shot")).toBe(false);
+});
+
+test("capture mode lays the whole card list out without a scroll box, then restores it", async () => {
+  const app = await open(HOST, { width: 420, height: 640 });
+  await app.waitUntil(() => app.shows("id:quota-group-codex"));
+  await app.host.send("popover-harness", { cmd: "set-tall" });
+  await app.waitUntil(() => app.shows("id:quota-group-zcode"));
+
+  // 常态：列表在滚动盒里，面板停在上限。
+  expect(app.shows("id:quota-popover-scroll")).toBe(true);
+  expect(await panelHeight(app, "tall")).toBe(QUOTA_POPOVER_MAX_H);
+
+  // 截长模式：不挂滚动盒、不设高度上限，整张列表摊开（原生拍整窗才拍得全）。
+  // 分享出去的图只有额度卡：顶栏、底栏和弹出窗外框都不在。
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: true });
+  await app.waitUntil(() => app.shows("id:quota-popover-long"));
+  expect(app.shows("id:quota-popover-scroll")).toBe(false);
+  expect(app.shows("id:quota-popover-footer")).toBe(false);
+  expect(app.shows("id:quota-popover-share-shot")).toBe(false);
+  expect(app.shows("id:quota-popover-add")).toBe(false);
+  expect(app.texts()).not.toContain(qt("quotaPopover.title"));
+  expect(app.texts()).not.toContain(qt("quotaPopover.workbenchShort"));
+  expect(app.shows("id:quota-group-codex")).toBe(true);
+  const panel = app.layout("id:quota-popover-panel")!;
+  const list = app.layout("id:quota-popover-long")!;
+  expect([list.x, list.y, list.width]).toEqual([panel.x, panel.y, panel.width]);
+  const long = await panelHeight(app, "long");
+  expect(long).toBeGreaterThan(QUOTA_POPOVER_MAX_H);
+
+  // 退出截长模式：滚动盒、顶栏和底栏回来，面板回到上限。
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: false });
+  await app.waitUntil(() => app.shows("id:quota-popover-scroll"));
+  expect(app.shows("id:quota-popover-long")).toBe(false);
+  expect(app.shows("id:quota-popover-footer")).toBe(true);
+  expect(app.shows("id:quota-popover-share-shot")).toBe(true);
+  expect(app.texts()).toContain(qt("quotaPopover.title"));
+  expect(await panelHeight(app, "restored")).toBe(QUOTA_POPOVER_MAX_H);
+});
+
+test("capture mode hides every account identity, whatever the privacy switch says", async () => {
+  const app = await open(HOST, { width: 420, height: 640 });
+  await app.waitUntil(() => app.shows("id:quota-group-codex"));
+  // 主卡、展开的备选行、本机已登录未入库的身份各有一处；隐私开关没开，常态下都是原样。
+  await app.press("id:quota-group-head-codex");
+  await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
+  const raw = ["Alice Dev", "Backup Low", "Backup Ultra", "Work Claude", "local-only@cursor.example"];
+  for (const text of raw) expect(app.texts()).toContain(text);
+
+  // 截长模式是给分享出去的长图用的：一律打码，不看隐私开关。
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: true });
+  await app.waitUntil(() => app.shows("id:quota-popover-long"));
+  for (const text of raw) {
+    expect(app.texts().some((line) => line.includes(text))).toBe(false);
+    expect(app.texts()).toContain(maskAccountText(text, true));
+  }
+
+  // 退出截长模式：身份回来——隐私开关是用户的，截图没动它。
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: false });
+  await app.waitUntil(() => app.shows("id:quota-popover-scroll"));
+  for (const text of raw) expect(app.texts()).toContain(text);
+});
+
+test("two panels sharing one expanded group expand together, and the capture one masks its rows", async () => {
+  const app = await open(HOST, { width: 420, height: 1400 });
+  await app.waitUntil(() => app.shows("id:quota-group-codex"));
+  // 第二块面板是后台截图窗那一块的替身（截长、打码）。挂上来时两块都收着。
+  await app.host.send("popover-harness", { cmd: "set-twin", active: true });
+  await app.waitUntil(() => app.count("id:quota-group-codex") === 2);
+  expect(app.count("id:quota-alternates-codex")).toBe(0);
+
+  // 共用的那份展开态一变，两块一起展开：弹出窗那块原样，截图那块打码。
+  await app.host.send("popover-harness", { cmd: "expand", agent: "codex" });
+  await app.waitUntil(() => app.count("id:quota-alternates-codex") === 2);
+  expect(app.texts()).toContain("Backup Ultra");
+  expect(app.texts()).toContain(maskAccountText("Backup Ultra", true));
+
+  await app.host.send("popover-harness", { cmd: "expand" });
+  await app.waitUntil(() => app.count("id:quota-alternates-codex") === 0);
+});
+
 test("right-clicking a quota card on desktop opens the native context menu and copies identity", async () => {
   const app = await open(HOST, { width: 420, height: 640, platform: "macos" });
   await app.waitUntil(() => app.shows("id:quota-group-codex"));
@@ -309,6 +691,35 @@ test("popover displays codex reset card count when present", async () => {
   expect(app.texts()).toContain(tf("accountsPage.resetCardsCount", { count: 2 }));
 });
 
+test("popover shows zcode reset cards the same way codex does", async () => {
+  const app = await open(HOST, { width: 420, height: 640 });
+  await app.host.send("popover-harness", { cmd: "set-tall" });
+  await app.waitUntil(() => app.shows("id:quota-group-zcode"));
+  expect(app.shows("id:quota-reset-cards")).toBe(true);
+  expect(app.texts()).toContain(t("accountsPage.resetCards"));
+  expect(app.texts()).toContain(tf("accountsPage.resetCardsCount", { count: 4 }));
+});
+
+test("popover splits the zcode reset card tip by the window the cards reset", async () => {
+  // 提示是桌面上的悬停气泡，装置按桌面平台打开。
+  const app = await open(HOST, { width: 420, height: 640, platform: "macos" });
+  await app.host.send("popover-harness", { cmd: "set-split" });
+  await app.waitUntil(() => app.shows("id:quota-group-zcode"));
+  // 行上还是合计的张数；悬停出的提示一类一行，各说各的类。
+  expect(app.texts()).toContain(tf("accountsPage.resetCardsCount", { count: 4 }));
+  await app.hover("id:quota-group-zcode >> id:quota-reset-cards");
+  // 行的固定前缀（类别加冒号）：文案模板里时刻之前的那一段，剩余时长不参与匹配。
+  const template = t("accountsPage.resetCardExpires");
+  const prefix = (kindKey: string) =>
+    template.slice(0, template.indexOf("{{when}}")).replace("{{kind}}", t(kindKey));
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.startsWith(prefix("accountsPage.resetCardKindFiveHour"))),
+  );
+  expect(
+    app.texts().some((text) => text.startsWith(prefix("accountsPage.resetCardKindWeek"))),
+  ).toBe(true);
+});
+
 test("popover renders dismissible error feedback on switch and refresh failures without exceeding max height", async () => {
   const app = await open(HOST, { width: 420, height: 640 });
   await app.waitUntil(() => app.shows("id:quota-group-codex"));
@@ -340,4 +751,56 @@ test("popover renders dismissible error feedback on switch and refresh failures 
   expect(app.shows("id:quota-popover-footer")).toBe(true);
   const tallWithError = await panelHeight(app, "tall-err");
   expect(tallWithError).toBeLessThanOrEqual(QUOTA_POPOVER_MAX_H);
+});
+
+test("popup glass layout keeps max height, scrolling, theme switching, and capture fallback intact", async () => {
+  const app = await open(HOST, { width: 420, height: 640, platform: "macos" });
+  await app.waitUntil(() => app.shows("id:quota-group-codex"));
+
+  await app.host.send("popover-harness", { cmd: "set-popup-window", active: true });
+  await app.host.send("popover-harness", { cmd: "set-theme", mode: "current" });
+  const darkIdentity = app.spanStyle("id:quota-group-codex >> text:Alice Dev")?.color;
+  const darkWorkbench = app.spanStyle("id:quota-popover-footer >> text:工作台")?.color;
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#16141bff");
+  const autoLabel = tf("accountsPage.autoRefreshLabel", {
+    label: tf("accountsPage.autoRefreshMin", { n: 2 }),
+  });
+  expect(app.spanStyle(`id:quota-popover-auto-trigger >> text:${autoLabel}`)?.color).toBe(
+    "#c2c1c7ff",
+  );
+  expect(darkIdentity).toBe("#ffffffff");
+  expect(darkWorkbench).toBe("#9ec2ffff");
+
+  await app.press("id:quota-group-head-codex");
+  await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
+
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#262529ff");
+  await app.host.send("popover-harness", { cmd: "set-theme", mode: "paper" });
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#e8e8e8ff");
+  expect(app.shows("id:quota-alternates-codex")).toBe(true);
+  await app.host.send("popover-harness", { cmd: "set-theme", mode: "current" });
+
+  await app.host.send("popover-harness", { cmd: "set-tall" });
+  await app.waitUntil(() => app.shows("id:quota-group-zcode"));
+  expect(await panelHeight(app, "glass-dark")).toBe(QUOTA_POPOVER_MAX_H);
+  await app.scroll("id:quota-popover-scroll", 160);
+  expect(app.spanStyle("id:quota-group-codex >> text:xie wei")?.color).toBe(darkIdentity);
+  expect(app.spanStyle("id:quota-popover-footer >> text:工作台")?.color).toBe(darkWorkbench);
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#16141bff");
+
+  // The tall list keeps its viewport while its rows and footer repaint.
+  await app.host.send("popover-harness", { cmd: "set-theme", mode: "paper" });
+  expect(await panelHeight(app, "glass-light")).toBe(QUOTA_POPOVER_MAX_H);
+  expect(app.spanStyle("id:quota-group-codex >> text:xie wei")?.color).toBe("#0a0a0cff");
+  expect(app.spanStyle("id:quota-popover-footer >> text:工作台")?.color).toBe("#205f9fff");
+  expect(app.spanStyle(`id:quota-popover-auto-trigger >> text:${autoLabel}`)?.color).toBe(
+    "#414147ff",
+  );
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#ffffffff");
+
+  // Switching to capturing mode drops floating glass clipping and expands full list cleanly.
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: true });
+  await app.waitUntil(() => app.shows("id:quota-popover-long"));
+  expect(await panelHeight(app, "glass-capture")).toBeGreaterThan(QUOTA_POPOVER_MAX_H);
+  expect(app.spanStyle("id:quota-group-codex >> text:xie***ei")?.color).toBe("#0a0a0cff");
 });

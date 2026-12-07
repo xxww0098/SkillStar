@@ -22,11 +22,15 @@ pub mod grok;
 mod grok_parse;
 pub mod kiro;
 mod kiro_parse;
+pub mod qoder_cn;
+mod qoder_cn_parse;
+pub mod workbuddy;
+mod workbuddy_parse;
 pub mod zcode;
 mod zcode_parse;
-pub mod devin_desktop;
-pub(crate) mod devin_desktop_parse;
-mod parse;
+pub mod devin;
+pub(crate) mod devin_parse;
+pub(crate) mod parse;
 
 /// Every quota read shares this deadline: a card refresh must not hang the UI.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
@@ -76,6 +80,25 @@ pub(crate) fn unix_now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
+/// The plan's end one read reports, for a fetcher that spends a second request
+/// on it (Codex, ZCode). The date is the provider's own and changes only once
+/// it has passed, so that request is not spent while the previous read's date
+/// is still ahead: the date is carried over exactly as it was. Once it has
+/// passed, and whenever no read has dated the plan yet, `ask` runs, on every
+/// read until one of them dates the plan again. An ask that comes back empty
+/// dates nothing: a date that has already run out is not repeated as if the
+/// plan were still paid for.
+pub(crate) fn subscription_end_at(
+    known: Option<i64>,
+    now: i64,
+    ask: impl FnOnce() -> Option<i64>,
+) -> Option<i64> {
+    match known {
+        Some(at) if at > now => Some(at),
+        _ => ask(),
+    }
+}
+
 /// Classify a failed refresh into the same three states a quota read uses.
 pub(crate) fn refresh_error(error: OAuthError) -> UsageError {
     match error {
@@ -83,6 +106,21 @@ pub(crate) fn refresh_error(error: OAuthError) -> UsageError {
         OAuthError::Transient(message) => UsageError::Transient(message),
         OAuthError::UnsupportedAgent(agent) => UsageError::UnsupportedAgent(agent),
         other => UsageError::Unreadable(format!("token refresh: {other}")),
+    }
+}
+
+/// Classify a quota request whose provider leg speaks `OAuthError` (a provider
+/// that reads its own `{code, msg, data}` envelope through the login module's
+/// table). Same three states, each with the message it came with: on the quota
+/// path nothing was refreshed or logged in, so no prefix is added.
+pub(crate) fn provider_error(error: OAuthError) -> UsageError {
+    match error {
+        OAuthError::AuthRequired(message) => UsageError::AuthRequired(message),
+        OAuthError::Transient(message) => UsageError::Transient(message),
+        OAuthError::UnsupportedAgent(agent) => UsageError::UnsupportedAgent(agent),
+        OAuthError::Rejected(message)
+        | OAuthError::UnknownSession(message)
+        | OAuthError::Other(message) => UsageError::Unreadable(message),
     }
 }
 
@@ -189,4 +227,33 @@ fn block_on_request<F: Future>(future: F) -> UsageResult<F::Output> {
         UsageError::Transient(format!("cannot start the quota request runtime: {error}"))
     })?;
     Ok(runtime.block_on(future))
+}
+
+#[cfg(test)]
+mod subscription_tests {
+    use super::subscription_end_at;
+
+    const NOW: i64 = 1_800_000_000;
+    const ASKED: Option<i64> = Some(1_802_592_000);
+
+    #[test]
+    fn a_date_still_ahead_is_carried_over_without_asking() {
+        // 读到过、还没到期：沿用那一个数，一次请求都不发。
+        let carried = subscription_end_at(Some(NOW + 60), NOW, || panic!("asked ahead of the date"));
+        assert_eq!(carried, Some(NOW + 60));
+        let far = subscription_end_at(Some(NOW + 30 * 86_400), NOW, || None);
+        assert_eq!(far, Some(NOW + 30 * 86_400));
+    }
+
+    #[test]
+    fn a_date_that_has_passed_is_asked_for_again_on_every_read() {
+        // 到了到期时刻：每读一次都真请求，直到上游给出新一期的日期。
+        assert_eq!(subscription_end_at(Some(NOW), NOW, || ASKED), ASKED);
+        assert_eq!(subscription_end_at(Some(NOW - 86_400), NOW, || ASKED), ASKED);
+        // 重读失败不带旧日期：旧的那一期已经过了。
+        assert_eq!(subscription_end_at(Some(NOW - 1), NOW, || None), None);
+        // 还没读到过：同样真请求。
+        assert_eq!(subscription_end_at(None, NOW, || ASKED), ASKED);
+        assert_eq!(subscription_end_at(None, NOW, || None), None);
+    }
 }

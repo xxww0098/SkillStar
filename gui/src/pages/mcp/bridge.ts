@@ -7,8 +7,17 @@ import type {
   FoundServer,
   LibraryDelta,
   LibrarySnapshot,
+  McpActivity,
   McpAgentTarget,
+  McpAgentActivity,
+  McpCallPoint,
+  McpFailure,
+  McpPeriod,
+  McpRouterConfigResult,
+  McpRouterStatus,
+  McpServerActivity,
   McpServerRecord,
+  McpToolActivity,
   McpTransport,
   ParsedPasteResult,
   ProjectSnippet,
@@ -52,6 +61,18 @@ export interface McpBridge {
   installStoreServer(request: StoreInstallRequest): Promise<MutationResult>;
   listBackups?(limit?: number): Promise<BackupEntry[]>;
   restoreBackup?(backupId: string, targetPath?: string | null): Promise<BackupRestoreResult>;
+  /** Call activity of one window (`24h` / `7d` / `30d`), read from the router's call log. */
+  callsActivity(period: McpPeriod | string): Promise<McpActivity>;
+  /** Delete both generations of the call log; a missing log is not an error. */
+  callsClear(): Promise<void>;
+  /** Router preference and whether a router answers on its port now. */
+  routerStatus(): Promise<McpRouterStatus>;
+  /**
+   * Persist the router preference (`port` null keeps the stored one) and re-sync
+   * agents so their entries name the current endpoint. A failed sync still
+   * resolves, with `warning`.
+   */
+  setRouterConfig(enabled: boolean, port: number | null): Promise<McpRouterConfigResult>;
 }
 
 function str(v: unknown, fallback = ""): string {
@@ -88,6 +109,7 @@ function parseServer(raw: unknown): McpServerRecord {
     url: str(r.url),
     headers: strRec(r.headers),
     paused: r.paused === true,
+    route: r.route === true,
     agents: strArr(r.agents),
     disabledTools: strArr(r.disabledTools),
     startupTimeoutSec: typeof r.startupTimeoutSec === "number" ? r.startupTimeoutSec : undefined,
@@ -186,6 +208,104 @@ function parseStoreItem(raw: unknown): StoreItem {
     have: typeof r.have === "string" ? r.have : undefined,
     inputs: Array.isArray(r.inputs) ? r.inputs.map(parseInputSpec) : [],
     template: parseServer(r.template),
+  };
+}
+
+function num(v: unknown, fallback = 0): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+}
+
+function numArr(v: unknown): number[] {
+  return Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : [];
+}
+
+function parseRouterStatus(raw: unknown): McpRouterStatus {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return {
+    enabled: r.enabled === true,
+    port: num(r.port),
+    running: r.running === true,
+    url: str(r.url),
+  };
+}
+
+function parseCallPoint(raw: unknown): McpCallPoint {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return {
+    atMs: num(r.atMs),
+    agent: str(r.agent),
+    durationMs: num(r.durationMs),
+  };
+}
+
+function parseToolActivity(raw: unknown): McpToolActivity {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return {
+    name: str(r.name),
+    calls: num(r.calls),
+    failed: num(r.failed),
+    p50Ms: num(r.p50Ms),
+    p95Ms: num(r.p95Ms),
+    lastMs: num(r.lastMs),
+    lastError: typeof r.lastError === "string" ? r.lastError : undefined,
+    lastErrorMs: num(r.lastErrorMs),
+  };
+}
+
+function parseServerActivity(raw: unknown): McpServerActivity {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return {
+    name: str(r.name),
+    calls: num(r.calls),
+    failed: num(r.failed),
+    p50Ms: num(r.p50Ms),
+    p95Ms: num(r.p95Ms),
+    lastMs: num(r.lastMs),
+    series: numArr(r.series),
+    failedSeries: numArr(r.failedSeries),
+    tools: Array.isArray(r.tools) ? r.tools.map(parseToolActivity) : [],
+  };
+}
+
+function parseAgentActivity(raw: unknown): McpAgentActivity {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return {
+    agent: str(r.agent),
+    calls: num(r.calls),
+    failed: num(r.failed),
+  };
+}
+
+function parseFailure(raw: unknown): McpFailure {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return {
+    server: str(r.server),
+    tool: str(r.tool),
+    error: str(r.error),
+    count: num(r.count),
+    lastMs: num(r.lastMs),
+    calls: Array.isArray(r.calls) ? r.calls.map(parseCallPoint) : [],
+  };
+}
+
+function parseActivity(raw: unknown): McpActivity {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return {
+    period: str(r.period),
+    bucket: str(r.bucket, "hour"),
+    startsMs: numArr(r.startsMs),
+    untilMs: num(r.untilMs),
+    calls: num(r.calls),
+    failed: num(r.failed),
+    p50Ms: num(r.p50Ms),
+    p95Ms: num(r.p95Ms),
+    prevCalls: num(r.prevCalls),
+    prevFailed: num(r.prevFailed),
+    series: numArr(r.series),
+    failedSeries: numArr(r.failedSeries),
+    servers: Array.isArray(r.servers) ? r.servers.map(parseServerActivity) : [],
+    agents: Array.isArray(r.agents) ? r.agents.map(parseAgentActivity) : [],
+    failures: Array.isArray(r.failures) ? r.failures.map(parseFailure) : [],
   };
 }
 
@@ -308,6 +428,22 @@ export const realMcpBridge: McpBridge = {
       targetPath: str(r.targetPath),
       removedNewFile: r.removedNewFile === true,
       restoredBytes: typeof r.restoredBytes === "number" ? r.restoredBytes : 0,
+    };
+  },
+  async callsActivity(period) {
+    return parseActivity(await McpHub.callsActivity(period));
+  },
+  async callsClear() {
+    await McpHub.callsClear();
+  },
+  async routerStatus() {
+    return parseRouterStatus(await McpHub.routerStatus());
+  },
+  async setRouterConfig(enabled, port) {
+    const raw = (await McpHub.setRouterConfig(enabled, port ?? null)) as Record<string, unknown>;
+    return {
+      status: parseRouterStatus(raw),
+      warning: typeof raw.warning === "string" ? raw.warning : undefined,
     };
   },
 };

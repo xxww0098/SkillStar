@@ -27,7 +27,7 @@ test("toolbar control scale: 32px controls, 26px slots, one search width", () =>
   expect(BAR_SLOT_RADIUS).toBe(7);
   expect(BAR_SLOT_W).toBe(28);
   // Control typography and rhythm.
-  expect(BAR_FONT).toBe(12);
+  expect(BAR_FONT).toBe(11);
   expect(BAR_ICON).toBe(14);
   expect(BAR_CHEVRON).toBe(11);
   expect(BAR_PAD_X).toBe(10);

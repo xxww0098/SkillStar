@@ -1,7 +1,6 @@
 import { View, cleanup, type JSX, type StyleProp, type ViewStyle } from "nsh";
-import { paletteToken } from "../services/themeMode";
 import { DETAIL_COLUMN_W } from "../layout";
-import { SHEET_SHADOW } from "./dialog";
+import { glassSurface } from "./liquidGlass";
 import { createSheetMotion } from "./motion";
 
 // The floating detail sheet — chrome::sheet parity (chrome/sheet.rs).
@@ -50,10 +49,8 @@ export function Sheet(props: { children?: JSX.Element; style?: StyleProp<ViewSty
           flexDirection: "column",
           overflow: "hidden",
           borderRadius: 16,
-          backgroundColor: paletteToken("panel"),
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          boxShadow: SHEET_SHADOW,
+          ...glassSurface("elevated"),
           ...sheetMotion.style,
         }}
       >

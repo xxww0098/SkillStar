@@ -1,12 +1,15 @@
 //! Check-only SkillStar release detection against GitHub Releases (D-103).
 //!
 //! The app never downloads or replaces itself: binaries are unsigned and the
-//! signed updater was retired with D-091. This module only answers "is there
-//! a published release newer than `current`", through the anonymous GitHub
-//! chain (accelerators first, direct fallback) so the check still works where
-//! github.com is slow. Results persist to `state/app/release_check.json`;
-//! the About section shows the last record and can run a manual check, and a
-//! background wake re-checks at most once every 24 h.
+//! signed updater was retired with D-091. This module answers whether a
+//! published release is newer than `current`, and when it is, keeps the
+//! title, a short notes excerpt, and the download URL of the Windows, macOS,
+//! or Linux binary that matches this machine. The request goes through the
+//! anonymous GitHub chain (accelerators first, direct fallback) so the check
+//! still works where github.com is slow. Results persist to
+//! `state/app/release_check.json`; the About section shows the last record
+//! and can run a manual check, and a background wake re-checks at most once
+//! every 24 h.
 
 use std::time::Duration;
 
@@ -27,6 +30,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// one hour is the upper bound of a rate-limit reset.
 const RATE_LIMIT_COOLDOWN_SECS: u64 = 60 * 60;
 const AUTO_CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
+const NOTES_MAX_CHARS: usize = 280;
+const NOTES_MAX_LINES: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -34,10 +39,28 @@ pub enum ReleaseCheckOutcome {
     /// `current` is at least the latest published tag.
     UpToDate,
     /// `/releases/latest` 404s until a release is published manually.
+    /// A draft or prerelease payload is the same answer: it is not a
+    /// stable upgrade.
     NoPublishedRelease,
     Available {
         tag: String,
         url: String,
+        /// Release title. Empty when GitHub omitted `name`.
+        #[serde(default)]
+        name: String,
+        /// Plain excerpt of the release body. Empty when there are no notes.
+        #[serde(default)]
+        notes: String,
+        /// GitHub `published_at`, copied as returned. Empty when absent.
+        #[serde(default)]
+        published_at: String,
+        /// Asset file name for this OS, or empty when this machine has no
+        /// Windows / macOS / Linux build in the release.
+        #[serde(default)]
+        asset_name: String,
+        /// `browser_download_url` for `asset_name`. Empty when there is no match.
+        #[serde(default)]
+        asset_url: String,
     },
     Failed {
         reason: String,
@@ -73,11 +96,31 @@ fn parse_triple(text: &str) -> Option<(u64, u64, u64)> {
     Some((major, minor, patch))
 }
 
-/// Compare `current` against a `/releases/latest` payload.
-fn evaluate_body(current: &str, body: &str) -> ReleaseCheckOutcome {
+/// File name of the release binary for this machine.
+///
+/// The release workflow uploads exactly these four files: Windows x64, macOS
+/// Apple Silicon, macOS Intel, and Linux x64. Any other OS or CPU gets no
+/// download link and the About card opens the release page instead.
+pub fn release_asset_name(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
+        ("macos", "aarch64") => Some("skillstar-aarch64-apple-darwin"),
+        ("macos", "x86_64") => Some("skillstar-x86_64-apple-darwin"),
+        ("linux", "x86_64") => Some("skillstar-x86_64-unknown-linux-gnu"),
+        ("windows", "x86_64") => Some("skillstar-x86_64-pc-windows-msvc.exe"),
+        _ => None,
+    }
+}
+
+/// Compare `current` against a `/releases/latest` payload for `os`/`arch`.
+fn evaluate_body(current: &str, body: &str, os: &str, arch: &str) -> ReleaseCheckOutcome {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
         return failed("release payload was not valid JSON");
     };
+    if value.get("draft").and_then(|flag| flag.as_bool()) == Some(true)
+        || value.get("prerelease").and_then(|flag| flag.as_bool()) == Some(true)
+    {
+        return ReleaseCheckOutcome::NoPublishedRelease;
+    }
     let Some(tag) = value.get("tag_name").and_then(|tag| tag.as_str()) else {
         return failed("release payload had no tag_name");
     };
@@ -87,11 +130,78 @@ fn evaluate_body(current: &str, body: &str) -> ReleaseCheckOutcome {
     let url = value
         .get("html_url")
         .and_then(|url| url.as_str())
+        .filter(|url| !url.is_empty())
         .unwrap_or(RELEASES_PAGE_URL);
+    let (asset_name, asset_url) = match_asset(value.get("assets"), os, arch);
     ReleaseCheckOutcome::Available {
         tag: tag.to_string(),
         url: url.to_string(),
+        name: value
+            .get("name")
+            .and_then(|name| name.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        notes: notes_excerpt(value.get("body").and_then(|body| body.as_str()).unwrap_or("")),
+        published_at: value
+            .get("published_at")
+            .and_then(|stamp| stamp.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        asset_name,
+        asset_url,
     }
+}
+
+fn match_asset(assets: Option<&serde_json::Value>, os: &str, arch: &str) -> (String, String) {
+    let Some(want) = release_asset_name(os, arch) else {
+        return (String::new(), String::new());
+    };
+    let Some(list) = assets.and_then(|assets| assets.as_array()) else {
+        return (String::new(), String::new());
+    };
+    for asset in list {
+        let name = asset.get("name").and_then(|name| name.as_str()).unwrap_or("");
+        if name != want {
+            continue;
+        }
+        let url = asset
+            .get("browser_download_url")
+            .and_then(|url| url.as_str())
+            .unwrap_or("");
+        if url.is_empty() {
+            return (String::new(), String::new());
+        }
+        return (name.to_string(), url.to_string());
+    }
+    (String::new(), String::new())
+}
+
+/// First four lines, capped at [`NOTES_MAX_CHARS`]. A cut body ends with an
+/// ellipsis so the About card does not look like the notes stopped cleanly.
+fn notes_excerpt(body: &str) -> String {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let mut lines = Vec::new();
+    for line in trimmed.lines() {
+        if lines.len() == NOTES_MAX_LINES {
+            break;
+        }
+        lines.push(line.trim_end());
+    }
+    let mut text = lines.join("\n");
+    let mut truncated = trimmed.lines().nth(NOTES_MAX_LINES).is_some();
+    if text.chars().count() > NOTES_MAX_CHARS {
+        text = text.chars().take(NOTES_MAX_CHARS).collect();
+        truncated = true;
+    }
+    if truncated {
+        text.push('…');
+    }
+    text
 }
 
 fn failed(reason: &str) -> ReleaseCheckOutcome {
@@ -120,7 +230,12 @@ pub async fn run_check(current: &str) -> ReleaseCheckOutcome {
     .await
     {
         Ok(response) => match response.text().await {
-            Ok(body) => evaluate_body(current, &body),
+            Ok(body) => evaluate_body(
+                current,
+                &body,
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+            ),
             Err(error) => failed(&format!("release payload could not be read: {error}")),
         },
         Err(error) => {

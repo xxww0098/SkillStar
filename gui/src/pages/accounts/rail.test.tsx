@@ -67,3 +67,20 @@ test("AccountsProviderMenu updates indicator opacity and RailAgentRow selected a
   expect(app.accessibility("id:rail-claude-code")?.selected).toBe(true);
   expect(app.accessibility("id:rail-claude-code")?.label).toBe("Claude Code");
 });
+
+test("dragging a rail row reorders agents and a later click still selects", async () => {
+  const app = await open(HOST, { width: 320, height: 420, platform: "macos" });
+  await app.press("id:rail-host-seed");
+  await app.waitFor("id:rail-codex");
+  expect(app.texts()).toContain("codex,claude-code,cursor,kiro");
+  expect(app.viewStyle("id:rail-grip-codex")?.opacity).toBe(0);
+  await app.hover("id:rail-codex");
+  expect(app.viewStyle("id:rail-grip-codex")?.opacity).toBe(1);
+
+  await app.drag("id:rail-codex", { y: 80 });
+  await app.waitUntil(() => app.texts().includes("claude-code,cursor,codex,kiro"));
+  expect(app.accessibility("id:rail-cursor")?.selected).toBe(true);
+
+  await app.press("id:rail-kiro");
+  expect(app.accessibility("id:rail-kiro")?.selected).toBe(true);
+});

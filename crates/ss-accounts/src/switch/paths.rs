@@ -50,10 +50,16 @@ pub struct PathRoots {
     pub claude_config_dir: Option<PathBuf>,
     /// GROK_HOME, when the Grok CLI was told to keep its state elsewhere.
     pub grok_home: Option<PathBuf>,
+    /// The Qoder CN CLI's config directory, resolved the way that CLI
+    /// resolves it (see [`qoder_cn_config_dir`]).
+    pub qoder_cn_config_dir: Option<PathBuf>,
     /// APPDATA (Windows only; absence falls back to <home>/AppData/Roaming).
     pub app_data: Option<PathBuf>,
     /// XDG_CONFIG_HOME (Linux only; absence falls back to <home>/.config).
     pub xdg_config_home: Option<PathBuf>,
+    /// XDG_DATA_HOME. The devin CLI reads it on macOS and Linux; absence
+    /// falls back to <home>/.local/share. The sandbox still wins.
+    pub xdg_data_home: Option<PathBuf>,
     /// Which platform layout to follow.
     pub os: DesktopOs,
 }
@@ -61,14 +67,22 @@ pub struct PathRoots {
 impl PathRoots {
     /// Resolve from the process environment.
     pub fn from_env() -> Self {
+        let home = home_dir();
         Self {
             sandbox_home: tool_sync_home_override(),
-            home: home_dir(),
+            qoder_cn_config_dir: qoder_cn_config_dir_from_env(
+                non_empty_env("QODERCN_CONFIG_DIR"),
+                non_empty_env("QODERCN_CLI_HOME"),
+                non_empty_var("QODERCN_CONFIG_DIR_NAME"),
+                &home,
+            ),
+            home,
             codex_home: non_empty_env("CODEX_HOME"),
             claude_config_dir: non_empty_env("CLAUDE_CONFIG_DIR"),
             grok_home: non_empty_env("GROK_HOME"),
             app_data: non_empty_env("APPDATA"),
             xdg_config_home: non_empty_env("XDG_CONFIG_HOME"),
+            xdg_data_home: non_empty_env("XDG_DATA_HOME"),
             os: current_desktop_os(),
         }
     }
@@ -77,12 +91,14 @@ impl PathRoots {
     pub fn for_os(os: DesktopOs, home: impl Into<PathBuf>) -> Self {
         Self {
             sandbox_home: None,
+            qoder_cn_config_dir: None,
             home: home.into(),
             codex_home: None,
             claude_config_dir: None,
             grok_home: None,
             app_data: None,
             xdg_config_home: None,
+            xdg_data_home: None,
             os,
         }
     }
@@ -152,6 +168,56 @@ pub fn grok_auth_path(roots: &PathRoots) -> PathBuf {
     grok_home(roots).join("auth.json")
 }
 
+/// The Qoder CN CLI's config directory: sandbox, then what the CLI's own
+/// overrides resolve to, then ~/.qoder-cn.
+///
+/// The CLI honours its overrides itself, so a user who moved the directory
+/// must be followed; the test sandbox still wins over all of them.
+pub fn qoder_cn_config_dir(roots: &PathRoots) -> PathBuf {
+    if roots.sandbox_home.is_some() {
+        return roots.tool_home().join(".qoder-cn");
+    }
+    roots
+        .qoder_cn_config_dir
+        .clone()
+        .unwrap_or_else(|| roots.home.join(".qoder-cn"))
+}
+
+/// The Qoder CN CLI's plain login store: the file its device sign-in reads
+/// and writes (it keeps a second, encrypted store under `.auth`, which is
+/// not ours to touch).
+pub fn qoder_cn_credentials_path(roots: &PathRoots) -> PathBuf {
+    qoder_cn_config_dir(roots).join("qoder_oauth_creds.json")
+}
+
+/// The Qoder CN CLI's config directory from its three overrides, in the
+/// CLI's own order: `QODERCN_CONFIG_DIR` replaces the whole directory; else
+/// `QODERCN_CLI_HOME` (the home by default) joined with
+/// `QODERCN_CONFIG_DIR_NAME` (`.qoder-cn` by default). Pure, so the chain is
+/// tested without the environment.
+fn qoder_cn_config_dir_from_env(
+    config_dir: Option<PathBuf>,
+    cli_home: Option<PathBuf>,
+    dir_name: Option<String>,
+    home: &std::path::Path,
+) -> Option<PathBuf> {
+    if config_dir.is_some() {
+        return config_dir;
+    }
+    Some(
+        cli_home
+            .unwrap_or_else(|| home.to_path_buf())
+            .join(dir_name.unwrap_or_else(|| ".qoder-cn".to_string())),
+    )
+}
+
+fn non_empty_var(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
 /// An Electron/VS Code-derived app's user-data directory under the platform's
 /// app-data root, with the sandbox always winning.
 fn ide_user_data_dir(roots: &PathRoots, app_dir: &str) -> PathBuf {
@@ -200,6 +266,45 @@ pub fn devin_desktop_state_db_path(roots: &PathRoots) -> PathBuf {
     devin
 }
 
+/// The directory the `devin` CLI keeps its own sign-in in.
+///
+/// The CLI resolves this the same way on macOS and Linux: `$XDG_DATA_HOME/devin`,
+/// else `~/.local/share/devin`. Windows is `%APPDATA%\devin`. A test sandbox
+/// replaces the home and ignores both overrides, so a test cannot write the
+/// developer's real credentials.toml.
+pub fn devin_cli_data_dir(roots: &PathRoots) -> PathBuf {
+    if roots.sandbox_home.is_some() {
+        return roots
+            .tool_home()
+            .join(".local")
+            .join("share")
+            .join("devin");
+    }
+    match roots.os {
+        DesktopOs::Windows => match &roots.app_data {
+            Some(app_data) => app_data.join("devin"),
+            None => roots
+                .tool_home()
+                .join("AppData")
+                .join("Roaming")
+                .join("devin"),
+        },
+        DesktopOs::Macos | DesktopOs::Linux => match &roots.xdg_data_home {
+            Some(xdg) => xdg.join("devin"),
+            None => roots
+                .tool_home()
+                .join(".local")
+                .join("share")
+                .join("devin"),
+        },
+    }
+}
+
+/// `credentials.toml` as `devin auth login` writes it.
+pub fn devin_cli_credentials_path(roots: &PathRoots) -> PathBuf {
+    devin_cli_data_dir(roots).join("credentials.toml")
+}
+
 /// Kiro's Electron user-data directory: sandbox, then the platform's app-data
 /// root (the same layout every VS Code-derived app uses).
 pub fn kiro_user_data_dir(roots: &PathRoots) -> PathBuf {
@@ -221,8 +326,8 @@ pub fn kiro_state_db_path(roots: &PathRoots) -> PathBuf {
 
 /// The AWS SSO cache Kiro keeps its login in (`~/.aws/sso/cache` on every OS).
 ///
-/// Cockpit reads `kiro-auth-token.json` from here, not from the app-data
-/// directory, so this is the file a switch has to own.
+/// Kiro keeps `kiro-auth-token.json` here, not in the app-data directory,
+/// so this is the file a switch has to own.
 pub fn aws_sso_cache_dir(roots: &PathRoots) -> PathBuf {
     roots.tool_home().join(".aws").join("sso").join("cache")
 }
@@ -303,15 +408,55 @@ pub fn antigravity_gemini_dir(roots: &PathRoots) -> PathBuf {
     roots.tool_home().join(".gemini")
 }
 
+/// WorkBuddy 客户端（`CodeBuddyExtension`）的登录文件，官方 `getSharedAuthDirectory`
+/// 的落点：各平台的本地数据根，不是 app-data 根（Windows 在 `AppData\Local` 而不是
+/// `Roaming`）。文件名是产品的 `authentication.id`，国内版桌面端是
+/// `workbuddy-desktop`。
+///
+/// 凭据保护关闭时文件里是明文令牌；开启时受保护的字段是 `$wbEncrypted` 信封，主密钥从
+/// 用户装的客户端程序里读（见 `switch::workbuddy`）。
+pub fn workbuddy_auth_path(roots: &PathRoots) -> PathBuf {
+    let local_data = match roots.os {
+        DesktopOs::Macos => roots.tool_home().join("Library").join("Application Support"),
+        DesktopOs::Windows => roots.tool_home().join("AppData").join("Local"),
+        DesktopOs::Linux => roots.tool_home().join(".local").join("share"),
+    };
+    local_data
+        .join("CodeBuddyExtension")
+        .join("Data")
+        .join("Public")
+        .join("auth")
+        .join("workbuddy-desktop.info")
+}
+
+/// WorkBuddy 客户端的 Electron Framework：凭据保护的主密钥从它这里读（见
+/// `switch::workbuddy_build`）。沙箱里只认沙箱里的那一份；否则先看用户目录下自己装的，
+/// 再看 `/Applications`。读得出密钥包的只有 arm64 的 macOS 程序，别的平台没有可读的。
+pub(super) fn workbuddy_framework(roots: &PathRoots) -> Option<PathBuf> {
+    const INSIDE_BUNDLE: &str =
+        "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework";
+    let bundle = |base: PathBuf| base.join("Applications").join("WorkBuddy.app").join(INSIDE_BUNDLE);
+    let candidates: Vec<PathBuf> = match &roots.sandbox_home {
+        Some(_) => vec![bundle(roots.tool_home().to_path_buf())],
+        None if cfg!(target_os = "macos") => vec![bundle(roots.home.clone()), bundle(PathBuf::from("/"))],
+        None => Vec::new(),
+    };
+    candidates
+        .into_iter()
+        .find(|candidate| std::fs::metadata(candidate).is_ok_and(|metadata| metadata.is_file()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         DesktopOs, PathRoots, antigravity_gemini_dir, antigravity_state_db_path,
         antigravity_user_data_dir, aws_sso_cache_dir, claude_config_dir, claude_credentials_path,
         codex_auth_path, codex_home, cursor_state_db_path, cursor_user_data_dir,
-        devin_desktop_state_db_path, grok_auth_path, grok_home, kiro_auth_token_path,
-        kiro_profile_path, kiro_state_db_path, zcode_credentials_path, zcode_home,
-        zcode_settings_path,
+        devin_cli_credentials_path, devin_desktop_state_db_path, grok_auth_path, grok_home,
+        kiro_auth_token_path,
+        kiro_profile_path, kiro_state_db_path, qoder_cn_config_dir,
+        qoder_cn_config_dir_from_env, qoder_cn_credentials_path, workbuddy_auth_path,
+        zcode_credentials_path, zcode_home, zcode_settings_path,
     };
     use std::path::PathBuf;
 
@@ -463,6 +608,44 @@ mod tests {
     }
 
     #[test]
+    fn devin_cli_credentials_follow_xdg_then_home_and_the_sandbox_wins() {
+        let mut macos = roots(DesktopOs::Macos);
+        assert_eq!(
+            devin_cli_credentials_path(&macos),
+            PathBuf::from("/home/dev/.local/share/devin/credentials.toml")
+        );
+        macos.xdg_data_home = Some(PathBuf::from("/xdg"));
+        assert_eq!(
+            devin_cli_credentials_path(&macos),
+            PathBuf::from("/xdg/devin/credentials.toml")
+        );
+        macos.sandbox_home = Some(PathBuf::from("/sandbox"));
+        assert_eq!(
+            devin_cli_credentials_path(&macos),
+            PathBuf::from("/sandbox/.local/share/devin/credentials.toml")
+        );
+
+        let mut linux = roots(DesktopOs::Linux);
+        linux.xdg_data_home = Some(PathBuf::from("/xdg-data"));
+        assert_eq!(
+            devin_cli_credentials_path(&linux),
+            PathBuf::from("/xdg-data/devin/credentials.toml")
+        );
+
+        let mut windows = roots(DesktopOs::Windows);
+        assert_eq!(
+            devin_cli_credentials_path(&windows),
+            PathBuf::from("/home/dev/AppData/Roaming/devin/credentials.toml")
+        );
+        windows.app_data = Some(PathBuf::from("/appdata"));
+        windows.xdg_data_home = Some(PathBuf::from("/xdg-ignored-on-windows"));
+        assert_eq!(
+            devin_cli_credentials_path(&windows),
+            PathBuf::from("/appdata/devin/credentials.toml")
+        );
+    }
+
+    #[test]
     fn zcode_follows_its_own_setting_json_and_the_sandbox_wins() {
         let temp = tempfile::tempdir().expect("temp");
         let mut roots = PathRoots::for_os(DesktopOs::Macos, temp.path().join("home"));
@@ -531,6 +714,31 @@ mod tests {
     }
 
     #[test]
+    fn workbuddy_keeps_its_login_in_the_local_data_root_of_each_platform() {
+        assert_eq!(
+            workbuddy_auth_path(&roots(DesktopOs::Macos)),
+            PathBuf::from(
+                "/home/dev/Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info"
+            )
+        );
+        // Windows 在 Local 而不是 Roaming：官方按 os.homedir() 拼，不看 APPDATA。
+        let mut windows = roots(DesktopOs::Windows);
+        windows.app_data = Some(PathBuf::from("C:/Users/dev/AppData/Roaming"));
+        assert_eq!(
+            workbuddy_auth_path(&windows),
+            PathBuf::from(
+                "/home/dev/AppData/Local/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info"
+            )
+        );
+        assert_eq!(
+            workbuddy_auth_path(&roots(DesktopOs::Linux)),
+            PathBuf::from(
+                "/home/dev/.local/share/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info"
+            )
+        );
+    }
+
+    #[test]
     fn grok_prefers_the_sandbox_then_grok_home_then_the_dot_grok_dir() {
         let mut roots = roots(DesktopOs::Macos);
         assert_eq!(grok_home(&roots), PathBuf::from("/home/dev/.grok"));
@@ -548,15 +756,79 @@ mod tests {
     }
 
     #[test]
+    fn qoder_cn_prefers_the_sandbox_then_its_own_override_then_the_dot_qoder_cn_dir() {
+        let mut roots = roots(DesktopOs::Windows);
+        assert_eq!(
+            qoder_cn_config_dir(&roots),
+            PathBuf::from("/home/dev/.qoder-cn")
+        );
+        assert_eq!(
+            qoder_cn_credentials_path(&roots),
+            PathBuf::from("/home/dev/.qoder-cn/qoder_oauth_creds.json")
+        );
+
+        roots.qoder_cn_config_dir = Some(PathBuf::from("/opt/qoder-cn"));
+        assert_eq!(
+            qoder_cn_credentials_path(&roots),
+            PathBuf::from("/opt/qoder-cn/qoder_oauth_creds.json")
+        );
+
+        // 沙箱压过 CLI 自己的覆盖：导出了 QODERCN_CONFIG_DIR 的开发者也不该被测试写进去。
+        roots.sandbox_home = Some(PathBuf::from("/sandbox"));
+        assert_eq!(
+            qoder_cn_credentials_path(&roots),
+            PathBuf::from("/sandbox/.qoder-cn/qoder_oauth_creds.json")
+        );
+    }
+
+    #[test]
+    fn qoder_cn_follows_the_cli_config_directory_chain() {
+        let home = PathBuf::from("/home/dev");
+        assert_eq!(
+            qoder_cn_config_dir_from_env(None, None, None, &home),
+            Some(PathBuf::from("/home/dev/.qoder-cn"))
+        );
+        assert_eq!(
+            qoder_cn_config_dir_from_env(None, Some(PathBuf::from("/opt/cli-home")), None, &home),
+            Some(PathBuf::from("/opt/cli-home/.qoder-cn"))
+        );
+        assert_eq!(
+            qoder_cn_config_dir_from_env(None, None, Some(".mine".to_string()), &home),
+            Some(PathBuf::from("/home/dev/.mine"))
+        );
+        assert_eq!(
+            qoder_cn_config_dir_from_env(
+                None,
+                Some(PathBuf::from("/opt/cli-home")),
+                Some(".mine".to_string()),
+                &home
+            ),
+            Some(PathBuf::from("/opt/cli-home/.mine"))
+        );
+        // 整目录覆盖压过另外两个。
+        assert_eq!(
+            qoder_cn_config_dir_from_env(
+                Some(PathBuf::from("/etc/qoder")),
+                Some(PathBuf::from("/opt/cli-home")),
+                Some(".mine".to_string()),
+                &home
+            ),
+            Some(PathBuf::from("/etc/qoder"))
+        );
+    }
+
+    #[test]
     fn the_sandbox_root_wins_on_every_platform() {
         for os in [DesktopOs::Macos, DesktopOs::Windows, DesktopOs::Linux] {
             let mut sandboxed = roots(os);
             sandboxed.sandbox_home = Some(PathBuf::from("/sandbox"));
             sandboxed.app_data = Some(PathBuf::from("/real-app-data"));
             sandboxed.xdg_config_home = Some(PathBuf::from("/real-xdg"));
+            sandboxed.xdg_data_home = Some(PathBuf::from("/real-xdg-data"));
             sandboxed.codex_home = Some(PathBuf::from("/real-codex"));
             sandboxed.claude_config_dir = Some(PathBuf::from("/real-claude"));
             sandboxed.grok_home = Some(PathBuf::from("/real-grok"));
+            sandboxed.qoder_cn_config_dir = Some(PathBuf::from("/real-qoder-cn"));
             for path in [
                 codex_auth_path(&sandboxed),
                 claude_credentials_path(&sandboxed),
@@ -566,7 +838,10 @@ mod tests {
                 grok_auth_path(&sandboxed),
                 kiro_auth_token_path(&sandboxed),
                 kiro_profile_path(&sandboxed),
+                workbuddy_auth_path(&sandboxed),
+                qoder_cn_credentials_path(&sandboxed),
                 zcode_credentials_path(&sandboxed),
+                devin_cli_credentials_path(&sandboxed),
             ] {
                 assert!(
                     path.starts_with("/sandbox"),

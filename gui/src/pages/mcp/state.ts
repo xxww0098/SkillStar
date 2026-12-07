@@ -2,8 +2,10 @@ import { createPageGate, sameElements } from "../../shell/pageSignals";
 import { signal } from "nsh";
 import { toast } from "../../shell/events";
 import type { McpBridge, MutationResult } from "./bridge";
+import { createMcpCallsSlice } from "./callsState";
 import { sameServerConfig } from "./editorValidation";
 import { ms } from "./mcpStrings";
+import { createMcpStoreSlice, type StoreFilter } from "./storeState";
 import type {
   BackupEntry,
   CheckResult,
@@ -12,21 +14,27 @@ import type {
   LibrarySnapshot,
   McpAgentTarget,
   McpServerRecord,
-  ProjectSnippet,
   StoreItem,
   SyncWarning,
 } from "./types";
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
-const STORE_DEBOUNCE_MS = 200;
 const PROBE_ALL_CONCURRENCY = 4;
 
-export type McpTab = "managed" | "store" | "project";
-export type StoreFilter = "all" | "featured" | "stdio" | "remote";
+export type McpTab = "managed" | "store" | "project" | "calls";
+export type StatusFilter = "all" | "active" | "paused";
+export type { StoreFilter };
 
 export type McpModalState =
-  | { kind: "editor"; originalName: string | null; draft: McpServerRecord }
-  | { kind: "paste"; raw: string; error: string | null }
+  | {
+      kind: "editor";
+      originalName: string | null;
+      addMode: "paste" | "manual";
+      pasteRaw: string;
+      pasteError: string | null;
+      pasteHint: string | null;
+      draft: McpServerRecord;
+    }
   | {
       kind: "storeInstall";
       item: StoreItem;
@@ -44,6 +52,22 @@ export type McpModalState =
     }
   | { kind: "backups" };
 
+function blankDraft(agents: string[]): McpServerRecord {
+  return {
+    name: "",
+    transport: "stdio",
+    command: "",
+    args: [],
+    env: {},
+    url: "",
+    headers: {},
+    paused: false,
+    route: false,
+    agents,
+    disabledTools: [],
+  };
+}
+
 export function createMcpState(bridge: McpBridge) {
   const servers = signal<McpServerRecord[]>([]);
   const agents = signal<McpAgentTarget[]>([]);
@@ -57,38 +81,32 @@ export function createMcpState(bridge: McpBridge) {
 
   const tab = signal<McpTab>("managed");
   const search = signal("");
+  const statusFilter = signal<StatusFilter>("all");
   const sortOrder = signal<"asc" | "desc">("asc");
   const selectionMode = signal(false);
   const selectedNames = signal<string[]>([]);
   const installedOnlyAgents = signal(true);
   const selectedName = signal<string | null>(null);
-  /** Discovered-but-unmanaged strip: open state, and whether the user chose it. */
   const foundOpen = signal(true);
   const agentQuery = signal("");
   let foundOpenChosen = false;
-  /** Set when the user closes the detail column, so a refresh does not reopen it. */
   let detailDismissed = false;
 
-  const storeQuery = signal("");
-  const storeOnline = signal(false);
-  const storeFilter = signal<StoreFilter>("all");
-  const storeItems = signal<StoreItem[]>([]);
-  const storeLoading = signal(false);
-  const storeOnlineError = signal<string | null>(null);
-
-  const projectSnippets = signal<ProjectSnippet[]>([]);
-  const selectedProjectAgent = signal("claude");
-
+  const calls = createMcpCallsSlice(bridge);
   const probeResults = signal<Record<string, CheckResult>>({});
   const probingName = signal<string | null>(null);
   const probingSet = signal<ReadonlySet<string>>(EMPTY_SET);
   const modal = signal<McpModalState | null>(null);
   const pageActive = signal(true);
 
-  let storeEpoch = 0;
-  let cancelStoreDebounce: ReturnType<typeof setTimeout> | null = null;
-
   const gated = createPageGate(pageActive);
+
+  const agentById = gated<ReadonlyMap<string, McpAgentTarget>>(
+    () => new Map(agents().map((a) => [a.id, a])),
+    new Map(),
+  );
+
+  const storeSlice = createMcpStoreSlice(bridge, { gated, agentById });
 
   function reconcileSelection(nextServers: readonly McpServerRecord[]): void {
     const sel = selectedName();
@@ -106,7 +124,7 @@ export function createMcpState(bridge: McpBridge) {
     warnings.set(snap.warnings);
     reconcileSelection(snap.servers);
     if (!foundOpenChosen) foundOpen.set(snap.found.length <= 3);
-    if (tab() === "project") void loadProjectSnippets();
+    if (tab() === "project") void storeSlice.loadProjectSnippets();
   }
 
   function applyMutation(res: MutationResult): void {
@@ -117,7 +135,7 @@ export function createMcpState(bridge: McpBridge) {
     servers.set(res.servers);
     warnings.set(res.warnings);
     reconcileSelection(res.servers);
-    if (tab() === "project") void loadProjectSnippets();
+    if (tab() === "project") void storeSlice.loadProjectSnippets();
   }
 
   function setFoundOpen(open: boolean): void {
@@ -125,7 +143,6 @@ export function createMcpState(bridge: McpBridge) {
     foundOpen.set(open);
   }
 
-  /** Open the detail column on `name`; `null` closes it for good this session. */
   function selectServer(name: string | null): void {
     detailDismissed = name === null;
     selectedName.set(name);
@@ -146,14 +163,25 @@ export function createMcpState(bridge: McpBridge) {
   async function ensureStarted(): Promise<void> {
     if (started()) return;
     started.set(true);
+    if (calls.routerStatus() === null && !calls.routerLoading()) {
+      void calls.refreshRouterStatus();
+    }
     await refresh();
   }
+
+  const pausedCount = gated<number>(
+    () => servers().reduce((acc, s) => acc + (s.paused ? 1 : 0), 0),
+    0,
+  );
 
   const filteredServers = gated<McpServerRecord[]>(
     () => {
       const q = search().trim().toLowerCase();
       const order = sortOrder();
+      const sf = pausedCount() > 0 ? statusFilter() : "all";
       const list = servers().filter((srv) => {
+        if (sf === "active" && srv.paused) return false;
+        if (sf === "paused" && !srv.paused) return false;
         if (q.length === 0) return true;
         return (
           srv.name.toLowerCase().includes(q) ||
@@ -171,7 +199,6 @@ export function createMcpState(bridge: McpBridge) {
     sameElements,
   );
 
-  /** Discovered entries, narrowed by the page search so one query drives both lists. */
   const filteredFound = gated<FoundServer[]>(
     () => {
       const q = search().trim().toLowerCase();
@@ -188,19 +215,9 @@ export function createMcpState(bridge: McpBridge) {
     sameElements,
   );
 
-  const agentById = gated<ReadonlyMap<string, McpAgentTarget>>(
-    () => new Map(agents().map((a) => [a.id, a])),
-    new Map(),
-  );
-
   const selectedSet = gated<ReadonlySet<string>>(
     () => (selectedNames().length === 0 ? EMPTY_SET : new Set(selectedNames())),
     EMPTY_SET,
-  );
-
-  const pausedCount = gated<number>(
-    () => servers().reduce((acc, s) => acc + (s.paused ? 1 : 0), 0),
-    0,
   );
 
   const selectedServer = gated<McpServerRecord | null>(() => {
@@ -221,7 +238,18 @@ export function createMcpState(bridge: McpBridge) {
     sameElements,
   );
 
-  /** Agents the detail grid lists: installed-only scope, narrowed by its own query. */
+  const quickAgents = gated<McpAgentTarget[]>(
+    () => {
+      const all = agents();
+      const installed = all.filter((a) => a.installed);
+      if (installed.length > 0) return installed;
+      const activeInServers = new Set(servers().flatMap((s) => s.agents));
+      return all.filter((a) => activeInServers.has(a.id));
+    },
+    [],
+    sameElements,
+  );
+
   const filteredAgents = gated<McpAgentTarget[]>(
     () => {
       const q = agentQuery().trim().toLowerCase();
@@ -233,17 +261,15 @@ export function createMcpState(bridge: McpBridge) {
     sameElements,
   );
 
-  const filteredStoreItems = gated<StoreItem[]>(
-    () => {
-      const filter = storeFilter();
-      const items = storeItems();
-      if (filter === "all") return items;
-      if (filter === "featured") return items.filter((item) => item.featured);
-      if (filter === "stdio") return items.filter((item) => item.transport === "stdio");
-      return items.filter((item) => item.transport === "http" || item.transport === "sse");
-    },
+  const compatibleRouteServers = gated<McpServerRecord[]>(
+    () => servers().filter((s) => !s.paused && s.transport !== "sse"),
     [],
     sameElements,
+  );
+
+  const routedServersCount = gated<number>(
+    () => compatibleRouteServers().filter((s) => s.route).length,
+    0,
   );
 
   const probingCount = gated<number>(() => {
@@ -337,13 +363,45 @@ export function createMcpState(bridge: McpBridge) {
     }
   }
 
+  async function importAllFound(): Promise<void> {
+    const targets = [...filteredFound()];
+    if (targets.length === 0) return;
+
+    busy.set(true);
+    let importedCount = 0;
+    try {
+      for (const item of targets) {
+        const existing = servers().find((s) => s.name === item.server.name);
+        if (existing && !sameServerConfig(existing, item.server)) {
+          modal.set({
+            kind: "importConflict",
+            agentId: item.agentId,
+            name: item.server.name,
+            existing,
+            discovered: item.server,
+          });
+          break;
+        }
+        const strategy: ConflictStrategy = existing ? "keep" : "rename";
+        const snap = await bridge.importFoundServer(item.agentId, item.server.name, strategy);
+        applySnapshot(snap);
+        importedCount += 1;
+      }
+      if (importedCount > 0) {
+        toast(ms().adoptedAllToast.replace("{n}", String(importedCount)), "success");
+      }
+    } catch (err) {
+      toast(String(err), "error");
+    } finally {
+      busy.set(false);
+    }
+  }
+
   async function removeFound(agentId: string, name: string): Promise<void> {
     busy.set(true);
     try {
       const snap = await bridge.removeFoundServer(agentId, name);
       applySnapshot(snap);
-      // The bridge resolves with a plain snapshot even when the native editor had to skip the
-      // entry, so judge by what is still listed rather than by the call not throwing.
       const survived = snap.found.some((f) => f.agentId === agentId && f.server.name === name);
       toast(
         survived ? ms().removeFoundFailedToast : ms().removeFoundToast,
@@ -408,6 +466,47 @@ export function createMcpState(bridge: McpBridge) {
     }
   }
 
+  async function setServerRoute(name: string, route: boolean): Promise<void> {
+    const srv = servers().find((s) => s.name === name);
+    if (!srv || srv.route === route) return;
+    if (route && calls.routerStatus() === null && !calls.routerLoading()) {
+      void calls.refreshRouterStatus();
+    }
+    busy.set(true);
+    try {
+      const res = await bridge.saveServer({ ...srv, route }, srv.name, "replace");
+      applyMutation(res);
+      toast(ms().callsRouteSavedToast, "success");
+    } catch (err) {
+      toast(String(err), "error");
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  async function enableRoutingForAllCompatible(): Promise<void> {
+    const targets = compatibleRouteServers().filter((s) => !s.route);
+    if (targets.length === 0) return;
+    const batch = targets.map((s) => ({ ...s, route: true }));
+    busy.set(true);
+    try {
+      let res: MutationResult | null = null;
+      if (bridge.saveServers) {
+        res = await bridge.saveServers(batch, "replace");
+      } else {
+        for (const srv of batch) {
+          res = await bridge.saveServer(srv, srv.name, "replace");
+        }
+      }
+      if (res) applyMutation(res);
+      toast(ms().callsRouteAllSavedToast.replace("{n}", String(targets.length)), "success");
+    } catch (err) {
+      toast(String(err), "error");
+    } finally {
+      busy.set(false);
+    }
+  }
+
   async function saveEditedServer(
     draft: McpServerRecord,
     originalName: string | null,
@@ -437,44 +536,6 @@ export function createMcpState(bridge: McpBridge) {
     } finally {
       busy.set(false);
     }
-  }
-
-  async function searchStore(q = storeQuery(), online = storeOnline()): Promise<void> {
-    if (cancelStoreDebounce !== null) {
-      clearTimeout(cancelStoreDebounce);
-      cancelStoreDebounce = null;
-    }
-    storeEpoch += 1;
-    const epoch = storeEpoch;
-    storeLoading.set(true);
-    try {
-      const res = await bridge.queryStore(q, online, 60);
-      if (epoch !== storeEpoch) return;
-      storeItems.set(res.items);
-      storeOnlineError.set(res.onlineError ?? null);
-    } catch (err) {
-      if (epoch !== storeEpoch) return;
-      storeOnlineError.set(String(err));
-    } finally {
-      if (epoch === storeEpoch) {
-        storeLoading.set(false);
-      }
-    }
-  }
-
-  function onStoreSearchInput(q: string): void {
-    storeQuery.set(q);
-    if (cancelStoreDebounce !== null) {
-      clearTimeout(cancelStoreDebounce);
-    }
-    storeEpoch += 1;
-    const epoch = storeEpoch;
-    const online = storeOnline();
-    cancelStoreDebounce = setTimeout(() => {
-      cancelStoreDebounce = null;
-      if (epoch !== storeEpoch) return;
-      void searchStore(q, online);
-    }, STORE_DEBOUNCE_MS);
   }
 
   async function installStoreItem(
@@ -527,8 +588,8 @@ export function createMcpState(bridge: McpBridge) {
         res.servers.find((s) => s.marketId === item.id && !prevNames.has(s.name)) ??
         res.servers.find((s) => !prevNames.has(s.name));
       const installedName = added?.name ?? (customName.trim() || item.name);
-      storeItems.set(
-        storeItems().map((entry) =>
+      storeSlice.storeItems.set(
+        storeSlice.storeItems().map((entry) =>
           entry.id === item.id ? { ...entry, have: installedName } : entry,
         ),
       );
@@ -541,41 +602,28 @@ export function createMcpState(bridge: McpBridge) {
     }
   }
 
-  async function loadProjectSnippets(): Promise<void> {
-    try {
-      const list = await bridge.projectSnippets([]);
-      projectSnippets.set(list);
-      if (list.length > 0 && !list.some((s) => s.agentId === selectedProjectAgent())) {
-        selectedProjectAgent.set(list[0].agentId);
-      }
-    } catch (err) {
-      toast(String(err), "error");
-    }
-  }
-
-  function openNewModal(): void {
+  function openNewModal(mode: "paste" | "manual" = "paste"): void {
+    if (calls.routerStatus() === null && !calls.routerLoading()) void calls.refreshRouterStatus();
     modal.set({
       kind: "editor",
       originalName: null,
-      draft: {
-        name: "",
-        transport: "stdio",
-        command: "",
-        args: [],
-        env: {},
-        url: "",
-        headers: {},
-        paused: false,
-        agents: defaultInstallAgents(),
-        disabledTools: [],
-      },
+      addMode: mode,
+      pasteRaw: "",
+      pasteError: null,
+      pasteHint: null,
+      draft: blankDraft(defaultInstallAgents()),
     });
   }
 
   function openEditModal(srv: McpServerRecord): void {
+    if (calls.routerStatus() === null && !calls.routerLoading()) void calls.refreshRouterStatus();
     modal.set({
       kind: "editor",
       originalName: srv.name,
+      addMode: "manual",
+      pasteRaw: "",
+      pasteError: null,
+      pasteHint: null,
       draft: {
         ...srv,
         args: [...srv.args],
@@ -588,7 +636,7 @@ export function createMcpState(bridge: McpBridge) {
   }
 
   function openPasteModal(): void {
-    modal.set({ kind: "paste", raw: "", error: null });
+    openNewModal("paste");
   }
 
   async function applyPaste(raw: string): Promise<void> {
@@ -596,18 +644,19 @@ export function createMcpState(bridge: McpBridge) {
       const parsed = await bridge.parsePaste(raw);
       if (parsed.servers.length === 1) {
         const srv = parsed.servers[0];
+        const hint = `${ms().modalPasteDetected} ${parsed.detectedKind}`;
         modal.set({
           kind: "editor",
           originalName: null,
-          draft: {
-            ...srv,
-            agents: defaultInstallAgents(),
-          },
+          addMode: "manual",
+          pasteRaw: raw,
+          pasteError: null,
+          pasteHint: hint,
+          draft: { ...srv, agents: defaultInstallAgents() },
         });
-        toast(`${ms().modalPasteDetected} ${parsed.detectedKind}`, "info");
+        toast(hint, "info");
         return;
       }
-      // Multiple pasted servers: import all into library in one pass and switch to managed grid.
       busy.set(true);
       const defaults = defaultInstallAgents();
       const batch = parsed.servers.map((srv) => ({ ...srv, agents: defaults }));
@@ -624,7 +673,16 @@ export function createMcpState(bridge: McpBridge) {
       if (tab() !== "project") tab.set("managed");
       toast(ms().savedToast, "success");
     } catch (err) {
-      modal.set({ kind: "paste", raw, error: String(err) });
+      const cur = modal();
+      modal.set({
+        kind: "editor",
+        originalName: cur?.kind === "editor" ? cur.originalName : null,
+        addMode: "paste",
+        pasteRaw: raw,
+        pasteError: String(err),
+        pasteHint: null,
+        draft: cur?.kind === "editor" ? cur.draft : blankDraft(defaultInstallAgents()),
+      });
     } finally {
       busy.set(false);
     }
@@ -703,9 +761,7 @@ export function createMcpState(bridge: McpBridge) {
 
   function toggleSelectServer(name: string): void {
     const cur = selectedNames();
-    selectedNames.set(
-      cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name],
-    );
+    selectedNames.set(cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]);
   }
 
   function selectAllFiltered(): void {
@@ -716,7 +772,6 @@ export function createMcpState(bridge: McpBridge) {
     selectedNames.set([]);
   }
 
-  /** Flip the selected server for a set of agents (grid "select all"/"clear"). */
   async function setAllAgents(targets: McpAgentTarget[], enabled: boolean): Promise<void> {
     const srv = selectedServer();
     if (!srv || targets.length === 0) return;
@@ -842,6 +897,7 @@ export function createMcpState(bridge: McpBridge) {
     busy,
     tab,
     search,
+    statusFilter,
     sortOrder,
     selectionMode,
     selectedNames,
@@ -854,15 +910,7 @@ export function createMcpState(bridge: McpBridge) {
     agentQuery,
     setFoundOpen,
     selectServer,
-    storeQuery,
-    storeOnline,
-    storeFilter,
-    storeItems,
-    filteredStoreItems,
-    storeLoading,
-    storeOnlineError,
-    projectSnippets,
-    selectedProjectAgent,
+    ...storeSlice,
     probeResults,
     probingName,
     probingCount,
@@ -876,20 +924,21 @@ export function createMcpState(bridge: McpBridge) {
     filteredAgents,
     selectedServer,
     visibleAgents,
+    quickAgents,
+    compatibleRouteServers,
+    routedServersCount,
     defaultInstallAgents,
     toggleAgent,
     togglePaused,
     removeServer,
     importFound,
+    importAllFound,
     removeFound,
     syncAll,
     runCheck,
     toggleDisabledTool,
     saveEditedServer,
-    searchStore,
-    onStoreSearchInput,
     installStoreItem,
-    loadProjectSnippets,
     openNewModal,
     openEditModal,
     openPasteModal,
@@ -908,6 +957,9 @@ export function createMcpState(bridge: McpBridge) {
     loadBackups,
     openBackupsModal,
     restoreBackup,
+    ...calls,
+    setServerRoute,
+    enableRoutingForAllCompatible,
   };
 }
 

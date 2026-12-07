@@ -13,6 +13,9 @@ const LOAD_ASSIST: &str =
 const LOAD_ASSIST_NO_PROJECT: &str =
     include_str!("../../../tests/fixtures/antigravity/load_code_assist_no_project.json");
 const QUOTA_SUMMARY: &str = include_str!("../../../tests/fixtures/antigravity/quota_summary.json");
+/// 真机响应的原样形状（2026-12-06，Ultra 5X）：Gemini 组在前，第三方模型组在后。
+const QUOTA_SUMMARY_TWO_GROUPS: &str =
+    include_str!("../../../tests/fixtures/antigravity/quota_summary_two_groups.json");
 const AVAILABLE_MODELS: &str =
     include_str!("../../../tests/fixtures/antigravity/available_models.json");
 
@@ -27,7 +30,7 @@ fn windows_of(body: &str) -> Vec<crate::usage::UsageWindow> {
 #[test]
 fn load_code_assist_gives_the_plan_credits_and_project() {
     let load = interpret_load(200, LOAD_ASSIST).expect("fixture must parse");
-    assert_eq!(load.plan, "PRO", "paidTier.id wins and keeps its case");
+    assert_eq!(load.plan.as_deref(), Some("PRO"), "paidTier.id wins and keeps its case");
     assert_eq!(load.gcp_tos, Some(false));
     assert_eq!(load.project.as_deref(), Some("projects/antigravity-demo"));
     assert_eq!(load.onboard_tier.as_deref(), Some("free-tier"));
@@ -61,7 +64,11 @@ fn a_gcp_tos_account_without_a_project_onboards_first() {
     assert_eq!(load.project, None);
     assert_eq!(load.gcp_tos, Some(true), "currentTier.usesGcpTos is the ToS marker");
     assert_eq!(load.onboard_tier.as_deref(), Some("standard-tier"));
-    assert_eq!(load.plan, "standard-tier", "currentTier.id stands in for the plan");
+    assert_eq!(
+        load.plan.as_deref(),
+        Some("standard-tier"),
+        "currentTier.id stands in for the plan"
+    );
 }
 
 #[test]
@@ -111,26 +118,46 @@ fn the_plan_falls_back_through_the_tier_chain() {
             "currentTier": { "id": "free-tier" },
             "allowedTiers": [{ "id": "legacy-tier", "isDefault": true }]
         })),
-        "ULTRA"
+        Some("ULTRA".to_string())
     );
     assert_eq!(
         parse_ag::plan_name(&json!({
             "currentTier": { "id": "g1-pro-tier" },
             "allowedTiers": [{ "id": "legacy-tier", "isDefault": true }]
         })),
-        "g1-pro-tier"
+        Some("g1-pro-tier".to_string())
     );
     assert_eq!(
         parse_ag::plan_name(&json!({
             "allowedTiers": [{ "id": "legacy-tier" }, { "id": "default-tier", "isDefault": true }]
         })),
-        "default-tier"
+        Some("default-tier".to_string())
     );
     assert_eq!(
         parse_ag::plan_name(&json!({ "allowedTiers": [{ "id": "first-tier" }] })),
-        "first-tier"
+        Some("first-tier".to_string())
     );
-    assert_eq!(parse_ag::plan_name(&json!({})), "FREE");
+    assert_eq!(parse_ag::plan_name(&json!({})), None, "a missing tier is not FREE");
+}
+
+#[test]
+fn a_missing_tier_keeps_the_last_confirmed_plan() {
+    assert_eq!(
+        parse_ag::confirmed_plan(None, Some("G1-ULTRA-TIER")).as_deref(),
+        Some("G1-ULTRA-TIER")
+    );
+    assert_eq!(
+        parse_ag::confirmed_plan(Some("free-tier".to_string()), Some("G1-ULTRA-TIER")).as_deref(),
+        Some("free-tier"),
+        "a tier the provider did return replaces the previous one"
+    );
+    assert_eq!(
+        parse_ag::confirmed_plan(None, Some("FREE")),
+        None,
+        "the invented FREE placeholder is not a confirmed plan"
+    );
+    assert_eq!(parse_ag::confirmed_plan(None, None), None);
+    assert_eq!(parse_ag::confirmed_plan(Some("  ".to_string()), Some("PRO")).as_deref(), Some("PRO"));
 }
 
 #[test]
@@ -186,6 +213,65 @@ fn summary_buckets_strip_limit_suffix_and_compact_period_names() {
             "Claude and GPT models · 5h",
         ]
     );
+}
+
+#[test]
+fn a_captured_summary_keeps_the_gemini_group_ahead_of_the_third_party_one() {
+    let windows = windows_of(QUOTA_SUMMARY_TWO_GROUPS);
+    let labels: Vec<&str> = windows
+        .iter()
+        .map(|window| window.label.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        vec![
+            "Gemini Models · Weekly",
+            "Gemini Models · 5h",
+            "Claude and GPT models · Weekly",
+            "Claude and GPT models · 5h",
+        ],
+        "the stacked status words of `Weekly Limit Remaining` are all stripped"
+    );
+
+    let by_key = |key: &str| {
+        windows
+            .iter()
+            .find(|window| window.key == key)
+            .expect("window")
+    };
+    let gemini_weekly = by_key("gemini-weekly");
+    assert_eq!(gemini_weekly.remaining_percent, 89.0, "0.8913524 rounds to 89");
+    assert_eq!(gemini_weekly.used, Some(11.0));
+    assert_eq!(gemini_weekly.resets_at, Some(1_767_571_200), "2026-01-05T00:00:00Z");
+
+    let gemini_5h = by_key("gemini-5h");
+    assert_eq!(gemini_5h.remaining_percent, 88.0, "0.8836952 rounds to 88");
+    assert_eq!(gemini_5h.resets_at, Some(1_767_243_600), "2026-01-01T05:00:00Z");
+
+    // 没动过的桶没有 resetTime：不编一个重置时间。
+    for untouched in ["3p-weekly", "3p-5h"] {
+        let window = by_key(untouched);
+        assert_eq!(window.remaining_percent, 100.0);
+        assert_eq!(window.resets_at, None, "{untouched}");
+    }
+}
+
+#[test]
+fn a_name_that_is_only_a_status_word_is_kept() {
+    let payload = json!({
+        "groups": [{
+            "displayName": "Gemini Models",
+            "buckets": [
+                { "bucketId": "odd", "displayName": "Limit", "remainingFraction": 0.5 },
+                { "bucketId": "blank", "displayName": "   ", "remainingFraction": 0.5 }
+            ]
+        }]
+    });
+    let labels: Vec<String> = parse_ag::usage_windows(&parse_ag::summary_windows(&payload))
+        .into_iter()
+        .map(|window| window.label)
+        .collect();
+    assert_eq!(labels, vec!["Gemini Models · Limit", "Gemini Models"]);
 }
 
 #[test]
@@ -309,16 +395,40 @@ fn the_metadata_reports_the_ide_identity() {
 
 #[test]
 fn provider_state_caches_the_project_and_the_tos_flag() {
-    let state = provider_state(Some("projects/alpha"), Some(true));
+    let state = provider_state(Some("projects/alpha"), Some(true), true);
     assert_eq!(cached_project(&state).as_deref(), Some("projects/alpha"));
     assert_eq!(cached_gcp_tos(&state), Some(true));
+    assert!(
+        state.get("onboard_attempted").is_none(),
+        "a project makes another onboard unnecessary"
+    );
 
-    let without_tos = provider_state(Some("projects/alpha"), Some(false));
+    let without_tos = provider_state(Some("projects/alpha"), Some(false), false);
     assert_eq!(without_tos, json!({ "project_id": "projects/alpha" }));
 
-    let empty = provider_state(None, None);
+    let empty = provider_state(None, None, false);
     assert_eq!(empty, json!({}), "an empty state clears a stale project");
     assert_eq!(cached_project(&empty), None);
+
+    let attempted = provider_state(None, None, true);
+    assert_eq!(attempted, json!({ "onboard_attempted": true }));
+    assert!(cached_onboard_attempted(&attempted));
+}
+
+#[test]
+fn onboard_runs_once_until_the_cached_project_is_rejected() {
+    assert!(should_onboard(None, false, false, Some("free-tier")));
+    assert!(
+        !should_onboard(None, true, false, Some("free-tier")),
+        "a remembered attempt stays off the refresh path"
+    );
+    assert!(
+        should_onboard(None, true, true, Some("free-tier")),
+        "a rejected cached project may try once more"
+    );
+    assert!(!should_onboard(Some("projects/alpha"), false, false, Some("free-tier")));
+    assert!(!should_onboard(None, false, false, None));
+    assert!(!should_onboard(None, false, false, Some("  ")));
 }
 
 #[test]
@@ -356,6 +466,7 @@ fn an_expired_access_token_is_never_traded_for_a_new_one() {
         account_id: None,
         provider_state: None,
         needs_identity: false,
+        subscription_expires_at: None,
     };
     let error = fetch(&creds).expect_err("no quota read without a live token");
     // 不是 AuthRequired：凭据还在，只是这里不兑换 refresh token。
@@ -413,6 +524,7 @@ fn quota_read_enriches_missing_identity_without_making_it_required() {
         account_id: None,
         provider_state: None,
         needs_identity: true,
+        subscription_expires_at: None,
     };
     let result = fetch_with_identity(&creds, |token| {
         assert_eq!(token, "at-test");
@@ -441,11 +553,19 @@ fn quota_read_enriches_missing_identity_without_making_it_required() {
 }
 
 #[test]
-fn the_user_agent_names_the_ide_platform_and_arch() {
+fn the_user_agent_names_a_current_official_cli_build() {
     let agent = user_agent();
-    assert!(agent.starts_with(&format!("antigravity/{IDE_VERSION} ")), "{agent}");
-    assert!(agent.contains('/'), "{agent}");
-    assert_eq!(headers("at-1").len(), 4);
+    assert_eq!(
+        agent,
+        format!(
+            "antigravity/cli/1.5.25 (aidev_client; os_type={}; arch={}; cl=1012564305)",
+            os_name(),
+            arch_name()
+        ),
+        "the server reads a client without `antigravity/<client>/<version>` and a recent `cl=` as legacy, and drops the Gemini group"
+    );
+    let names: Vec<&str> = headers("at-1").iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, ["Authorization", "User-Agent", "Content-Type"]);
     assert_eq!(headers("at-1")[0].1, "Bearer at-1");
 }
 

@@ -11,6 +11,7 @@
 //!   directory name — or not kebab-case) are reported but never block.
 
 use serde::{Deserialize, Serialize};
+use ss_core::types::skill::{SkillFrontmatter, skill_frontmatter};
 use std::path::Path;
 
 /// Spec cap for `name` (agentskills.io: 1–64 chars).
@@ -131,7 +132,7 @@ impl FrontmatterReport {
 }
 
 /// Raw frontmatter values before rule evaluation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct ParsedFrontmatter {
     pub name: Option<String>,
     pub description: Option<String>,
@@ -151,37 +152,16 @@ pub(crate) struct ParsedFrontmatter {
 /// This is the single parsing implementation used by both discovery and
 /// validation, so the id derivation and the quality report never disagree.
 pub(crate) fn parse_frontmatter(content: &str) -> ParsedFrontmatter {
-    // Editors and some exporters write a UTF-8 BOM. read_to_string keeps it
-    // as U+FEFF, which would otherwise hide a valid opening fence.
-    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
-    if !content.starts_with("---") {
-        return ParsedFrontmatter {
-            name: None,
-            description: None,
-            description_not_string: false,
-            yaml_error: None,
-            has_frontmatter: false,
-            internal: false,
-        };
-    }
-
-    let mut parts = content.splitn(3, "---");
-    let _opening = parts.next();
-    let Some(yaml) = parts.next() else {
-        return unterminated_frontmatter();
+    let yaml = match skill_frontmatter(content) {
+        SkillFrontmatter::Missing => return ParsedFrontmatter::default(),
+        SkillFrontmatter::Unterminated => return unterminated_frontmatter(),
+        SkillFrontmatter::Yaml(range) => &content[range],
     };
-    if parts.next().is_none() {
-        return unterminated_frontmatter();
-    }
 
     if yaml.trim().is_empty() {
         return ParsedFrontmatter {
-            name: None,
-            description: None,
-            description_not_string: false,
-            yaml_error: None,
             has_frontmatter: true,
-            internal: false,
+            ..Default::default()
         };
     }
 
@@ -570,6 +550,28 @@ mod tests {
         let report2 = inspect_skill_frontmatter(dir2.path());
         assert!(report2.issues.contains(&FrontmatterIssue::NameNotKebabCase));
         assert!(report2.is_installable());
+    }
+
+    #[test]
+    fn only_a_whole_delimiter_line_closes_frontmatter() {
+        let header = "---\r\nname: demo\r\ndescription: \"before---after\"\r\n";
+        let report = inspect_skill_frontmatter_content(&format!("{header}---"));
+        assert!(report.is_installable(), "{:?}", report.issues);
+        assert_eq!(report.description.as_deref(), Some("before---after"));
+        for invalid in [header.to_owned(), format!("{header}---suffix\n")] {
+            let report = inspect_skill_frontmatter_content(&invalid);
+            assert!(
+                report
+                    .issues
+                    .contains(&FrontmatterIssue::MalformedFrontmatter)
+            );
+        }
+        let missing = inspect_skill_frontmatter_content("---not-a-fence\nname: demo\n---\n");
+        assert!(
+            missing
+                .issues
+                .contains(&FrontmatterIssue::MissingFrontmatter)
+        );
     }
 
     #[test]

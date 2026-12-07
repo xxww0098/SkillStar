@@ -28,7 +28,10 @@ pub fn normalize_agent_icon_id(agent_id: &str) -> &str {
         "copilot" => "github-copilot",
         "dsh" => "deepseek",
         "gemini" => "gemini-cli",
-        "grok-app" => "grok",
+        // Grok Build is the desktop app formerly named Cursor: same icon as the
+        // accounts sidebar. The terminal edition is the Grok CLI.
+        "grok-app" | "grok-build-tui" => "grok",
+        "grok-build-desktop" => "cursor",
         "kimi" => "kimi-code-cli",
         "kiro-cli" => "kiro",
         "oh-my-pi" => "omp",
@@ -103,6 +106,7 @@ pub fn agent_icon_svg(agent_id: &str) -> &'static [u8] {
         "mux" => include_bytes!("../../assets/agents/mux.svg"),
         "neovate" => include_bytes!("../../assets/agents/neovate.svg"),
         "omo" => include_bytes!("../../assets/agents/omo.svg"),
+        "muse-code" => include_bytes!("../../assets/agents/muse-code.svg"),
         "omp" => include_bytes!("../../assets/agents/omp.svg"),
         "ona" => include_bytes!("../../assets/agents/ona.svg"),
         "openclaw" => include_bytes!("../../assets/agents/openclaw.svg"),
@@ -239,6 +243,20 @@ mod tests {
         assert_eq!(
             agent_icon_data_uri("copilot", true),
             agent_icon_data_uri("github-copilot", true)
+        );
+        // One name, one icon: Grok Build wears the desktop app's mark on every
+        // page, and stays apart from the Grok CLI.
+        assert_eq!(
+            agent_icon_data_uri("grok-build-desktop", false),
+            agent_icon_data_uri("cursor", false)
+        );
+        assert_ne!(
+            agent_icon_data_uri("grok-build-desktop", false),
+            agent_icon_data_uri("grok", false)
+        );
+        assert_eq!(
+            agent_icon_data_uri("grok-build-tui", false),
+            agent_icon_data_uri("grok", false)
         );
         assert_eq!(
             agent_icon_data_uri("unknown-custom-agent", false),

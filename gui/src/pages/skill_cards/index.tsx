@@ -19,10 +19,18 @@ import { t } from "../../services/translation";
 import { Icon } from "../../chrome/icons";
 import { Pulse } from "../../chrome/feedback";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
-import { cardTrackWidth, gridColumnsForPane, packCardRows } from "../../chrome/cardShell";
+import {
+  cardBoardColumns,
+  cardBoardRowStride,
+  cardBoardRowStyle,
+  cardBoardTrackWidth,
+  packCardRows,
+} from "../../chrome/cardShell";
+import { glassSurface } from "../../chrome/liquidGlass";
 import { BackToTopButton, SHOW_AFTER_PX } from "../../chrome/scrollTop";
 import {
   PageBar,
+  WorkspacePane,
   BarCount,
   BarPrimary,
   BarSearchInput,
@@ -56,7 +64,7 @@ import { DeckCard, type DeckCardHandle } from "./deckCard";
 // one page entity): the deck editor, the unified import dialog, the share
 // sheet and the detail column. Each stays in its own file with its own
 // facade; this page only opens them and reloads on GroupsChanged.
-import { CreateGroupDialogHost, openCreateGroup, openEditGroup } from "./createGroup";
+import { openCreateGroup, openEditGroup } from "./createGroup";
 import { DeckImportHost, openDeckImport } from "./deckImport";
 import { ShareSheetHost, openShareSheet } from "./shareSheet";
 import { DeckDetailDrawer } from "./detailDrawer";
@@ -410,7 +418,6 @@ export function SkillCardsPage(): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, width: "100%" }}>
       <PageBar
-        title={t("sidebar.groups")}
         dragId="skill-cards-toolbar-drag"
         search={
           <BarSearchInput
@@ -454,23 +461,13 @@ export function SkillCardsPage(): JSX.Element {
           exactly like the installed-skill page (mod.rs:466-477). Empty
           states are a flex-1 child of this row, never of the wrap; the
           deck wrap is not flex-1 (mod.rs:337-341). */}
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          flex: 1,
-          minHeight: 0,
-          minWidth: 0,
-          width: "100%",
-        }}
-      >
+      <WorkspacePane testID="decks-content">
         <DeckPane />
         <DrawerTrack />
-      </View>
+      </WorkspacePane>
 
-      {/* The sibling dialogs float over the page on their own veils; their
-          hosts mount here so the keep-alive page owns the whole vertical. */}
-      <CreateGroupDialogHost />
+      {/* Import and share stay on this page. The deck editor host lives on
+          the shell so the skills selection bar can open the same dialog. */}
       <DeckImportHost />
       <ShareSheetHost />
     </View>
@@ -546,8 +543,7 @@ function DeckSkeleton(props: { list: boolean }): JSX.Element {
               padding: 14,
               borderRadius: 16,
               borderWidth: 1,
-              borderColor: paletteToken("border"),
-              backgroundColor: paletteToken("card"),
+              ...glassSurface("card"),
               display: "flex",
               flexDirection: "column",
               gap: 8,
@@ -583,28 +579,14 @@ function DeckGrid(): JSX.Element {
     queueMicrotask(() => listRef()?.scrollToOffset({ offset: 0, animated: false }));
   });
 
-  const stride = computed(
-    () => SKILL_CARD_H + (gatedViewList() ? DECK_LIST_GAP : CARD_GAP),
-  );
-  const trackW = computed(() =>
-    cardTrackWidth(
-      paneWidth(),
-      gatedViewList(),
-      PAGE_PAD,
-      gatedSelectedId() !== null ? CARD_ROW_W - DETAIL_COLUMN_W : CARD_ROW_W,
-    ),
-  );
-  const packedRows = computed(() =>
-    packCardRows(
-      gatedFilteredDecks(),
-      gridColumnsForPane(
-        paneWidth(),
-        gatedViewList(),
-        PAGE_PAD,
-        gatedSelectedId() !== null ? CARD_ROW_W - DETAIL_COLUMN_W : CARD_ROW_W,
-      ),
-    ),
-  );
+  // 行数据只按网格列数打包：列表模式把同一行的卡竖排，切视图不换数据、
+  // 不换行键与卡槽键，卡节点原地复用（chrome/cardShell.ts）。
+  const fallbackW = (): number =>
+    gatedSelectedId() !== null ? CARD_ROW_W - DETAIL_COLUMN_W : CARD_ROW_W;
+  const columns = computed(() => cardBoardColumns(paneWidth(), PAGE_PAD, fallbackW()));
+  const stride = computed(() => cardBoardRowStride(gatedViewList(), columns(), DECK_LIST_GAP));
+  const trackW = computed(() => cardBoardTrackWidth(paneWidth(), PAGE_PAD, fallbackW()));
+  const packedRows = computed(() => packCardRows(gatedFilteredDecks(), columns()));
 
   return (
     <View
@@ -641,16 +623,11 @@ function DeckGrid(): JSX.Element {
         {(row, index) => (
           <View
             testID={`deck-row-${index()}`}
-            style={{
-              display: "flex",
-              flexDirection: "row",
-              justifyContent: "flex-start",
-              alignItems: "flex-start",
-              gap: gatedViewList() ? 0 : CARD_GAP,
-              height: stride(),
-              paddingBottom: gatedViewList() ? DECK_LIST_GAP : CARD_GAP,
-              width: "100%",
-            }}
+            style={cardBoardRowStyle({
+              listMode: gatedViewList(),
+              columns: columns(),
+              listGap: DECK_LIST_GAP,
+            })}
           >
             <Each of={row()} key="index">
               {(deck: () => DeckRecord) => (
@@ -755,13 +732,13 @@ function DeckEmptyState(): JSX.Element {
       >
         <Icon name="deck" size={28} color={paletteToken("accent_fg")} />
       </View>
-      <Text style={{ fontSize: 18, fontWeight: "700", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 17, fontWeight: "700", color: paletteToken("fg") }}>
         {dt("skillCards.emptyTitle")}
       </Text>
       <Text
         style={{
           maxWidth: 360,
-          fontSize: 12,
+          fontSize: 11,
           textAlign: "center",
           color: paletteToken("fg_muted"),
         }}
@@ -794,13 +771,13 @@ function NoMatchState(): JSX.Element {
       }}
     >
       <Icon name="search" size={32} color={paletteToken("fg_muted")} />
-      <Text style={{ fontSize: 16, fontWeight: "500", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 15, fontWeight: "500", color: paletteToken("fg") }}>
         {dt("skillCards.noMatching")}
       </Text>
       <Text
         style={{
           maxWidth: 360,
-          fontSize: 12,
+          fontSize: 11,
           textAlign: "center",
           color: paletteToken("fg_muted"),
         }}

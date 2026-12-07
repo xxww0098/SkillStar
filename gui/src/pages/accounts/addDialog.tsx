@@ -1,14 +1,15 @@
 // 添加账号三标签弹窗（OAuth 授权 | Token / JSON | 本地导入）。
-// 对齐 cockpit-tools 顶部多方式切换体验：不再先进入「选择菜单」，打开即直达默认方式，
+// 打开即直达默认方式，不再先进入「选择菜单」。
 // 默认落到哪个 Tab 完全由后端 AgentRow.supportsOauth 决定。
 // 保留全部已有 testID，新增 acct-tab-oauth / acct-tab-local / acct-add-copy-url。
 
 import { Overlay, Text, View, cleanup, openUrl, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { AgentIcon } from "../../chrome/agentRail";
-import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
+import { promptVeil } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
+import { glassSurface } from "../../chrome/liquidGlass";
 import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
@@ -99,9 +100,7 @@ function AddAccountDialogModal(props: { state: AccountsState }): JSX.Element {
             padding: 18,
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("card"),
-            boxShadow: SHEET_SHADOW,
+            ...glassSurface("elevated"),
             ...cardMotion.style,
           }}
           onPress={() => {
@@ -153,7 +152,7 @@ function DialogHeader(props: { state: AccountsState }): JSX.Element {
       >
         <Text
           style={{
-            fontSize: 16,
+            fontSize: 15,
             fontWeight: "600",
             color: paletteToken("fg"),
           }}
@@ -181,7 +180,7 @@ function DialogHeader(props: { state: AccountsState }): JSX.Element {
           />
           <Text
             style={{
-              fontSize: 11,
+              fontSize: 10,
               fontWeight: "600",
               color: paletteToken("fg_muted"),
             }}
@@ -276,7 +275,7 @@ function AddMethodTabs(props: { state: AccountsState }): JSX.Element {
             style={{
               numberOfLines: 1,
               textOverflow: "ellipsis",
-              fontSize: 12,
+              fontSize: 11,
               fontWeight: props.state.add.step() === tab.id ? "600" : "500",
               color:
                 props.state.add.step() === tab.id
@@ -314,7 +313,7 @@ function DialogError(props: { text: string }): JSX.Element {
         style={{
           flex: 1,
           minWidth: 0,
-          fontSize: 12,
+          fontSize: 11,
           color: paletteToken("danger_fg"),
         }}
       >
@@ -344,10 +343,10 @@ function OAuthTabBody(props: { state: AccountsState }): JSX.Element {
                 backgroundColor: paletteToken("well"),
               }}
             >
-              <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
                 {t("accountsPage.oauthEntry")}
               </Text>
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
                 {t("accountsPage.oauthEntryHint")}
               </Text>
             </View>
@@ -365,7 +364,7 @@ function OAuthTabBody(props: { state: AccountsState }): JSX.Element {
                   backgroundColor: paletteToken("warn_bg"),
                 }}
               >
-                <Text style={{ fontSize: 12, color: paletteToken("fg"), lineHeight: 17 }}>
+                <Text style={{ fontSize: 11, color: paletteToken("fg"), lineHeight: 17 }}>
                   {tf("accountsPage.noOauthHint", { agent: agentDisplayName(state) })}
                 </Text>
                 <View style={{ display: "flex", flexDirection: "row", gap: 8 }}>
@@ -421,10 +420,10 @@ function OAuthWaitingPanel(props: { state: AccountsState; login: LoginStart }): 
       >
         <IconSpin name="loader" size={16} color={paletteToken("info")} spin />
         <View style={{ display: "flex", flexDirection: "column", gap: 2, flex: 1, minWidth: 0 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
             {t("accountsPage.waiting")}
           </Text>
-          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
             {t("accountsPage.waitingHint")}
           </Text>
         </View>
@@ -446,13 +445,13 @@ function OAuthWaitingPanel(props: { state: AccountsState; login: LoginStart }): 
           }}
         >
           <View style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
               {t("accountsPage.userCode")}
             </Text>
             <Text
               testID="acct-add-user-code"
               style={{
-                fontSize: 18,
+                fontSize: 17,
                 fontWeight: "700",
                 color: paletteToken("fg"),
                 fontVariant: "tabular-nums",
@@ -481,14 +480,14 @@ function OAuthWaitingPanel(props: { state: AccountsState; login: LoginStart }): 
           backgroundColor: paletteToken("well"),
         }}
       >
-        <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("fg_muted") }}>
           {t("accountsPage.authUrlLabel")}
         </Text>
         <Text
           style={{
             numberOfLines: 1,
             textOverflow: "ellipsis",
-            fontSize: 11,
+            fontSize: 10,
             color: paletteToken("fg_faint"),
           }}
         >
@@ -512,7 +511,7 @@ function OAuthWaitingPanel(props: { state: AccountsState; login: LoginStart }): 
 
       <If when={flowTakesPaste(props.login.flow)}>
         <View style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
             {t("accountsPage.callbackLabel")}
           </Text>
           <View
@@ -543,7 +542,7 @@ function OAuthWaitingPanel(props: { state: AccountsState; login: LoginStart }): 
                 placeholder={t("accountsPage.callbackPlaceholder")}
                 onChange={(e: { value: string }) => state.add.callback.set(e.value)}
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   color: paletteToken("fg"),
                   padding: 0,
                   backgroundColor: "transparent",
@@ -576,7 +575,7 @@ function OAuthWaitingPanel(props: { state: AccountsState; login: LoginStart }): 
                 state.add.busy() !== "finish" ? undefined : () => void state.submitCallback()
               }
             >
-              <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("on_accent") }}>
+              <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("on_accent") }}>
                 {t("accountsPage.submitCallback")}
               </Text>
             </View>
@@ -611,16 +610,16 @@ function TokenTabBody(props: { state: AccountsState }): JSX.Element {
           backgroundColor: paletteToken("well"),
         }}
       >
-        <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
           {t("accountsPage.tokenEntry")}
         </Text>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
           {t("accountsPage.tokenEntryHint")}
         </Text>
       </View>
 
       <View style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
           {t("accountsPage.tokenLabel")}
         </Text>
         <View
@@ -641,7 +640,7 @@ function TokenTabBody(props: { state: AccountsState }): JSX.Element {
             placeholder={t("accountsPage.tokenPlaceholder")}
             onChange={(e: { value: string }) => state.add.token.set(e.value)}
             style={{
-              fontSize: 12,
+              fontSize: 11,
               color: paletteToken("fg"),
               padding: 0,
               backgroundColor: "transparent",
@@ -649,7 +648,7 @@ function TokenTabBody(props: { state: AccountsState }): JSX.Element {
             }}
           />
         </View>
-        <Text style={{ fontSize: 11, color: paletteToken("fg_faint") }}>
+        <Text style={{ fontSize: 10, color: paletteToken("fg_faint") }}>
           {t("accountsPage.tokenHint")}
         </Text>
       </View>
@@ -682,14 +681,14 @@ function LocalTabBody(props: { state: AccountsState }): JSX.Element {
           backgroundColor: paletteToken("well"),
         }}
       >
-        <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
           {t("accountsPage.localEntry")}
         </Text>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
           {t("accountsPage.localEntryHint")}
         </Text>
         <If when={localSourcePath(state) !== ""}>
-          <Text style={{ fontSize: 11, color: paletteToken("fg_faint"), lineHeight: 16 }}>
+          <Text style={{ fontSize: 10, color: paletteToken("fg_faint"), lineHeight: 16 }}>
             {tf("accountsPage.localSourcePath", { source: localSourcePath(state) })}
           </Text>
         </If>

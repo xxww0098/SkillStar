@@ -48,7 +48,10 @@ const INTAKE_BLOCKING_EXCLUDES: &[&str] = &[
 ];
 
 fn is_os_junk(name: &std::ffi::OsStr) -> bool {
-    matches!(name.to_str(), Some(".DS_Store" | "Thumbs.db" | "desktop.ini"))
+    matches!(
+        name.to_str(),
+        Some(".DS_Store" | "Thumbs.db" | "desktop.ini")
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

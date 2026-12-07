@@ -2,7 +2,8 @@ import { Overlay, Scroll, Text, View, cleanup, type JSX } from "nsh";
 import { paletteToken } from "../../../services/themeMode";
 import { Icon } from "../../../chrome/icons";
 import { Tip } from "../../../chrome/tooltip";
-import { SHEET_SHADOW, promptVeil } from "../../../chrome/dialog";
+import { promptVeil } from "../../../chrome/dialog";
+import { glassDividerColor, glassHover, glassSurface } from "../../../chrome/liquidGlass";
 import { createModalMotion, createVeilMotion } from "../../../chrome/motion";
 import { mt } from "../marketStrings";
 
@@ -63,9 +64,7 @@ export function SkillMdOverlay(props: { title: string; markdown: string; onClose
           minHeight: 0,
           borderRadius: 12,
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("panel"),
-          boxShadow: SHEET_SHADOW,
+          ...glassSurface("elevated"),
           ...cardMotion.style,
         }}
         onPress={() => {
@@ -84,11 +83,11 @@ export function SkillMdOverlay(props: { title: string; markdown: string; onClose
             paddingTop: 14,
             paddingBottom: 10,
             borderBottomWidth: 1,
-            borderBottomColor: paletteToken("border"),
+            borderBottomColor: glassDividerColor(),
           }}
         >
           <View style={{ minWidth: 0 }}>
-            <Text style={{ fontSize: 14, color: paletteToken("fg"), numberOfLines: 1 }}>
+            <Text style={{ fontSize: 13, color: paletteToken("fg"), numberOfLines: 1 }}>
               {props.title}
             </Text>
           </View>
@@ -105,7 +104,7 @@ export function SkillMdOverlay(props: { title: string; markdown: string; onClose
               borderRadius: 6,
               cursor: "pointer",
             }}
-            hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+            hoverStyle={glassHover("ghost")}
             onPress={props.onClose}
           >
             <Icon name="x" size={14} color={paletteToken("fg_muted")} />
@@ -128,14 +127,14 @@ function MdLines(props: { markdown: string }): JSX.Element {
           <If
             when={index() === 0}
             else={
-              <Text style={{ fontSize: 12, lineHeight: 18, color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, lineHeight: 18, color: paletteToken("fg") }}>
                 {line().length === 0 ? " " : line()}
               </Text>
             }
           >
             {/* 首行带 View testID：无头测试按 id: 寻址（Text 不参与命中）。 */}
             <View testID="mk-skill-md-body">
-              <Text style={{ fontSize: 12, lineHeight: 18, color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, lineHeight: 18, color: paletteToken("fg") }}>
                 {line().length === 0 ? " " : line()}
               </Text>
             </View>

@@ -1,5 +1,6 @@
 import { Text, View, cleanup, computed, signal, untracked, type JSX } from "nsh";
 import { mixHsl, paletteToken } from "../services/themeMode";
+import { glassSurface } from "./liquidGlass";
 import { MOTION_MS, motionEnabled, motionTransition, stretchTransition } from "./motion";
 import { Icon, type IconName } from "./icons";
 
@@ -24,9 +25,6 @@ import { Icon, type IconName } from "./icons";
 
 /** How far the capsule stretches toward the slot it travels to (12%). */
 const STRETCH = 0.12;
-
-/** The capsule's resting elevation (kit shadow_sm: one soft black layer). */
-const CAPSULE_SHADOW = "0px 1px 2px rgba(0,0,0,0.12)";
 
 export interface SegmentOption {
   id: string;
@@ -161,9 +159,8 @@ export function SliderSegmented(props: {
         gap: GAP,
         padding: geo().pad,
         borderRadius: trackRadius(),
-        backgroundColor: paletteToken("bg"),
         borderWidth: 1,
-        borderColor: paletteToken("border"),
+        ...glassSurface("well"),
         width: trackW(),
         height: trackH(),
       }}
@@ -188,10 +185,8 @@ export function SliderSegmented(props: {
             width: "100%",
             height: "100%",
             borderRadius: capsuleRadius(),
-            backgroundColor: paletteToken("card"),
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            boxShadow: CAPSULE_SHADOW,
+            ...glassSurface("capsule"),
             transformOrigin: anchor(),
             transform: vertical()
               ? `scaleY(${stretch()})`
@@ -273,7 +268,7 @@ function SegmentPill(props: {
         <Text
           style={{
             display: !props.hideLabels() && label() ? "flex" : "none",
-            fontSize: 12,
+            fontSize: 11,
             color: ink(),
             fontWeight: active() ? "600" : "400",
           }}

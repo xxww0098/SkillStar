@@ -1,6 +1,7 @@
 // 「智能体」分区 UI — 双分组卡布局：顶部搜索与分段过滤栏 + 下方智能体列表卡；
 // 行渲染与受管技能面板在 managedSkills.tsx；状态机与纯计算在 agentConnectionsState.ts。
 
+import { settingAnchor } from "../search";
 import { Text, View, computed, effect, type JSX } from "nsh";
 import os from "os";
 import { Input } from "nsh/base";
@@ -13,7 +14,6 @@ import {
   CollapseChevron,
   SectionShell,
   SettingsButton,
-  StatusPill,
 } from "../parts";
 import { st } from "../settingsStrings";
 import { SETTINGS_SECTIONS } from "../sections";
@@ -94,17 +94,6 @@ export function AgentConnectionsWorkbench(props: { state: AgentConnectionsState 
     <SectionShell
       section={SETTINGS_SECTIONS.find((section) => section.id === "agents")!}
       grouped
-      meta={
-        <StatusPill
-          testID="agents-active-pill"
-          tone="accent"
-          mono
-          text={tf("settings.activeCount", {
-            enabled: String(state.profiles().filter((profile) => profile.enabled).length),
-            total: String(state.profiles().length),
-          })}
-        />
-      }
     >
       <If
         when={state.profiles().length === 0}
@@ -171,7 +160,7 @@ function AgentFilterBar(props: { state: AgentConnectionsState }): JSX.Element {
           <Input
             testID="agent-search"
             style={{
-              fontSize: 13,
+              fontSize: 12,
               color: paletteToken("fg"),
               padding: 0,
               backgroundColor: "transparent",
@@ -269,7 +258,7 @@ function AgentFilterPill(props: {
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: props.active ? "600" : "500",
           color: props.active ? paletteToken("fg") : paletteToken("fg_muted"),
           numberOfLines: 1,
@@ -291,7 +280,7 @@ function AgentFilterPill(props: {
       >
         <Text
           style={{
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: props.active ? "600" : "500",
             fontVariant: ["tabular-nums"],
             color: props.active ? paletteToken("accent_fg") : paletteToken("fg_muted"),
@@ -356,7 +345,7 @@ function AgentEmptyState(props: {
       >
         <Icon name={props.icon} size={20} color={paletteToken("fg_muted")} />
       </View>
-      <Text style={{ fontSize: 13, color: paletteToken("fg_muted"), textAlign: "center" }}>
+      <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), textAlign: "center" }}>
         {props.message}
       </Text>
       {props.action ?? null}
@@ -435,7 +424,7 @@ function AgentShowMore(props: { state: AgentConnectionsState; hidden: number }):
       activeStyle={{ backgroundColor: paletteToken("border_soft") }}
       onPress={() => state.toggleShowAllAgents()}
     >
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("accent_fg") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("accent_fg") }}>
         {state.showAllAgents()
           ? t("settings.collapseAgentList")
           : tf("settings.showRemainingAgents", { count: String(props.hidden) })}
@@ -447,8 +436,9 @@ function AgentShowMore(props: { state: AgentConnectionsState; hidden: number }):
 
 function DeployModeBar(props: { state: AgentConnectionsState }): JSX.Element {
   const state = props.state;
+  const anchor = settingAnchor(() => st("settings.defaultDeployMode"));
   return (
-    <View
+    <View ref={anchor}
       testID="default-deploy-mode-bar"
       style={{
         ...card(),
@@ -464,10 +454,10 @@ function DeployModeBar(props: { state: AgentConnectionsState }): JSX.Element {
       }}
     >
       <View style={{ flex: 1, minWidth: 220, display: "flex", flexDirection: "column", gap: 3 }}>
-        <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
           {st("settings.defaultDeployMode")}
         </Text>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {st("settings.defaultDeployModeHint")}
         </Text>
       </View>

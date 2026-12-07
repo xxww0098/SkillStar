@@ -1,10 +1,12 @@
 // 全局账号额度下拉窗测试装置：纯内存假桥注入 QuotaPopoverPanel，不碰真实文件系统或网络。
 
 import { Text, View, effect, host, mount, signal, type JSX, type ViewRef } from "nsh";
+import { setThemeMode, type ThemeMode } from "../../services/themeMode";
 import type { AccountsBridge } from "./bridge";
 import type { AutoRefreshPrefs } from "./prefs";
 import { QuotaPopoverPanel } from "./quotaPopover";
 import { createAccountsState } from "./state";
+import { AccountsToolbar } from "./toolbar";
 import type {
   AccountView,
   ActivateOutcome,
@@ -35,6 +37,9 @@ const AGENTS: AgentRow[] = [
 ];
 
 const NOW = 1763200000;
+/** 按类拆开的重置卡两类的过期时刻：固定的未来时刻（2100-01-01 起），真墙钟下才算得出提示。 */
+const SPLIT_FIVE_HOUR_AT = 4_102_444_800;
+const SPLIT_WEEK_AT = SPLIT_FIVE_HOUR_AT + 16 * 86400 + 3 * 3600;
 
 function seedRows(): AccountView[] {
   return [
@@ -62,6 +67,7 @@ function seedRows(): AccountView[] {
           { key: "week", label: "Weekly", remainingPercent: 48, unit: "percent" },
         ],
         resetCredits: 2,
+        resetCreditsExpiresAt: NOW + 6 * 86400,
       },
     },
     {
@@ -205,6 +211,13 @@ function tallRows(): AccountView[] {
       usage: {
         fetchedAt: NOW,
         windows: [win("five_hour", "5h", 51), win("week", "Weekly", 66)],
+        resetCredits: 4,
+        resetCreditsExpiresAt: SPLIT_FIVE_HOUR_AT,
+        // 5 小时 1 张 + 周 3 张，各自记过期时刻。
+        resetCreditKinds: [
+          { key: "five_hour", count: 1, expiresAt: SPLIT_FIVE_HOUR_AT },
+          { key: "week", count: 3, expiresAt: SPLIT_WEEK_AT },
+        ],
       },
     },
   ];
@@ -213,6 +226,11 @@ function tallRows(): AccountView[] {
 /** 单组样本（内容远低于视口上限）：面板应收缩到内容高度。 */
 function singleRows(): AccountView[] {
   return [tallRows()[0]];
+}
+
+/** 只剩 ZCode 一组：按类拆开的重置卡提示不用滚动就悬停得到。 */
+function splitRows(): AccountView[] {
+  return tallRows().filter((row) => row.id === "zc-tall");
 }
 
 const TALL_LIVE: AgentLive[] = [
@@ -320,6 +338,13 @@ const fakeBridge: AccountsBridge = {
   async importToken() {
     return clone(rows[0]);
   },
+  // 签到不在下拉窗的脚本里（卡片读数在 checkIn.test.host.tsx）：调到就是测试写错了。
+  async checkIn() {
+    throw new Error("check-in is not part of this fixture");
+  },
+  async setAutoCheckIn() {
+    throw new Error("check-in is not part of this fixture");
+  },
 };
 
 const memPrefs: AutoRefreshPrefs = {
@@ -331,10 +356,24 @@ const state = createAccountsState(fakeBridge, memPrefs);
 
 const panelH = signal("h:-");
 const active = signal(true);
+const inPopupWindow = signal(false);
+const capturing = signal(false);
+const shareBusy = signal(false);
+/** 第二块面板（模拟后台截图窗里那一块）：与主面板共用一份展开分组。 */
+const twin = signal(false);
+const showToolbar = signal(false);
+const sharedExpanded = signal<string | null>(null);
 let panelRef: ViewRef | null = null;
 
 host.on("popover-harness", (payload) => {
-  const msg = (payload as { cmd?: string; tag?: string; active?: boolean } | null) ?? {};
+  const msg =
+    (payload as {
+      cmd?: string;
+      tag?: string;
+      active?: boolean;
+      agent?: string;
+      mode?: ThemeMode;
+    } | null) ?? {};
   const cmd = msg.cmd;
   if (cmd === "measure") {
     // 面板外层包裹框的高度就是面板高度：整张卡片列表高于视口上限时它必须停在
@@ -347,6 +386,20 @@ host.on("popover-harness", (payload) => {
     })();
   } else if (cmd === "set-active") {
     active.set(msg.active !== false);
+  } else if (cmd === "show-toolbar") {
+    showToolbar.set(true);
+  } else if (cmd === "set-capturing") {
+    capturing.set(msg.active !== false);
+  } else if (cmd === "set-popup-window") {
+    inPopupWindow.set(msg.active !== false);
+  } else if (cmd === "set-theme") {
+    setThemeMode(msg.mode ?? "current");
+  } else if (cmd === "set-share-busy") {
+    shareBusy.set(msg.active !== false);
+  } else if (cmd === "set-twin") {
+    twin.set(msg.active !== false);
+  } else if (cmd === "expand") {
+    sharedExpanded.set(msg.agent ?? null);
   } else if (cmd === "set-tall") {
     rows = tallRows();
     live = TALL_LIVE.map((entry) => ({ ...entry }));
@@ -357,9 +410,89 @@ host.on("popover-harness", (payload) => {
     live = SINGLE_LIVE.map((entry) => ({ ...entry }));
     void state.load();
     state.reconcileLive();
-  } else if (cmd === "clear-all") {
+  } else if (cmd === "set-split") {
+    rows = splitRows();
+    live = TALL_LIVE.filter((entry) => entry.agent === "zcode").map((entry) => ({ ...entry }));
+    void state.load();
+    state.reconcileLive();
+  } else if (cmd === "set-two-alerts") {
+    // 两家账号出了问题：Claude Code 要重新授权（列表里排在前），Antigravity 的主账号读不出读数。
+    rows = [
+      ...seedRows(),
+      {
+        id: "ag-broken",
+        agent: "antigravity",
+        displayName: "Broken Antigravity",
+        email: "broken@antigravity.example",
+        plan: "pro",
+        createdAt: 5,
+        requiresReauth: false,
+        isActive: true,
+        usage: {
+          fetchedAt: NOW,
+          plan: "pro",
+          windows: [],
+          error: "usage unavailable: antigravity loadCodeAssist: HTTP 403",
+        },
+      },
+    ];
+    live = [
+      ...live.filter((entry) => entry.agent !== "antigravity"),
+      {
+        agent: "antigravity",
+        identity: "broken@antigravity.example",
+        accountId: "ag-broken",
+        source: "cli",
+      },
+    ];
+    void state.load();
+    state.reconcileLive();
+  } else if (cmd === "set-spent") {
+    // 2026-12-07 真机形状：ZCode 的 5 小时窗口剩 2%、另一家积分归零，账号本身都没问题。
+    // 额度用完是正常消耗，不该出「需关注」。
+    rows = [
+      {
+        id: "zc-spent",
+        agent: "zcode",
+        displayName: "Spent Zcode",
+        email: "spent@zcode.example",
+        plan: "pro",
+        createdAt: 31,
+        requiresReauth: false,
+        isActive: true,
+        usage: {
+          fetchedAt: NOW,
+          plan: "pro",
+          windows: [
+            { key: "five_hour", label: "5h", remainingPercent: 2, unit: "percent" },
+            { key: "week", label: "Weekly", remainingPercent: 66, unit: "percent" },
+          ],
+        },
+      },
+      {
+        id: "gr-spent",
+        agent: "grok",
+        displayName: "Spent Grok",
+        email: "spent@grok.example",
+        plan: "free",
+        createdAt: 32,
+        requiresReauth: false,
+        isActive: true,
+        usage: {
+          fetchedAt: NOW,
+          windows: [{ key: "credits", label: "Credits", remainingPercent: 0, unit: "percent" }],
+        },
+      },
+    ];
+    live = [
+      { agent: "zcode", identity: "spent@zcode.example", accountId: "zc-spent", source: "cli" },
+      { agent: "grok", identity: "spent@grok.example", accountId: "gr-spent", source: "cli" },
+    ];
+    void state.load();
+    state.reconcileLive();
+  } else if (cmd === "clear-all" || cmd === "local-only") {
     rows = [];
-    live = [];
+    live = cmd === "local-only" ? live.filter((entry) => entry.accountId === null) : [];
     void state.load();
     state.reconcileLive();
   } else if (cmd === "refresh-stale") {
@@ -397,6 +530,7 @@ host.on("popover-harness", (payload) => {
 });
 
 function App(): JSX.Element {
+  const codexRows = () => state.accounts().filter((row) => row.agent === "codex");
   effect(() => {
     state.start();
     state.reconcileLive();
@@ -407,9 +541,20 @@ function App(): JSX.Element {
       <Text testID="popover-log" style={{ fontSize: 10 }}>
         {`log:${actionLog()} refreshes:${refreshCount()}`}
       </Text>
+      <Text testID="agent-order" style={{ fontSize: 10 }}>
+        {state.agents().map((agent) => agent.id).join(",")}
+      </Text>
       <Text testID="popover-panel-h" style={{ fontSize: 10 }}>
         {panelH()}
       </Text>
+      <If when={showToolbar()}>
+        <AccountsToolbar
+          state={state}
+          agentId="codex"
+          totalCount={codexRows().length}
+          allAgentRows={codexRows()}
+        />
+      </If>
       <View
         ref={(node) => {
           panelRef = node;
@@ -417,12 +562,32 @@ function App(): JSX.Element {
       >
         <QuotaPopoverPanel
           state={state}
+          inPopupWindow={inPopupWindow()}
           active={active()}
-          onOpenWorkbench={(agent) => actionLog.set(`workbench:${agent ?? "all"}`)}
+          capturing={capturing()}
+          expandedAgent={sharedExpanded}
+          shareBusy={shareBusy()}
+          onShareLongShot={() => actionLog.set("share:requested")}
+          // 记下 agent 与要落到的那张卡（没带卡是「-」）：胶囊点下来两样都要有。
+          onOpenWorkbench={(agent, accountId) =>
+            actionLog.set(`workbench:${agent ?? "all"}:${accountId ?? "-"}`)
+          }
           onOpenAdd={(agent) => actionLog.set(`add:${agent ?? "default"}`)}
           onReauthAccount={(id) => actionLog.set(`reauth:${id}`)}
         />
       </View>
+      <If when={twin()}>
+        {/* 与主面板共用展开分组的第二块面板：后台截图窗里就是这样一个实例（截长、打码）。 */}
+        <QuotaPopoverPanel
+          state={state}
+          active={active()}
+          capturing
+          expandedAgent={sharedExpanded}
+          onOpenWorkbench={() => {}}
+          onOpenAdd={() => {}}
+          onReauthAccount={() => {}}
+        />
+      </If>
     </View>
   );
 }

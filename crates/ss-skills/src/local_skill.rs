@@ -321,10 +321,7 @@ fn create_locked(name: &str, content: Option<&str>) -> Result<Skill> {
 
 /// Preserve a bounded content snapshot as a new independently-owned local
 /// Skill directly in `installed/<name>/`.
-fn create_from_snapshot(
-    name: &str,
-    snapshot: &crate::content::SkillSnapshot,
-) -> Result<Skill> {
+fn create_from_snapshot(name: &str, snapshot: &crate::content::SkillSnapshot) -> Result<Skill> {
     let skill_path = prepare_new_local_skill_path(name)?;
     snapshot
         .materialize_owned_to(&skill_path)
@@ -539,7 +536,10 @@ pub fn migrate_existing() -> Result<u32> {
             continue;
         }
         if crate::library::is_local_origin(&name)
-            && matches!(crate::local_identity::read_local_identity(&path), Ok(Some(_)))
+            && matches!(
+                crate::local_identity::read_local_identity(&path),
+                Ok(Some(_))
+            )
         {
             continue;
         }

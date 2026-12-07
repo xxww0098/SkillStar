@@ -15,12 +15,14 @@
 //! | `codex` | LocalCallback | a 127.0.0.1 listener, or a pasted callback URL / code |
 //! | `cursor` | RemotePoll | the provider is polled every 2s for up to 5 minutes |
 //! | `antigravity` | LocalCallback | a localhost listener on /oauth-callback (Google OAuth, no PKCE) |
-//! | `claude-code` | Immediate | no browser leg: complete() returns AuthRequired |
+//! | `claude-code` | LocalCallback | the official CLI listens; a pasted `code#state` is typed into it, or a loopback address is sent to its listener |
+//! | `workbuddy` | RemotePoll | the provider is polled every second for up to 5 minutes |
+//! | `qoder-cn` | RemotePoll | qoder.cn's device page is authorised in the browser while openapi.qoder.com.cn is polled every 2s for up to 5 minutes |
+//! | `devin-desktop` | LocalCallback | a 127.0.0.1 listener on `/callback` (the devin CLI's PKCE, `prompt=select_account`), or a pasted callback URL / code |
 //!
-//! Claude Code has no OAuth login here, on purpose: the CLI exposes no
-//! authorize endpoint a third-party process can drive, so its credentials only
-//! enter the account library by importing the local store or pasting a token.
-//! What this crate does offer for `claude-code` is `refresh`.
+//! Claude Code's login is the CLI's own rather than this crate's: `start` runs
+//! `claude auth login` in a config directory made for the one login and returns
+//! once the CLI has given its link (see `agents::claude_code_login`).
 //!
 //! # Threading
 //!
@@ -164,7 +166,10 @@ pub fn start(agent: &str, opts: &StartOptions) -> Result<LoginStart, OAuthError>
 /// Feed a pasted callback URL or bare authorization code into a pending login.
 ///
 /// A flow that cannot be finished by pasting (a remote poll, an immediate
-/// login) rejects instead of hanging, and the text itself must be a callback
+/// login) rejects instead of hanging. A flow that reads pastes as typed (a
+/// custom URL scheme, Claude Code's `code#state`) is asked first whether it can
+/// use the text, so a useless paste is refused where the user can see it at
+/// once and the login stays pending; every other flow must be given a callback
 /// for this machine.
 pub fn submit_callback(login_id: &str, text: &str) -> Result<(), OAuthError> {
     let flow = registry().flow_of(login_id)?;
@@ -173,13 +178,15 @@ pub fn submit_callback(login_id: &str, text: &str) -> Result<(), OAuthError> {
             "该登录流程（{flow:?}）不支持粘贴回调"
         )));
     }
-    // 自定义 URL scheme 的回调带 host：压成 query map 会丢掉它，所以这类流程
-    // 拿原文（由 agent 自己校验协议、主机与 state）。
-    if flow == LoginFlow::SchemePaste {
-        return registry().deliver_text(login_id, text.trim().to_string());
+    // 自定义 URL scheme 的回调带 host、Claude Code 的授权码带 #：压成 query map
+    // 都会丢，所以这类流程拿原文（由 agent 自己校验协议、主机与 state）。
+    if registry().takes_text(login_id)? {
+        let text = text.trim();
+        registry().check_text(login_id, text)?;
+        return registry().deliver_text(login_id, text.to_string());
     }
-    let query = loopback::parse_callback_text(text)?;
-    registry().deliver(login_id, query)
+    let callback = loopback::parse_callback(text)?;
+    registry().deliver(login_id, callback)
 }
 
 /// Block until the pending login finishes, then take its outcome. A second
@@ -310,25 +317,20 @@ mod tests {
     }
 
     #[test]
-    fn claude_code_login_completes_as_auth_required() {
-        let started = start("claude-code", &StartOptions::default()).expect("start");
-        assert_eq!(started.flow, LoginFlow::Immediate);
-        assert!(started.auth_url.is_empty());
-
-        match complete(&started.login_id) {
-            Err(OAuthError::AuthRequired(message)) => {
-                assert!(message.contains("从本机导入"), "message: {message}");
-                assert!(message.contains("粘贴令牌"), "message: {message}");
-            }
-            other => panic!("expected AuthRequired, got {other:?}"),
-        }
-        // Completing takes the login away, so a second call cannot hang.
+    fn claude_code_login_needs_the_cli_and_names_the_other_doors() {
+        // The sandbox points the CLI at a file that is not there, so the real
+        // one on the machine is never started.
+        let _sandbox = crate::test_support::Sandbox::new();
+        let error = start("claude-code", &StartOptions::default()).expect_err("no CLI");
+        let message = error.to_string();
+        assert!(message.contains("不可执行"), "{message}");
+        assert!(
+            message.contains("本地导入") && message.contains("Token / JSON"),
+            "{message}"
+        );
+        // Nothing was started, so nothing is pending.
         assert!(matches!(
-            complete(&started.login_id),
-            Err(OAuthError::UnknownSession(_))
-        ));
-        assert!(matches!(
-            submit_callback(&started.login_id, "abc"),
+            submit_callback("anyone", "code#state"),
             Err(OAuthError::UnknownSession(_))
         ));
     }

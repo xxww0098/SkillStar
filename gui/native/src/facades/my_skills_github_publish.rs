@@ -38,7 +38,9 @@ fn sanitize_repo_name(skill_name: &str) -> String {
 fn validate_repo_name(repo_name: &str) -> Result<String, String> {
     let trimmed = repo_name.trim();
     if trimmed.is_empty() || trimmed.len() > 100 || trimmed.starts_with('.') {
-        return Err("Repository name must be 1–100 characters and cannot start with '.'".to_owned());
+        return Err(
+            "Repository name must be 1–100 characters and cannot start with '.'".to_owned(),
+        );
     }
     if !trimmed
         .chars()
@@ -128,7 +130,12 @@ fn publish_preflight_json(
             str(&download_url),
             install_instructions
                 .into_iter()
-                .map(|item| obj(vec![("label", str(&item.label)), ("command", str(&item.command))]))
+                .map(|item| {
+                    obj(vec![
+                        ("label", str(&item.label)),
+                        ("command", str(&item.command)),
+                    ])
+                })
                 .collect(),
         ),
     };

@@ -80,10 +80,15 @@
 #
 # Updated 2026-12-01 (nsh 0.7.2, v0.0.2 release): upgraded
 # `curve25519-dalek` 5.0.0 -> 5.1.0 to clear the `nsh-js` /
-# `quickjs-jit-stdlib` copy of RUSTSEC-2026-0620. The remaining four
-# vulnerability entries below (RUSTSEC-2026-0620 on 4.1.3 via nsh 0.7.2, and
+# `quickjs-jit-stdlib` copy of RUSTSEC-2026-0620. Four vulnerability
+# exceptions (RUSTSEC-2026-0620 on 4.1.3 via nsh 0.7.2, and
 # RUSTSEC-2026-0457/0461/0462 on pinned rmcp 3.4.0) were explicitly approved
 # by the owner with bounded exposure assessments and re-evaluation triggers.
+# nsh 0.8.0 removed the last curve25519-dalek 4.x and ttf-parser dependencies,
+# retiring the RUSTSEC-2026-0620 and RUSTSEC-2026-0192 exceptions.
+# nsh 0.8.1 (2026-12-04) is a patch over 0.8.0 that moves the eleven nsh crates
+# and nothing else: no dependency was added, removed or re-versioned, so no
+# advisory, ban or license finding moved and this list is unchanged.
 
 [advisories]
 version = 2
@@ -124,21 +129,6 @@ the next dependency review or if RUSTSEC-2023-0071 ever gains a patched
 version. This entry is a stopgap for an unfixable upstream, not an
 acceptance of the risk in perpetuity — it deserves an explicit owner
 sign-off it has not yet had.
-""" },
-  { id = "RUSTSEC-2026-0620", reason = """
-curve25519-dalek 4.1.3 — AVX-512 backend scalar multiplication bug. Reached
-via nsh-package 0.7.2 / nsh-updater 0.7.2 -> ed25519-dalek 2.2.0 (the
-separate 5.0.0 copy under nsh-js -> quickjs-jit-stdlib 0.14.2 was upgraded
-to 5.1.0). No fixed 4.x release exists upstream (`>=5.1.0` only).
-
-Exposure: advisory limits 4.0.0–4.1.3 impact to builds compiled on nightly
-Rust with runtime AVX-512 selection. SkillStar builds with the pinned stable
-Rust 1.99.0 toolchain (`rust-toolchain.toml`), so the AVX-512 backend is not
-compiled. Owner approved for v0.0.2.
-
-RE-EVALUATE: whenever nsh upgrades nsh-package / nsh-updater to
-ed25519-dalek 3.x (which resolves to curve25519-dalek >=5.1.0), or if the
-pinned build toolchain ever moves to nightly.
 """ },
   { id = "RUSTSEC-2026-0457", reason = """
 rmcp 3.4.0 — OAuth client SSRF filter checks host strings instead of
@@ -184,7 +174,7 @@ RE-EVALUATE: when lifting the `rmcp = "=3.4.0"` pin.
   { id = "RUSTSEC-2026-0543", reason = """
 chrono 0.4.45 — unmaintained. A direct workspace dependency of ss-accounts,
 ss-app, ss-channels, ss-core, ss-git, ss-marketplace, ss-mcp, ss-mcp-hub and
-ss-skills, and also reached through every nsh 0.7.2 crate, rmcp and schemars.
+ss-skills, and also reached through nsh-base, rmcp and schemars.
 The advisory names no fixed version.
 
 Exposure: none today — this is a maintenance notice. The debt is real and it
@@ -196,29 +186,16 @@ RE-EVALUATE: at the next dependency review, schedule the migration; at once
 if a vulnerability is filed against chrono.
 """ },
   { id = "RUSTSEC-2025-0141", reason = """
-bincode 1.3.3 — unmaintained. Reached only through nsh 0.7.2's syntax
+bincode 1.3.3 — unmaintained. Reached only through nsh-base's syntax
 highlighter: syntect 5.3.0, via nsh-base and two-face 0.4.5. No SkillStar
 crate calls bincode, and nothing here can be upgraded — syntect 5.x is the
-line that uses bincode 1, and the nsh crates are pinned to =0.7.2.
+line that uses bincode 1.
 
 Exposure: maintenance notice only. It sits inside syntax highlighting of the
 text the app renders, behind the pinned framework version.
 
 RE-EVALUATE: whenever the nsh pins move, or when the advisory-db withdraws
 the entry (an ignore that matches nothing fails the check).
-""" },
-  { id = "RUSTSEC-2026-0192", reason = """
-ttf-parser 0.25.1 — unmaintained. Reached through nsh 0.7.2 only:
-nsh-core and nsh-macros. resvg 0.48.1 no longer pulls it, and that same
-bump replaced rustybuzz with harfrust, which dropped RUSTSEC-2026-0206.
-No fixed ttf-parser version ships in these nsh crates, they are pinned to
-=0.7.2, and no SkillStar crate calls ttf-parser.
-
-Exposure: maintenance notice only — font parsing in nsh's text and SVG
-rendering, over the system font set and the app's own assets.
-
-RE-EVALUATE: whenever the nsh pins move, or when the advisory-db withdraws
-the entry.
 """ },
   { id = "RUSTSEC-2024-0449", reason = """
 unsafe-libyaml 0.2.11 — unmaintained. Reached through serde_yaml

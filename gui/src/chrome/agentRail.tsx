@@ -3,6 +3,7 @@ import { Settings } from "skillstar-gui/native";
 import { isLight, paletteToken } from "../services/themeMode";
 import { t } from "../services/translation";
 import { Icon } from "./icons";
+import { glassDividerColor, glassHover } from "./liquidGlass";
 import { motionEnabled, pressScaleStyle } from "./motion";
 import { Tip } from "./tooltip";
 
@@ -138,7 +139,7 @@ export function AgentFooterBar(props: {
         flexShrink: 0,
         marginHorizontal: 14,
         borderTopWidth: 1,
-        borderTopColor: paletteToken("border_soft"),
+        borderTopColor: glassDividerColor(),
       }}
     >
       {props.children}
@@ -322,7 +323,7 @@ function CarouselArrow(props: {
         opacity: props.enabled ? 1 : 0.35,
         cursor: props.enabled ? "pointer" : "default",
       }}
-      hoverStyle={props.enabled ? { backgroundColor: paletteToken("panel_hover") } : undefined}
+      hoverStyle={props.enabled ? glassHover("ghost") : undefined}
       onPress={() => {
         if (props.enabled) props.onPress();
       }}
@@ -385,8 +386,7 @@ function RailSlot(props: {
             : isMixed()
               ? { borderColor: paletteToken("warn") }
               : {
-                  backgroundColor: paletteToken("panel_hover"),
-                  borderColor: paletteToken("border_soft"),
+                  ...glassHover("well"),
                   opacity: 0.92,
                 }
       }

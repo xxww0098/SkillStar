@@ -144,6 +144,45 @@ fn live_reports_the_cached_email() {
 }
 
 #[test]
+fn incomplete_primary_session_is_importable_but_not_live() {
+    let fixture = Fixture::with_database();
+    let tokens = tokens("auth-incomplete");
+    for missing in ["cursorAuth/refreshToken", "cursorAuth/accessToken"] {
+        write(&fixture.roots, &request(&tokens)).expect("seed complete session");
+        let db = fixture.connection();
+        db.execute(
+            "UPDATE ItemTable SET value = 'cursor-safe-storage:v1:protected' WHERE key = 'cursorAuth/accessToken'",
+            [],
+        )
+        .unwrap();
+        db.execute("DELETE FROM ItemTable WHERE key = ?1", [missing])
+            .unwrap();
+        let local = switch::read_with(&fixture.roots, "cursor").expect("import from mirror");
+        assert_eq!(local.tokens.access_token, tokens.access_token);
+        let live = switch::live_with(&fixture.roots, "cursor").expect("probe");
+        assert_eq!(live.identity, None, "{missing} is missing");
+        assert_eq!(live.access_fingerprint, None);
+        assert_eq!(live.refresh_fingerprint, None);
+    }
+}
+
+#[test]
+fn incomplete_switch_preserves_the_clients_session() {
+    let fixture = Fixture::with_database();
+    let previous = tokens("previous");
+    write(&fixture.roots, &request(&previous)).expect("seed complete session");
+    for unusable in [None, Some("  "), Some("cursor-safe-storage:v1:protected")] {
+        let mut next = tokens("next");
+        next.refresh_token = unusable.map(str::to_owned);
+        write(&fixture.roots, &request(&next)).expect_err("refresh token required");
+        let local = read(&fixture.roots)
+            .expect("read")
+            .expect("previous session");
+        assert_eq!(local.tokens, previous);
+    }
+}
+
+#[test]
 fn read_imports_the_session() {
     let fixture = Fixture::with_database();
     let tokens = tokens("auth-2");
@@ -319,7 +358,8 @@ fn encrypted_primary_tokens_fall_back_to_plaintext_mirror_and_reject_missing_mir
     assert_eq!(local.identity.account_id.as_deref(), Some("auth-enc"));
 
     let live = switch::live_with(&fixture.roots, "cursor").expect("live");
-    assert_eq!(live.identity.as_deref(), Some("mirror@example.com"));
+    assert_eq!(live.identity.as_deref(), Some("auth-enc"));
+    assert_eq!(live.access_fingerprint, None);
 
     // 缺少明文镜像时给出明确错误而非把密文当成有效凭据返回。
     fixture
@@ -328,6 +368,7 @@ fn encrypted_primary_tokens_fall_back_to_plaintext_mirror_and_reject_missing_mir
         .expect("drop mirror");
     let missing_err = read(&fixture.roots).expect_err("encrypted without mirror must error");
     assert!(matches!(missing_err, crate::AccountError::Client(_)));
+    assert_eq!(switch::live_with(&fixture.roots, "cursor").expect("live"), live);
 
     // write 也禁止把密文写回客户端。
     let bad_tokens = TokenSet {

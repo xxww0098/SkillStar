@@ -21,7 +21,7 @@ use rusqlite::Connection;
 
 use super::paths::{self, PathRoots};
 use super::vscdb;
-use super::{ClientSnapshot, LocalCredential, SwitchOutcome, SwitchRequest};
+use super::{ClientSnapshot, LocalCredential, ReadPurpose, SwitchOutcome, SwitchRequest};
 use crate::error::{AccountError, AccountResult};
 
 const ACCESS_TOKEN_KEY: &str = "cursorAuth/accessToken";
@@ -56,22 +56,37 @@ pub fn credential_path(roots: &PathRoots) -> PathBuf {
     paths::cursor_state_db_path(roots)
 }
 
-/// Write the Cursor credential.
-pub fn write(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResult<SwitchOutcome> {
-    let path = credential_path(roots);
-    let tokens = request.tokens;
-    let access_token = tokens.access_token.trim().to_string();
+/// The two portable tokens the desktop client needs to open a session.
+pub(crate) fn writable_tokens(tokens: &crate::oauth::TokenSet) -> AccountResult<(&str, &str)> {
+    let access_token = tokens.access_token.trim();
     if access_token.is_empty() {
         return Err(AccountError::Client(
-            "this account has no access token to write into Cursor".to_string(),
+            "this account has no access token to write into Grok Build".to_string(),
         ));
     }
-    if is_safe_storage_ciphertext(&access_token) {
+    if is_safe_storage_ciphertext(access_token) {
         return Err(AccountError::Client(
-            "Cursor 凭据是本地加密密文（cursor-safe-storage:v1:），无法写回；请先刷新或重新授权"
+            "Grok Build 凭据是本地加密密文（cursor-safe-storage:v1:），无法写回；请先刷新或重新授权"
                 .to_string(),
         ));
     }
+    let refresh_token = tokens
+        .refresh_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|token| !token.is_empty() && !is_safe_storage_ciphertext(token))
+        .ok_or_else(|| {
+            AccountError::Client(
+                "此账号缺少可写入 Grok Build 的刷新令牌，请通过 OAuth 重新授权后再切换".to_string(),
+            )
+        })?;
+    Ok((access_token, refresh_token))
+}
+
+/// Write the Cursor credential.
+pub fn write(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResult<SwitchOutcome> {
+    let path = credential_path(roots);
+    let (access_token, refresh_token) = writable_tokens(request.tokens)?;
     let mut connection = open(&path)?;
 
     let email = request
@@ -92,28 +107,21 @@ pub fn write(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResult<Sw
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .map(str::to_string)
-        .or_else(|| crate::identity::jwt_subject_tail(&access_token));
-    let refresh_token = tokens
-        .refresh_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|token| !token.is_empty() && !is_safe_storage_ciphertext(token))
-        .map(str::to_string);
-
+        .or_else(|| crate::identity::jwt_subject_tail(access_token));
     let transaction = connection
         .transaction()
         .map_err(|error| vscdb::sqlite_error("开始事务", &path, error))?;
     vscdb::apply_rows(
         &transaction,
         &[
-            (ACCESS_TOKEN_KEY, Some(access_token.as_str())),
-            (MIRROR_ACCESS_TOKEN_KEY, Some(access_token.as_str())),
-            (REFRESH_TOKEN_KEY, refresh_token.as_deref()),
+            (ACCESS_TOKEN_KEY, Some(access_token)),
+            (MIRROR_ACCESS_TOKEN_KEY, Some(access_token)),
+            (REFRESH_TOKEN_KEY, Some(refresh_token)),
             (EMAIL_KEY, email.as_deref()),
             (MIRROR_EMAIL_KEY, email.as_deref()),
             (AUTH_ID_KEY, auth_id.as_deref()),
         ],
-        "Cursor",
+        "Grok Build",
     )?;
     transaction
         .commit()
@@ -121,11 +129,11 @@ pub fn write(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResult<Sw
 
     // Read the session back: a database that rolled the rows away must fail the
     // switch rather than report a success the editor will not see.
-    let stored_access = vscdb::read_value(&connection, ACCESS_TOKEN_KEY, "Cursor")?;
-    let stored_refresh = vscdb::read_value(&connection, REFRESH_TOKEN_KEY, "Cursor")?;
-    let stored_email = vscdb::read_value(&connection, EMAIL_KEY, "Cursor")?;
-    if stored_access.as_deref() != Some(access_token.as_str())
-        || stored_refresh != refresh_token
+    let stored_access = vscdb::read_value(&connection, ACCESS_TOKEN_KEY, "Grok Build")?;
+    let stored_refresh = vscdb::read_value(&connection, REFRESH_TOKEN_KEY, "Grok Build")?;
+    let stored_email = vscdb::read_value(&connection, EMAIL_KEY, "Grok Build")?;
+    if stored_access.as_deref() != Some(access_token)
+        || stored_refresh.as_deref() != Some(refresh_token)
         || stored_email != email
     {
         return Err(AccountError::Client(format!(
@@ -142,49 +150,61 @@ pub fn write(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResult<Sw
 
 /// Read the Cursor credential in full.
 pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
+    read_for(roots, ReadPurpose::Import)
+}
+
+pub(crate) fn read_for(
+    roots: &PathRoots,
+    purpose: ReadPurpose,
+) -> AccountResult<Option<LocalCredential>> {
     let path = credential_path(roots);
     if !path.is_file() {
         return Ok(None);
     }
-    let connection = open_read_only(&path)?;
-    let primary_raw = read_non_empty(&connection, ACCESS_TOKEN_KEY)?;
-    let mirror_raw = read_non_empty(&connection, MIRROR_ACCESS_TOKEN_KEY)?;
-    let access_token = match (
-        primary_raw
-            .as_deref()
-            .filter(|value| !is_safe_storage_ciphertext(value)),
-        mirror_raw
-            .as_deref()
-            .filter(|value| !is_safe_storage_ciphertext(value)),
-    ) {
-        (Some(token), _) => token.to_string(),
-        (None, Some(token)) => token.to_string(),
-        (None, None) => {
-            if primary_raw
-                .as_deref()
-                .is_some_and(is_safe_storage_ciphertext)
-                || mirror_raw
-                    .as_deref()
-                    .is_some_and(is_safe_storage_ciphertext)
-            {
-                return Err(AccountError::Client(
-                    "Cursor 已启用本地凭据加密且缺少明文镜像令牌，请使用 OAuth 授权登录"
-                        .to_string(),
-                ));
+    let mut db = open_read_only(&path)?;
+    let connection = db
+        .transaction()
+        .map_err(|error| vscdb::sqlite_error("读取登录状态", &path, error))?;
+    let primary = read_non_empty(&connection, ACCESS_TOKEN_KEY)?;
+    let refresh = read_non_empty(&connection, REFRESH_TOKEN_KEY)?;
+    let plaintext = |value: &String| !is_safe_storage_ciphertext(value);
+    let access_token = match purpose {
+        ReadPurpose::Live => {
+            // Grok Build's isAuthenticated() checks both primary rows. Mirrors can outlive logout.
+            if primary.is_none() || refresh.is_none() {
+                return Ok(None);
             }
-            return Ok(None);
+            // A protected token has no comparable fingerprint. The cached identity can still match.
+            primary.filter(plaintext).unwrap_or_default()
+        }
+        ReadPurpose::Import => {
+            let mirror = read_non_empty(&connection, MIRROR_ACCESS_TOKEN_KEY)?;
+            if primary.is_none() && mirror.is_none() {
+                return Ok(None);
+            }
+            primary
+                .into_iter()
+                .chain(mirror)
+                .find(plaintext)
+                .ok_or_else(|| {
+                    AccountError::Client(
+                        "Grok Build 已启用本地凭据加密且缺少明文镜像令牌，请使用 OAuth 授权登录"
+                            .to_string(),
+                    )
+                })?
         }
     };
-    let email = read_non_empty(&connection, EMAIL_KEY)?
-        .or(read_non_empty(&connection, MIRROR_EMAIL_KEY)?);
-    let auth_id = read_non_empty(&connection, AUTH_ID_KEY)?;
-    let refresh_token = read_non_empty(&connection, REFRESH_TOKEN_KEY)?
-        .filter(|value| !is_safe_storage_ciphertext(value));
+    let mut email = read_non_empty(&connection, EMAIL_KEY)?;
+    if purpose == ReadPurpose::Import && email.is_none() {
+        email = read_non_empty(&connection, MIRROR_EMAIL_KEY)?;
+    }
+    let account_id = read_non_empty(&connection, AUTH_ID_KEY)?
+        .or_else(|| crate::identity::jwt_subject_tail(&access_token));
     Ok(Some(LocalCredential {
         tokens: crate::oauth::TokenSet {
             expires_at: crate::identity::jwt_exp(&access_token),
-            access_token: access_token.clone(),
-            refresh_token,
+            access_token,
+            refresh_token: refresh.filter(plaintext),
             id_token: None,
             token_type: "Bearer".to_string(),
         },
@@ -192,7 +212,7 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
             display_name: email.clone(),
             email,
             plan: None,
-            account_id: auth_id.or_else(|| crate::identity::jwt_subject_tail(&access_token)),
+            account_id,
         },
         provider_state: None,
         source: path.display().to_string(),
@@ -200,14 +220,18 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
 }
 
 fn read_non_empty(connection: &Connection, key: &str) -> AccountResult<Option<String>> {
-    Ok(vscdb::read_value(connection, key, "Cursor")?
+    Ok(vscdb::read_value(connection, key, "Grok Build")?
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty()))
 }
 
-/// The identity a live Cursor is serving: the cached email it shows.
+/// The email or account ID stored alongside the primary session.
 pub(crate) fn live_identity(identity: &crate::oauth::Identity) -> Option<String> {
-    identity.email.clone()
+    identity
+        .email
+        .as_ref()
+        .or(identity.account_id.as_ref())
+        .cloned()
 }
 
 /// Capture the session rows so a failed switch can put them back.
@@ -223,7 +247,7 @@ pub fn snapshot(roots: &PathRoots) -> AccountResult<ClientSnapshot> {
         });
     }
     let connection = open_read_only(&path)?;
-    let rows = vscdb::read_values(&connection, &SWITCH_KEYS, "Cursor")?;
+    let rows = vscdb::read_values(&connection, &SWITCH_KEYS, "Grok Build")?;
     Ok(ClientSnapshot::Items { path, rows })
 }
 
@@ -235,7 +259,7 @@ mod cursor_tests;
 fn open(path: &Path) -> AccountResult<Connection> {
     vscdb::open_existing(path, BUSY_TIMEOUT, false, |missing| {
         AccountError::Client(format!(
-            "Cursor's state.vscdb is not at {}: start Cursor once, sign in, then switch",
+            "Grok Build's state.vscdb is not at {}: start Grok Build once, sign in, then switch",
             missing.display()
         ))
     })
@@ -245,7 +269,7 @@ fn open(path: &Path) -> AccountResult<Connection> {
 fn open_read_only(path: &Path) -> AccountResult<Connection> {
     vscdb::open_read_only(path, vscdb::READ_BUSY_TIMEOUT, |missing| {
         AccountError::Client(format!(
-            "Cursor's state.vscdb is not at {}: start Cursor once, sign in, then switch",
+            "Grok Build's state.vscdb is not at {}: start Grok Build once, sign in, then switch",
             missing.display()
         ))
     })

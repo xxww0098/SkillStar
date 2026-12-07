@@ -1,5 +1,6 @@
 import { batch, computed, signal, untracked } from "nsh";
 import type { IconName } from "../chrome/icons";
+import type { PaletteToken } from "../services/themeMode";
 import { PANEL_BORDER_X, RAIL_COLLAPSED_W, RAIL_W, SHELL_GAP } from "../layout";
 
 // Route ids and shell state — nav.rs parity. Pages never import each other;
@@ -12,7 +13,6 @@ export type PageId =
   | "projects"
   | "mcp"
   | "accounts"
-  | "settings"
   /** Market drill-down pushed by SelectPublisher; not in the sidebar. */
   | "publisher_detail";
 
@@ -24,20 +24,26 @@ export interface NavItem {
   labelKey: string;
   /** Rail glyph — silhouette must stay distinct at 16px (nav.rs:75-86). */
   icon: IconName;
+  /**
+   * Glyph color while this row is selected. Unselected rows stay on the
+   * emphasis ink. Read through `paletteToken` at render time.
+   */
+  iconColor: PaletteToken;
   /** Stable id for tests and the selection spring (nav.rs dom_id). */
   domId: string;
 }
 
 /** Sidebar page entries for Skills mode (nav.rs SKILLS_NAV). */
 export const SKILLS_NAV: NavItem[] = [
-  { id: "my_skills", labelKey: "sidebar.skills", icon: "sparkle", domId: "nav-skills" },
-  { id: "marketplace", labelKey: "sidebar.market", icon: "store", domId: "nav-market" },
-  { id: "skill_cards", labelKey: "sidebar.groups", icon: "deck", domId: "nav-decks" },
-  { id: "projects", labelKey: "sidebar.projects", icon: "briefcase", domId: "nav-projects" },
-  { id: "mcp", labelKey: "sidebar.mcp", icon: "server", domId: "nav-mcp" },
+  { id: "my_skills", labelKey: "sidebar.skills", icon: "sparkle", iconColor: "amber", domId: "nav-skills" },
+  { id: "marketplace", labelKey: "sidebar.market", icon: "store", iconColor: "accent_fg", domId: "nav-market" },
+  { id: "skill_cards", labelKey: "sidebar.groups", icon: "deck", iconColor: "violet", domId: "nav-decks" },
+  { id: "projects", labelKey: "sidebar.projects", icon: "briefcase", iconColor: "ok", domId: "nav-projects" },
+  { id: "mcp", labelKey: "sidebar.mcp", icon: "server", iconColor: "cyan_fg", domId: "nav-mcp" },
 ];
 
 // Shell state.
+export const settingsOpen = signal(false);
 export const currentPage = signal<PageId>("my_skills");
 export const railMode = signal<RailMode>("skills");
 export const collapsed = signal(false);
@@ -95,7 +101,7 @@ export function createPaneWidth(opts: {
 }
 
 /**
- * Last skills-nav row (shell.rs nav_slot). Settings and accounts have no
+ * Last skills-nav row (shell.rs nav_slot). Accounts has no
  * row, so the selection box fades out where it is; publisher detail maps
  * onto the marketplace row.
  */
@@ -119,8 +125,13 @@ export function navBoxShown(page: PageId): boolean {
 }
 
 /** Accounts is a mode-gated destination: selecting it flips the rail. */
-export function setCurrentPage(page: PageId): void {
+export function setCurrentPage(page: PageId | "settings"): void {
+  if (page === "settings") {
+    settingsOpen.set(true);
+    return;
+  }
   batch(() => {
+    settingsOpen.set(false);
     railMode.set(page === "accounts" ? "accounts" : "skills");
     const slot = skillsNavSlot(page);
     if (slot !== null) navSlot.set(slot);

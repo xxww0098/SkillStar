@@ -1,11 +1,11 @@
 //! Native marketplace queries and installation commands for the nsh market page.
 
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
+use nsh_core::prelude::*;
 use ss_core::types::skill::{OfficialPublisher, Skill, SkillCategory, UpstreamChange};
 use ss_marketplace::snapshot::{
-    self as market_snapshot, LocalFirstResult,
-    get_leaderboard_local, get_publishers_local, search_local, sync_marketplace_scope,
+    self as market_snapshot, LocalFirstResult, get_leaderboard_local, get_publishers_local,
+    search_local, sync_marketplace_scope,
 };
 
 use nsh_core::element::__private::JsonMap;
@@ -25,7 +25,11 @@ impl SkillList {
         snapshot_list(scope, result, |skill| self.row(skill, config.as_ref()))
     }
 
-    pub(super) fn row(&self, skill: &Skill, config: Option<&ss_core::translation::TranslationConfig>) -> JsonValue {
+    pub(super) fn row(
+        &self,
+        skill: &Skill,
+        config: Option<&ss_core::translation::TranslationConfig>,
+    ) -> JsonValue {
         let mut fields = super::skill_row::fields(skill, config);
         let category = match skill.category {
             SkillCategory::Hot => "hot",
@@ -37,7 +41,9 @@ impl SkillList {
         fields.insert("category".into(), category.into());
         let removed = matches!(skill.upstream_change, Some(UpstreamChange::Removed { .. }));
         fields.insert("upstreamRemoved".into(), removed.into());
-        if matches!(self, Self::Catalog) && let Some(name) = &skill.called {
+        if matches!(self, Self::Catalog)
+            && let Some(name) = &skill.called
+        {
             fields.insert("called".into(), name.as_str().into());
         }
         JsonValue::Object(fields)
@@ -49,9 +55,11 @@ pub(super) fn snapshot_list<T>(
     result: LocalFirstResult<Vec<T>>,
     row: impl FnMut(&T) -> JsonValue,
 ) -> JsonValue {
-    let error = result.error.map(|detail| serde_json::json!({
-        "kind": result.snapshot_status, "scope": scope, "detail": detail,
-    }));
+    let error = result.error.map(|detail| {
+        serde_json::json!({
+            "kind": result.snapshot_status, "scope": scope, "detail": detail,
+        })
+    });
     let mut envelope = serde_json::json!({
         "snapshotStatus": result.snapshot_status,
         "snapshotUpdatedAt": result.snapshot_updated_at,
@@ -62,13 +70,15 @@ pub(super) fn snapshot_list<T>(
 }
 
 fn publishers_result(scope: &str, result: LocalFirstResult<Vec<OfficialPublisher>>) -> JsonValue {
-    snapshot_list(scope, result, |publisher| serde_json::json!({
-        "name": publisher.name,
-        "repo": publisher.repo,
-        "repoCount": publisher.repo_count,
-        "skillCount": publisher.skill_count,
-        "url": publisher.url,
-    }))
+    snapshot_list(scope, result, |publisher| {
+        serde_json::json!({
+            "name": publisher.name,
+            "repo": publisher.repo,
+            "repoCount": publisher.repo_count,
+            "skillCount": publisher.skill_count,
+            "url": publisher.url,
+        })
+    })
 }
 
 /// Standalone nsh sessions can reach the bridge before the product host initializes it.
@@ -217,16 +227,26 @@ mod tests {
 
     #[test]
     fn snapshot_list_preserves_structured_errors_and_nullable_metadata() {
-        let render = |status, error| super::snapshot_list(
-            "leaderboard_all",
-            super::LocalFirstResult { data: vec![7], snapshot_status: status, snapshot_updated_at: None, error },
-            |value| (*value).into(),
-        );
+        let render = |status, error| {
+            super::snapshot_list(
+                "leaderboard_all",
+                super::LocalFirstResult {
+                    data: vec![7],
+                    snapshot_status: status,
+                    snapshot_updated_at: None,
+                    error,
+                },
+                |value| (*value).into(),
+            )
+        };
         let failed = render(SnapshotStatus::ErrorFallback, Some("timeout".into()));
-        assert_eq!(failed, serde_json::json!({
-            "data": [7], "snapshotStatus": "error_fallback", "snapshotUpdatedAt": null,
-            "error": {"kind": "error_fallback", "scope": "leaderboard_all", "detail": "timeout"}
-        }));
+        assert_eq!(
+            failed,
+            serde_json::json!({
+                "data": [7], "snapshotStatus": "error_fallback", "snapshotUpdatedAt": null,
+                "error": {"kind": "error_fallback", "scope": "leaderboard_all", "detail": "timeout"}
+            })
+        );
         assert!(render(SnapshotStatus::Fresh, None)["error"].is_null());
     }
 
@@ -277,12 +297,18 @@ mod tests {
     fn status_tags_cover_the_six_banner_states() {
         use SnapshotStatus::*;
         for (status, tag) in [
-            (Fresh, "fresh"), (Stale, "stale"), (Seeding, "seeding"), (Miss, "miss"),
-            (ErrorFallback, "error_fallback"), (RemoteError, "remote_error"),
+            (Fresh, "fresh"),
+            (Stale, "stale"),
+            (Seeding, "seeding"),
+            (Miss, "miss"),
+            (ErrorFallback, "error_fallback"),
+            (RemoteError, "remote_error"),
         ] {
             let result = super::LocalFirstResult {
-                data: Vec::<String>::new(), snapshot_status: status,
-                snapshot_updated_at: Some("today".into()), error: None,
+                data: Vec::<String>::new(),
+                snapshot_status: status,
+                snapshot_updated_at: Some("today".into()),
+                error: None,
             };
             let json = super::snapshot_list("search", result, |s| s.as_str().into());
             assert_eq!(json["snapshotStatus"], tag);

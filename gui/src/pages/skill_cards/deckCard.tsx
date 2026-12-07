@@ -7,6 +7,7 @@ import { pressScaleStyle } from "../../chrome/motion";
 import { Tip } from "../../chrome/tooltip";
 import { skillCardFrameStyle, skillCardHoverStyle } from "../../chrome/cardShell";
 import { openConfirm } from "../../chrome/dialog";
+import { glassDividerColor, glassSurface } from "../../chrome/liquidGlass";
 import { SKILL_CARD_W } from "../../layout";
 import { dt, dtf } from "./deckStrings";
 import {
@@ -131,14 +132,14 @@ export function DeckCard(props: DeckCardProps): JSX.Element {
             borderColor: props.selected ? paletteToken("accent") : paletteToken("border"),
           }}
         >
-          <Text style={{ fontSize: 16, lineHeight: 20, color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 15, lineHeight: 20, color: paletteToken("fg") }}>
             {deckGlyph(props.deck)}
           </Text>
         </View>
         <View style={{ display: "flex", flexDirection: "column", gap: 2, flex: 1, minWidth: 0 }}>
           <Text
             style={{
-              fontSize: 14,
+              fontSize: 13,
               lineHeight: 18,
               fontWeight: "600",
               color: paletteToken("fg"),
@@ -152,7 +153,7 @@ export function DeckCard(props: DeckCardProps): JSX.Element {
             else={
               <Text
                 style={{
-                  fontSize: 11,
+                  fontSize: 10,
                   lineHeight: 15,
                   fontStyle: "italic",
                   color: paletteToken("fg_muted"),
@@ -166,7 +167,7 @@ export function DeckCard(props: DeckCardProps): JSX.Element {
           >
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 lineHeight: 15,
                 color: paletteToken("fg_muted"),
                 numberOfLines: 1,
@@ -216,7 +217,7 @@ export function DeckCard(props: DeckCardProps): JSX.Element {
               }}
             >
               <Icon name="alertTriangle" size={12} color={paletteToken("warn")} />
-              <Text style={{ fontSize: 12, lineHeight: 16, color: paletteToken("warn") }}>
+              <Text style={{ fontSize: 11, lineHeight: 16, color: paletteToken("warn") }}>
                 {dtf("skillCards.missingCount", {
                   count: missing(),
                 })}
@@ -253,7 +254,7 @@ export function DeckCard(props: DeckCardProps): JSX.Element {
                   >
                     <Text
                       style={{
-                        fontSize: 12,
+                        fontSize: 11,
                         color: isInstalled() ? paletteToken("fg") : paletteToken("warn"),
                       }}
                     >
@@ -266,7 +267,7 @@ export function DeckCard(props: DeckCardProps): JSX.Element {
             <If when={props.deck.skills.length > 4}>
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   paddingHorizontal: 4,
                   paddingVertical: 2,
                   color: paletteToken("fg_muted"),
@@ -386,9 +387,7 @@ function DeckActionsMenu(props: {
         paddingVertical: 4,
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
-        boxShadow: "0px 8px 16px -6px rgba(0,0,0,0.25)",
+        ...glassSurface("elevated"),
       }}
       trigger={
         <GhostIconButton
@@ -406,7 +405,7 @@ function DeckActionsMenu(props: {
         <MenuRow glyph="copy" label={dt("skillCards.duplicateDeck")} tone="fg" />
       </MenuItem>
       <MenuSeparator
-        style={{ height: 1, marginVertical: 4, backgroundColor: paletteToken("border") }}
+        style={{ height: 1, marginVertical: 4, backgroundColor: glassDividerColor() }}
       />
       <MenuItem
         onSelect={() => {
@@ -445,7 +444,7 @@ function MenuRow(props: {
       }}
     >
       <Icon name={props.glyph} size={14} color={color} />
-      <Text style={{ fontSize: 12, color }}>{props.label}</Text>
+      <Text style={{ fontSize: 11, color }}>{props.label}</Text>
     </View>
   );
 }
@@ -468,7 +467,7 @@ function DeckCountBadge(props: { count: number }): JSX.Element {
       }}
     >
       <Icon name="layers" size={11} color={paletteToken("info")} />
-      <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("info") }}>
+      <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("info") }}>
         {String(props.count)}
       </Text>
     </View>

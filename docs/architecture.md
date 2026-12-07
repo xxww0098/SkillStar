@@ -24,9 +24,14 @@ flowchart LR
   DOMAIN --> INFRA["ss-core infrastructure"]
   DOMAIN --> DATA["~/.skillstar + Agent config files"]
   DOMAIN --> NET["Git / HTTP"]
+  AGENTS["Agent MCP clients"] --> ROUTER["ss-mcp-hub::router (127.0.0.1)"]
+  ROUTER --> DOMAIN
+  ROUTER --> NET
 ```
 
 GUI 不绕过域 facade 去碰业务文件或网络。GUI 和 CLI 复用同一域实现；表现层只负责输入输出差异。
+
+外部 MCP 的「路由器」是 `ss-mcp-hub::router` 在本机环回地址上的一个 Streamable HTTP 端点（`127.0.0.1:<port>/mcp/<agent>`）：被路由的 Agent 配置只指向它，由它按 `<server>__<tool>` 转发到服务自己的 stdio 进程或远程端点，并把每次 `tools/call` 写进调用日志（[MCP 路由与调用监控](./features/mcp-router/README.md)、[D-124](./decisions.md#d-124mcp-环回路由器与调用监控)）。它由 GUI 进程的后台任务（`ss_app::mcp_router`）或 `skillstar mcp route` 前台进程托管，开关默认关闭。
 
 SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现、安装和打包复用 `ss-skills::validation` 接口。解析实现保持私有模块，不另设规范解析 crate（D-099）。
 
@@ -66,15 +71,18 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 | Agent profile、部署模式偏好与临时技能恢复 journal；可消费的技能部署 | `~/.skillstar/config/profiles.toml`；Agent 用户级目录或项目内 `.agents/skills`/专属目录 | `ss-skills::agents` 持有启用状态、全局默认及逐 Agent `symlink \| copy` 模式与恢复 journal；`deployment::shared_coord` 协调 `~/.agents/skills` 引用计数与双加载去重；Windows 下 `antigravity` / `crush` 禁用 junction 回退直转 Copy |
 | 账号记录与登录令牌（令牌字段加密，整体按秘密保护） | `~/.skillstar/secrets/accounts/accounts.json`（索引）+ `secrets/accounts/records/<id>.json`（单条记录）；写锁在 `runtime/locks/accounts/storage.lock` | `ss-accounts`：记录、加密存储、切号写回、对账 |
 | 额度快照 | 不单独落盘：随账号记录存在 `records/<id>.json` 的 `usage` 字段 | `ss-accounts` 内部私有 `usage` 模块负责读取与建模，持久化同归 `ss-accounts` |
+| 每日签到的答案与自动签到开关 | 不单独落盘：随账号记录存在 `records/<id>.json` 的 `check_in` 与 `auto_check_in` 字段 | `ss-accounts` 内部私有 `checkin` 模块；GUI 存活期间由 `ss-app::checkin_wake` 到点调用（[D-129](./decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)） |
 | OAuth pending 登录会话 | 进程内存，重启即失效 | `ss-accounts` 内部私有 `oauth` 模块；每路登录一个 id |
-| 客户端凭据写回（切号） | 直接写各客户端自己的凭据位置（`auth.json` / `.credentials.json` / `state.vscdb` 等；Antigravity 在 macOS 写系统钥匙串、在 Windows 写 Credential Manager） | `ss-accounts::switch`（可回滚写-回读校验，各家落点见 [Accounts](./features/accounts/README.md)） |
+| 客户端凭据写回（切号） | 直接写各客户端自己的凭据位置（`auth.json` / `.credentials.json` / `state.vscdb` 等；Antigravity 在 macOS 写系统钥匙串、在 Windows 写 Credential Manager）。WorkBuddy 的登录文件在它开着凭据保护时是自己主密钥封的信封：主密钥从用户自己装的客户端程序里读，SkillStar 不落盘、不内置任何版本的密钥（[D-130](./decisions.md#d-130workbuddy-的凭据保护信封用客户端自己的主密钥解切号照它的形状写回)）；两边共用一套会话时，刷新会把新令牌交还给客户端 | `ss-accounts::switch`（可回滚写-回读校验，各家落点见 [Accounts](./features/accounts/README.md)） |
 | GitHub 用户登录凭据 | `~/.skillstar/secrets/github/auth.json`（Unix `0600`） | `ss-skills::github_auth`；普通配置只保存非敏感共享频道状态 |
 | 共享频道注册、订阅与锁 | `~/.skillstar/data/channels/{shared_channels,subscriptions}.json` 与 `runtime/locks/channels/`（由旧 `config/` 无损迁入） | `ss-skills::channel_registry` 拥有持久化 store 与所有权查询接缝（由 `ss-channels` 重导出并执行订阅/升级/发布/回滚编排）；只保存 repository ID、release target、所选 Skill、安装 baseline/provenance、逐 Skill 历史 pin、按频道自动升级偏好与最近逐项结果，不保存 GitHub 凭据 |
-| 外部 MCP 服务库与账本、备份及互斥锁 | `~/.skillstar/data/mcp/library.json`、`~/.skillstar/data/mcp/backups/` 与 `~/.skillstar/runtime/locks/mcp/library.lock` | `ss-mcp-hub` 拥有（[D-118](./decisions.md#d-118外部-mcp-管理域拆分到-ss-mcp-hub实施三层无损入侵并与-magpie-对齐-35-个-mcp-agent)、[D-122](./decisions.md#d-122移除-gemini-cli-mcp-支持)）：持久化规范服务定义、`disabledTools`、逐 Agent 覆盖、已纳管/应用台账（`applied` / `tools_off`）、滚动备份与 35 个内置 MCP Agent 外部配置文件的跨进程同步 |
+| 外部 MCP 服务库与账本、备份及互斥锁 | `~/.skillstar/data/mcp/library.json`、`~/.skillstar/data/mcp/backups/` 与 `~/.skillstar/runtime/locks/mcp/library.lock` | `ss-mcp-hub` 拥有（[D-118](./decisions.md#d-118外部-mcp-管理域拆分到-ss-mcp-hub实施三层无损入侵并与-magpie-对齐-35-个-mcp-agent)、[D-122](./decisions.md#d-122移除-gemini-cli-mcp-支持)）：持久化规范服务定义、`disabledTools`、逐 Agent 覆盖、已纳管/应用台账（`applied` / `tools_off`）、滚动备份与受支持客户端配置文件的跨进程同步 |
+| MCP 路由器开关与端口 | `~/.skillstar/config/mcp_router.json` | `ss-core::config::mcp_router` 持久化；`ss-mcp-hub::router` 读取（默认关闭），`ss-app::mcp_router` 在 GUI 进程内守护，`skillstar mcp route` 前台运行；同步层按它决定写路由器端点还是直连 |
+| MCP 调用日志 | `~/.skillstar/data/mcp/calls.jsonl`（滚动到 `calls.1.jsonl`，最多两代） | `ss-mcp-hub::calls`：只记录经过路由器的 `tools/call`（Agent、服务、工具、耗时、成败与错误消息，不保留参数）；写失败不影响调用 |
 | 项目技能计划、批准和回执 | `~/.skillstar/state/project-skill-plans/`、`project-skill-approvals/`、`project-skill-receipts/` | `ss-mcp`（`ss-mcp::plan` / `approval` / `apply`）。项目写入的跨进程锁是 `state/project-write.lock`，所有者是 `ss-skills::projects::write_lock` |
-| 技能描述与 SKILL.md 译文 | `cache/translations/entries.json`；偏好 `config/translation.json`；大模型密钥 `secrets/translation/api_key`（Unix `0600`） | `ss-core::translation`。大模型翻译不再从 Accounts 读取账户密钥，而在「设置 → 翻译」手动配置端点（`llm_base_url`，默认 `https://api.openai.com/v1`）、手填 API Key（落盘至 `secrets/translation/api_key`，读取时只回显脱敏摘要）与模型 ID（支持手填或点拉取请求 `{base}/models`）；旧配置中的 `llm_account_id` / `llm_account_catalog` 在规范化时清空。描述和 `SKILL.md` 各有一个开关，默认开（新装不改设置即翻译）；My Skills（含选择栏批量翻译描述）与 Marketplace 在对应开关打开时读缓存并排队翻译缺失项，关掉开关仍留着缓存，再打开直接用。机翻、大模型翻译和模型列表都走 `probe_http_client`。密钥不进缓存键 |
+| 技能描述与 SKILL.md 译文 | `cache/translations/entries.json`；偏好 `config/translation.json`；大模型密钥 `secrets/translation/api_key`（Unix `0600`） | `ss-core::translation`。大模型翻译不再从 Accounts 读取账户密钥，而在「设置 → 翻译」手动配置端点（`llm_base_url`，默认 `https://api.openai.com/v1`）、手填 API Key（落盘至 `secrets/translation/api_key`，读取时只回显脱敏摘要）与模型 ID（支持手填或点拉取请求 `{base}/models`）；旧配置残留的 `llm_account_id` / `llm_account_catalog` 读取时忽略、下次保存即消失。翻译不读账号库，账号里的 OAuth 令牌不能给翻译用（[D-126](./decisions.md#d-126翻译大模型只用手填接口与密钥不接账号-oauth)）。描述和 `SKILL.md` 各有一个开关，默认开（新装不改设置即翻译）；My Skills（含选择栏批量翻译描述）与 Marketplace 在对应开关打开时读缓存并排队翻译缺失项，关掉开关仍留着缓存，再打开直接用。机翻、大模型翻译和模型列表都走 `probe_http_client`。密钥不进缓存键 |
 
-敏感凭证不得明文写入普通配置；账号密钥由 `ss-accounts` 使用本地 AES-256-GCM 加密存储（仅 Antigravity 按客户端要求写回 macOS 系统钥匙串或 Windows Credential Manager，见 [D-114](./decisions.md#d-114antigravity-的切号按-cockpit-复刻macos-需要写系统钥匙串)），翻译大模型密钥独立写入 `secrets/translation/api_key`、不从 Accounts 读取，具体行为见 [Accounts](./features/accounts/README.md)。
+敏感凭证不得明文写入普通配置；账号密钥由 `ss-accounts` 使用本地 AES-256-GCM 加密存储（仅 Antigravity 按客户端要求写回 macOS 系统钥匙串或 Windows Credential Manager，见 [D-114](./decisions.md#d-114antigravity-切号在-macos-写入系统钥匙串)），翻译大模型密钥独立写入 `secrets/translation/api_key`、不从 Accounts 读取，具体行为见 [Accounts](./features/accounts/README.md)。
 
 ## 核心不变量
 
@@ -84,7 +92,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 - Windows release 保持 `windows` subsystem，不调用 `AllocConsole`。MCP 继承父进程已经重定向的管道。
 - 顶级 CLI 命令与别名由 `ss-app::cli::Cli` 的 Clap 声明定义。进程分派查询同一声明，帮助与版本标志进入 CLI，显式 `gui` 进入桌面。
 - 未知参数落入 nsh GUI（`ss_gui_host::run`），这样系统启动器仍能打开应用（macOS 与 Windows 有 AppView 宿主；其它平台打印原因并提示使用 CLI）。深链注册本身没有移植。
-- 长任务的取消和进度属于域 session（经 `ss-gui-bridge` 的 `DomainJob` 与 `src/services/domainJob.ts` 衔接）。nsh 宿主没有深链或签名更新器；macOS 菜单栏状态图标（`assets/tray-icon.svg`）与 Windows 通知区托盘均已通过 `Tray.set` 接入独立额度弹出窗 `<Window id="quota-popover">`（`gui/src/shell/trayQuotaWindow.tsx`，macOS 经 `gui/native/src/popover_dismiss.rs` 监听窗外点击收起）。主窗口关闭行为受「设置 → 常规」的「后台运行」开关（`gui_prefs.json` 的 `background_run`，默认关闭）控制：关闭时点击关窗走退出流程（经未完成任务确认后退出）；开启后点击关窗仅隐藏主窗口，进程、状态栏入口及后台唤醒继续运行（D-115）。
+- 长任务的取消和进度属于域 session（经 `ss-gui-bridge` 的 `DomainJob` 与 `src/services/domainJob.ts` 衔接）。nsh 宿主没有深链或签名更新器；macOS 菜单栏状态图标（`assets/tray-icon.svg`）与 Windows 通知区托盘均已通过 `Tray.set` 接入独立额度弹出窗 `<Window id="quota-popover">`（`gui/src/shell/trayQuotaWindow.tsx`，macOS 经 `gui/native/src/popover_dismiss.rs` 监听窗外点击收起）。额度长截图不在这扇窗上出图：另有一扇按需挂载、从不显示的后台截图窗 `<Window id="quota-shot">`（`gui/src/shell/trayQuotaShotWindow.tsx`，与弹出窗共享同一份账号状态与展开分组），拍完即卸载，行为见 [Accounts](features/accounts/README.md)。主窗口关闭行为受「设置 → 常规」的「后台运行」开关（`gui_prefs.json` 的 `background_run`，默认关闭）控制：关闭时点击关窗走退出流程（经未完成任务确认后退出）；开启后点击关窗仅隐藏主窗口，进程、状态栏入口及后台唤醒继续运行（D-115）。
 
 ### 文件和部署
 
@@ -96,7 +104,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 - 规范副本经暂存交换写入，不在原目录上覆盖。配置与状态等覆盖写入仍使用临时文件和原子替换。
 - 本地扫描、检测等只读动作不得创建用户目录；用户主动导入远程来源允许写入可清理的导入缓存。
 - 技能从获取到纳管的规则见 [Skills 生命周期](./features/skills/README.md#生命周期)。普通导入的持久 Git 缓存由 `ss-skills::fetch` 拥有，以仓库/ref 互斥；完整快照仍用临时 checkout。规范副本是独立目录。Agent 与项目侧只触碰 `deployment::ownership` 判定为 SkillStar 拥有的条目。每次扫描或物化均经操作级 Git session，跨请求只复用仓库对象，不保存认证 session。手动更新在上游 tree 变化时覆盖式重装；自动更新按安装基线跳过已改副本。安装来源只在 `skill_lock` 里。
-- `skillstar doctor` 与设置存储页的修复、纳管都在 `ss-app` 里调用域计划：健康是 `ss-skills::health`，纳管是 `ss-skills::local_skill::intake`。GUI 存活期间的监测仍由 `skill_wake` 与 `channel_wake` 唤醒，不在壳里另计时。
+- `skillstar doctor` 与设置存储页的修复、纳管都在 `ss-app` 里调用域计划：健康是 `ss-skills::health`，纳管是 `ss-skills::local_skill::intake`。GUI 存活期间的监测仍由 `skill_wake` 与 `channel_wake` 唤醒，不在壳里另计时。账号的自动签到同理：`checkin_wake` 每 60 秒调一次 `ss_accounts::run_due_check_ins()`，到没到点、怎么领全由账号域按每份答案的 `ask_again_at` 决定（[D-129](./decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)）；`ss-app → ss-accounts` 这条依赖边只为这一件事存在。
 - 判断一个条目是否指向 canonical 副本只有一个实现；symlink 与 Windows junction 必须由同一入口解析。
 
 ### 网络
@@ -131,10 +139,18 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 
 ### 外部 MCP 无损管理
 
-- `ss-mcp-hub` 独立于 `ss-mcp`，支持 35 个内置 MCP Agent（在对齐 magpie `t.MCP != nil` 的基础上已按 [D-122](./decisions.md#d-122移除-gemini-cli-mcp-支持) 移除 `gemini`；含 `agy` 并入规范 `antigravity`，不含 magpie 内部 `claude-magpie-3p`）。
-- 外部配置写入遵循三层无损入侵保证：UTF-8 BOM / CRLF / 缩进 / symlink 目标穿透 / 字节级 JSONC 注释尾逗号与 TOML/YAML/DSH 无关区块保留；条目级仅覆写 `owned` 字段并保留用户扩展字段（Zed 扩展条目的 `context_servers.<name>` 无 `command` 与 `url` 时拒绝覆盖）；账本只删除曾经由 `ss-mcp-hub` 记录写入的条目，从不接触无需求且无账本记录的 Agent 文件；唯一的例外是分层目标（DSH，[D-123](./decisions.md#d-123dsh-目标对齐-deepseek-harness-的-patch-分层纳管按服务名接管)）：一个服务只写家目录层一行，同步时接管其它层里的同名行，因为 DSH 会把两层里的同名服务注册两次。每次修改前写入滚动备份（`data/mcp/backups/`）。
+- `ss-mcp-hub` 独立于 `ss-mcp`，以 [MCP 客户端注册表](../crates/ss-mcp-hub/src/targets/paths_ext.rs) 驱动目标选择、发现与同步。
+- 外部配置写入遵循三层无损入侵保证：UTF-8 BOM / CRLF / 缩进 / symlink 目标穿透 / 字节级 JSONC 注释尾逗号与 TOML/YAML/DSH 无关区块保留；条目级仅覆写 `owned` 字段并保留用户扩展字段；账本只删除曾经由 `ss-mcp-hub` 记录写入的条目，从不接触无需求且无账本记录的 Agent 文件；唯一的例外是分层目标（DSH，[D-123](./decisions.md#d-123dsh-目标对齐-deepseek-harness-的-patch-分层纳管按服务名接管)）：一个服务只写家目录层一行，同步时接管其它层里的同名行，因为 DSH 会把两层里的同名服务注册两次。每次修改前写入滚动备份（`data/mcp/backups/`）。
 - 内置 MCP 商店优先离线提供精选与嵌入式 `market_servers.json` 快照（不含 magpie 专有网关条目），在线 Registry 搜索、GitHub `pyproject.toml` 与 PyPI 探测经 `probe_http_client` 执行。
 - 测试隔离同时设置 `SKILLSTAR_DATA_DIR` 与 `SKILLSTAR_TOOL_SYNC_HOME`，绝不触碰真实 `$HOME`。
+
+### MCP 路由与调用监控
+
+- 路由器只监听 `127.0.0.1`，拒绝带 `Origin` 的请求；它属于 `ss-mcp-hub`，`rmcp` 仍只加入 `ss-mcp`，项目技能 stdio 热路径不经过路由器（[D-124](./decisions.md#d-124mcp-环回路由器与调用监控)）。
+- 同步只在「开关打开 + 服务 `route` + 非旧版 SSE + 目标 Agent 支持远程」时把路由器 URL 写进 Agent 配置，并清空该条目的命令、参数、环境变量与请求头；关掉开关或改端口后必须由同一次（或下一次）同步写回直连。SSE 服务始终直连。
+- 运行位置决定可用性：GUI 关窗后进程继续（[D-115](./decisions.md#d-115桌面宿主扩到-windows关闭窗口改为应用层隐藏两平台一致的常驻)）时路由器继续服务；进程退出后已路由条目对 Agent 不可用，这是用户可随时关掉开关回退直连的代价。
+- 调用日志只包含经过路由器的 `tools/call`；直连服务不产生记录，0 调用不代表没有失败。日志写入失败只丢失该行，不得让调用失败；日志最多保留两代。
+- 路由器代理远程服务时同样经 `probe_http_client_for_url` 出网（用户代理配置生效），代理凭据与 MCP 服务自己的请求头不进入 Agent 配置文件。
 
 ### 跨进程与凭证事务
 

@@ -1,0 +1,36 @@
+{
+  "available_count": 2,
+  "credits": [
+    {
+      "description": "Thanks for using Codex! You've been granted one free rate limit reset.",
+      "expires_at": "2026-12-12T22:45:23.472362Z",
+      "granted_at": "2026-11-12T22:45:23.472362Z",
+      "id": "redacted",
+      "is_supported_by_plan": true,
+      "profile_image_url": "redacted",
+      "profile_user_id": "redacted",
+      "redeem_started_at": null,
+      "redeemed_at": null,
+      "reset_type": "codex_rate_limits",
+      "status": "available",
+      "title": "Full reset"
+    },
+    {
+      "description": "Thanks for using Codex! You've been granted one free rate limit reset.",
+      "expires_at": "2026-12-26T06:20:21.064454Z",
+      "granted_at": "2026-11-26T06:20:21.064454Z",
+      "id": "redacted",
+      "is_supported_by_plan": true,
+      "profile_image_url": "redacted",
+      "profile_user_id": "redacted",
+      "redeem_started_at": null,
+      "redeemed_at": null,
+      "reset_type": "codex_rate_limits",
+      "status": "available",
+      "title": "Full reset"
+    }
+  ],
+  "history_enabled": true,
+  "immediate_reset_purchase_eligible": false,
+  "total_earned_count": 2
+}

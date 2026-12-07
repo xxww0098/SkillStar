@@ -110,6 +110,9 @@ pub(crate) fn parse_usage(body: &str, now: i64, plan: Option<&str>) -> UsageResu
         error: None,
         gcp_tos: None,
         reset_credits: None,
+        reset_credits_expires_at: None,
+        reset_credit_kinds: None,
+        subscription_expires_at: None,
     })
 }
 
@@ -167,6 +170,8 @@ fn window_of(key: String, label: String, used_percent: f64, resets_at: Option<i6
         total: None,
         unit: UsageUnit::Percent,
         resets_at,
+        starts_at: None,
+        expiring: false,
     }
 }
 

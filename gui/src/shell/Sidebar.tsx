@@ -7,8 +7,9 @@ import {
   type ThemeMode,
 } from "../services/themeMode";
 import { t } from "../services/translation";
-import { RAIL_COLLAPSED_W, RAIL_W } from "../layout";
+import { RAIL_COLLAPSED_W, RAIL_W, SHELL_GAP } from "../layout";
 import { Icon, type IconName } from "../chrome/icons";
+import { glassBorderColor, glassDividerColor, glassHover } from "../chrome/liquidGlass";
 import { crossfadeTransition, pressScaleStyle } from "../chrome/motion";
 import { Tip } from "../chrome/tooltip";
 import { SliderSegmented } from "../chrome/segmented";
@@ -16,7 +17,7 @@ import { trafficLightLane } from "./caption";
 import { requestThemeMode } from "./events";
 import {
   collapsed,
-  currentPage,
+  settingsOpen,
   railMode,
   setCurrentPage,
   setRailMode,
@@ -84,7 +85,7 @@ export function Sidebar(): JSX.Element {
         style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}
         desktop={{ windowDrag: true }}
       >
-        <View style={{ width: "100%", height: trafficLightLane(), flexShrink: 0 }} />
+        <View style={{ width: "100%", height: Math.max(0, trafficLightLane() - SHELL_GAP), flexShrink: 0 }} />
         <BrandRow collapsed={collapsed()} />
       </View>
 
@@ -115,7 +116,7 @@ export function Sidebar(): JSX.Element {
             gap: 2,
             opacity: railMode() === "skills" ? 1 : 0,
             pointerEvents: railMode() === "skills" ? "auto" : "none",
-            zIndex: railMode() === "skills" ? 1 : 0,
+            // DOM order stacks the rails; see Shell.tsx (docs/errors.md).
             ...crossfadeTransition(),
           }}
         >
@@ -133,7 +134,7 @@ export function Sidebar(): JSX.Element {
             gap: 2,
             opacity: railMode() === "accounts" ? 1 : 0,
             pointerEvents: railMode() === "accounts" ? "auto" : "none",
-            zIndex: railMode() === "accounts" ? 1 : 0,
+            // DOM order stacks the rails; see Shell.tsx (docs/errors.md).
             ...crossfadeTransition(),
           }}
         >
@@ -162,8 +163,10 @@ function BrandMark(): JSX.Element {
         height: 32,
         flexShrink: 0,
         borderRadius: 8,
+        borderCurve: "continuous",
         borderWidth: 1,
-        borderColor: paletteToken("border"),
+        borderColor: glassBorderColor(),
+        backgroundColor: paletteToken("card"),
         overflow: "hidden",
         alignItems: "center",
         justifyContent: "center",
@@ -205,8 +208,8 @@ function BrandRow(props: { collapsed: boolean }): JSX.Element {
           flexDirection: "column",
         }}
       >
-        <Text style={{ fontSize: 14, fontWeight: "700", color: paletteToken("fg") }}>SkillStar</Text>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{t("sidebar.tagline")}</Text>
+        <Text style={{ fontSize: 13, fontWeight: "700", color: paletteToken("fg") }}>SkillStar</Text>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{t("sidebar.tagline")}</Text>
       </View>
     </View>
   );
@@ -268,7 +271,7 @@ function SidebarFooter(props: { collapsed: boolean }): JSX.Element {
         paddingHorizontal: 4,
         paddingVertical: 8,
         borderTopWidth: 1,
-        borderTopColor: paletteToken("border"),
+        borderTopColor: glassDividerColor(),
       }}
     >
       <FooterButton
@@ -293,7 +296,7 @@ function SidebarFooter(props: { collapsed: boolean }): JSX.Element {
         id="settings"
         icon="settings"
         label={t("sidebar.settings")}
-        active={currentPage() === "settings"}
+        active={settingsOpen()}
         onClick={() => setCurrentPage("settings")}
       />
     </View>
@@ -325,14 +328,15 @@ function FooterButton(props: {
         width: 28,
         height: 28,
         borderRadius: 6,
+        borderCurve: "continuous",
         cursor: "pointer",
         backgroundColor: props.active ? paletteToken("panel_active") : "transparent",
       }}
-      hoverStyle={{
-        backgroundColor: props.active
-          ? paletteToken("panel_active")
-          : paletteToken("panel_hover"),
-      }}
+      hoverStyle={
+        props.active
+          ? { backgroundColor: paletteToken("panel_active") }
+          : glassHover("ghost")
+      }
       activeStyle={{
         backgroundColor: paletteToken("panel_active"),
         ...pressScaleStyle(0.94),
@@ -347,7 +351,7 @@ function FooterButton(props: {
       <Icon
         name={props.icon}
         size={15}
-        color={props.active ? paletteToken("accent_fg") : paletteToken("fg_muted")}
+        color={paletteToken(props.active ? "fg" : "fg_muted")}
       />
     </View>
   );

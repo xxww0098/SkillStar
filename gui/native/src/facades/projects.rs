@@ -96,7 +96,10 @@ fn copy_record_json(record: &ss_skills::projects::ProjectCopyRecord) -> JsonValu
         ("relativePath", str(record.relative_path())),
         ("skillName", str(record.skill_name())),
         ("state", str(copy_state_tag(record.state()))),
-        ("detail", record.detail().map(str).unwrap_or(JsonValue::Null)),
+        (
+            "detail",
+            record.detail().map(str).unwrap_or(JsonValue::Null),
+        ),
     ])
 }
 
@@ -127,7 +130,13 @@ fn skills_list_json(list: &ss_skills::projects::SkillsList) -> JsonValue {
 fn parse_skills_list(
     agents: &JsonValue,
     deploy_modes: &JsonValue,
-) -> Result<(HashMap<String, Vec<String>>, HashMap<String, ProjectDeployMode>), String> {
+) -> Result<
+    (
+        HashMap<String, Vec<String>>,
+        HashMap<String, ProjectDeployMode>,
+    ),
+    String,
+> {
     let Some(agent_map) = agents.as_object() else {
         return Err("agents must be an object".to_owned());
     };
@@ -195,7 +204,10 @@ fn registry_job() -> Result<JsonValue, String> {
             JsonValue::Array(projects.iter().map(entry_json).collect()),
         ),
         ("profiles", profiles_array_json()),
-        ("hubSkills", JsonValue::Array(hub.iter().map(|n| str(n)).collect())),
+        (
+            "hubSkills",
+            JsonValue::Array(hub.iter().map(|n| str(n)).collect()),
+        ),
     ]))
 }
 
@@ -236,17 +248,18 @@ fn save_and_sync_job(
     deploy_modes: &JsonValue,
 ) -> Result<JsonValue, String> {
     let (parsed_agents, parsed_modes) = parse_skills_list(agents, deploy_modes)?;
-    let (_, count) =
-        ss_skills::projects::save_and_sync(path, parsed_agents, parsed_modes)
-            .map_err(|err| format!("{err:#}"))?;
+    let (_, count) = ss_skills::projects::save_and_sync(path, parsed_agents, parsed_modes)
+        .map_err(|err| format!("{err:#}"))?;
     Ok(obj(vec![("count", num(count as usize))]))
 }
 
 /// `retry_copies` body: reconcile the tracked copy deployments with the hub.
 fn retry_copies_job(project: &str) -> Result<JsonValue, String> {
-    let records = ss_skills::projects::retry_project_copies(project)
-        .map_err(|err| format!("{err:#}"))?;
-    Ok(JsonValue::Array(records.iter().map(copy_record_json).collect()))
+    let records =
+        ss_skills::projects::retry_project_copies(project).map_err(|err| format!("{err:#}"))?;
+    Ok(JsonValue::Array(
+        records.iter().map(copy_record_json).collect(),
+    ))
 }
 
 /// `forget_copy` body: metadata-only cleanup; files on both ends stay.
@@ -503,13 +516,16 @@ mod tests {
         });
         let modes = JsonValue::Object({
             let mut map = JsonMap::new();
-            map.insert(".agents/skills".to_owned(), JsonValue::String("copy".to_owned()));
+            map.insert(
+                ".agents/skills".to_owned(),
+                JsonValue::String("copy".to_owned()),
+            );
             map
         });
         super::save_and_sync_job(root.to_str().unwrap(), &agents, &modes)
             .expect("seed the sandbox deployment");
-        let entry = super::register_job(root.to_str().unwrap())
-            .expect("register the sandbox project");
+        let entry =
+            super::register_job(root.to_str().unwrap()).expect("register the sandbox project");
         entry["name"].as_str().unwrap().to_owned()
     }
 
@@ -552,7 +568,10 @@ mod tests {
             Some(1)
         );
         assert_eq!(status["agents"]["codex"][0].as_str(), Some("demo"));
-        assert_eq!(status["deployModes"][".agents/skills"].as_str(), Some("copy"));
+        assert_eq!(
+            status["deployModes"][".agents/skills"].as_str(),
+            Some("copy")
+        );
         let copies = status["copies"].as_array().expect("copies");
         assert_eq!(copies.len(), 1, "records dedupe by path, not by agent");
         assert_eq!(copies[0]["state"].as_str(), Some("current"));
@@ -590,11 +609,13 @@ mod tests {
         });
         let modes = JsonValue::Object({
             let mut map = JsonMap::new();
-            map.insert(".agents/skills".to_owned(), JsonValue::String("copy".to_owned()));
+            map.insert(
+                ".agents/skills".to_owned(),
+                JsonValue::String("copy".to_owned()),
+            );
             map
         });
-        let result =
-            super::save_and_sync_job(&path, &agents, &modes).expect("save and sync");
+        let result = super::save_and_sync_job(&path, &agents, &modes).expect("save and sync");
         assert_eq!(result["count"].as_u64(), Some(1));
 
         // Metadata-only cleanup: the record goes away, both files stay.
@@ -606,7 +627,9 @@ mod tests {
             "the record is gone"
         );
         assert!(
-            ss_core::infra::paths::hub_skills_dir().join("demo/SKILL.md").exists(),
+            ss_core::infra::paths::hub_skills_dir()
+                .join("demo/SKILL.md")
+                .exists(),
             "the hub file is preserved"
         );
         let project_copy = iso.root().join("lifecycle/.agents/skills/demo/SKILL.md");
@@ -622,7 +645,10 @@ mod tests {
         let moved = iso.root().join("moved-away");
         std::fs::rename(&path, &moved).unwrap();
         let status = super::copy_status_job(&name).expect("status over the missing root");
-        assert_eq!(status["copies"][0]["state"].as_str(), Some("project_missing"));
+        assert_eq!(
+            status["copies"][0]["state"].as_str(),
+            Some("project_missing")
+        );
         assert_eq!(
             std::fs::read_to_string(moved.join(".agents/skills/demo/SKILL.md")).unwrap(),
             "v1",
@@ -651,7 +677,10 @@ mod tests {
         std::fs::rename(iso.root().join("relink"), &moved).unwrap();
         super::update_path_job(&name, moved.to_str().unwrap()).expect("update path");
         let status = super::copy_status_job(&name).expect("status");
-        assert_eq!(status["project"]["path"].as_str(), Some(moved.to_str().unwrap()));
+        assert_eq!(
+            status["project"]["path"].as_str(),
+            Some(moved.to_str().unwrap())
+        );
         assert_eq!(status["copies"][0]["state"].as_str(), Some("current"));
     }
 
@@ -665,12 +694,8 @@ mod tests {
             );
             map
         });
-        let err = super::save_and_sync_job(
-            "/tmp/unused",
-            &JsonValue::Object(JsonMap::new()),
-            &bad,
-        )
-        .expect_err("auto is not a mode the manifest knows");
+        let err = super::save_and_sync_job("/tmp/unused", &JsonValue::Object(JsonMap::new()), &bad)
+            .expect_err("auto is not a mode the manifest knows");
         assert!(err.contains("deploy mode"));
     }
 
@@ -690,8 +715,7 @@ mod tests {
         let iso = IsolatedDataDir::new();
         let project_dir = iso.root().join("clean-project");
         std::fs::create_dir_all(&project_dir).unwrap();
-        let pending =
-            super::pending_project_skill_plan_job(project_dir.to_str().unwrap()).unwrap();
+        let pending = super::pending_project_skill_plan_job(project_dir.to_str().unwrap()).unwrap();
         assert_eq!(pending, JsonValue::Null);
 
         let err = super::approve_project_skill_plan_job("missing-plan", "sha256:bad")

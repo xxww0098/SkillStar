@@ -23,7 +23,7 @@ use crate::{AccountView, ActivateOutcome, Agent};
 
 /// The OAuth refresh the facade uses, as a function pointer so tests can stand
 /// in for a provider that is rejecting or unavailable.
-type OAuthRefresh = fn(
+pub(crate) type OAuthRefresh = fn(
     &str,
     &TokenSet,
     Option<&serde_json::Value>,
@@ -83,7 +83,7 @@ fn refresh_record_with(
     let mut tokens = disk_tokens.clone();
     let disk_state = stored.provider_state()?;
     let mut state = disk_state.clone();
-    heal_cursor_tokens_from_local(&stored, &mut tokens);
+    sessions::heal_cursor_tokens_from_local(&stored, &mut tokens);
     let mut tokens_changed = tokens != disk_tokens;
     let mut state_changed = false;
 
@@ -105,7 +105,7 @@ fn refresh_record_with(
         tokens = locked_disk_tokens.clone();
         let locked_disk_state = stored.provider_state()?;
         state = locked_disk_state.clone();
-        heal_cursor_tokens_from_local(&stored, &mut tokens);
+        sessions::heal_cursor_tokens_from_local(&stored, &mut tokens);
         tokens_changed = tokens != locked_disk_tokens;
         state_changed = false;
         if tokens.needs_refresh(now_secs(), refresh_skew) {
@@ -125,10 +125,27 @@ fn refresh_record_with(
                 }
                 Err(error) => {
                     let classified = AccountError::from(error);
-                    if matches!(classified, AccountError::AuthRequired(_)) {
-                        mark_requires_reauth(id)?;
+                    if !matches!(classified, AccountError::AuthRequired(_)) {
+                        return Err(classified);
                     }
-                    return Err(classified);
+                    // WorkBuddy（D-130）：被拒多半是客户端已经换过这套会话。它在服务同一个
+                    // 账号时，拿它文件里的那一套顶上；顶得上就不算登录失效。
+                    match switch::workbuddy::tokens_after_a_rejection(
+                        &stored,
+                        &tokens,
+                        refresh_tokens,
+                        now_secs(),
+                        refresh_skew,
+                    ) {
+                        Some(Ok(fresher)) => {
+                            tokens = fresher;
+                            tokens_changed = true;
+                        }
+                        _ => {
+                            mark_requires_reauth(id)?;
+                            return Err(classified);
+                        }
+                    }
                 }
             }
         }
@@ -147,16 +164,32 @@ fn refresh_record_with(
         None
     };
 
+    let previous_usage = clean_usage(&agent, stored.usage.clone());
     let credentials = Credentials {
         tokens: tokens.clone(),
         account_id: stored.account_id.clone(),
         provider_state: state.clone(),
         needs_identity: needs_profile_identity(&stored),
+        // The date the previous read of this account reported: a fetcher that
+        // spends a second request on it skips that request while it is still
+        // ahead, and asks again once it has passed.
+        subscription_expires_at: previous_usage
+            .as_ref()
+            .and_then(|usage| usage.subscription_expires_at),
     };
-    let mut usage = clean_usage(&agent, stored.usage.clone());
+    let mut usage = previous_usage;
     let mut requires_reauth = stored.requires_reauth;
     let mut discovered_identity = None;
-    match read_usage(&agent, &credentials) {
+    let mut read = read_usage(&agent, &credentials);
+    let adopted = sessions::reread_with_the_clients_zcode_session(
+        &agent,
+        &stored,
+        &tokens,
+        &credentials,
+        &mut read,
+        read_usage,
+    );
+    match read {
         Ok(outcome) => {
             if outcome.tokens != credentials.tokens {
                 tokens = outcome.tokens;
@@ -166,8 +199,13 @@ fn refresh_record_with(
                 state = outcome.provider_state;
                 state_changed = true;
             }
+            // 采用的是客户端那套令牌：上游是哪一个（zai / bigmodel）也跟着客户端。
+            if let Some(local) = adopted {
+                state = local.provider_state;
+                state_changed = true;
+            }
             discovered_identity = outcome.identity;
-            usage = Some(outcome.snapshot);
+            usage = Some(retain_antigravity_plan(&agent, outcome.snapshot, usage.as_ref()));
             requires_reauth = false;
         }
         Err(error) => {
@@ -229,13 +267,23 @@ pub(crate) fn activate_with(
     refresh_tokens: OAuthRefresh,
     read_usage: UsageRead,
 ) -> AccountResult<ActivateOutcome> {
+    // 0. A client SkillStar never writes is refused before one token is refreshed
+    //    for it: there is no switch to prepare (no agent is in that state today;
+    //    the registry bit and this check stay as the mechanism).
+    let stored = store::get(id)?;
+    switch::check_switchable(&stored.agent, &stored.display_name)?;
+
     // 1. The credential has to work before the client is touched at all.
     let refreshed = refresh_record_with(id, refresh_tokens, read_usage)?;
     let agent = refreshed.agent.clone();
     let _switch_guard = store::AgentRefreshLock::acquire(&agent)?;
     let account = store::get(id)?;
-    let previous = live_account_id(&agent);
     let tokens = account.tokens()?;
+    // Refuse an access-only Grok Build account before rollback could rewrite the editor's rows.
+    if agent == Agent::Cursor.id() {
+        switch::cursor::writable_tokens(&tokens)?;
+    }
+    let previous = live_account_id(&agent);
     let state = account.provider_state()?;
 
     // 2. Whatever the client holds now, so any failure below can put it back.
@@ -371,6 +419,8 @@ fn verify_usage(account: &mut Account, read_usage: UsageRead) -> AccountResult<(
         account_id: account.account_id.clone(),
         provider_state: account.provider_state()?,
         needs_identity: needs_profile_identity(account),
+        // A credential being checked is dated by this read alone.
+        subscription_expires_at: None,
     };
     let token_identity = identity_from_tokens(&credentials.tokens);
     match read_usage(&account.agent, &credentials) {
@@ -414,7 +464,22 @@ fn verify_usage(account: &mut Account, read_usage: UsageRead) -> AccountResult<(
     }
 }
 
-fn mark_requires_reauth(id: &str) -> AccountResult<()> {
+/// Antigravity 这次没带回档位时，留下账号上一次确认的套餐。
+fn retain_antigravity_plan(
+    agent: &str,
+    mut snapshot: crate::usage::UsageSnapshot,
+    previous: Option<&crate::usage::UsageSnapshot>,
+) -> crate::usage::UsageSnapshot {
+    if agent == Agent::Antigravity.id() {
+        snapshot.plan = crate::usage::fetch::antigravity::confirmed_plan(
+            snapshot.plan.take(),
+            previous.and_then(|snap| snap.plan.as_deref()),
+        );
+    }
+    snapshot
+}
+
+pub(crate) fn mark_requires_reauth(id: &str) -> AccountResult<()> {
     store::update(id, |account| {
         account.requires_reauth = true;
         Ok(())
@@ -460,43 +525,12 @@ fn live_account_id(agent: &str) -> Option<String> {
     live_for(agent).and_then(|live| live.account_id)
 }
 
-fn heal_cursor_tokens_from_local(stored: &Account, tokens: &mut TokenSet) {
-    if stored.agent != Agent::Cursor.id() {
-        return;
-    }
-    if tokens
-        .refresh_token
-        .as_deref()
-        .is_some_and(switch::cursor::is_safe_storage_ciphertext)
-    {
-        tokens.refresh_token = None;
-    }
-    let needs_heal = switch::cursor::is_safe_storage_ciphertext(&tokens.access_token)
-        || (tokens.refresh_token.is_none()
-            && tokens.needs_refresh(now_secs(), crate::oauth::refresh_skew_seconds(&stored.agent)));
-    if !needs_heal {
-        return;
-    }
-    let Ok(local) = switch::read(Agent::Cursor.id()) else {
-        return;
-    };
-    let same_email = crate::identity::same_identity(
-        local.identity.email.as_deref(),
-        stored.email.as_deref(),
-    );
-    let same_account = crate::identity::same_identity(
-        local.identity.account_id.as_deref(),
-        stored.account_id.as_deref(),
-    );
-    if same_email || same_account {
-        *tokens = local.tokens;
-    }
-}
-
 fn needs_profile_identity(account: &Account) -> bool {
     let name = account.display_name.trim();
     let email = account.email.as_deref().unwrap_or("").trim();
-    (account.agent == Agent::Antigravity.id() || account.agent == Agent::Cursor.id())
+    (account.agent == Agent::Antigravity.id()
+        || account.agent == Agent::Cursor.id()
+        || account.agent == Agent::QoderCn.id())
         && (email.is_empty()
             || name.is_empty()
             || name.eq_ignore_ascii_case(&account.agent)
@@ -604,7 +638,7 @@ fn clean_usage(
     Some(usage)
 }
 
-fn view_for(account: &Account) -> AccountView {
+pub(crate) fn view_for(account: &Account) -> AccountView {
     let live = live_for(&account.agent);
     view_for_with(
         account,
@@ -640,12 +674,28 @@ fn view_for_with(
         requires_reauth: account.requires_reauth,
         is_active,
         usage: clean_usage(&account.agent, account.usage.clone()),
+        auto_check_in: account.auto_check_in,
+        check_in: account.check_in.clone(),
+        supports_check_in: supports_check_in(&account.agent),
+        supports_switch: supports_switch(&account.agent),
     }
 }
+
+/// 借官方客户端自己那套会话的几处（Cursor 的修好、ZCode 的回读）。
+#[path = "service_sessions.rs"]
+mod sessions;
 
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod service_tests;
+
+#[cfg(test)]
+#[path = "service_zcode_tests.rs"]
+mod zcode_heal_tests;
+
+#[cfg(test)]
+#[path = "service_subscription_tests.rs"]
+mod subscription_end_tests;
 
 fn view_from_entry(entry: &IndexEntry, lives: &[AgentLive]) -> AccountView {
     let live = lives.iter().find(|live| live.agent == entry.agent);
@@ -672,5 +722,17 @@ fn view_from_entry(entry: &IndexEntry, lives: &[AgentLive]) -> AccountView {
         requires_reauth: entry.requires_reauth,
         is_active,
         usage: clean_usage(&entry.agent, entry.usage.clone()),
+        auto_check_in: entry.auto_check_in,
+        check_in: entry.check_in.clone(),
+        supports_check_in: supports_check_in(&entry.agent),
+        supports_switch: supports_switch(&entry.agent),
     }
+}
+
+fn supports_check_in(agent: &str) -> bool {
+    Agent::from_id(agent).is_ok_and(|agent| agent.supports_check_in())
+}
+
+fn supports_switch(agent: &str) -> bool {
+    Agent::from_id(agent).is_ok_and(|agent| agent.supports_switch())
 }

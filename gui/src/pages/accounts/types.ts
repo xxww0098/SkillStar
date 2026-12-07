@@ -1,7 +1,8 @@
 // 账号页 DTO 镜像 —— native/src/facades/accounts.rs 直传的 ss-accounts 视图
 // 与额度快照。两侧 serde 都是 camelCase（AccountView 在
 // crates/ss-accounts/src/lib.rs，UsageSnapshot/UsageWindow/Credits 在
-// crates/ss-accounts/src/usage/snapshot.rs，LoginStart 在
+// crates/ss-accounts/src/usage/snapshot.rs，CheckInState 在
+// crates/ss-accounts/src/checkin/mod.rs，LoginStart 在
 // crates/ss-accounts/src/oauth/session.rs）；
 // 桥是唯一事实源，这里只做收窄，不改名。
 
@@ -49,6 +50,10 @@ export interface UsageWindow {
   unit: UsageUnit;
   /** 重置时刻，Unix 秒。 */
   resetsAt?: number | null;
+  /** 窗口起点，Unix 秒；上游明说时才有。与 resetsAt 之差是窗口的实际时长。 */
+  startsAt?: number | null;
+  /** 到期作废、不会重来的额度（如 Kiro 奖励额度与试用期、按份到期的资源包）：resetsAt 是上游给的到期时刻。 */
+  expiring?: boolean;
 }
 
 /** ss-accounts Credits：非窗口的点数/额度（unlimited 时 remaining 为空）。 */
@@ -59,16 +64,51 @@ export interface Credits {
   unit: UsageUnit;
 }
 
+/** ss-accounts ResetCardKind：一类可用重置卡——重置的是哪个窗口、还剩几张、每张何时过期。 */
+export interface ResetCardKind {
+  /** 重置的窗口，拼法同 UsageWindow.key（five_hour / week）；不分窗口的卡（Codex）是空串。 */
+  key: string;
+  count: number;
+  /** 这一类里最快过期的那张，Unix 秒；上游没给过期时刻时为空。 */
+  expiresAt?: number | null;
+  /** 这一类里每张卡自己的过期时刻（Unix 秒，最早的在前，同一秒到期的各记一条）；没有逐张时刻时为空，只看 expiresAt。 */
+  expiresAtPerCard?: number[] | null;
+}
+
 /** ss-accounts UsageSnapshot：一次额度读取。 */
 export interface UsageSnapshot {
   fetchedAt: number;
   windows: UsageWindow[];
   plan?: string | null;
   credits?: Credits | null;
-  /** Codex 可用重置卡数量（rate_limit_reset_credits.available_count）。 */
+  /** 可用重置卡数量（Codex rate_limit_reset_credits.available_count / ZCode 未过期的重置机会）。 */
   resetCredits?: number | null;
+  /** 可用重置卡里最快过期的那张，Unix 秒；上游没给过期时刻时为空。 */
+  resetCreditsExpiresAt?: number | null;
+  /** 同一批重置卡按类拆开（只列还有可用卡的那些）；不分类的 agent（Codex）为空。 */
+  resetCreditKinds?: ResetCardKind[] | null;
   /** 最近一次读取失败的原因（账号本身仍有效）。 */
   error?: string | null;
+  /** 订阅到期时刻，Unix 秒：本期付到何时，照抄上游字段（自动续费的在这一刻续费）。上游不报套餐期限的 agent 没有这一项。 */
+  subscriptionExpiresAt?: number | null;
+}
+
+/** ss-accounts CheckInOutcome（serde snake_case）：上一次签到怎么收的场。 */
+export type CheckInOutcome = "claimed" | "done" | "not_yet" | "unavailable" | "failed";
+
+/** ss-accounts CheckInState：留在账号上的上一次签到答案。 */
+export interface CheckInState {
+  outcome: CheckInOutcome;
+  /** 问上游的时刻，Unix 秒。 */
+  at: number;
+  /** 领到的（已签时是活动里写的）数额；上游没说时为空。 */
+  credit?: number;
+  /** 这份答案到这一刻（Unix 秒）不再作数，之后要重问。 */
+  askAgainAt: number;
+  /** 失败的原因（上游的原话），只有失败时才有。 */
+  message?: string;
+  /** 连签几天，上游数了才有（WorkBuddy 的 streak_days）；说了 0 也照留，行上不写出来。 */
+  streak?: number | null;
 }
 
 /** ss-accounts AccountView：UI 能看到的全部账号信息（凭据不出域）。 */
@@ -86,7 +126,15 @@ export interface AccountView {
   requiresReauth: boolean;
   /** 客户端此刻真正在服务这个账号（磁盘真相）。 */
   isActive: boolean;
+  /** 这个账号的 agent 能不能切号（按 agent 注册表派生，不是存下来的）：false 时客户端的登录由它自己保管，切换入口一律禁用。目前没有这样的 agent（WorkBuddy 自 D-130 起能切），这一位留作机制。 */
+  supportsSwitch?: boolean;
   usage?: UsageSnapshot | null;
+  /** 这个账号的 agent 有没有每日签到：有，卡片才出签到行（按 agent 注册表派生，不是存下来的）。 */
+  supportsCheckIn?: boolean;
+  /** 自动签到开着（按账号，默认关）。 */
+  autoCheckIn?: boolean;
+  /** 上一次签到的答案；从没问过时为空。 */
+  checkIn?: CheckInState | null;
 }
 
 /** ss-accounts AgentLive：每个 agent 此刻在服务谁（读不到时 identity 为空）。 */

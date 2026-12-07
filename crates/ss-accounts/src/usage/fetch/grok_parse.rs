@@ -15,12 +15,14 @@ use crate::usage::snapshot::{Credits, UsageSnapshot, UsageUnit, UsageWindow};
 
 use super::parse;
 
-/// 当前计费周期：周计划、重置时间、已用百分比。
+/// 当前计费周期：周计划、起止时间、已用百分比。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct CurrentPeriod {
     /// Some(true) 周重置，Some(false) 月重置，None 类型不认识。
     pub(crate) weekly: Option<bool>,
     pub(crate) end: Option<i64>,
+    /// 周期起点：只在早于 `end` 时算数，两者之差就是这周的**实际**时长。
+    pub(crate) start: Option<i64>,
     /// creditUsagePercent：**已用** 0..=100，缺失按 0 处理。
     pub(crate) usage_percent: Option<f64>,
 }
@@ -124,6 +126,11 @@ pub(crate) fn current_period(payload: &Value) -> Option<CurrentPeriod> {
         .get("end")
         .and_then(parse_timestamp)
         .or_else(|| period.get("billingPeriodEnd").and_then(parse_timestamp));
+    let start = period
+        .get("start")
+        .and_then(parse_timestamp)
+        .or_else(|| period.get("billingPeriodStart").and_then(parse_timestamp))
+        .filter(|start| end.is_some_and(|end| *start < end));
     // creditUsagePercent 是 currentPeriod 的兄弟字段，不是它的子节点。
     let usage_percent = pick_value_multi(
         &roots,
@@ -136,6 +143,7 @@ pub(crate) fn current_period(payload: &Value) -> Option<CurrentPeriod> {
     Some(CurrentPeriod {
         weekly,
         end,
+        start,
         usage_percent,
     })
 }
@@ -152,6 +160,8 @@ pub(crate) fn weekly_window(period: Option<&CurrentPeriod>) -> Option<UsageWindo
         total: Some(100.0),
         unit: UsageUnit::Percent,
         resets_at: period.end,
+        starts_at: period.start,
+        expiring: false,
     })
 }
 
@@ -230,6 +240,9 @@ pub(crate) fn snapshot_from(
         error: None,
         gcp_tos: None,
         reset_credits: None,
+        reset_credits_expires_at: None,
+        reset_credit_kinds: None,
+        subscription_expires_at: None,
     }
 }
 
@@ -286,6 +299,24 @@ mod tests {
             "creditUsagePercent is used, not remaining"
         );
         assert_eq!(window.resets_at, Some(1_794_787_200));
+        // The period's own start: with the reset it is the week's real length.
+        assert_eq!(window.starts_at, Some(1_794_182_400));
+    }
+
+    #[test]
+    fn a_period_start_at_or_after_its_end_is_dropped() {
+        let payload = json!({
+            "currentPeriod": {
+                "type": "USAGE_PERIOD_TYPE_WEEKLY",
+                "start": "2026-11-16T00:00:00Z",
+                "end": "2026-11-16T00:00:00Z"
+            },
+            "creditUsagePercent": 35
+        });
+        let period = current_period(&payload).expect("period");
+        assert_eq!(period.end, Some(1_794_787_200));
+        assert_eq!(period.start, None);
+        assert_eq!(current_period(&json!({ "creditUsagePercent": 35 })), None);
     }
 
     #[test]

@@ -57,10 +57,16 @@ pub fn parse_pasted_config(raw: &str) -> McpHubResult<ParsedPasteResult> {
 }
 
 fn parse_json_paste_object(obj: &Map<String, Value>) -> McpHubResult<ParsedPasteResult> {
+    let format = if obj.get("schema_version").and_then(Value::as_u64) == Some(1) {
+        McpFormat::Muse
+    } else {
+        McpFormat::Claude
+    };
     for (wrapper, fmt) in [
-        ("mcpServers", McpFormat::Claude),
+        ("mcpServers", format),
+        ("amp.mcpServers", McpFormat::Amp),
         ("context_servers", McpFormat::Zed),
-        ("mcp_servers", McpFormat::Claude),
+        ("mcp_servers", McpFormat::Muse),
     ] {
         if let Some(inner) = obj.get(wrapper).and_then(|v| v.as_object()) {
             let servers = decode_named_map(inner, fmt);

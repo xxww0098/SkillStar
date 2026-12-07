@@ -1,9 +1,10 @@
 // 工具栏下拉族：触发钮 + 弹层 + 行。三个页面（账号、我的技能、市场）共用
 // 同一套尺度，尺寸一律取 chrome/toolbar.tsx 的 BAR_* 常量，不在这里另写像素。
 import { Text, View, cleanup, signal, type JSX } from "nsh";
-import { paletteToken } from "../services/themeMode";
+import { isLight, paletteToken } from "../services/themeMode";
 import { Icon, type IconName } from "./icons";
-import { createPopoverMotion, pressScaleStyle } from "./motion";
+import { glassHover, glassPressStyle, glassSurface } from "./liquidGlass";
+import { createPopoverMotion } from "./motion";
 import {
   BAR_CHEVRON,
   BAR_FONT,
@@ -63,16 +64,25 @@ export function BarMenuTrigger(props: {
           paddingHorizontal: BAR_PAD_X,
           borderRadius: BAR_RADIUS,
           borderWidth: 1,
-          borderColor: active() ? paletteToken("accent_soft_edge") : paletteToken("border"),
-          backgroundColor: active() ? paletteToken("accent_soft") : paletteToken("bg"),
+          ...(active()
+            ? {
+                borderCurve: "continuous",
+                borderColor: paletteToken("accent_soft_edge"),
+                backgroundColor: paletteToken("accent_soft"),
+              }
+            : glassSurface("control")),
           cursor: "pointer",
           flexShrink: 0,
         }}
-        hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
-        activeStyle={{
-          backgroundColor: paletteToken("card_hover"),
-          ...pressScaleStyle(0.98),
-        }}
+        hoverStyle={active() ? undefined : glassHover("control")}
+        activeStyle={
+          active()
+            ? glassPressStyle(1.02)
+            : {
+                ...glassHover("control"),
+                ...glassPressStyle(1.02),
+              }
+        }
         focusVisibleStyle={{
           outlineWidth: 2,
           outlineColor: paletteToken("accent"),
@@ -83,13 +93,23 @@ export function BarMenuTrigger(props: {
         <Icon
           name={props.glyph}
           size={BAR_ICON}
-          color={active() ? paletteToken("accent") : paletteToken("fg_muted")}
+          color={
+            active()
+              ? isLight()
+                ? paletteToken("accent")
+                : paletteToken("fg")
+              : paletteToken("fg_muted")
+          }
         />
         <Text
           style={{
             fontSize: BAR_FONT,
             fontWeight: "500",
-            color: active() ? paletteToken("accent") : paletteToken("fg"),
+            color: active()
+              ? isLight()
+                ? paletteToken("accent")
+                : paletteToken("fg")
+              : paletteToken("fg"),
           }}
         >
           {label()}
@@ -97,7 +117,13 @@ export function BarMenuTrigger(props: {
         <Icon
           name="chevronDown"
           size={BAR_CHEVRON}
-          color={active() ? paletteToken("accent") : paletteToken("fg_muted")}
+          color={
+            active()
+              ? isLight()
+                ? paletteToken("accent")
+                : paletteToken("fg")
+              : paletteToken("fg_muted")
+          }
         />
       </View>
     </View>
@@ -105,7 +131,11 @@ export function BarMenuTrigger(props: {
 }
 
 /** Dropdown panel under a BarMenuTrigger. */
-export function BarMenuPanel(props: { testID?: string; children: JSX.Element | JSX.Element[] }): JSX.Element {
+export function BarMenuPanel(props: {
+  testID?: string;
+  maxHeight?: number;
+  children: JSX.Element | JSX.Element[];
+}): JSX.Element {
   const menuMotion = createPopoverMotion("down");
   cleanup(() => menuMotion.stop());
   return (
@@ -113,11 +143,10 @@ export function BarMenuPanel(props: { testID?: string; children: JSX.Element | J
       testID={props.testID}
       style={{
         width: BAR_MENU_W,
+        maxHeight: props.maxHeight,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
-        boxShadow: "0 8px 30px rgba(0,0,0,0.28)",
+        ...glassSurface("elevated"),
         display: "flex",
         flexDirection: "column",
         padding: 6,
@@ -154,11 +183,17 @@ export function BarMenuRow(props: {
         cursor: "pointer",
         backgroundColor: props.active ? paletteToken("accent_soft") : "transparent",
       }}
-      hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+      hoverStyle={glassHover("ghost")}
       onPress={props.onPress}
     >
       <View style={{ width: BAR_ICON, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        {props.active ? <Icon name="check" size={BAR_MENU_GLYPH} color={paletteToken("accent")} /> : null}
+        {props.active ? (
+          <Icon
+            name="check"
+            size={BAR_MENU_GLYPH}
+            color={isLight() ? paletteToken("accent") : paletteToken("fg")}
+          />
+        ) : null}
       </View>
       <Text
         style={{
@@ -166,7 +201,11 @@ export function BarMenuRow(props: {
           minWidth: 0,
           fontSize: BAR_FONT,
           fontWeight: props.active ? "600" : "500",
-          color: props.active ? paletteToken("accent") : paletteToken("fg"),
+          color: props.active
+            ? isLight()
+              ? paletteToken("accent")
+              : paletteToken("fg")
+            : paletteToken("fg"),
           numberOfLines: 1,
         }}
       >

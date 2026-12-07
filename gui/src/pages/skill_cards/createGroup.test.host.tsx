@@ -15,8 +15,8 @@ import type { DeckDraft, DeckSkillRow } from "./createGroup.logic";
 // 供 app.texts() 断言（样板 noticeBoard 的「纯逻辑直测 + UI 走 press/texts」）。
 // 真实域写入由 native crate 的 cargo test 用隔离数据目录覆盖。
 
-/** 12 行候选：超过 PICKER_VISIBLE(5)，走固定 160px 视口的虚拟化分支。 */
-const MANY: DeckSkillRow[] = Array.from({ length: 12 }, (_, ix) => ({
+/** 末行位于 160px 视口和 List 预渲染范围之外。 */
+const MANY: DeckSkillRow[] = Array.from({ length: 32 }, (_, ix) => ({
   name: `skill-number-${String(ix).padStart(2, "0")}`,
   description: ix === 7 ? "doc tools" : "",
 }));

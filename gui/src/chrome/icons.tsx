@@ -61,7 +61,7 @@ export type IconName =
   | "chevronUp"
   | "arrowUpDown"
   | "listFilter"
-  | "circleArrowUp"
+  | "chevronsUp"
   | "gitBranch"
   | "hardDrive"
   | "square"
@@ -258,11 +258,7 @@ const PATHS: Record<IconName, string[]> = {
   chevronUp: ["m18 15-6-6-6 6"],
   arrowUpDown: ["m21 16-4 4-4-4", "M17 20V4", "m3 8 4-4 4 4", "M7 4v16"],
   listFilter: ["M3 6h18", "M7 12h10", "M10 18h4"],
-  circleArrowUp: [
-    "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
-    "m16 12-4-4-4 4",
-    "M12 16V8",
-  ],
+  chevronsUp: ["m6 11 6-6 6 6", "m6 18 6-6 6 6"],
   gitBranch: [
     "M6 3v12",
     "M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
@@ -419,9 +415,17 @@ function pathOf(d: string): Path2D {
 }
 
 // Sized, colored icon — chrome::icon parity (chrome/mod.rs:137-146).
-export function Icon(props: { name: IconName; size?: number; color: string }): JSX.Element {
+// `testID` optional: an icon whose identity matters to a test (the quota plate
+// swaps its glyph by window kind) names its canvas so the test can tell them apart.
+export function Icon(props: {
+  name: IconName;
+  size?: number;
+  color: string;
+  testID?: string;
+}): JSX.Element {
   return (
     <Canvas
+      testID={props.testID}
       style={{
         width: props.size ?? 16,
         height: props.size ?? 16,

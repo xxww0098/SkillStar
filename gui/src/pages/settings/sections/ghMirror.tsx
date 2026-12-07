@@ -1,6 +1,7 @@
 // 「GitHub 加速」分区 — 可作为独立卡片（MirrorEmbedded）嵌入 NetworkSection，
 // 同时保留 GhMirrorWorkbench 供 ghMirror.test.tsx 独立运行。
 
+import { settingAnchor } from "../search";
 import { Text, View, computed, effect, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { paletteToken } from "../../../services/themeMode";
@@ -46,8 +47,9 @@ const mirrorState = createGhMirrorState(realGhMirrorBridge, { deferLoad: true })
 /** 嵌入 NetworkSection 的独立 GitHub 加速卡片 + 可展开镜像源列表。 */
 export function MirrorEmbedded(): JSX.Element {
   effect(() => mirrorState.start());
+  const anchor = settingAnchor(() => t("settings.githubMirror"));
   return (
-    <View style={card({ display: "flex", flexDirection: "column" })}>
+    <View ref={anchor} style={card({ display: "flex", flexDirection: "column" })}>
       <View
         style={{
           width: "100%",
@@ -111,14 +113,14 @@ export function MirrorEmbedded(): JSX.Element {
                   minWidth: 0,
                 }}
               >
-                <Text style={{ fontSize: 14, fontWeight: "500", color: paletteToken("fg") }}>
+                <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("fg") }}>
                   {t("settings.githubMirror")}
                 </Text>
                 <If when={mirrorState.config().enabled && mirrorState.effectiveUrl() !== ""}>
                   {() => <MetaChip text={mirrorState.effectiveUrl()} mono tone="amber" />}
                 </If>
               </View>
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
                 {t("settings.mirrorHint")}
               </Text>
             </View>
@@ -192,7 +194,7 @@ function MirrorCard(props: { state: GhMirrorState }): JSX.Element {
         hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
         onPress={() => state.setExpanded(!state.expanded())}
       >
-        <Text style={{ fontSize: 14, fontWeight: "500", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("fg") }}>
           {t("settings.githubMirrorConfig")}
         </Text>
         <CollapseChevron open={state.expanded()} />
@@ -243,7 +245,7 @@ function MirrorForm(props: { state: GhMirrorState }): JSX.Element {
           style={{
             flex: 1,
             minWidth: 0,
-            fontSize: 12,
+            fontSize: 11,
             color: paletteToken("fg"),
             lineHeight: 18,
           }}
@@ -325,7 +327,7 @@ function MirrorEntryRow(props: {
       >
         <Text
           style={{
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: "600",
             fontFamily: MONO_FONT,
             fontVariant: ["tabular-nums"],
@@ -418,7 +420,7 @@ function EntryLabel(props: {
       >
         <Text
           style={{
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: "500",
             color: paletteToken("fg"),
             numberOfLines: 1,
@@ -452,7 +454,7 @@ function EntryLabel(props: {
               style={{
                 flex: 1,
                 minWidth: 0,
-                fontSize: 13,
+                fontSize: 12,
                 fontFamily: MONO_FONT,
                 color: paletteToken("fg"),
               }}
@@ -470,7 +472,7 @@ function EntryLabel(props: {
         {() => (
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               fontFamily: MONO_FONT,
               color: paletteToken("fg_muted"),
               numberOfLines: 1,
@@ -669,7 +671,7 @@ function MirrorTestButton(props: {
       </View>
       <Text
         style={{
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: "600",
           ...(tone().mono
             ? { fontFamily: MONO_FONT, fontVariant: ["tabular-nums"] }
@@ -705,7 +707,7 @@ function MirrorStatusRow(props: { state: GhMirrorState }): JSX.Element {
       />
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "500",
           color: isOk() ? paletteToken("ok") : paletteToken("danger"),
         }}

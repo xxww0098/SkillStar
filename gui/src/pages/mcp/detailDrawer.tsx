@@ -1,29 +1,32 @@
 import { Clipboard, List, Scroll, Text, View, computed, effect, signal, type JSX } from "nsh";
-import { Input, Switch } from "nsh/base";
-import { AgentIcon } from "../../chrome/agentRail";
+import { Input } from "nsh/base";
 import { Alert } from "../../chrome/alerts";
 import { openConfirm } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
-import { pressTransition, settleTransition } from "../../chrome/motion";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { DETAIL_BAR_CLOSE, DETAIL_BAR_TILE, detailBarStyle } from "../../chrome/toolbar";
+import { SlideSwitch } from "../../chrome/slideSwitch";
 import { Tip } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { toast } from "../../shell/events";
+import {
+  AgentTile,
+  FooterButton,
+  KeyChip,
+  TOOL_ROW_H,
+  TinyLink,
+  ToolDisableRow,
+} from "./detailDrawerParts";
 import { ms } from "./mcpStrings";
 import type { McpState } from "./state";
-import type { DiscoveredTool, McpAgentTarget, McpTransport } from "./types";
+import type { DiscoveredTool, McpAgentTarget } from "./types";
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 /** Tool rows viewport cap inside the Tools & Health card. */
-const TOOL_VIEWPORT_H = 160;
-const TOOL_ROW_H = 32;
-/**
- * Two-column tile width inside `<Sheet>` (`352` outer - `24` Sheet pad - `2` Sheet border
- * - `24` Scroll pad - `24` Card pad - `2` Card border = `276px`; `(276 - 6) / 2 = 135`).
- */
-const AGENT_TILE_W = 135;
+const TOOL_VIEWPORT_H = 166;
 
 const ROW_CENTER = { display: "flex", flexDirection: "row", alignItems: "center" } as const;
 const COL = { display: "flex", flexDirection: "column" } as const;
@@ -31,18 +34,16 @@ const CENTER = { display: "flex", alignItems: "center", justifyContent: "center"
 
 const cardSectionStyle = () => ({
   ...COL,
-  gap: 8,
+  gap: 10,
   padding: 12,
   borderRadius: 12,
   borderWidth: 1,
-  borderColor: paletteToken("border"),
-  backgroundColor: paletteToken("card"),
+  ...glassSurface("well"),
 });
 
 /**
  * Detail drawer rendered inside `<Sheet>` (`DETAIL_COLUMN_W = 352`).
- * Sticky header + single `<Scroll>` holding three card sections (Connection,
- * Tools & Health, Synced Agents) + sticky edit/delete footer.
+ * Ordered by daily frequency: Synced Agents → Test & Tools → Connection & Routing.
  */
 export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
   const srv = () => props.state.selectedServer();
@@ -91,6 +92,9 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
     const s = srv();
     return s && s.disabledTools.length > 0 ? new Set(s.disabledTools) : EMPTY_SET;
   });
+  const routeOn = computed(() => srv()?.route === true && srv()?.transport !== "sse");
+  const routeLocked = computed(() => srv()?.transport === "sse");
+  const routerOff = computed(() => props.state.routerStatus()?.enabled === false);
   const unsupportedToolsAgents = computed<string[]>(() => {
     const s = srv();
     if (!s || s.agents.length === 0) return [];
@@ -101,25 +105,23 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
       .map((a) => a.name);
   });
 
+  const headerSubtitle = () => {
+    const tr = (srv()?.transport ?? "stdio").toUpperCase();
+    const count = srv()?.agents.length ?? 0;
+    const syncText =
+      count > 0 ? ms().detailSyncSummary.replace("{n}", String(count)) : ms().rowAgentsNone;
+    return `${tr} · ${syncText}`;
+  };
+
   return (
     <View testID="mcp-detail-drawer" style={{ ...COL, flex: 1, minHeight: 0 }}>
       {/* Sticky Header */}
-      <View
-        style={{
-          ...ROW_CENTER,
-          gap: 10,
-          paddingHorizontal: 14,
-          paddingVertical: 12,
-          borderBottomWidth: 1,
-          borderBottomColor: paletteToken("border"),
-          flexShrink: 0,
-        }}
-      >
+      <View style={detailBarStyle()}>
         <View
           style={{
             ...CENTER,
-            width: 28,
-            height: 28,
+            width: DETAIL_BAR_TILE,
+            height: DETAIL_BAR_TILE,
             borderRadius: 8,
             borderWidth: 1,
             borderColor:
@@ -152,44 +154,22 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
           </Text>
           <Text
             style={{
-              fontSize: 11,
-              fontFamily: "monospace",
+              fontSize: 10,
               fontVariant: ["tabular-nums"],
               color: paletteToken("fg_muted"),
               numberOfLines: 1,
             }}
           >
-            {`${(srv()?.transport ?? "stdio").toUpperCase()} · ${
-              (srv()?.agents.length ?? 0) > 0
-                ? `${srv()?.agents.length} ${ms().agentEnabledSuffix}`
-                : ms().rowAgentsNone
-            }`}
+            {headerSubtitle()}
           </Text>
         </View>
-        <Switch
+        <SlideSwitch
           testID="mcp-detail-pause-toggle"
           checked={srv()?.paused !== true}
           accessibilityLabel={ms().activeLabel}
-          trackStyle={{
-            width: 34,
-            height: 18,
-            borderRadius: 9,
-            borderWidth: 1,
-            backgroundColor: srv()?.paused !== true ? paletteToken("ok") : paletteToken("well"),
-            borderColor: srv()?.paused !== true ? paletteToken("ok") : paletteToken("edge"),
-          }}
-          thumbStyle={{
-            width: 12,
-            height: 12,
-            borderRadius: 6,
-            backgroundColor:
-              srv()?.paused !== true ? paletteToken("panel") : paletteToken("fg_muted"),
-            transform: srv()?.paused !== true ? "translateX(17px)" : "translateX(2px)",
-            ...settleTransition(),
-          }}
-          onChange={(e: { checked: boolean }) => {
+          onChange={(checked) => {
             const s = srv();
-            if (s) void props.state.togglePaused(s.name, !e.checked);
+            if (s) void props.state.togglePaused(s.name, !checked);
           }}
         />
         <View
@@ -197,7 +177,14 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
           role="button"
           accessibilityLabel={t("common.close")}
           tooltip={<Tip text={t("common.close")} />}
-          style={{ ...CENTER, width: 26, height: 26, borderRadius: 7, cursor: "pointer", flexShrink: 0 }}
+          style={{
+            ...CENTER,
+            width: DETAIL_BAR_CLOSE,
+            height: DETAIL_BAR_CLOSE,
+            borderRadius: 7,
+            cursor: "pointer",
+            flexShrink: 0,
+          }}
           hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
           onPress={() => props.state.selectServer(null)}
         >
@@ -211,11 +198,334 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
         style={{ flex: 1, minHeight: 0, width: "100%" }}
         contentStyle={{ ...COL, padding: 12, gap: 12 }}
       >
-        {/* 1. Connection Card */}
+        <If when={srv()?.paused === true}>
+          <Alert tone="warning" message={ms().detailPausedNotice} />
+        </If>
+
+        {/* 1. Synced Agents Card (most frequent action) */}
         <View style={cardSectionStyle()}>
           <View style={{ ...ROW_CENTER, gap: 6 }}>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
-              {srv()?.transport === "stdio" ? ms().detailCommand : ms().detailUrl}
+            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
+              {ms().agentBlockTitle}
+            </Text>
+            <View
+              style={{
+                ...CENTER,
+                height: 20,
+                paddingHorizontal: 6,
+                borderRadius: 6,
+                backgroundColor: paletteToken("well"),
+                borderWidth: 1,
+                borderColor: paletteToken("border_soft"),
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: "600",
+                  fontFamily: "monospace",
+                  fontVariant: ["tabular-nums"],
+                  color: paletteToken("fg_muted"),
+                }}
+              >
+                {String(srv()?.agents.length ?? 0)}
+              </Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }} />
+            <TinyLink
+              testID="mcp-agent-all-on"
+              label={ms().agentAllOn}
+              onPress={() => void props.state.setAllAgents(props.state.filteredAgents(), true)}
+            />
+            <TinyLink
+              testID="mcp-agent-all-off"
+              label={ms().agentAllOff}
+              onPress={() => void props.state.setAllAgents(props.state.filteredAgents(), false)}
+            />
+          </View>
+
+          <If when={!props.state.installedOnlyAgents()}>
+            <View
+              style={{
+                ...ROW_CENTER,
+                gap: 6,
+                height: 30,
+                paddingHorizontal: 8,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: paletteToken("border"),
+                backgroundColor: paletteToken("well"),
+              }}
+            >
+              <Icon name="search" size={12} color={paletteToken("fg_muted")} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Input
+                  testID="mcp-agent-search"
+                  value={props.state.agentQuery()}
+                  placeholder={ms().agentSearch}
+                  onChange={(e: { value: string }) => props.state.agentQuery.set(e.value)}
+                  style={{
+                    fontSize: 10,
+                    color: paletteToken("fg"),
+                    padding: 0,
+                    backgroundColor: "transparent",
+                    borderWidth: 0,
+                  }}
+                />
+              </View>
+            </View>
+          </If>
+
+          <If
+            when={props.state.filteredAgents().length > 0}
+            else={
+              <Text style={{ fontSize: 10, color: paletteToken("fg_muted"), paddingVertical: 4 }}>
+                {ms().agentNoMatch}
+              </Text>
+            }
+          >
+            <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              <Each of={props.state.filteredAgents()} key={(a: McpAgentTarget) => a.id}>
+                {(agent: () => McpAgentTarget) => (
+                  <AgentTile
+                    state={props.state}
+                    agent={agent}
+                    transport={() => srv()?.transport ?? "stdio"}
+                    enabledSet={enabledAgentSet}
+                  />
+                )}
+              </Each>
+            </View>
+          </If>
+
+          <View
+            style={{
+              paddingTop: 6,
+              borderTopWidth: 1,
+              borderTopColor: paletteToken("border_soft"),
+              display: "flex",
+              flexDirection: "row",
+              justifyContent: "center",
+            }}
+          >
+            <If
+              when={props.state.installedOnlyAgents()}
+              else={
+                <View
+                  testID="mcp-agent-scope-installed"
+                  role="button"
+                  style={{
+                    ...ROW_CENTER,
+                    gap: 4,
+                    height: 24,
+                    paddingHorizontal: 8,
+                    borderRadius: 6,
+                    cursor: "pointer",
+                  }}
+                  hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+                  onPress={() => {
+                    props.state.agentQuery.set("");
+                    props.state.installedOnlyAgents.set(true);
+                  }}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: "500", color: paletteToken("fg_muted") }}>
+                    {ms().agentShowInstalled}
+                  </Text>
+                  <Icon name="chevronUp" size={12} color={paletteToken("fg_muted")} />
+                </View>
+              }
+            >
+              <View
+                testID="mcp-agent-scope-all"
+                role="button"
+                style={{
+                  ...ROW_CENTER,
+                  gap: 4,
+                  height: 24,
+                  paddingHorizontal: 8,
+                  borderRadius: 6,
+                  cursor: "pointer",
+                }}
+                hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+                onPress={() => props.state.installedOnlyAgents.set(false)}
+              >
+                <Text style={{ fontSize: 10, fontWeight: "500", color: paletteToken("fg_muted") }}>
+                  {ms().agentShowAll.replace("{n}", String(props.state.agents().length))}
+                </Text>
+                <Icon name="chevronDown" size={12} color={paletteToken("fg_muted")} />
+              </View>
+            </If>
+          </View>
+        </View>
+
+        {/* 2. Test & Tools Card */}
+        <View style={cardSectionStyle()}>
+          <View style={{ ...ROW_CENTER, gap: 6 }}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
+              {ms().toolsSectionTitle}
+            </Text>
+            <If when={isProbing() || checkRes() !== undefined}>
+              <View
+                style={{
+                  ...CENTER,
+                  height: 20,
+                  paddingHorizontal: 7,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor:
+                    checkRes()?.ok === true
+                      ? paletteToken("ok_border")
+                      : checkRes()?.ok === false
+                        ? paletteToken("danger_border")
+                        : paletteToken("warn_border"),
+                  backgroundColor:
+                    checkRes()?.ok === true
+                      ? paletteToken("ok_bg")
+                      : checkRes()?.ok === false
+                        ? paletteToken("danger_bg")
+                        : paletteToken("warn_bg"),
+                  flexShrink: 0,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 10,
+                    fontWeight: "600",
+                    fontVariant: ["tabular-nums"],
+                    color:
+                      checkRes()?.ok === true
+                        ? paletteToken("ok")
+                        : checkRes()?.ok === false
+                          ? paletteToken("danger_fg")
+                          : paletteToken("warn"),
+                  }}
+                >
+                  {isProbing()
+                    ? ms().probingShort
+                    : checkRes()?.ok === true
+                      ? `${checkRes()?.tools.length ?? 0} ${ms().toolsUnit} · ${checkRes()?.durationMs ?? 0}ms`
+                      : ms().probeFailedLabel}
+                </Text>
+              </View>
+            </If>
+            <View style={{ flex: 1, minWidth: 0 }} />
+            <View
+              testID="mcp-btn-probe"
+              role="button"
+              accessibilityLabel={ms().btnProbe}
+              style={{
+                ...ROW_CENTER,
+                height: 26,
+                paddingHorizontal: 10,
+                borderRadius: 7,
+                borderWidth: 1,
+                borderColor: paletteToken("border"),
+                backgroundColor: paletteToken("well"),
+                gap: 5,
+                cursor: isProbing() ? "default" : "pointer",
+                opacity: isProbing() ? 0.65 : 1,
+                flexShrink: 0,
+              }}
+              hoverStyle={
+                isProbing()
+                  ? undefined
+                  : { backgroundColor: paletteToken("panel_hover"), borderColor: paletteToken("edge") }
+              }
+              onPress={() => {
+                const s = srv();
+                if (s && !isProbing()) void props.state.runCheck(s.name);
+              }}
+            >
+              <IconSpin
+                name="refresh"
+                size={12}
+                color={paletteToken("fg_muted")}
+                spin={isProbing()}
+                resetKey={srv()?.name ?? ""}
+              />
+              <Text style={{ fontSize: 10, fontWeight: "500", color: paletteToken("fg") }}>
+                {isProbing() ? ms().probing : ms().btnProbe}
+              </Text>
+            </View>
+          </View>
+
+          <If when={checkRes() === undefined && !isProbing()}>
+            <Text style={{ fontSize: 11, lineHeight: 17, color: paletteToken("fg_muted") }}>
+              {ms().detailUnprobedHint}
+            </Text>
+          </If>
+
+          <If
+            when={
+              unsupportedToolsAgents().length > 0 &&
+              ((srv()?.disabledTools.length ?? 0) > 0 || checkRes()?.ok === true)
+            }
+          >
+            <View testID="mcp-detail-tools-unsupported">
+              <Alert
+                tone="warning"
+                message={`${ms().detailToolsUnsupportedHint}${unsupportedToolsAgents().join(", ")}`}
+              />
+            </View>
+          </If>
+
+          <If when={checkRes() !== undefined && checkRes()?.ok === false}>
+            <Alert tone="error" message={checkRes()?.error ?? ms().probeFailedLabel} />
+          </If>
+
+          <If when={checkRes()?.ok === true}>
+            <View style={{ ...COL, gap: 6 }}>
+              <If when={Boolean(checkRes()?.serverName)}>
+                <Text
+                  style={{
+                    fontSize: 10,
+                    fontFamily: "monospace",
+                    fontVariant: ["tabular-nums"],
+                    color: paletteToken("fg_muted"),
+                  }}
+                >
+                  {`${checkRes()?.serverName || ""} ${checkRes()?.serverVersion || ""}`.trim()}
+                </Text>
+              </If>
+              <If when={tools().length === 0}>
+                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+                  {ms().detailToolsEmpty}
+                </Text>
+              </If>
+              <If when={tools().length > 0}>
+                <View
+                  style={{
+                    height: Math.min(tools().length * TOOL_ROW_H + 6, TOOL_VIEWPORT_H),
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: paletteToken("border_soft"),
+                    backgroundColor: paletteToken("well"),
+                  }}
+                >
+                  <List
+                    each={tools()}
+                    keyExtractor={(tool: DiscoveredTool) => tool.name}
+                    estimatedItemSize={TOOL_ROW_H}
+                    smoothWheel
+                    scrollEventThrottle={32}
+                    style={{ width: "100%", height: "100%" }}
+                    contentStyle={{ padding: 3 }}
+                  >
+                    {(tool: () => DiscoveredTool) => (
+                      <ToolDisableRow state={props.state} tool={tool} disabledSet={disabledToolSet} />
+                    )}
+                  </List>
+                </View>
+              </If>
+            </View>
+          </If>
+        </View>
+
+        {/* 3. Connection & Routing Card */}
+        <View style={cardSectionStyle()}>
+          <View style={{ ...ROW_CENTER, gap: 6 }}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
+              {ms().detailConnectionTitle}
             </Text>
             <View style={{ flex: 1, minWidth: 0 }} />
             <View
@@ -225,8 +535,8 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
               tooltip={<Tip text={ms().copyCommand} />}
               style={{
                 ...ROW_CENTER,
-                height: 22,
-                paddingHorizontal: 7,
+                height: 24,
+                paddingHorizontal: 8,
                 borderRadius: 6,
                 borderWidth: 1,
                 borderColor: copied() ? paletteToken("ok_border") : paletteToken("border"),
@@ -281,7 +591,7 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
           >
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 lineHeight: 16,
                 fontFamily: "monospace",
                 color: paletteToken("fg"),
@@ -309,36 +619,35 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
             </View>
           </If>
 
-          <If when={srv()?.paused === true}>
-            <Alert tone="warning" message={ms().detailPausedNotice} />
-          </If>
-        </View>
-
-        {/* 2. Tools & Health Card */}
-        <View style={cardSectionStyle()}>
-          <View style={{ ...ROW_CENTER, gap: 6 }}>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
-              {ms().toolsSectionTitle}
+          <View
+            style={{
+              ...ROW_CENTER,
+              gap: 8,
+              paddingTop: 8,
+              borderTopWidth: 1,
+              borderTopColor: paletteToken("border_soft"),
+            }}
+          >
+            <Icon
+              name="server"
+              size={13}
+              color={routeOn() ? paletteToken("accent_fg") : paletteToken("fg_muted")}
+            />
+            <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
+              {ms().callsRouteToggle}
             </Text>
             <View
+              testID="mcp-detail-route-pill"
               style={{
-                ...CENTER,
-                height: 18,
-                paddingHorizontal: 6,
-                borderRadius: 999,
+                ...ROW_CENTER,
+                height: 20,
+                paddingHorizontal: 7,
+                borderRadius: 6,
                 borderWidth: 1,
-                borderColor:
-                  checkRes()?.ok === true
-                    ? paletteToken("ok_border")
-                    : checkRes()?.ok === false
-                      ? paletteToken("danger_border")
-                      : paletteToken("border_soft"),
-                backgroundColor:
-                  checkRes()?.ok === true
-                    ? paletteToken("ok_bg")
-                    : checkRes()?.ok === false
-                      ? paletteToken("danger_bg")
-                      : paletteToken("well"),
+                borderColor: routeOn()
+                  ? paletteToken("accent_soft_edge")
+                  : paletteToken("border_soft"),
+                backgroundColor: routeOn() ? paletteToken("accent_soft") : paletteToken("well"),
                 flexShrink: 0,
               }}
             >
@@ -346,243 +655,79 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
                 style={{
                   fontSize: 10,
                   fontWeight: "600",
-                  fontVariant: ["tabular-nums"],
-                  color:
-                    checkRes()?.ok === true
-                      ? paletteToken("ok")
-                      : checkRes()?.ok === false
-                        ? paletteToken("danger_fg")
-                        : paletteToken("fg_muted"),
+                  color: routeOn() ? paletteToken("accent_fg") : paletteToken("fg_muted"),
+                  numberOfLines: 1,
                 }}
               >
-                {checkRes()?.ok === true
-                  ? `${checkRes()?.tools.length ?? 0} ${ms().toolsUnit}`
-                  : checkRes()?.ok === false
-                    ? ms().probeFailedLabel
-                    : isProbing()
-                      ? ms().probingShort
-                      : ms().unprobedLabel}
+                {routeOn() ? ms().callsRouteOn : ms().callsRouteOff}
               </Text>
             </View>
             <View style={{ flex: 1, minWidth: 0 }} />
-            <View
-              testID="mcp-btn-probe"
-              role="button"
-              accessibilityLabel={ms().btnProbe}
-              style={{
-                ...ROW_CENTER,
-                height: 26,
-                paddingHorizontal: 9,
-                borderRadius: 7,
-                borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: paletteToken("well"),
-                gap: 5,
-                cursor: isProbing() ? "default" : "pointer",
-                opacity: isProbing() ? 0.65 : 1,
-                flexShrink: 0,
-              }}
-              hoverStyle={
-                isProbing()
-                  ? undefined
-                  : { backgroundColor: paletteToken("panel_hover"), borderColor: paletteToken("edge") }
-              }
-              onPress={() => {
+            <SlideSwitch
+              testID="mcp-detail-route"
+              checked={routeOn()}
+              disabled={routeLocked() || props.state.busy()}
+              accessibilityLabel={ms().callsRouteToggle}
+              onChange={(checked) => {
                 const s = srv();
-                if (s && !isProbing()) void props.state.runCheck(s.name);
+                if (s && !routeLocked()) void props.state.setServerRoute(s.name, checked);
               }}
-            >
-              <IconSpin
-                name="refresh"
-                size={11}
-                color={paletteToken("fg_muted")}
-                spin={isProbing()}
-                resetKey={srv()?.name ?? ""}
-              />
-              <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
-                {isProbing() ? ms().probing : ms().btnProbe}
-              </Text>
-            </View>
+            />
           </View>
 
-          <If when={checkRes() === undefined}>
-            <Text style={{ fontSize: 11, lineHeight: 16, color: paletteToken("fg_muted") }}>
-              {ms().detailUnprobedHint}
+          <If when={routeLocked()}>
+            <Text style={{ fontSize: 10, color: paletteToken("fg_faint") }}>
+              {ms().callsRouteSseHint}
             </Text>
           </If>
 
-          <If
-            when={
-              unsupportedToolsAgents().length > 0 &&
-              ((srv()?.disabledTools.length ?? 0) > 0 || checkRes()?.ok === true)
-            }
-          >
-            <View testID="mcp-detail-tools-unsupported">
-              <Alert
-                tone="warning"
-                message={`${ms().detailToolsUnsupportedHint}${unsupportedToolsAgents().join(", ")}`}
-              />
-            </View>
-          </If>
-
-          <If when={checkRes() !== undefined && checkRes()?.ok === false}>
-            <Alert tone="error" message={checkRes()?.error ?? ms().probeFailedLabel} />
-          </If>
-
-          <If when={checkRes()?.ok === true}>
-            <View style={{ ...COL, gap: 6 }}>
+          <If when={routeOn() && routerOff()}>
+            <View
+              style={{
+                display: "flex",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                padding: 8,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: paletteToken("warn_border"),
+                backgroundColor: paletteToken("warn_bg"),
+              }}
+            >
               <Text
                 style={{
+                  flex: 1,
+                  minWidth: 0,
                   fontSize: 10,
-                  fontFamily: "monospace",
-                  fontVariant: ["tabular-nums"],
-                  color: paletteToken("fg_muted"),
+                  lineHeight: 15,
+                  color: paletteToken("warn"),
                 }}
               >
-                {`${checkRes()?.serverName || "MCP"} ${checkRes()?.serverVersion || ""} · ${
-                  checkRes()?.durationMs ?? 0
-                }ms`}
+                {ms().callsRouteRouterOff}
               </Text>
-              <If when={tools().length === 0}>
-                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
-                  {ms().detailToolsEmpty}
+              <View
+                testID="mcp-detail-route-enable-router"
+                role="button"
+                style={{
+                  height: 24,
+                  paddingHorizontal: 8,
+                  borderRadius: 6,
+                  borderWidth: 1,
+                  ...glassSurface("primary"),
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                  cursor: "pointer",
+                }}
+                hoverStyle={glassHover("primary")}
+                onPress={() => void props.state.saveRouterConfig(true, null)}
+              >
+                <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("on_accent") }}>
+                  {ms().enableRouterNowBtn}
                 </Text>
-              </If>
-              <If when={tools().length > 0}>
-                <View
-                  style={{
-                    height: Math.min(tools().length * TOOL_ROW_H + 6, TOOL_VIEWPORT_H),
-                    borderRadius: 8,
-                    borderWidth: 1,
-                    borderColor: paletteToken("border_soft"),
-                    backgroundColor: paletteToken("well"),
-                  }}
-                >
-                  <List
-                    each={tools()}
-                    keyExtractor={(tool: DiscoveredTool) => tool.name}
-                    estimatedItemSize={TOOL_ROW_H}
-                    smoothWheel
-                    scrollEventThrottle={32}
-                    style={{ width: "100%", height: "100%" }}
-                    contentStyle={{ padding: 3 }}
-                  >
-                    {(tool: () => DiscoveredTool) => (
-                      <ToolDisableRow state={props.state} tool={tool} disabledSet={disabledToolSet} />
-                    )}
-                  </List>
-                </View>
-              </If>
-            </View>
-          </If>
-        </View>
-
-        {/* 3. Synced Agents Card */}
-        <View style={cardSectionStyle()}>
-          <View style={{ ...ROW_CENTER, gap: 6 }}>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
-              {ms().agentBlockTitle}
-            </Text>
-            <Text
-              style={{
-                fontSize: 11,
-                fontFamily: "monospace",
-                fontVariant: ["tabular-nums"],
-                color: paletteToken("fg_muted"),
-              }}
-            >
-              {`${srv()?.agents.length ?? 0} ${ms().agentEnabledSuffix}`}
-            </Text>
-            <View style={{ flex: 1, minWidth: 0 }} />
-            <TinyLink
-              testID="mcp-agent-all-on"
-              label={ms().agentAllOn}
-              onPress={() => void props.state.setAllAgents(props.state.filteredAgents(), true)}
-            />
-            <TinyLink
-              testID="mcp-agent-all-off"
-              label={ms().agentAllOff}
-              onPress={() => void props.state.setAllAgents(props.state.filteredAgents(), false)}
-            />
-          </View>
-
-          <View
-            style={{
-              ...ROW_CENTER,
-              alignSelf: "flex-start",
-              gap: 2,
-              padding: 2,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: paletteToken("border_soft"),
-              backgroundColor: paletteToken("well"),
-            }}
-          >
-            <ScopeChip
-              testID="mcp-agent-scope-installed"
-              label={ms().agentScopeInstalled}
-              active={props.state.installedOnlyAgents()}
-              onPress={() => props.state.installedOnlyAgents.set(true)}
-            />
-            <ScopeChip
-              testID="mcp-agent-scope-all"
-              label={ms().agentScopeAll}
-              active={!props.state.installedOnlyAgents()}
-              onPress={() => props.state.installedOnlyAgents.set(false)}
-            />
-          </View>
-
-          <If when={!props.state.installedOnlyAgents()}>
-            <View
-              style={{
-                ...ROW_CENTER,
-                gap: 6,
-                height: 28,
-                paddingHorizontal: 8,
-                borderRadius: 7,
-                borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: paletteToken("well"),
-              }}
-            >
-              <Icon name="search" size={12} color={paletteToken("fg_muted")} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Input
-                  testID="mcp-agent-search"
-                  value={props.state.agentQuery()}
-                  placeholder={ms().agentSearch}
-                  onChange={(e: { value: string }) => props.state.agentQuery.set(e.value)}
-                  style={{
-                    fontSize: 11,
-                    color: paletteToken("fg"),
-                    padding: 0,
-                    backgroundColor: "transparent",
-                    borderWidth: 0,
-                  }}
-                />
               </View>
-            </View>
-          </If>
-
-          <If
-            when={props.state.filteredAgents().length > 0}
-            else={
-              <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), paddingVertical: 4 }}>
-                {ms().agentNoMatch}
-              </Text>
-            }
-          >
-            <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              <Each of={props.state.filteredAgents()} key={(a: McpAgentTarget) => a.id}>
-                {(agent: () => McpAgentTarget) => (
-                  <AgentTile
-                    state={props.state}
-                    agent={agent}
-                    transport={() => srv()?.transport ?? "stdio"}
-                    enabledSet={enabledAgentSet}
-                  />
-                )}
-              </Each>
             </View>
           </If>
         </View>
@@ -630,284 +775,6 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
           }}
         />
       </View>
-    </View>
-  );
-}
-
-function KeyChip(props: { label: string }): JSX.Element {
-  return (
-    <View
-      style={{
-        ...CENTER,
-        height: 20,
-        paddingHorizontal: 6,
-        borderRadius: 5,
-        borderWidth: 1,
-        borderColor: paletteToken("border_soft"),
-        backgroundColor: paletteToken("well"),
-      }}
-    >
-      <Text
-        style={{
-          fontSize: 10,
-          fontFamily: "monospace",
-          fontVariant: ["tabular-nums"],
-          color: paletteToken("fg_muted"),
-          numberOfLines: 1,
-        }}
-      >
-        {props.label}
-      </Text>
-    </View>
-  );
-}
-
-function TinyLink(props: { testID: string; label: string; onPress: () => void }): JSX.Element {
-  return (
-    <View
-      testID={props.testID}
-      role="button"
-      style={{ ...CENTER, height: 20, paddingHorizontal: 6, borderRadius: 5, cursor: "pointer" }}
-      hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-      onPress={props.onPress}
-    >
-      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
-        {props.label}
-      </Text>
-    </View>
-  );
-}
-
-function ScopeChip(props: {
-  testID: string;
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}): JSX.Element {
-  return (
-    <View
-      testID={props.testID}
-      role="tab"
-      accessibilityState={{ selected: props.active }}
-      style={{
-        ...CENTER,
-        height: 22,
-        paddingHorizontal: 9,
-        borderRadius: 6,
-        cursor: "pointer",
-        borderWidth: 1,
-        borderColor: props.active ? paletteToken("border") : "transparent",
-        backgroundColor: props.active ? paletteToken("card") : "transparent",
-      }}
-      hoverStyle={props.active ? undefined : { backgroundColor: paletteToken("panel_hover") }}
-      onPress={props.onPress}
-    >
-      <Text
-        style={{
-          fontSize: 11,
-          fontWeight: props.active ? "600" : "500",
-          color: props.active ? paletteToken("fg") : paletteToken("fg_muted"),
-        }}
-      >
-        {props.label}
-      </Text>
-    </View>
-  );
-}
-
-function AgentTile(props: {
-  state: McpState;
-  agent: () => McpAgentTarget;
-  transport: () => McpTransport;
-  enabledSet: () => ReadonlySet<string>;
-}): JSX.Element {
-  const on = computed(() => props.enabledSet().has(props.agent().id));
-  const hasConflict = computed(() => {
-    const tr = props.transport();
-    const a = props.agent();
-    return (tr === "sse" && (a.noRemote || a.noSse)) || (tr === "http" && a.noRemote);
-  });
-  const label = () =>
-    props.agent().installed
-      ? props.agent().name
-      : `${props.agent().name} · ${ms().agentAbsentTag}`;
-  const tipText = computed<string | undefined>(() => {
-    const a = props.agent();
-    if (hasConflict()) {
-      return a.notes ? `${ms().detailAgentConflict} · ${a.notes}` : ms().detailAgentConflict;
-    }
-    if (!a.installed) {
-      return a.notes
-        ? `${a.name} · ${ms().agentAbsentTag} · ${a.notes}`
-        : `${a.name} · ${ms().agentAbsentTag}`;
-    }
-    return a.notes ? `${a.name} · ${a.notes}` : undefined;
-  });
-
-  return (
-    <View
-      testID={`mcp-drawer-agent-${props.agent().id}`}
-      role="checkbox"
-      accessibilityLabel={label()}
-      accessibilityState={{ checked: on() }}
-      tooltip={tipText() ? <Tip text={tipText()!} /> : undefined}
-      style={{
-        ...ROW_CENTER,
-        width: AGENT_TILE_W,
-        height: 32,
-        paddingHorizontal: 8,
-        gap: 6,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: on() ? paletteToken("accent_soft_edge") : paletteToken("border_soft"),
-        backgroundColor: on() ? paletteToken("accent_soft") : paletteToken("well"),
-        cursor: "pointer",
-        flexShrink: 0,
-      }}
-      hoverStyle={{
-        backgroundColor: on() ? paletteToken("accent_soft") : paletteToken("panel_hover"),
-        borderColor: on() ? paletteToken("accent") : paletteToken("edge"),
-      }}
-      onPress={() => {
-        const s = props.state.selectedServer();
-        if (s) void props.state.toggleAgent(s.name, props.agent().id, !on());
-      }}
-    >
-      <AgentIcon id={props.agent().id} size={14} grayscale={!on()} opacity={on() ? 1 : 0.42} />
-      <Text
-        style={{
-          fontSize: 11,
-          fontWeight: on() ? "500" : "400",
-          color: on() ? paletteToken("fg") : paletteToken("fg_muted"),
-          flexShrink: 1,
-          minWidth: 0,
-          numberOfLines: 1,
-          textOverflow: "ellipsis",
-        }}
-      >
-        {props.agent().name}
-      </Text>
-      <View style={{ flex: 1, minWidth: 0 }} />
-      <If when={hasConflict()}>
-        <View
-          style={{
-            width: 6,
-            height: 6,
-            borderRadius: 3,
-            backgroundColor: paletteToken("warn"),
-            flexShrink: 0,
-          }}
-        />
-      </If>
-      <If when={on()}>
-        <Icon name="check" size={11} color={paletteToken("accent_fg")} />
-      </If>
-    </View>
-  );
-}
-
-function ToolDisableRow(props: {
-  state: McpState;
-  tool: () => DiscoveredTool;
-  disabledSet: () => ReadonlySet<string>;
-}): JSX.Element {
-  const enabled = computed(() => !props.disabledSet().has(props.tool().name));
-  return (
-    <View
-      testID={`mcp-tool-row-${props.tool().name}`}
-      role="checkbox"
-      accessibilityLabel={props.tool().name}
-      accessibilityState={{ checked: enabled() }}
-      tooltip={
-        props.tool().description
-          ? <Tip text={`${props.tool().name}: ${props.tool().description}`} />
-          : undefined
-      }
-      style={{ ...ROW_CENTER, gap: 6, height: TOOL_ROW_H, paddingHorizontal: 6, borderRadius: 6, cursor: "pointer" }}
-      hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-      onPress={() => {
-        const s = props.state.selectedServer();
-        if (s) void props.state.toggleDisabledTool(s, props.tool().name);
-      }}
-    >
-      <Icon
-        name={enabled() ? "squareCheck" : "square"}
-        size={13}
-        color={enabled() ? paletteToken("accent") : paletteToken("fg_faint")}
-      />
-      <Text
-        style={{
-          fontSize: 11,
-          fontFamily: "monospace",
-          fontWeight: "600",
-          color: enabled() ? paletteToken("fg") : paletteToken("fg_faint"),
-          flexShrink: 0,
-          numberOfLines: 1,
-        }}
-      >
-        {props.tool().name}
-      </Text>
-      <Text
-        style={{
-          fontSize: 11,
-          color: paletteToken("fg_muted"),
-          flexShrink: 1,
-          minWidth: 0,
-          numberOfLines: 1,
-          textOverflow: "ellipsis",
-        }}
-      >
-        {props.tool().description}
-      </Text>
-    </View>
-  );
-}
-
-function FooterButton(props: {
-  testID: string;
-  label: string;
-  icon: "pencil" | "trash";
-  danger?: boolean;
-  onPress: () => void;
-}): JSX.Element {
-  return (
-    <View
-      testID={props.testID}
-      role="button"
-      style={{
-        ...ROW_CENTER,
-        justifyContent: "center",
-        flex: 1,
-        height: 32,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: props.danger ? paletteToken("danger_border") : paletteToken("border"),
-        backgroundColor: props.danger ? paletteToken("danger_bg") : paletteToken("card"),
-        gap: 6,
-        cursor: "pointer",
-        ...(props.danger ? pressTransition() : {}),
-      }}
-      hoverStyle={{
-        backgroundColor: props.danger ? paletteToken("danger_hover") : paletteToken("card_hover"),
-        borderColor: props.danger ? paletteToken("danger") : paletteToken("edge"),
-      }}
-      activeStyle={props.danger ? { opacity: 0.88 } : undefined}
-      onPress={props.onPress}
-    >
-      <Icon
-        name={props.icon}
-        size={13}
-        color={props.danger ? paletteToken("danger_fg") : paletteToken("fg")}
-      />
-      <Text
-        style={{
-          fontSize: 12,
-          fontWeight: props.danger ? "600" : "500",
-          color: props.danger ? paletteToken("danger_fg") : paletteToken("fg"),
-        }}
-      >
-        {props.label}
-      </Text>
     </View>
   );
 }

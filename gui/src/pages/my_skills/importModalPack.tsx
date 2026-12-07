@@ -17,7 +17,7 @@ export function PackBody(): JSX.Element {
   return (
     <View testID="import-pack" style={{ display: "flex", flexDirection: "column", paddingHorizontal: 24, paddingTop: 20, paddingBottom: 20, gap: 16 }}>
       <View style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {t("createGroupModal.groupName")}
         </Text>
         <Input
@@ -34,7 +34,7 @@ export function PackBody(): JSX.Element {
             borderWidth: 1,
             borderColor: paletteToken("border"),
             backgroundColor: paletteToken("input"),
-            fontSize: 14,
+            fontSize: 13,
             color: paletteToken("fg"),
           }}
           onChange={(event: { value: string }) => packName.set(event.value)}
@@ -42,7 +42,7 @@ export function PackBody(): JSX.Element {
         />
       </View>
       <View style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {t("githubImportModal.quickPack")}
         </Text>
         <View style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -56,14 +56,14 @@ export function PackBody(): JSX.Element {
                   backgroundColor: paletteToken("well"),
                 }}
               >
-                <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{member()}</Text>
+                <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{member()}</Text>
               </View>
             )}
           </Each>
         </View>
       </View>
       <If when={packError() !== null}>
-        <Text testID="import-pack-error" style={{ fontSize: 12, color: paletteToken("danger") }}>
+        <Text testID="import-pack-error" style={{ fontSize: 11, color: paletteToken("danger") }}>
           {packError() ?? ""}
         </Text>
       </If>

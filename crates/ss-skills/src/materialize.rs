@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail};
 use ss_core::infra::fs_ops;
+use ss_core::types::skill::{SkillFrontmatter, skill_frontmatter};
 
 /// Prefix of every transient entry this module creates next to a target.
 /// Canonical names never start with `.`, so listings can skip them.
@@ -59,13 +60,32 @@ pub fn canonical_skill_name(id: &str) -> Result<String> {
     Ok(trimmed)
 }
 
+/// Leave room for the qualifier and collision number in a valid manifest name.
+pub(crate) fn suffixed_skill_name(base: &str, qualifier: &str, n: u32) -> String {
+    let number = if n == 1 {
+        String::new()
+    } else {
+        format!("-{n}")
+    };
+    let budget = crate::validation::MAX_NAME_CHARS - number.len() - 1;
+    let qualifier: String = qualifier.chars().take(budget - 1).collect();
+    let base: String = base
+        .chars()
+        .take(budget - qualifier.chars().count())
+        .collect();
+    format!("{}-{qualifier}{number}", base.trim_end_matches('-'))
+}
+
 /// Resolve a skill's canonical folder name with folder-basename fallback when
 /// the raw frontmatter `name` contains non-ASCII or symbol characters.
 ///
 /// Returns `(canonical_folder_name, Some(raw_called))` when fallback ran so
 /// the caller can preserve the human display name as `called` and rewrite the
 /// installed `SKILL.md` frontmatter `name:` to match the folder slug.
-pub fn resolve_canonical_skill_name(id: &str, folder_path: &str) -> Result<(String, Option<String>)> {
+pub fn resolve_canonical_skill_name(
+    id: &str,
+    folder_path: &str,
+) -> Result<(String, Option<String>)> {
     match canonical_skill_name(id) {
         Ok(canon) => Ok((canon, None)),
         Err(orig_err) => {
@@ -99,40 +119,67 @@ pub fn resolve_canonical_skill_name(id: &str, folder_path: &str) -> Result<(Stri
 /// coexistence renaming (`<name>-<owner>`) and non-ASCII slug fallbacks.
 pub fn rewrite_frontmatter_skill_name(skill_dir: &Path, new_name: &str) -> Result<()> {
     let skill_md = skill_dir.join("SKILL.md");
-    let raw = std::fs::read_to_string(&skill_md)
+    let mut raw = std::fs::read_to_string(&skill_md)
         .with_context(|| format!("Failed to read {}", skill_md.display()))?;
-    let line_ending = if raw.contains("\r\n") { "\r\n" } else { "\n" };
-    let normalized = raw.replace("\r\n", "\n");
-    let updated = if let Some(after_open) = normalized.strip_prefix("---\n")
-        && let Some(end_idx) = after_open.find("\n---")
+    let eol = if raw
+        .split_inclusive('\n')
+        .next()
+        .is_some_and(|s| s.ends_with("\r\n"))
     {
-        let fm = &after_open[..end_idx];
-        let tail = &after_open[end_idx..];
-        let mut lines: Vec<String> = Vec::new();
-        let mut replaced = false;
-        for line in fm.lines() {
-            let trimmed = line.trim_start();
-            if !replaced && (trimmed == "name:" || trimmed.starts_with("name:")) {
-                lines.push(format!("name: {new_name}"));
-                replaced = true;
-            } else {
-                lines.push(line.to_string());
-            }
-        }
-        if !replaced {
-            lines.insert(0, format!("name: {new_name}"));
-        }
-        let body = format!("---\n{}{tail}", lines.join("\n"));
-        if line_ending == "\r\n" {
-            body.replace('\n', "\r\n")
-        } else {
-            body
-        }
+        "\r\n"
     } else {
-        format!("---{line_ending}name: {new_name}{line_ending}---{line_ending}{raw}")
+        "\n"
     };
-    fs_ops::atomic_write(&skill_md, updated.as_bytes())
-        .with_context(|| format!("Failed to update frontmatter name in {}", skill_md.display()))
+    let scalar = serde_yaml::to_string(new_name)?;
+    let field = format!("name: {}", scalar.trim_end());
+    match skill_frontmatter(&raw) {
+        SkillFrontmatter::Missing => {
+            let start = raw
+                .strip_prefix('\u{feff}')
+                .map_or(0, |_| '\u{feff}'.len_utf8());
+            raw.insert_str(start, &format!("---{eol}{field}{eol}---{eol}"));
+        }
+        SkillFrontmatter::Unterminated => {
+            bail!("Unterminated frontmatter in {}", skill_md.display())
+        }
+        SkillFrontmatter::Yaml(range) => {
+            let yaml = &raw[range.clone()];
+            let mut mapping = serde_yaml::from_str::<Option<serde_yaml::Mapping>>(yaml)
+                .with_context(|| format!("Invalid frontmatter in {}", skill_md.display()))?
+                .unwrap_or_default();
+            if mapping.get("name").and_then(serde_yaml::Value::as_str) == Some(new_name) {
+                return Ok(());
+            }
+            let old = mapping.insert("name".into(), new_name.into());
+            // Keep comments and formatting for ordinary block mappings. Quoted
+            // keys, flow mappings and multiline values may need serialization.
+            let mut edited = yaml.to_owned();
+            if old.is_none() {
+                edited.insert_str(0, &format!("{field}{eol}"));
+            } else if let Some((start, _)) = yaml
+                .match_indices("name:")
+                .find(|(i, _)| *i == 0 || yaml.as_bytes()[i - 1] == b'\n')
+            {
+                let line = yaml[start..].lines().next().unwrap_or_default();
+                let end = line.find(" #").unwrap_or(line.len());
+                edited.replace_range(start..start + end, &field);
+            }
+            if serde_yaml::from_str::<serde_yaml::Mapping>(&edited)
+                .as_ref()
+                .ok()
+                != Some(&mapping)
+            {
+                edited = serde_yaml::to_string(&mapping)?.replace('\n', eol);
+            }
+            raw.replace_range(range, &edited);
+        }
+    }
+    fs_ops::atomic_write(&skill_md, raw.as_bytes()).with_context(|| {
+        format!(
+            "Failed to update frontmatter name in {}",
+            skill_md.display()
+        )
+    })
 }
 
 /// Upper bounds for one confined copy. A Skill is a handful of documents and

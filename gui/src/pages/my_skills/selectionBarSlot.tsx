@@ -22,10 +22,12 @@ import { t, tf } from "../../services/translation";
 import { AgentBadge } from "../../chrome/agentRail";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
+import { SkillUpdateIcon } from "./updateIcon";
 import { createFloatMotion, createPopoverMotion } from "../../chrome/motion";
+import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
 import { uninstallTitleCount, openUninstallConfirm } from "../../chrome/dialog";
-import { publishToast, toast } from "../../shell/events";
+import { publishToast, requestCreateGroup, toast } from "../../shell/events";
 import { toggleSkipMessage } from "./detailFacts";
 import { drawerOps, runTakeOverUnmanaged, unmanagedSkipActionLabel } from "./detailDrawerActions";
 import { fillSelectedDescriptions, type TranslationFillBridge } from "./cardTranslate";
@@ -46,8 +48,8 @@ import {
 // 批量选择胶囊 — my_skills/selection_bar.rs 对位。勾选多张技能卡后浮在
 // 卡槽底部中央（SELECTION_BAR_INSET=12，定位层无背景、不占布局行——卡
 // 片在胶囊旁边和下面继续绘制；view.rs
-// selection_bar_floats_without_a_background_band 的契约）。胶囊内五类批量
-// 操作：链接（agent 菜单向上开）/ 翻译 / 更新 / 卸载 / 清除。
+// selection_bar_floats_without_a_background_band 的契约）。胶囊内批量
+// 操作：构建卡组 / 链接（agent 菜单向上开）/ 翻译 / 更新 / 卸载 / 清除。
 //
 // 状态模型归 state.ts（波 3 基座持有）：selectedBatch（ReadonlySet，头像
 // 点击进出）、linkMenuOpen、busy（一次只跑一个变更；批量卸载 token
@@ -351,15 +353,14 @@ function SelectionBarFloat(): JSX.Element {
           paddingVertical: 6,
           borderRadius: 999,
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("card"),
-          boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+          ...glassSurface("pill"),
           ...floatMotion.style,
         }}
       >
         <CountCapsule />
         <SelectAllToggle />
         <PillDivider />
+        <BuildDeckButton />
         <LinkMenuMount />
         <TranslateButton />
         <UpdateButton />
@@ -384,7 +385,7 @@ function CountCapsule(): JSX.Element {
         flexShrink: 0,
       }}
     >
-      <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("on_accent") }}>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("on_accent") }}>
         {tf("selectionBar.selected", { count: selectedBatch().size })}
       </Text>
     </View>
@@ -398,7 +399,7 @@ function SelectAllToggle(): JSX.Element {
     <View
       testID="select-all-toggle-btn"
       style={pillButton()}
-      hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+      hoverStyle={glassHover("ghost")}
       onPress={toggleSelectAll}
     >
       <Icon
@@ -409,6 +410,26 @@ function SelectAllToggle(): JSX.Element {
       <Text style={pillLabel()}>
         {face().all ? t("common.deselectAll") : t("common.selectAll")}
       </Text>
+    </View>
+  );
+}
+
+/** 用当前勾选打开新建卡组对话框（成员预选；壳上的宿主画这张卡）。 */
+function BuildDeckButton(): JSX.Element {
+  return (
+    <View
+      testID="batch-build-deck-btn"
+      style={pillButton()}
+      hoverStyle={glassHover("ghost")}
+      onPress={() => {
+        if (busy() !== null) return;
+        const members = [...selectedBatch()];
+        if (members.length === 0) return;
+        requestCreateGroup.publish({ initialMembers: members });
+      }}
+    >
+      <Icon name="layers" size={12} color={paletteToken("fg_muted")} />
+      <Text style={pillLabel()}>{t("selectionBar.buildDeck")}</Text>
     </View>
   );
 }
@@ -424,7 +445,7 @@ function TranslateButton(): JSX.Element {
         opacity: enabled() ? 1 : 0.45,
         cursor: enabled() ? "pointer" : "default",
       }}
-      hoverStyle={enabled() ? { backgroundColor: paletteToken("card_hover") } : undefined}
+      hoverStyle={enabled() ? glassHover("ghost") : undefined}
       onPress={() => {
         if (busy() !== null) return;
         batchTranslateSelected();
@@ -436,29 +457,28 @@ function TranslateButton(): JSX.Element {
   );
 }
 
-/** 批量更新（render_update_button）：选中无待更新才变淡。进行中只转这颗
- * 图标，不把整条胶囊变灰。点击仍要求没有别的变更在跑。 */
+/** 选中有待更新的技能且没有其他变更在跑时可以批量更新。 */
 function UpdateButton(): JSX.Element {
   const count = computed(() => updatesNow());
   const hasUpdates = computed(() => count() > 0);
   return (
     <View
       testID="batch-update-btn"
+      accessibilityState={{ busy: busy() === "batch_update" }}
       style={{
         ...pillButton(),
         opacity: hasUpdates() ? 1 : 0.45,
         cursor: hasUpdates() ? "pointer" : "default",
       }}
-      hoverStyle={hasUpdates() ? { backgroundColor: paletteToken("card_hover") } : undefined}
+      hoverStyle={hasUpdates() ? glassHover("ghost") : undefined}
       onPress={() => {
         if (busy() === null && hasUpdates()) batchUpdateSelected();
       }}
     >
-      <IconSpin
-        name="refresh"
+      <SkillUpdateIcon
+        busy={busy() === "batch_update"}
         size={12}
         color={paletteToken("fg_muted")}
-        spin={busy() === "batch_update"}
       />
       <Text style={pillLabel()}>{t("common.update")}</Text>
       <If when={hasUpdates()}>
@@ -470,7 +490,7 @@ function UpdateButton(): JSX.Element {
             backgroundColor: paletteToken("accent_soft"),
           }}
         >
-          <Text style={{ fontSize: 12, color: paletteToken("accent_fg") }}>{count()}</Text>
+          <Text style={{ fontSize: 11, color: paletteToken("accent_fg") }}>{count()}</Text>
         </View>
       </If>
     </View>
@@ -485,7 +505,7 @@ function UninstallButton(): JSX.Element {
     <View
       testID="batch-uninstall-btn"
       style={pillButton()}
-      hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+      hoverStyle={glassHover("ghost")}
       onPress={() => {
         if (busy() !== null) return;
         openUninstallConfirm(uninstallTitleCount(selectedBatch().size), () => {
@@ -514,7 +534,7 @@ function ClearButton(): JSX.Element {
       testID="selection-clear"
       tooltip={<Tip text={t("common.clear")} />}
       style={pillButton()}
-      hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+      hoverStyle={glassHover("ghost")}
       onPress={clearBatch}
     >
       <Icon name="x" size={13} color={paletteToken("fg_muted")} />
@@ -566,7 +586,7 @@ function LinkTrigger(): JSX.Element {
         ...pillButton(),
         backgroundColor: linkMenuOpen() ? paletteToken("accent_soft") : "transparent",
       }}
-      hoverStyle={linkMenuOpen() ? undefined : { backgroundColor: paletteToken("card_hover") }}
+      hoverStyle={linkMenuOpen() ? undefined : glassHover("ghost")}
       onPress={() => {
         if (busy() === null) linkMenuOpen.set(!linkMenuOpen());
       }}
@@ -599,9 +619,7 @@ function LinkMenuPanel(): JSX.Element {
         padding: 6,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
-        boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+        ...glassSurface("elevated"),
         display: "flex",
         flexDirection: "column",
         gap: 2,
@@ -609,7 +627,7 @@ function LinkMenuPanel(): JSX.Element {
       }}
     >
       <View style={{ paddingHorizontal: 8, paddingVertical: 4 }}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted") }}>
           {t("selectionBar.linkToAgent")}
         </Text>
       </View>
@@ -618,7 +636,7 @@ function LinkMenuPanel(): JSX.Element {
           testID="selection-link-empty"
           style={{ paddingHorizontal: 8, paddingVertical: 6 }}
         >
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {t("selectionBar.noAgents")}
           </Text>
         </View>
@@ -682,7 +700,7 @@ function AgentRow(props: { id: string; name: string; icon?: string }): JSX.Eleme
         flexShrink: 0,
         cursor: "pointer",
       }}
-      hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+      hoverStyle={glassHover("ghost")}
       onPress={() => void runLinkToAgent(props.id)}
     >
       <AgentBadge id={props.id} name={props.name} icon={props.icon} size={18} />
@@ -690,7 +708,7 @@ function AgentRow(props: { id: string; name: string; icon?: string }): JSX.Eleme
         style={{
           flex: 1,
           minWidth: 0,
-          fontSize: 12,
+          fontSize: 11,
           color: paletteToken("fg"),
           numberOfLines: 1,
         }}
@@ -711,7 +729,7 @@ function UnlinkRow(): JSX.Element {
         marginTop: 4,
         paddingTop: 4,
         borderTopWidth: 1,
-        borderTopColor: paletteToken("border"),
+        borderTopColor: glassDividerColor(),
       }}
     >
       <View
@@ -730,7 +748,7 @@ function UnlinkRow(): JSX.Element {
         onPress={() => void runUnlinkAll()}
       >
         <Icon name="link2Off" size={12} color={paletteToken("warn")} />
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("warn") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("warn") }}>
           {t("selectionBar.unlinkAll")}
         </Text>
       </View>
@@ -759,7 +777,7 @@ function pillButton(): ViewStyle {
 }
 
 function pillLabel(): TextStyle {
-  return { fontSize: 12, fontWeight: "500", color: paletteToken("fg") };
+  return { fontSize: 11, fontWeight: "500", color: paletteToken("fg") };
 }
 
 /** 选择控件与批量命令之间的发丝线（pill_divider）。 */
@@ -771,7 +789,7 @@ function PillDivider(): JSX.Element {
         height: 16,
         marginHorizontal: 2,
         flexShrink: 0,
-        backgroundColor: paletteToken("border"),
+        backgroundColor: glassDividerColor(),
       }}
     />
   );

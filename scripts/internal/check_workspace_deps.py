@@ -16,7 +16,9 @@ ALLOWED = {
     "ss-channels": {"ss-core", "ss-git", "ss-skills"},
     "ss-mcp": {"ss-core", "ss-skills"},
     "ss-mcp-hub": {"ss-core"},
-    "ss-app": {"ss-core", "ss-git", "ss-skills", "ss-channels", "ss-mcp", "ss-mcp-hub", "ss-marketplace"},
+    # ss-app -> ss-accounts is only the check-in wake calling the account facade
+    # (the way skill_wake calls ss-skills); nothing else in ss-app reads accounts.
+    "ss-app": {"ss-core", "ss-git", "ss-skills", "ss-channels", "ss-mcp", "ss-mcp-hub", "ss-marketplace", "ss-accounts"},
     "ss-gui-bridge": {"ss-core", "ss-marketplace", "ss-skills", "ss-accounts", "ss-mcp-hub", "ss-app"},
     "ss-gui-host": {"ss-core", "ss-app", "ss-gui-bridge"},
     "ss-bin": {"ss-git", "ss-mcp", "ss-app", "ss-gui-host"},

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::record::Account;
 use crate::store;
-use crate::test_support::{Sandbox, jwt_with_claims};
+use crate::test_support::{Sandbox, jwt_with_claims, set_disk_display_name};
 
 // ---------------------------------------------------------------------------
 // Injected provider calls
@@ -29,12 +29,17 @@ fn snapshot(remaining_percent: f32) -> UsageSnapshot {
             total: None,
             unit: UsageUnit::Percent,
             resets_at: None,
+            starts_at: None,
+            expiring: false,
         }],
         plan: Some("max".to_string()),
         credits: None,
         error: None,
         gcp_tos: None,
         reset_credits: None,
+        reset_credits_expires_at: None,
+        reset_credit_kinds: None,
+        subscription_expires_at: None,
     }
 }
 
@@ -336,6 +341,7 @@ fn activate_writes_the_client_and_moves_last_used_at() {
 
     let outcome = activate_with(&stored.id, oauth_rotates, usage_ok).expect("activate");
     assert_eq!(outcome.previous, None);
+    assert!(outcome.account.supports_switch);
     assert!(std::path::Path::new(&outcome.target).ends_with(".codex/auth.json"));
     assert!(outcome.account.is_active);
     let used_at = outcome.account.last_used_at.expect("last_used_at");
@@ -415,6 +421,168 @@ fn a_failed_switch_leaves_the_row_and_the_client_alone() {
     assert!(matches!(error, crate::AccountError::Client(_)));
     assert_eq!(store::get(&stored.id).expect("row").last_used_at, None);
     assert!(!crate::switch::credential_path("cursor").expect("path").exists());
+}
+
+fn workbuddy_identity(uid: &str) -> Identity {
+    Identity {
+        account_id: Some(uid.to_string()),
+        display_name: Some("小王".to_string()),
+        ..Identity::default()
+    }
+}
+
+/// 读额度时带回来的 WorkBuddy 账号资料（`provider_state.clientProfile`）。
+fn workbuddy_profile(uid: &str) -> serde_json::Value {
+    let accounts = vec![json!({
+        "uid": uid,
+        "nickname": "小王",
+        "type": "personal",
+        "pluginEnabled": true,
+        "phoneNumber": "13800000000"
+    })];
+    crate::oauth::agents::workbuddy::WorkbuddyState {
+        uid: Some(uid.to_string()),
+        domain: Some("www.workbuddy.cn".to_string()),
+        client_profile: Some(crate::oauth::agents::workbuddy::client_profile(
+            Some(uid),
+            &accounts,
+        )),
+    }
+    .to_value()
+    .expect("state")
+}
+
+fn workbuddy_login() -> std::path::PathBuf {
+    crate::switch::credential_path("workbuddy").expect("path")
+}
+
+#[test]
+fn a_workbuddy_switch_writes_the_login_the_way_its_client_keeps_it() {
+    let sandbox = Sandbox::new();
+    let stored = store_account(
+        "workbuddy",
+        workbuddy_identity("uid-1"),
+        token_set("at-wb", Some("rt-wb"), None),
+    );
+    crate::store::update(&stored.id, |account| {
+        account.set_provider_state(Some(&workbuddy_profile("uid-1")))
+    })
+    .expect("profile");
+
+    let outcome = activate_with(&stored.id, oauth_rotates, usage_ok).expect("activate");
+
+    // 官方客户端的登录文件：auth 是这条记录的令牌，account 是资料里这个账号那一项。
+    let path = workbuddy_login();
+    assert!(path.starts_with(sandbox.root()), "{}", path.display());
+    let document: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("login file")).expect("json");
+    assert_eq!(document["auth"]["accessToken"], "at-wb");
+    assert_eq!(document["auth"]["refreshToken"], "rt-wb");
+    assert_eq!(document["auth"]["domain"], "www.workbuddy.cn");
+    assert_eq!(document["account"]["uid"], "uid-1");
+    assert_eq!(document["account"]["type"], "personal");
+    assert_eq!(document["accounts"][0]["uid"], "uid-1");
+    assert_eq!(document["allAccounts"][0]["uid"], "uid-1");
+    assert_eq!(outcome.target, path.display().to_string());
+    assert!(outcome.account.supports_switch);
+    assert!(outcome.account.is_active);
+    assert_eq!(outcome.previous, None);
+    let rows = list().expect("list");
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].supports_switch);
+    assert!(rows[0].is_active, "the client serves this account now");
+    assert_eq!(rows[0].id, stored.id);
+}
+
+#[test]
+fn a_workbuddy_switch_without_the_account_profile_touches_nothing() {
+    let _sandbox = Sandbox::new();
+    let stored = store_account(
+        "workbuddy",
+        workbuddy_identity("uid-1"),
+        token_set("at-wb", Some("rt-wb"), None),
+    );
+
+    let error = activate_with(&stored.id, oauth_rotates, usage_ok).expect_err("no profile yet");
+    let message = error.to_string();
+    assert!(message.contains("小王") && message.contains("账号资料"), "{message}");
+    assert!(message.contains("先刷新一次"), "{message}");
+    // 登录文件一个字节都没写，这一行也没动。
+    assert!(!workbuddy_login().exists());
+    assert_eq!(store::get(&stored.id).expect("row").last_used_at, None);
+}
+
+#[test]
+fn a_rejected_workbuddy_refresh_is_stood_in_by_the_session_its_client_keeps() {
+    let sandbox = Sandbox::new();
+    let now = super::now_secs();
+    let mut login = json!({
+        "auth": {
+            "accessToken": "at-client",
+            "refreshToken": "rt-client",
+            "expiresAt": (now + 3_600) * 1000,
+            "tokenType": "Bearer",
+            "domain": "www.workbuddy.cn"
+        },
+        "account": { "uid": "uid-1", "nickname": "小王" }
+    });
+    sandbox.write_file(&workbuddy_login(), serde_json::to_vec(&login).expect("json"));
+
+    // 这边的 refresh token 已经作废（客户端先刷新过、轮换掉了）：拿客户端那一套顶上，
+    // 不算登录失效。
+    let stored = store_account(
+        "workbuddy",
+        workbuddy_identity("uid-1"),
+        token_set("at-wb", Some("rt-wb"), Some(now - 10)),
+    );
+    let view = refresh_with(&stored.id, oauth_rejects, usage_ok).expect("stood in");
+    assert!(!view.requires_reauth);
+    let kept = store::get(&stored.id).expect("row").tokens().expect("tokens");
+    assert_eq!(kept.access_token, "at-client");
+    assert_eq!(kept.refresh_token.as_deref(), Some("rt-client"));
+
+    // 客户端在服务别的账号：没有可顶替的，照旧是登录失效。
+    login["account"]["uid"] = json!("uid-2");
+    sandbox.write_file(&workbuddy_login(), serde_json::to_vec(&login).expect("json"));
+    let other = store_account(
+        "workbuddy",
+        workbuddy_identity("uid-9"),
+        token_set("at-wb-9", Some("rt-wb-9"), Some(now - 10)),
+    );
+    let error = refresh_with(&other.id, oauth_rejects, usage_ok).expect_err("still rejected");
+    assert!(matches!(error, crate::AccountError::AuthRequired(_)));
+    assert!(store::get(&other.id).expect("row").requires_reauth);
+}
+
+#[test]
+fn an_access_only_grok_build_account_shows_quota_without_activating_the_client() {
+    let _sandbox = Sandbox::new();
+    let path = crate::switch::credential_path("cursor").expect("path");
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    let db = rusqlite::Connection::open(&path).expect("state.vscdb");
+    db.execute_batch(
+        "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT);
+         INSERT INTO ItemTable VALUES ('cursorAuth/accessToken', 'cursor-safe-storage:v1:protected'),
+                                      ('cursorAuth/cachedEmail', 'quota@example.com'),
+                                      ('cursor.accessToken', 'quota-only');",
+    )
+    .expect("seed logged-out client");
+    let version = || {
+        db.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
+            .expect("database version")
+    };
+    let before = version();
+
+    let saved = add_from_local_with("cursor", usage_ok).expect("import for quota");
+    assert!(saved.usage.is_some());
+    assert!(!saved.is_active);
+    assert!(!list().expect("list")[0].is_active);
+    let error = activate_with(&saved.id, oauth_rotates, usage_ok).expect_err("incomplete session");
+    assert!(error.to_string().contains("刷新令牌"));
+    assert_eq!(
+        version(), before,
+        "a refused switch must not write the client database"
+    );
 }
 
 #[test]
@@ -579,6 +747,8 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
         total: Some(0.0),
         unit: UsageUnit::UsdCents,
         resets_at: None,
+        starts_at: None,
+        expiring: false,
     };
     let weekly = UsageWindow {
         key: "week".to_string(),
@@ -588,6 +758,8 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
         total: Some(100.0),
         unit: UsageUnit::Percent,
         resets_at: None,
+        starts_at: None,
+        expiring: false,
     };
     let grok = store_account(
         "grok",
@@ -603,6 +775,9 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
             error: None,
             gcp_tos: None,
             reset_credits: None,
+            reset_credits_expires_at: None,
+            reset_credit_kinds: None,
+            subscription_expires_at: None,
         });
         Ok(())
     })
@@ -624,12 +799,17 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
                 total: Some(50.0),
                 unit: UsageUnit::Count,
                 resets_at: None,
+                starts_at: None,
+                expiring: false,
             }],
             plan: Some("Pro".to_string()),
             credits: None,
             error: None,
             gcp_tos: None,
             reset_credits: None,
+            reset_credits_expires_at: None,
+            reset_credit_kinds: None,
+            subscription_expires_at: None,
         });
         Ok(())
     })
@@ -706,6 +886,55 @@ fn refresh_upgrades_placeholder_name_from_usage_identity_without_clobbering_rena
 
     let kept = refresh_with(&renamed.id, oauth_rotates, usage_with_identity).expect("refresh");
     assert_eq!(kept.display_name, "My ZCode");
+}
+
+#[test]
+fn a_devin_seat_the_team_was_stuck_to_reads_as_the_email_then_its_user_name() {
+    let _sandbox = Sandbox::new();
+    // What an earlier Devin seat composer stored: `邮箱 · 组织`, no user name.
+    let stored = store_account(
+        "devin-desktop",
+        Identity {
+            email: Some("dev@example.com".to_string()),
+            display_name: Some("dev@example.com · My Team".to_string()),
+            plan: Some("Devin Free".to_string()),
+            account_id: Some("org-1".to_string()),
+        },
+        token_set("devin-session-token$abc", None, None),
+    );
+    // This build puts the name right as it writes, so the earlier disk state is
+    // set back: that is what the page meets after the upgrade.
+    set_disk_display_name(&stored.id, "dev@example.com · My Team");
+
+    // The page shows the email before anything was read: the team was never the identity.
+    let listed = list().expect("list");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].display_name, "dev@example.com");
+    assert_eq!(listed[0].email.as_deref(), Some("dev@example.com"));
+
+    fn usage_with_identity(
+        _agent: &str,
+        creds: &Credentials,
+    ) -> Result<UsageOutcome, crate::usage::UsageError> {
+        Ok(UsageOutcome {
+            snapshot: snapshot(100.0),
+            tokens: creds.tokens.clone(),
+            provider_state: None,
+            identity: Some(Identity {
+                display_name: Some("Dev Example".to_string()),
+                email: Some("dev@example.com".to_string()),
+                plan: Some("Devin Free".to_string()),
+                account_id: Some("org-1".to_string()),
+            }),
+        })
+    }
+
+    // The first read that learns the user name gives the row its title. A Devin
+    // session is never refreshed, so a rejecting refresh leg is never asked.
+    let refreshed = refresh_with(&stored.id, oauth_rejects, usage_with_identity).expect("refresh");
+    assert_eq!(refreshed.display_name, "Dev Example");
+    assert_eq!(refreshed.email.as_deref(), Some("dev@example.com"));
+    assert_eq!(list().expect("list again")[0].display_name, "Dev Example");
 }
 
 #[test]

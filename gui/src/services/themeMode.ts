@@ -1,5 +1,6 @@
 import { setColorScheme, signal, untracked } from "nsh";
 import { Scrollbar } from "nsh/base";
+import theme from "../../theme.json";
 
 // Product semantics: the app switches between two in-app looks — `current`
 // (dark canvas) and `paper` (light) — driven by user preference only, never
@@ -66,173 +67,21 @@ export function installScrollbarTheme(): void {
   });
 }
 
-// Obsidian Event Horizon ("current", default dark) & Stardust Alabaster
-// ("paper", light) palettes harmonized with the Gargantua Black Hole app icon.
-// theme.json carries the matching values for the nsh token system. Keep both
-// in sync (checked by themeMode.test.ts).
-const DARK = {
-  bg: "#06070a",
-  panel: "#0c0e14",
-  panel_hover: "#161a24",
-  panel_active: "#241b10",
-  card: "#141720",
-  card_hover: "#1b1f2b",
-  card_active: "#211910",
-  card_active_hover: "#2a2014",
-  well: "#10131b",
-  input: "#0e1118",
-  scrim: "#040508",
-  tip_bg: "#000000",
-  tip_fg: "#ffffff",
+type ThemeKey = keyof typeof theme.cssVars.dark;
+type TokenName<K extends string> = K extends `${infer Head}-${infer Tail}`
+  ? `${Head}_${TokenName<Tail>}`
+  : K;
+export type PaletteToken = TokenName<ThemeKey>;
 
-  fg: "#f2efe9",
-  fg_muted: "#9ca0ab",
-  fg_faint: "#6e7381",
-  tag: "#c4c2bc",
-  on_accent: "#ffffff",
-  on_warn: "#451a03",
+// TSX uses underscores. nsh names the solid action colour "primary" and its soft fill "accent".
+const tokenKeys = Object.fromEntries(
+  Object.keys(theme.cssVars.dark).map((key) => [key.replaceAll("-", "_"), key]),
+) as Record<PaletteToken, ThemeKey>;
+tokenKeys.accent = "primary";
 
-  border: "#242834",
-  border_soft: "#1b1e28",
-  edge: "#464c5c",
-
-  accent: "#ba5a08",
-  accent_hover: "#d46b0c",
-  accent_fg: "#f6b84c",
-  accent_soft: "#251c10",
-  accent_soft_edge: "#844f16",
-
-  ok: "#2dd4bf",
-  ok_bg: "#0b2f26",
-  ok_border: "#146c50",
-  ok_hover: "#113f33",
-  warn: "#eab308",
-  warn_bg: "#31260c",
-  warn_border: "#a16207",
-  warn_hover: "#3f310f",
-  danger: "#f85149",
-  danger_bg: "#381317",
-  danger_border: "#8e252a",
-  danger_fg: "#ff7b72",
-  danger_hover: "#49191e",
-  info: "#60a5fa",
-  info_bg: "#12223d",
-  info_border: "#2c528c",
-  violet: "#a78bfa",
-  violet_fg: "#d8b4fe",
-
-  cyan: "#22d3ee",
-  cyan_fg: "#67e8f9",
-  cyan_bg: "#0b2c35",
-  cyan_border: "#155e75",
-  amber: "#f97316",
-  amber_fg: "#fdba74",
-  amber_bg: "#361b09",
-  amber_border: "#9a3412",
-
-  os_surface: "#0c0e14",
-  os_ink: "#f2efe9",
-  os_line: "#2d313f",
-  os_edge: "#4c5265",
-  os_hair: "#1f232e",
-  os_fill: "#141822",
-  os_fill_2: "#1d2230",
-  os_muted: "#a3a6b1",
-  os_faint: "#989ba7",
-  os_tag: "#c4c2bc",
-  os_active_edge: "#d46b0c",
-  os_ok: "#2dd4bf",
-  os_warn: "#eab308",
-  os_bad: "#f85149",
-} as const;
-
-const LIGHT = {
-  bg: "#ebe8e2",
-  panel: "#f7f6f2",
-  panel_hover: "#ece9e1",
-  panel_active: "#f5e8cf",
-  card: "#ffffff",
-  card_hover: "#fbf7f0",
-  card_active: "#fcf4e4",
-  card_active_hover: "#f8ebd2",
-  well: "#efece6",
-  input: "#ffffff",
-  scrim: "#181614",
-  tip_bg: "#000000",
-  tip_fg: "#ffffff",
-
-  fg: "#18181b",
-  fg_muted: "#57534e",
-  fg_faint: "#857f77",
-  tag: "#4c4843",
-  on_accent: "#ffffff",
-  on_warn: "#ffffff",
-
-  border: "#ded8cd",
-  border_soft: "#eae5dc",
-  edge: "#afa799",
-
-  accent: "#b45309",
-  accent_hover: "#964206",
-  accent_fg: "#9a4406",
-  accent_soft: "#faefd9",
-  accent_soft_edge: "#dfb46b",
-
-  ok: "#0f766e",
-  ok_bg: "#dcf5e4",
-  ok_border: "#8ed4a2",
-  ok_hover: "#c7eed4",
-  warn: "#a16207",
-  warn_bg: "#fef5d4",
-  warn_border: "#eab308",
-  warn_hover: "#fdeba8",
-  danger: "#dc2626",
-  danger_bg: "#fbe7e9",
-  danger_border: "#efaab0",
-  danger_fg: "#b91c1c",
-  danger_hover: "#f6d3d7",
-  info: "#1d4ed8",
-  info_bg: "#e8effd",
-  info_border: "#b4cbf9",
-  violet: "#7c3aed",
-  violet_fg: "#6d28d9",
-
-  cyan: "#0891b2",
-  cyan_fg: "#0e7490",
-  cyan_bg: "#e0f7fa",
-  cyan_border: "#67e8f9",
-  amber: "#c2410c",
-  amber_fg: "#9a3412",
-  amber_bg: "#ffedd5",
-  amber_border: "#fdba74",
-
-  os_surface: "#ffffff",
-  os_ink: "#18181b",
-  os_line: "#dedad3",
-  os_edge: "#b5afa4",
-  os_hair: "#eae6df",
-  os_fill: "#f3f1ec",
-  os_fill_2: "#eae7e0",
-  os_muted: "#635f59",
-  os_faint: "#635f59",
-  os_tag: "#494641",
-  os_active_edge: "#b45309",
-  os_ok: "#0f766e",
-  os_warn: "#a16207",
-  os_bad: "#dc2626",
-} as const;
-
-export type PaletteToken = keyof typeof DARK;
-
-const PALETTES: Record<ThemeMode, Record<PaletteToken, string>> = {
-  current: DARK,
-  paper: LIGHT,
-};
-
-// Mode-aware token helper: returns the concrete color for the current mode.
-// Reactive — reads the themeMode signal, so bindings re-render on switch.
-export function paletteToken(token: PaletteToken): string {
-  return PALETTES[themeMode()][token];
+export function paletteToken(token: PaletteToken, mode: ThemeMode = themeMode()): string {
+  const vars = mode === "paper" ? theme.cssVars.light : theme.cssVars.dark;
+  return vars[tokenKeys[token]];
 }
 
 /** `#rrggbb` + alpha → CSS `rgba()` (GPUI's `color.alpha(n)` parity). */

@@ -326,12 +326,16 @@ pub fn remove_toml_server(
 }
 
 pub fn encode_codex_project_snippet(servers: &[&McpServer]) -> String {
+    encode_toml_project_snippet(McpFormat::Codex, servers)
+}
+
+pub(super) fn encode_toml_project_snippet(format: McpFormat, servers: &[&McpServer]) -> String {
     let mut out = String::new();
     for srv in servers {
         if srv.transport == Transport::Sse {
             continue;
         }
-        let (tbl, _) = build_toml_table(McpFormat::Codex, srv, None, &BTreeSet::new());
+        let (tbl, _) = build_toml_table(format, srv, None, &BTreeSet::new());
         if let Ok(chunk) = patch_toml_entry(&out, "mcp_servers", &srv.name, Some(&tbl)) {
             out = chunk;
         }

@@ -1,14 +1,13 @@
 //! Native repository and skill queries for a marketplace publisher.
 
 use super::marketplace::{SkillList, ensure_runtime, snapshot_list};
-use nsh_core::prelude::*;
 use nsh_core::JsonValue;
+use nsh_core::prelude::*;
+use ss_marketplace::PublisherRepo;
 use ss_marketplace::snapshot::{
-    LocalFirstResult,
-    get_publisher_repos_local, get_repo_skills_local, repo_description_progress,
+    LocalFirstResult, get_publisher_repos_local, get_repo_skills_local, repo_description_progress,
     repo_description_running, reread_repo_skills_local,
 };
-use ss_marketplace::PublisherRepo;
 
 use nsh_core::element::__private::JsonMap;
 
@@ -17,13 +16,15 @@ use nsh_core::element::__private::JsonMap;
 pub struct MarketplacePublisher;
 
 fn repos_result(scope: &str, result: LocalFirstResult<Vec<PublisherRepo>>) -> JsonValue {
-    snapshot_list(scope, result, |repo| serde_json::json!({
-        "repo": repo.repo,
-        "source": repo.source,
-        "skillCount": repo.skill_count,
-        "installsLabel": repo.installs_label,
-        "installs": repo.installs,
-    }))
+    snapshot_list(scope, result, |repo| {
+        serde_json::json!({
+            "repo": repo.repo,
+            "source": repo.source,
+            "skillCount": repo.skill_count,
+            "installsLabel": repo.installs_label,
+            "installs": repo.installs,
+        })
+    })
 }
 
 #[module]
@@ -81,7 +82,10 @@ impl MarketplacePublisher {
             "progress".to_owned(),
             JsonValue::from(repo_description_progress(&source)),
         );
-        map.insert("running".to_owned(), JsonValue::Bool(repo_description_running(&source)));
+        map.insert(
+            "running".to_owned(),
+            JsonValue::Bool(repo_description_running(&source)),
+        );
         Ok(JsonValue::Object(map))
     }
 }
@@ -113,7 +117,10 @@ mod tests {
         assert_eq!(json["stars"].as_u64(), Some(7));
         assert_eq!(json["installed"].as_bool(), Some(false));
         assert_eq!(json["source"].as_str(), Some("acme/skills"));
-        assert_eq!(json["gitUrl"].as_str(), Some("https://github.com/acme/skills"));
+        assert_eq!(
+            json["gitUrl"].as_str(),
+            Some("https://github.com/acme/skills")
+        );
         assert_eq!(json["upstreamRemoved"].as_bool(), Some(false));
     }
 

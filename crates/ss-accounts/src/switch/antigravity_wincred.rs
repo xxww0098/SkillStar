@@ -29,6 +29,15 @@ pub(crate) trait WinCredStore {
 /// 生产用的 WinCred 存储：Windows 下走 `advapi32` FFI。
 pub(crate) struct SystemWinCred;
 
+/// 读一条通用凭据的原始字节；条目不存在是 None。
+///
+/// 只读，也不认 agent：条目叫什么、字节怎么解、报什么错都由调用方决定。
+/// Antigravity 的 `gemini:antigravity` 与 ZCode 的凭据密钥都从这里读。
+#[cfg(windows)]
+pub(crate) fn read_generic(target: &str) -> std::io::Result<Option<Vec<u8>>> {
+    platform::read_generic(target)
+}
+
 /// 解析 WinCred 读出的原始字节：同时兼容裸 UTF-8 JSON 与 `go-keyring-base64:` 包装。
 pub(crate) fn decode_wincred_payload(bytes: &[u8]) -> AccountResult<Option<String>> {
     let text = std::str::from_utf8(bytes).map_err(|_| {
@@ -103,6 +112,12 @@ mod platform {
     }
 
     pub(super) fn read(target: &str) -> AccountResult<Option<Vec<u8>>> {
+        read_generic(target).map_err(|err| {
+            AccountError::Client(format!("读取 Antigravity Windows WinCred 凭据失败: {err}"))
+        })
+    }
+
+    pub(super) fn read_generic(target: &str) -> std::io::Result<Option<Vec<u8>>> {
         let target_w = wide_nul(target);
         let mut raw: *mut CredentialW = ptr::null_mut();
         // SAFETY: `target_w` is NUL-terminated UTF-16 and `raw` receives the allocated `CREDENTIALW`.
@@ -112,9 +127,7 @@ mod platform {
             if err.raw_os_error() == Some(ERROR_NOT_FOUND) {
                 return Ok(None);
             }
-            return Err(AccountError::Client(format!(
-                "读取 Antigravity Windows WinCred 凭据失败: {err}"
-            )));
+            return Err(err);
         }
         let guard = CredGuard(raw);
         // SAFETY: `CredReadW` succeeded so `guard.0` points to a valid `CREDENTIALW`.

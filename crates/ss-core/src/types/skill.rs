@@ -181,7 +181,7 @@ pub struct SkillContent {
     pub content: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct YamlFrontmatter {
     description: Option<String>,
     triggers: Option<Vec<String>>,
@@ -190,32 +190,39 @@ struct YamlFrontmatter {
     allowed_tools: Option<Vec<String>>,
 }
 
-pub fn parse_skill_content(name: String, full_content: String) -> SkillContent {
-    let (yaml_str, _markdown) = if full_content.starts_with("---") {
-        let parts: Vec<&str> = full_content.splitn(3, "---").collect();
-        if parts.len() >= 3 {
-            (parts[1], parts[2])
-        } else {
-            ("", full_content.as_str())
-        }
-    } else {
-        ("", full_content.as_str())
-    };
+/// Byte range of the YAML between two unindented delimiter lines in SKILL.md.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SkillFrontmatter {
+    Missing,
+    Unterminated,
+    Yaml(std::ops::Range<usize>),
+}
 
-    let frontmatter: YamlFrontmatter = if yaml_str.trim().is_empty() {
-        YamlFrontmatter {
-            description: None,
-            triggers: None,
-            scopes: None,
-            allowed_tools: None,
+#[must_use]
+pub fn skill_frontmatter(content: &str) -> SkillFrontmatter {
+    let text = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let mut lines = text.split_inclusive('\n');
+    let Some(open) = lines.next().filter(|line| line.trim_end() == "---") else {
+        return SkillFrontmatter::Missing;
+    };
+    let start = content.len() - text.len() + open.len();
+    let mut end = start;
+    for line in lines {
+        if line.trim_end() == "---" {
+            return SkillFrontmatter::Yaml(start..end);
         }
-    } else {
-        serde_yaml::from_str(yaml_str).unwrap_or(YamlFrontmatter {
-            description: None,
-            triggers: None,
-            scopes: None,
-            allowed_tools: None,
-        })
+        end += line.len();
+    }
+    SkillFrontmatter::Unterminated
+}
+
+#[must_use]
+pub fn parse_skill_content(name: String, full_content: String) -> SkillContent {
+    let frontmatter = match skill_frontmatter(&full_content) {
+        SkillFrontmatter::Yaml(range) => {
+            serde_yaml::from_str(&full_content[range]).unwrap_or_default()
+        }
+        _ => YamlFrontmatter::default(),
     };
 
     SkillContent {
@@ -235,16 +242,17 @@ pub fn extract_skill_description(skill_dir: &Path) -> String {
         Err(_) => return extract_description_from_readme(skill_dir).unwrap_or_default(),
     };
 
-    let mut lines = full_content.lines();
-    if matches!(lines.next().map(str::trim), Some("---")) {
+    let header = match skill_frontmatter(&full_content) {
+        SkillFrontmatter::Yaml(range) => Some(&full_content[range]),
+        SkillFrontmatter::Unterminated => full_content.split_once('\n').map(|(_, rest)| rest),
+        SkillFrontmatter::Missing => None,
+    };
+    if let Some(header) = header {
         let mut in_description_block = false;
         let mut description_lines = Vec::new();
 
-        for line in lines.by_ref() {
+        for line in header.lines() {
             let trimmed = line.trim();
-            if trimmed == "---" {
-                break;
-            }
 
             if in_description_block {
                 if line.starts_with(' ') || line.starts_with('\t') {
@@ -372,5 +380,14 @@ mod tests {
         assert_eq!(content.triggers, vec!["one"]);
         assert_eq!(content.scopes, vec!["local"]);
         assert_eq!(content.allowed_tools, vec!["bash"]);
+    }
+
+    #[test]
+    fn skill_content_keeps_inline_and_indented_triple_hyphens() {
+        let raw = "\u{feff}---\r\ndescription: \"before---after\"\r\nscopes:\r\n  - |\r\n    ---\r\n---\r\nbody";
+        let parsed = parse_skill_content("demo".into(), raw.into());
+        assert_eq!(parsed.description.as_deref(), Some("before---after"));
+        assert_eq!(parsed.scopes, ["---\n"]);
+        assert_eq!(parsed.content, raw);
     }
 }

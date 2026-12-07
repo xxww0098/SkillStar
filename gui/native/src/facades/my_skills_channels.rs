@@ -47,7 +47,9 @@ fn parse_resolutions(resolutions: JsonValue) -> Result<Vec<ChannelSkillUpdateRes
     serde_json::from_value(resolutions).map_err(|err| format!("invalid update resolutions: {err}"))
 }
 
-fn parse_opt_resolution(resolution: JsonValue) -> Result<Option<LocalDivergenceResolution>, String> {
+fn parse_opt_resolution(
+    resolution: JsonValue,
+) -> Result<Option<LocalDivergenceResolution>, String> {
     if resolution.is_null() {
         return Ok(None);
     }
@@ -119,7 +121,10 @@ impl MySkillsChannels {
     }
 
     /// Export a subscribed channel's installed Skills as a Claude Code plugin marketplace directory.
-    pub async fn export_marketplace(repository_id: u64, out_dir: String) -> Result<JsonValue, String> {
+    pub async fn export_marketplace(
+        repository_id: u64,
+        out_dir: String,
+    ) -> Result<JsonValue, String> {
         blocking(move || {
             let result = channel_ops::export_channel_marketplace(
                 repository_id,
@@ -234,7 +239,10 @@ impl MySkillsChannels {
     }
 
     /// Preview skills on the channel default branch before publishing an immutable release.
-    pub async fn publish_preview(repository_id: u64, session_id: String) -> Result<JsonValue, String> {
+    pub async fn publish_preview(
+        repository_id: u64,
+        session_id: String,
+    ) -> Result<JsonValue, String> {
         let preview = make_publication_facade()
             .await?
             .preview(repository_id, session_id)
@@ -292,7 +300,10 @@ impl MySkillsChannels {
     }
 
     /// Cancel a pending channel invitation.
-    pub async fn cancel_invitation(repository_id: u64, invitation_id: u64) -> Result<JsonValue, String> {
+    pub async fn cancel_invitation(
+        repository_id: u64,
+        invitation_id: u64,
+    ) -> Result<JsonValue, String> {
         let action = make_membership_facade()
             .await?
             .cancel(repository_id, invitation_id)
@@ -302,7 +313,10 @@ impl MySkillsChannels {
     }
 
     /// Resend/recreate a pending non-admin channel invitation.
-    pub async fn resend_invitation(repository_id: u64, invitation_id: u64) -> Result<JsonValue, String> {
+    pub async fn resend_invitation(
+        repository_id: u64,
+        invitation_id: u64,
+    ) -> Result<JsonValue, String> {
         let action = make_membership_facade()
             .await?
             .resend(repository_id, invitation_id)

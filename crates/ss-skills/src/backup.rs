@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use ss_core::infra::{fs_ops, paths};
 
 use crate::library::{self, SkillOrigin};
+use crate::materialize::{self, StagedReplace};
 use crate::skill_lock::{self, SkillLockEntry, SourceType};
 use crate::{install_baseline, installed_skill, local_identity, runtime_ignore, skill_mutation};
 
@@ -62,6 +63,12 @@ struct BackupMetadata {
     source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    git_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    skill_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    skill_folder_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     called: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,6 +123,7 @@ pub fn archive_skill(
     source_dir: &Path,
     reason: BackupReason,
 ) -> Result<Option<BackupEntry>> {
+    let _transaction = crate::skill_update::acquire_update_transaction_lock()?;
     let effective = match std::fs::canonicalize(source_dir) {
         Ok(path) if path.is_dir() => path,
         _ if source_dir.is_dir() => source_dir.to_path_buf(),
@@ -123,8 +131,12 @@ pub fn archive_skill(
     };
 
     let backups_root = paths::skills_backups_dir();
-    std::fs::create_dir_all(&backups_root)
-        .with_context(|| format!("Failed to create backups directory {}", backups_root.display()))?;
+    std::fs::create_dir_all(&backups_root).with_context(|| {
+        format!(
+            "Failed to create backups directory {}",
+            backups_root.display()
+        )
+    })?;
 
     let now = chrono::Utc::now();
     let millis = u64::try_from(now.timestamp_millis().max(0)).unwrap_or(0);
@@ -133,9 +145,11 @@ pub fn archive_skill(
     let backup_dir = backups_root.join(&id);
     let content_dir = backup_dir.join(BACKUP_CONTENT_DIR);
 
-    if let Err(error) =
-        runtime_ignore::copy_dir_excluding_runtime(&effective, &content_dir, &[".skillstar-deploy.json"])
-    {
+    if let Err(error) = runtime_ignore::copy_dir_excluding_runtime(
+        &effective,
+        &content_dir,
+        &[".skillstar-deploy.json"],
+    ) {
         let _ = fs_ops::remove_dir_all_retry(&backup_dir);
         return Err(error.context(format!("Failed to archive backup for '{name}'")));
     }
@@ -144,7 +158,22 @@ pub fn archive_skill(
     let lib = library::load();
     let lock = skill_lock::load();
     let lib_entry = lib.skills.get(name);
-    let lock_entry = lock.skills.get(name);
+    let lock_entry = lock.entry_for_folder(name).map(|(_, entry)| entry);
+    let (git_ref, skill_path, skill_folder_hash) = if let Some(entry) = lock_entry {
+        (
+            entry.git_ref.clone(),
+            entry.skill_path.clone(),
+            entry.skill_folder_hash.clone(),
+        )
+    } else if let Some(entry) = lib_entry {
+        (
+            entry.git_ref.clone(),
+            entry.subpath.clone(),
+            entry.folder_hash.clone(),
+        )
+    } else {
+        (None, None, None)
+    };
 
     let metadata = BackupMetadata {
         id: id.clone(),
@@ -157,7 +186,12 @@ pub fn archive_skill(
         source_url: lib_entry
             .and_then(|e| e.source_url.clone())
             .or_else(|| lock_entry.map(|e| e.source_url.clone())),
-        called: lib_entry.and_then(|e| e.called.clone()),
+        git_ref,
+        skill_path,
+        skill_folder_hash,
+        called: lib_entry
+            .and_then(|e| e.called.clone())
+            .or_else(|| lock_entry?.extra.get("called")?.as_str().map(str::to_owned)),
         origin: lib_entry
             .map(|e| e.origin)
             .or_else(|| lock_entry.map(|e| SkillOrigin::from(e.source_type)))
@@ -261,24 +295,18 @@ pub fn backups_summary() -> (usize, u64) {
 }
 
 fn allocate_restore_name(desired: &str) -> Result<String> {
-    let occupied = |candidate: &str| -> bool {
-        crate::materialize::is_live_entry(&paths::agents_skill_dir(candidate))
-            || skill_mutation::policy()
-                .managed_repository_for_skill(candidate)
-                .ok()
-                .flatten()
-                .is_some()
+    let available = |name: &str| -> Result<bool> {
+        Ok(crate::content::validate_skill_name(name).is_ok()
+            && !materialize::is_live_entry(&paths::agents_skill_dir(name))
+            && !skill_mutation::skill_is_channel_managed(name)?)
     };
-    if !occupied(desired) && crate::content::validate_skill_name(desired).is_ok() {
+    if available(desired)? {
         return Ok(desired.to_string());
     }
-    let base = format!("{}-restored", sanitize_id_segment(desired));
-    if !occupied(&base) && crate::content::validate_skill_name(&base).is_ok() {
-        return Ok(base);
-    }
-    for n in 2..=999u32 {
-        let candidate = format!("{base}-{n}");
-        if !occupied(&candidate) && crate::content::validate_skill_name(&candidate).is_ok() {
+    let base = sanitize_id_segment(desired);
+    for n in 1..=999 {
+        let candidate = materialize::suffixed_skill_name(&base, "restored", n);
+        if available(&candidate)? {
             return Ok(candidate);
         }
     }
@@ -292,6 +320,7 @@ pub fn restore_backup(id: &str) -> Result<String> {
     if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
         bail!("Invalid backup id '{id}'");
     }
+    let _transaction = crate::skill_update::acquire_update_transaction_lock()?;
     let backup_dir = paths::skills_backups_dir().join(id);
     let content_dir = backup_dir.join(BACKUP_CONTENT_DIR);
     let meta_path = backup_dir.join(BACKUP_METADATA_FILE);
@@ -305,22 +334,27 @@ pub fn restore_backup(id: &str) -> Result<String> {
 
     let target_name = allocate_restore_name(&meta.skill_name)?;
     let dest = paths::agents_skill_dir(&target_name);
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    if crate::materialize::is_dangling_link(&dest) {
-        crate::materialize::remove_entry(&dest)?;
-    }
+    let renamed = target_name != meta.skill_name;
+    let local = local_identity::read_local_identity(&content_dir)?.is_some()
+        || meta.origin == Some(SkillOrigin::Local);
+    let mut staged = StagedReplace::stage(&dest, |staging| {
+        runtime_ignore::copy_dir_all(&content_dir, staging)?;
+        if renamed {
+            materialize::rewrite_frontmatter_skill_name(staging, &target_name)?;
+        }
+        if local {
+            if renamed {
+                local_identity::replace_untrusted_sidecar(staging)?;
+            } else {
+                local_identity::ensure_local_identity(staging)?;
+            }
+        }
+        Ok(())
+    })
+    .with_context(|| format!("Failed to restore backup '{id}' into '{}'", dest.display()))?;
+    staged.swap()?;
 
-    runtime_ignore::copy_dir_all(&content_dir, &dest)
-        .with_context(|| format!("Failed to restore backup '{id}' into '{}'", dest.display()))?;
-
-    let has_local_sidecar = matches!(local_identity::read_local_identity(&dest), Ok(Some(_)));
-    if meta.origin == Some(SkillOrigin::Local) || has_local_sidecar {
-        local_identity::ensure_local_identity(&dest)
-            .with_context(|| format!("Failed to restore local identity for '{target_name}'"))?;
-        library::record_local_skill(&target_name)?;
-    } else if let Some(source_url) = meta.source_url.clone().filter(|s| !s.is_empty()) {
+    if let Some(source_url) = meta.source_url.filter(|s| !s.is_empty() && !local) {
         let now = chrono::Utc::now().to_rfc3339();
         let source_type = match meta.origin {
             Some(SkillOrigin::Github) => SourceType::Github,
@@ -329,33 +363,65 @@ pub fn restore_backup(id: &str) -> Result<String> {
             Some(SkillOrigin::WellKnown) => SourceType::WellKnown,
             _ => SourceType::Unknown,
         };
-        let lock_entry = SkillLockEntry {
-            source: meta.source.clone().unwrap_or_default(),
+        let called = meta.called.or_else(|| renamed.then_some(meta.skill_name));
+        let mut lock_entry = SkillLockEntry {
+            source: meta.source.unwrap_or_default(),
             source_type,
             source_url,
-            git_ref: None,
-            skill_path: None,
-            skill_folder_hash: None,
+            git_ref: meta.git_ref,
+            skill_path: meta.skill_path,
+            skill_folder_hash: meta.skill_folder_hash,
             installed_at: now.clone(),
             updated_at: now,
             extra: BTreeMap::new(),
         };
-        skill_lock::mutate(|lock| {
-            lock.upsert(&target_name, lock_entry.clone());
-        })?;
-        library::record_remote_install(&target_name, &lock_entry, meta.called.clone(), None, false)?;
+        if let Some(called) = &called {
+            lock_entry
+                .extra
+                .insert("called".to_owned(), called.as_str().into());
+        }
+        record_restored_remote(&target_name, &lock_entry, called)?;
     } else {
         library::record_local_skill(&target_name)?;
     }
 
+    staged.commit();
     install_baseline::record(std::slice::from_ref(&target_name));
     installed_skill::invalidate_cache();
     Ok(target_name)
 }
 
+fn record_restored_remote(
+    name: &str,
+    entry: &SkillLockEntry,
+    called: Option<String>,
+) -> Result<()> {
+    let _guard = skill_lock::lock_for_write()?;
+    let path = skill_lock::lock_path();
+    let original = match std::fs::read(&path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            return Err(error).with_context(|| format!("Failed to read {}", path.display()));
+        }
+    };
+    skill_lock::mutate(|lock| lock.upsert(name, entry.clone()))?;
+    if let Err(error) = library::record_remote_install(name, entry, called, None, false) {
+        // Other writers may use raw keys and fields that an upsert would fold.
+        match original {
+            Some(bytes) => fs_ops::atomic_write(&path, &bytes),
+            None => std::fs::remove_file(&path),
+        }
+        .with_context(|| format!("Failed to roll back {} after {error:#}", path.display()))?;
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// Remove every backup directory under `data/skills/backups/`, returning
 /// `(removed_count, freed_bytes)`.
 pub fn clear_all_backups() -> Result<(usize, u64)> {
+    let _transaction = crate::skill_update::acquire_update_transaction_lock()?;
     let root = paths::skills_backups_dir();
     if !root.is_dir() {
         return Ok((0, 0));
@@ -379,6 +445,114 @@ pub fn clear_all_backups() -> Result<(usize, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_remote_restore_preserves_files_and_both_ledgers_for_retry() {
+        let _sandbox = crate::test_sandbox::Sandbox::new();
+        let backup = paths::skills_backups_dir().join("old-remote");
+        std::fs::create_dir_all(backup.join("content")).unwrap();
+        std::fs::write(backup.join("content/SKILL.md"), "original body").unwrap();
+        std::fs::write(
+            backup.join(BACKUP_METADATA_FILE),
+            r#"{"id":"old-remote","skillName":"demo","createdAt":"old","sizeBytes":13,"reason":"uninstall","origin":"git","sourceUrl":"https://example.invalid/repo"}"#,
+        )
+        .unwrap();
+        let lock = skill_lock::lock_path();
+        let ledger = paths::skills_library_path();
+        let dest = paths::agents_skill_dir("demo");
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        let newer = r#"{"version":999,"skills":{}}"#;
+        std::fs::write(&lock, newer).unwrap();
+        assert!(restore_backup("old-remote").is_err());
+        assert!(!dest.exists());
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), newer);
+        assert!(!ledger.exists());
+
+        let original = r#"{"version":3,"skills":{}, "externalField": true}"#;
+        std::fs::create_dir_all(&ledger).unwrap();
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink("missing", &dest).unwrap();
+        }
+        std::fs::write(&lock, original).unwrap();
+        assert!(restore_backup("old-remote").is_err());
+        assert!(!dest.exists());
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), original);
+        std::fs::remove_file(&lock).unwrap();
+        assert!(restore_backup("old-remote").is_err());
+        assert!(!lock.exists());
+        assert!(!dest.exists());
+        #[cfg(unix)]
+        assert_eq!(std::fs::read_link(&dest).unwrap(), Path::new("missing"));
+
+        std::fs::remove_dir(&ledger).unwrap();
+        assert_eq!(restore_backup("old-remote").unwrap(), "demo");
+        assert_eq!(
+            std::fs::read_to_string(dest.join("SKILL.md")).unwrap(),
+            "original body"
+        );
+        assert!(skill_lock::load().skills.contains_key("demo"));
+        assert!(library::load().skills.contains_key("demo"));
+    }
+
+    #[test]
+    fn concurrent_local_restores_allocate_distinct_names_and_identities() {
+        let _sandbox = crate::test_sandbox::Sandbox::production();
+        let dir = paths::agents_skill_dir("demo");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: demo\ndescription: ok\n---\n",
+        )
+        .unwrap();
+        let original = local_identity::ensure_local_identity(&dir).unwrap();
+        let id = archive_skill("demo", &dir, BackupReason::Uninstall)
+            .unwrap()
+            .unwrap()
+            .id;
+        let barrier = std::sync::Barrier::new(3);
+        let mut names = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..3)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        restore_backup(&id).unwrap()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        names.sort();
+        assert_eq!(
+            names,
+            ["demo-restored", "demo-restored-2", "demo-restored-3"]
+        );
+        assert_eq!(
+            local_identity::read_local_identity(&dir).unwrap(),
+            Some(original)
+        );
+        let mut ids = std::collections::HashSet::from([original]);
+        for name in &names {
+            let restored = paths::agents_skill_dir(name);
+            assert!(
+                ids.insert(
+                    local_identity::read_local_identity(&restored)
+                        .unwrap()
+                        .unwrap()
+                )
+            );
+            assert_eq!(
+                crate::validation::inspect_skill_frontmatter(&restored)
+                    .name
+                    .as_ref(),
+                Some(name)
+            );
+        }
+    }
 
     #[test]
     fn archive_skips_runtime_dirs_prunes_beyond_25_restores_and_clears() {
@@ -411,7 +585,19 @@ mod tests {
         // Restore oldest surviving when `demo` is occupied -> `demo-restored`.
         let restored_name = restore_backup(&items.last().unwrap().id).unwrap();
         assert_eq!(restored_name, "demo-restored");
-        assert!(paths::agents_skill_dir("demo-restored").join("SKILL.md").is_file());
+        let restored = paths::agents_skill_dir(&restored_name);
+        assert_eq!(
+            crate::validation::inspect_skill_frontmatter(&restored)
+                .name
+                .as_deref(),
+            Some("demo-restored")
+        );
+        assert_eq!(
+            crate::validation::inspect_skill_frontmatter(&skill_dir)
+                .name
+                .as_deref(),
+            Some("demo")
+        );
 
         let (cleared, _) = clear_all_backups().unwrap();
         assert_eq!(cleared, MAX_BACKUPS);

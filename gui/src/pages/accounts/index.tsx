@@ -6,16 +6,16 @@ import { createPageGate, sameElements } from "../../shell/pageSignals";
 import { Scroll, Text, View, effect, untracked, type JSX } from "nsh";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { Icon } from "../../chrome/icons";
-import { CARD_ROW_W, PAGE_PAD, TOOLBAR_H } from "../../layout";
-import { PAGE_BAR_BAND_TOP } from "../../chrome/toolbar";
+import { CARD_ROW_W, PAGE_PAD } from "../../layout";
+import { PAGE_BAR_BAND, WorkspacePane } from "../../chrome/toolbar";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
-import { pageBandPadRight } from "../../shell/caption";
+import { PageBarLayout, pageBandPadRight } from "../../shell/caption";
 import { currentPage } from "../../shell/nav";
 import { AddAccountDialog } from "./addDialog";
 import { realAccountsBridge } from "./bridge";
-import { filterAndSortAccounts, isServing, liveAccountId } from "./logic";
-import { realAutoRefreshPrefs } from "./prefs";
+import { filterAndSortAccounts, isServing } from "./logic";
+import { realAgentOrderPrefs, realAutoRefreshPrefs } from "./prefs";
 import { railSelected } from "./rail";
 import { createAccountsState, type AccountsState, type BannerState } from "./state";
 import { AccountSelectionBar } from "./selectionBar";
@@ -32,7 +32,11 @@ import {
   AccountListView,
 } from "./views";
 
-const pageState = createAccountsState(realAccountsBridge, realAutoRefreshPrefs);
+const pageState = createAccountsState(
+  realAccountsBridge,
+  realAutoRefreshPrefs,
+  realAgentOrderPrefs,
+);
 
 /** 壳级（系统托盘弹出窗与侧栏快捷入口）与账号页共享同一份响应式状态与轮询实例。 */
 export const sharedAccountsState: AccountsState = pageState;
@@ -79,8 +83,8 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
   const servingId = gated<string | null>(() => {
     const id = currentAgent();
     const rows = agentRows();
-    const reconcileId = liveAccountId(state.live(), id);
-    return rows.find((a) => isServing(a, reconcileId))?.id ?? null;
+    const live = state.live().find((entry) => entry.agent === id);
+    return rows.find((a) => isServing(a, live))?.id ?? null;
   }, null);
   const visibleRows = gated<AccountView[]>(
     () =>
@@ -130,6 +134,11 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
   const handleActivate = (id: string) => void state.activate(id);
   const handleDelete = (id: string) => void state.requestDelete(id);
   const handleReauth = (id: string) => void state.reauth(id);
+  const handleCheckIn = (id: string) => void state.checkIn(id);
+  const handleToggleAutoCheckIn = (id: string, enabled: boolean) =>
+    void state.setAutoCheckIn(id, enabled);
+  /** 壳层跳转落到了（或那张卡已不在）之后交回请求，视图不再往回滚。 */
+  const clearReveal = () => state.revealAccountId.set(null);
 
   return (
     <View
@@ -140,23 +149,19 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
         flex: 1,
         minHeight: 0,
         width: "100%",
-        // No background of its own: the page rides the shell panel's `panel`
-        // surface, exactly like the skills page, so the two pages' gutters are
-        // the same colour (`bg` here made the accounts side one step darker).
       }}
     >
       {/* 固定悬浮工具栏带（与 PageBar 同几何，位于滚动视口外以支撑下方 <List> 虚拟滚动）。 */}
       <View
         testID="acct-top-drag"
         desktop={{ windowDrag: true }}
+        onLayout={PageBarLayout()}
         style={{
           display: "flex",
           flexDirection: "row",
           width: "100%",
-          minHeight: TOOLBAR_H,
+          ...PAGE_BAR_BAND,
           flexShrink: 0,
-          paddingTop: PAGE_BAR_BAND_TOP,
-          paddingLeft: PAGE_PAD,
           // As on PageBar: out from under Windows' caption buttons.
           paddingRight: pageBandPadRight(),
         }}
@@ -169,61 +174,89 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
         />
       </View>
 
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          flex: 1,
-          minHeight: 0,
-          gap: 12,
-          width: "100%",
-          maxWidth: CARD_ROW_W + PAGE_PAD * 2,
-          alignSelf: "center",
-          paddingTop: 12,
-          paddingHorizontal: PAGE_PAD,
-        }}
-      >
-        <If when={agentRows().length > 0}>
-          <AccountSelectionBar
-            state={state}
-            agentId={currentAgent()}
-            visibleIds={visibleIds()}
-          />
-        </If>
-
-        <If when={Boolean(gatedError())}>
-          <ErrorBanner text={gatedError() ?? ""} onClose={() => state.dismissError()} />
-        </If>
-
-        <If when={gatedBanner() !== null}>
-          <ActionBanner
-            banner={gatedBanner()!}
-            onClose={() => state.dismissBanner()}
-            onRetry={(id) => state.refresh(id)}
-          />
-        </If>
-
+      <WorkspacePane testID="accounts-content" column>
         <View
           style={{
-            position: "relative",
             display: "flex",
             flexDirection: "column",
             flex: 1,
             minHeight: 0,
+            gap: 12,
             width: "100%",
+            maxWidth: CARD_ROW_W + PAGE_PAD * 2,
+            alignSelf: "center",
+            paddingTop: 12,
+            paddingHorizontal: PAGE_PAD,
           }}
         >
-          <If when={agentRows().length > 0 && visibleRows().length === 0}>
-            <View style={{ flex: 1, minHeight: 0, paddingBottom: PAGE_PAD }}>
-              <AccountsNoMatchState onClear={() => clearSearchAndFilter(state)} />
-            </View>
+          <If when={agentRows().length > 0}>
+            <AccountSelectionBar state={state} visibleIds={visibleIds()} />
           </If>
 
-          <If when={agentRows().length > 0 && visibleRows().length > 0 && gatedViewMode() === "list"}>
-            <View style={{ display: "flex", flex: 1, minHeight: 0, paddingBottom: PAGE_PAD }}>
-              <AccountListView
+          <If when={Boolean(gatedError())}>
+            <ErrorBanner text={gatedError() ?? ""} onClose={() => state.dismissError()} />
+          </If>
+
+          <If when={gatedBanner() !== null}>
+            <ActionBanner
+              banner={gatedBanner()!}
+              onClose={() => state.dismissBanner()}
+              onRetry={(id) => state.refresh(id)}
+            />
+          </If>
+
+          <View
+            style={{
+              position: "relative",
+              display: "flex",
+              flexDirection: "column",
+              flex: 1,
+              minHeight: 0,
+              width: "100%",
+            }}
+          >
+            <If when={agentRows().length > 0 && visibleRows().length === 0}>
+              <View style={{ flex: 1, minHeight: 0, paddingBottom: PAGE_PAD }}>
+                <AccountsNoMatchState onClear={() => clearSearchAndFilter(state)} />
+              </View>
+            </If>
+
+            <If when={agentRows().length > 0 && visibleRows().length > 0 && gatedViewMode() === "list"}>
+              <View style={{ display: "flex", flex: 1, minHeight: 0, paddingBottom: PAGE_PAD }}>
+                <AccountListView
+                  accounts={visibleRows()}
+                  agentId={currentAgent()}
+                  agentName={currentAgentInfo().displayName}
+                  servingId={servingId()}
+                  busyId={gatedBusyId()}
+                  batchBusy={gatedBatchBusy()}
+                  refreshingIds={gatedRefreshingIds()}
+                  deletingId={gatedDeletingId()}
+                  selectedIds={gatedSelectedIds()}
+                  masked={gatedMasked()}
+                  onToggleSelect={handleToggleSelect}
+                  onRefresh={handleRefresh}
+                  onActivate={handleActivate}
+                  onDelete={handleDelete}
+                  onReauth={handleReauth}
+                  onCheckIn={handleCheckIn}
+                  onToggleAutoCheckIn={handleToggleAutoCheckIn}
+                  revealAccountId={state.revealAccountId()}
+                  onRevealed={clearReveal}
+                />
+              </View>
+            </If>
+
+            <If
+              when={
+                agentRows().length > 0 && visibleRows().length > 0 && gatedViewMode() === "compact"
+              }
+            >
+              <AccountCompactView
+                active={pageActive}
                 accounts={visibleRows()}
                 agentId={currentAgent()}
+                agentName={currentAgentInfo().displayName}
                 servingId={servingId()}
                 busyId={gatedBusyId()}
                 batchBusy={gatedBatchBusy()}
@@ -236,82 +269,67 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
                 onActivate={handleActivate}
                 onDelete={handleDelete}
                 onReauth={handleReauth}
+                onCheckIn={handleCheckIn}
+                onToggleAutoCheckIn={handleToggleAutoCheckIn}
+                revealAccountId={state.revealAccountId()}
+                onRevealed={clearReveal}
               />
-            </View>
-          </If>
+            </If>
 
-          <If
-            when={
-              agentRows().length > 0 && visibleRows().length > 0 && gatedViewMode() === "compact"
-            }
-          >
-            <AccountCompactView
-              active={pageActive}
-              accounts={visibleRows()}
-              agentId={currentAgent()}
-              servingId={servingId()}
-              busyId={gatedBusyId()}
-              batchBusy={gatedBatchBusy()}
-              refreshingIds={gatedRefreshingIds()}
-              deletingId={gatedDeletingId()}
-              selectedIds={gatedSelectedIds()}
-              masked={gatedMasked()}
-              onToggleSelect={handleToggleSelect}
-              onRefresh={handleRefresh}
-              onActivate={handleActivate}
-              onDelete={handleDelete}
-              onReauth={handleReauth}
-            />
-          </If>
-
-          <If when={agentRows().length > 0 && visibleRows().length > 0 && gatedViewMode() === "grid"}>
-            <AccountGridView
-              active={pageActive}
-              accounts={visibleRows()}
-              agentId={currentAgent()}
-              servingId={servingId()}
-              busyId={gatedBusyId()}
-              batchBusy={gatedBatchBusy()}
-              refreshingIds={gatedRefreshingIds()}
-              deletingId={gatedDeletingId()}
-              selectedIds={gatedSelectedIds()}
-              masked={gatedMasked()}
-              onToggleSelect={handleToggleSelect}
-              onRefresh={handleRefresh}
-              onActivate={handleActivate}
-              onDelete={handleDelete}
-              onReauth={handleReauth}
-            />
-          </If>
-
-          <If when={agentRows().length === 0 && showSkeleton()}>
-            <View style={{ flex: 1, minHeight: 0, overflow: "hidden", paddingBottom: PAGE_PAD }}>
-              <AccountsSkeletonGrid />
-            </View>
-          </If>
-
-          <If when={agentRows().length === 0 && !showSkeleton() && !gatedLoading()}>
-            <Scroll
-              testID="acct-scroll"
-              smoothWheel
-              style={{ flex: 1, minHeight: 0, width: "100%" }}
-              contentStyle={{
-                display: "flex",
-                flexDirection: "column",
-                flexGrow: 1,
-                width: "100%",
-                paddingBottom: PAGE_PAD,
-              }}
-            >
-              <AccountsEmptyState
-                agentId={currentAgentInfo().id}
+            <If when={agentRows().length > 0 && visibleRows().length > 0 && gatedViewMode() === "grid"}>
+              <AccountGridView
+                active={pageActive}
+                accounts={visibleRows()}
+                agentId={currentAgent()}
                 agentName={currentAgentInfo().displayName}
-                onAdd={() => state.openAdd(currentAgentInfo().id)}
+                servingId={servingId()}
+                busyId={gatedBusyId()}
+                batchBusy={gatedBatchBusy()}
+                refreshingIds={gatedRefreshingIds()}
+                deletingId={gatedDeletingId()}
+                selectedIds={gatedSelectedIds()}
+                masked={gatedMasked()}
+                onToggleSelect={handleToggleSelect}
+                onRefresh={handleRefresh}
+                onActivate={handleActivate}
+                onDelete={handleDelete}
+                onReauth={handleReauth}
+                onCheckIn={handleCheckIn}
+                onToggleAutoCheckIn={handleToggleAutoCheckIn}
+                revealAccountId={state.revealAccountId()}
+                onRevealed={clearReveal}
               />
-            </Scroll>
-          </If>
+            </If>
+
+            <If when={agentRows().length === 0 && showSkeleton()}>
+              <View style={{ flex: 1, minHeight: 0, overflow: "hidden", paddingBottom: PAGE_PAD }}>
+                <AccountsSkeletonGrid fullCards={gatedViewMode() === "grid"} />
+              </View>
+            </If>
+
+            <If when={agentRows().length === 0 && !showSkeleton() && !gatedLoading()}>
+              <Scroll
+                testID="acct-scroll"
+                smoothWheel
+                style={{ flex: 1, minHeight: 0, width: "100%" }}
+                contentStyle={{
+                  display: "flex",
+                  flexDirection: "column",
+                  flexGrow: 1,
+                  width: "100%",
+                  paddingBottom: PAGE_PAD,
+                }}
+              >
+                <AccountsEmptyState
+                  agentId={currentAgentInfo().id}
+                  agentName={currentAgentInfo().displayName}
+                  onAdd={() => state.openAdd(currentAgentInfo().id)}
+                />
+              </Scroll>
+            </If>
+          </View>
         </View>
-      </View>
+      </WorkspacePane>
 
       <AddAccountDialog state={state} />
     </View>
@@ -424,7 +442,7 @@ function BannerSurface(props: {
             minWidth: 0,
             numberOfLines: 2,
             textOverflow: "ellipsis",
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: "500",
             color: paletteToken("fg"),
           }}
@@ -448,7 +466,7 @@ function BannerSurface(props: {
           hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
           onPress={props.onRetry}
         >
-          <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
             {t("common.retry")}
           </Text>
         </View>

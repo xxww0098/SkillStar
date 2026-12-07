@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::oauth::LoginOutcome;
 use crate::oauth::error::{OAuthError, OAuthResult};
-use crate::oauth::loopback::QueryMap;
+use crate::oauth::loopback::LoopbackCallback;
 
 /// The identity of one in-flight login.
 pub type LoginId = String;
@@ -97,10 +97,14 @@ pub(crate) struct LoginChannel {
 /// The registry's half of one login: the way in for a pasted callback and the
 /// way out for the outcome.
 pub(crate) struct PendingLogin {
-    callbacks: Option<mpsc::Sender<QueryMap>>,
-    /// A custom URL scheme's callback keeps its host and path, so it cannot be
-    /// flattened into a query map: those flows get the pasted text verbatim.
+    callbacks: Option<mpsc::Sender<LoopbackCallback>>,
+    /// A paste taken as typed: a custom URL scheme's callback keeps its host
+    /// and path, and a code like Claude Code's keeps its `#`, so neither can
+    /// be flattened into a query map.
     texts: Option<mpsc::Sender<String>>,
+    /// What a flow taking pastes as typed makes of one before it is accepted.
+    /// A refusal goes straight back to the sender and the login stays pending.
+    check_text: Option<Arc<dyn Fn(&str) -> OAuthResult<()> + Send + Sync>>,
     results: Mutex<Option<mpsc::Receiver<OAuthResult<LoginOutcome>>>>,
     /// Kept so cancel() can push a cancellation into whoever is waiting.
     result_sender: mpsc::Sender<OAuthResult<LoginOutcome>>,
@@ -112,27 +116,32 @@ impl PendingLogin {
     ///
     /// The callbacks sender is None for flows that cannot be finished by
     /// pasting anything; submit_callback then rejects instead of hanging.
-    pub(crate) fn pair(callbacks: Option<mpsc::Sender<QueryMap>>) -> (Self, LoginChannel) {
-        Self::build(callbacks, None)
+    pub(crate) fn pair(callbacks: Option<mpsc::Sender<LoopbackCallback>>) -> (Self, LoginChannel) {
+        Self::build(callbacks, None, None)
     }
 
-    /// The same pair for a custom-URL-scheme flow: the caller gets the pasted
-    /// text as it was typed, because the URL's host is part of what it means.
-    pub(crate) fn pair_scheme() -> (Self, LoginChannel, mpsc::Receiver<String>) {
+    /// The same pair for a flow that takes a paste as typed: the caller gets
+    /// the text unchanged, and `check` is asked first, so a paste that cannot
+    /// finish this login is refused where the user can see it at once.
+    pub(crate) fn pair_text(
+        check: impl Fn(&str) -> OAuthResult<()> + Send + Sync + 'static,
+    ) -> (Self, LoginChannel, mpsc::Receiver<String>) {
         let (texts_tx, texts_rx) = mpsc::channel();
-        let (pending, channel) = Self::build(None, Some(texts_tx));
+        let (pending, channel) = Self::build(None, Some(texts_tx), Some(Arc::new(check)));
         (pending, channel, texts_rx)
     }
 
     fn build(
-        callbacks: Option<mpsc::Sender<QueryMap>>,
+        callbacks: Option<mpsc::Sender<LoopbackCallback>>,
         texts: Option<mpsc::Sender<String>>,
+        check_text: Option<Arc<dyn Fn(&str) -> OAuthResult<()> + Send + Sync>>,
     ) -> (Self, LoginChannel) {
         let (result_sender, results) = mpsc::channel();
         let cancel = CancelSignal::default();
         let pending = Self {
             callbacks,
             texts,
+            check_text,
             results: Mutex::new(Some(results)),
             result_sender: result_sender.clone(),
             cancel: cancel.clone(),
@@ -213,8 +222,8 @@ impl Registry {
             .ok_or_else(|| OAuthError::Other("该登录的结果已被取走".to_string()))
     }
 
-    /// Inject a pasted callback's query map into the login that waits for it.
-    pub(crate) fn deliver(&self, login_id: &str, query: QueryMap) -> OAuthResult<()> {
+    /// Inject a pasted callback into the login that waits for it.
+    pub(crate) fn deliver(&self, login_id: &str, callback: LoopbackCallback) -> OAuthResult<()> {
         let sessions = self.lock()?;
         let entry = sessions
             .get(login_id)
@@ -225,8 +234,33 @@ impl Registry {
             ));
         };
         callbacks
-            .send(query)
+            .send(callback)
             .map_err(|_| OAuthError::UnknownSession(format!("{login_id}: 登录会话已结束")))
+    }
+
+    /// Whether the pending login takes a paste as typed instead of as a loopback
+    /// callback.
+    pub(crate) fn takes_text(&self, login_id: &str) -> OAuthResult<bool> {
+        self.lock()?
+            .get(login_id)
+            .map(|entry| entry.pending.texts.is_some())
+            .ok_or_else(|| OAuthError::UnknownSession(login_id.to_string()))
+    }
+
+    /// Run the flow's own check of a paste it is about to be handed as typed.
+    pub(crate) fn check_text(&self, login_id: &str, text: &str) -> OAuthResult<()> {
+        let check = {
+            let sessions = self.lock()?;
+            sessions
+                .get(login_id)
+                .ok_or_else(|| OAuthError::UnknownSession(login_id.to_string()))?
+                .pending
+                .check_text
+                .clone()
+        };
+        check.ok_or_else(|| {
+            OAuthError::Rejected("该登录流程不接受粘贴".to_string())
+        })?(text)
     }
 
     /// Inject a pasted custom-scheme callback URL into the login that waits for it.
@@ -282,6 +316,7 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::oauth::loopback::QueryMap;
     use crate::oauth::{Identity, TokenSet};
     use std::time::Duration;
 
@@ -369,22 +404,26 @@ mod tests {
 
         let mut query = QueryMap::new();
         query.insert("code".to_string(), "abc".to_string());
+        let callback = LoopbackCallback {
+            path: String::new(),
+            query,
+        };
         registry
-            .deliver("codex", query.clone())
+            .deliver("codex", callback.clone())
             .expect("paste into a local-callback flow");
         assert_eq!(
             callback_rx.recv_timeout(Duration::from_secs(5)).expect("query"),
-            query
+            callback
         );
 
         let error = registry
-            .deliver("cursor", query.clone())
+            .deliver("cursor", callback)
             .expect_err("a remote poll flow cannot be finished by pasting");
         assert!(matches!(error, OAuthError::Rejected(_)), "got {error:?}");
         assert!(error.to_string().contains("不支持粘贴"));
 
         assert!(matches!(
-            registry.deliver("unknown", query),
+            registry.deliver("unknown", LoopbackCallback::default()),
             Err(OAuthError::UnknownSession(_))
         ));
     }
@@ -420,5 +459,46 @@ mod tests {
         assert!(LoginFlow::SchemePaste.accepts_paste());
         assert!(!LoginFlow::RemotePoll.accepts_paste());
         assert!(!LoginFlow::Immediate.accepts_paste());
+    }
+
+    #[test]
+    fn a_text_door_refuses_a_paste_its_flow_will_not_take_and_stays_pending() {
+        let registry = Registry::new();
+        let (pending, _channel, texts) = PendingLogin::pair_text(|text| {
+            text.contains('#').then_some(()).ok_or_else(|| {
+                OAuthError::Rejected("不是本次登录的授权码".to_string())
+            })
+        });
+        registry.insert(start("claude-code", LoginFlow::LocalCallback), pending);
+
+        assert!(registry.takes_text("claude-code").expect("pending"));
+        registry.check_text("claude-code", "code#state").expect("taken");
+        let refused = registry
+            .check_text("claude-code", "code")
+            .expect_err("a paste the flow cannot use");
+        assert!(matches!(refused, OAuthError::Rejected(_)), "got {refused:?}");
+        assert!(refused.to_string().contains("不是本次登录的授权码"));
+        // The refusal is only an answer: the login is still there to be finished.
+        registry.get("claude-code").expect("still pending");
+        registry
+            .deliver_text("claude-code", "code#state".to_string())
+            .expect("deliver");
+        assert_eq!(
+            texts.recv_timeout(Duration::from_secs(5)).expect("text"),
+            "code#state"
+        );
+
+        // A callback-door login is not a text door, and has no check to run.
+        let (pending, _channel) = PendingLogin::pair(None);
+        registry.insert(start("codex", LoginFlow::LocalCallback), pending);
+        assert!(!registry.takes_text("codex").expect("pending"));
+        assert!(matches!(
+            registry.check_text("codex", "abc"),
+            Err(OAuthError::Rejected(_))
+        ));
+        assert!(matches!(
+            registry.takes_text("nope"),
+            Err(OAuthError::UnknownSession(_))
+        ));
     }
 }

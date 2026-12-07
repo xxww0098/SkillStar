@@ -156,7 +156,7 @@ export function requestAppQuit(window: WindowRef | null = shellWindowRef): void 
   });
 }
 
-function navigateFromMenu(window: WindowRef, page: PageId, closePopover: () => void): void {
+function navigateFromMenu(window: WindowRef, page: PageId | "settings", closePopover: () => void): void {
   closePopover();
   if (page === "accounts") {
     sharedAccountsState.start();

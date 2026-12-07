@@ -25,6 +25,7 @@ fn a_read_without_a_token_asks_for_a_new_login() {
         account_id: None,
         provider_state: None,
         needs_identity: false,
+        subscription_expires_at: None,
     };
     let error = fetch(&creds).expect_err("no token");
     assert!(matches!(error, UsageError::AuthRequired(_)), "got {error:?}");
@@ -69,6 +70,7 @@ fn a_read_with_a_stale_token_is_refreshed_before_the_proxy_call() {
         account_id: None,
         provider_state: None,
         needs_identity: false,
+        subscription_expires_at: None,
     };
     let error = fetch(&creds).expect_err("nothing to refresh with");
     assert!(matches!(error, UsageError::AuthRequired(_)), "got {error:?}");

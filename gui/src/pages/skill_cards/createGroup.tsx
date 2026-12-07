@@ -12,9 +12,10 @@ import {
 } from "nsh";
 import { Button, Checkbox, Input } from "nsh/base";
 import { SkillCardsCreateGroup } from "skillstar-gui/native";
-import { SHEET_SHADOW, promptVeil } from "../../chrome/dialog";
+import { promptVeil } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
+import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { groupsChanged } from "../../shell/events";
 import { t, tf } from "../../services/translation";
@@ -40,8 +41,9 @@ import {
 // 新建/编辑卡组对话框（crates/ss-gpui/src/skill_cards/create_group.rs 对位）：
 // emoji + 名称 + 描述、已选成员 pill 条、筛选 + checkbox 列表（超过阈值
 // 才出现的固定像素高度滚动盒）、取消/创建栏。两处挂载共用这一个实体：
-// 卡组页直开走 openCreateGroup/CreateGroupDialogHost（遮罩 + 居中 512px 卡
-// + 标题行，open_create_group/open_editor 对位）；导入对话框的 Quick Pack
+// 壳的主面板挂 CreateGroupDialogHost（遮罩 + 居中 512px 卡 + 标题行，
+// open_create_group/open_editor 对位）。卡组页直接 openCreateGroup；技能页
+// 选择条经 requestCreateGroup 由壳代开。导入对话框的 Quick Pack
 // 步直接渲染 <CreateGroupDialog>（open editor 的量高放正中由 embedder 的
 // 弹层承担，标题行也由 embedder 画）。
 
@@ -198,7 +200,7 @@ export function CreateGroupDialog(props: CreateGroupDialogProps): JSX.Element {
               }}
               hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
             >
-              <Text style={{ fontSize: 20 }}>{icon()}</Text>
+              <Text style={{ fontSize: 19 }}>{icon()}</Text>
             </Button>
             <DialogInput
               testID="pack-name"
@@ -222,7 +224,7 @@ export function CreateGroupDialog(props: CreateGroupDialogProps): JSX.Element {
             >
               <Icon name="circleAlert" size={14} color={paletteToken("danger")} />
               <Text
-                style={{ fontSize: 12, fontWeight: "500", color: paletteToken("danger") }}
+                style={{ fontSize: 11, fontWeight: "500", color: paletteToken("danger") }}
               >
                 {t("createGroupModal.nameExists")}
               </Text>
@@ -285,7 +287,7 @@ export function CreateGroupDialog(props: CreateGroupDialogProps): JSX.Element {
                 members.set(toggleAll(filtered(), members(), isAllMarked()));
               }}
             >
-              <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
                 {isAllMarked() ? t("common.deselectAll") : t("common.selectAll")}
               </Text>
             </View>
@@ -302,7 +304,7 @@ export function CreateGroupDialog(props: CreateGroupDialogProps): JSX.Element {
         />
 
         <If when={error() !== null}>
-          <Text testID="pack-error" style={{ fontSize: 14, color: paletteToken("danger") }}>
+          <Text testID="pack-error" style={{ fontSize: 13, color: paletteToken("danger") }}>
             {error() ?? ""}
           </Text>
         </If>
@@ -338,7 +340,7 @@ export function CreateGroupDialog(props: CreateGroupDialogProps): JSX.Element {
           }}
           hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
         >
-          <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
             {t("createGroupModal.cancel")}
           </Text>
         </Button>
@@ -380,7 +382,7 @@ export function CreateGroupDialog(props: CreateGroupDialogProps): JSX.Element {
           </If>
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               color: createEnabled() ? paletteToken("on_accent") : paletteToken("fg_muted"),
             }}
           >
@@ -410,9 +412,7 @@ export function CreateGroupDialog(props: CreateGroupDialogProps): JSX.Element {
               padding: 8,
               borderRadius: 12,
               borderWidth: 1,
-              borderColor: paletteToken("border"),
-              backgroundColor: paletteToken("card"),
-              boxShadow: SHEET_SHADOW,
+              ...glassSurface("elevated"),
             }}
           >
             <Each of={INDEXED_EMOJIS} key={(item) => item.emoji}>
@@ -430,9 +430,9 @@ export function CreateGroupDialog(props: CreateGroupDialogProps): JSX.Element {
                     borderRadius: 8,
                     backgroundColor: icon() === item().emoji ? paletteToken("accent") + "1a" : "transparent",
                   }}
-                  hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+                  hoverStyle={glassHover("ghost")}
                 >
-                  <Text style={{ fontSize: 18 }}>{item().emoji}</Text>
+                  <Text style={{ fontSize: 17 }}>{item().emoji}</Text>
                 </Button>
               )}
             </Each>
@@ -470,7 +470,7 @@ function DialogInput(props: {
         borderWidth: 1,
         borderColor: paletteToken("border"),
         backgroundColor: paletteToken("input"),
-        fontSize: 14,
+        fontSize: 13,
         color: paletteToken("fg"),
         placeholderColor: paletteToken("fg_muted"),
       }}
@@ -553,7 +553,7 @@ function PillRows(props: {
             >
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: "500",
                   color: tone(),
                   textDecorationLine: orphan() ? "line-through" : "none",
@@ -681,7 +681,7 @@ function PickerRow(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          fontSize: 14,
+          fontSize: 13,
           fontWeight: picked() ? "500" : "normal",
           color: picked() ? paletteToken("accent") : paletteToken("fg"),
           textOverflow: "ellipsis",
@@ -697,7 +697,7 @@ function PickerRow(props: {
 function EmptyHint(props: { text: string }): JSX.Element {
   return (
     <View style={{ paddingVertical: 24, display: "flex", alignItems: "center" }}>
-      <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>{props.text}</Text>
+      <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>{props.text}</Text>
     </View>
   );
 }
@@ -744,7 +744,7 @@ export function openEditGroup(
 }
 
 /**
- * 挂在壳根（与 DialogHost 同层）：自带按钮体系的居中对话框由
+ * 挂在壳的主面板上（盖住页面、不盖侧栏）：自带按钮体系的居中对话框由
  * chrome/dialog.rs 量高后放窗口正中——nsh 无量高 API，卡内容自适应、
  * 列表滚动盒限制高度，遮罩读 promptVeil，成功后自动关闭并发 groupsChanged
  * （Quick Pack 对位；卡组页自身刷新挂同一频道）。
@@ -809,10 +809,7 @@ function GroupEditorCard(props: { entry: () => GroupEditorEntry }): JSX.Element 
           flexDirection: "column",
           borderRadius: 12,
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          // modal-surface：亮色用 card、暗色用 panel（open_editor）。
-          backgroundColor: isLight() ? paletteToken("card") : paletteToken("panel"),
-          boxShadow: SHEET_SHADOW,
+          ...glassSurface("elevated"),
           ...cardMotion.style,
         }}
         onPress={() => {
@@ -831,10 +828,10 @@ function GroupEditorCard(props: { entry: () => GroupEditorEntry }): JSX.Element 
             paddingBottom: 12,
             flexShrink: 0,
             borderBottomWidth: 1,
-            borderBottomColor: paletteToken("border_soft"),
+            borderBottomColor: glassDividerColor(),
           }}
         >
-          <Text style={{ fontSize: 16, fontWeight: "600", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 15, fontWeight: "600", color: paletteToken("fg") }}>
             {t(entry().editing ? "createGroupModal.editGroup" : "createGroupModal.newGroup")}
           </Text>
         </View>

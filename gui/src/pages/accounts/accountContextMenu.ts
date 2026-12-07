@@ -5,7 +5,7 @@ import { Clipboard, type ContextMenuEvent } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
 import { t } from "../../services/translation";
 import { toast } from "../../shell/events";
-import { accountName } from "./logic";
+import { accountName, canSwitch } from "./logic";
 import { qt } from "./quotaPopoverStrings";
 import type { AccountView } from "./types";
 
@@ -30,7 +30,9 @@ export function buildAccountContextMenu(opts: AccountContextMenuOptions): MenuIt
 
   const items: MenuItem[] = [];
 
-  if (opts.onActivate) {
+  // 切不了号的 agent（登录由客户端自己保管）不列「切换」：原生菜单放不了原因，
+  // 列一条永远点不动的命令只是噪音；它若正在在役，照旧给「当前」。
+  if (opts.onActivate && (serving || canSwitch(account))) {
     items.push({
       label: serving ? t("accountsPage.current") : t("accountsPage.switch"),
       checked: serving ? true : undefined,

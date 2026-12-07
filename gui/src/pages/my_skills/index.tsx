@@ -1,14 +1,13 @@
 import { View, computed, type JSX } from "nsh";
 import { t } from "../../services/translation";
-import { PageBar, BarCount } from "../../chrome/toolbar";
+import { PageBar, WorkspacePane, BarCount } from "../../chrome/toolbar";
 import { DETAIL_COLUMN_W } from "../../layout";
 import {
-  allAttentionCount,
+  busy,
   currentRepos,
   currentScoped,
   enabledProfiles,
   localSkillCount,
-  onlyUpdates,
   pageActive,
   pendingUpdateCount,
   repoFilter,
@@ -16,14 +15,13 @@ import {
   selectedSkill,
   sourceFilter,
 } from "./state";
-import { needsAttention } from "./filters";
 import {
   AgentFilterStrip,
-  AttentionPill,
   ImportButton,
   RefreshButton,
   ScopeSwitch,
   SearchField,
+  UpdateAllButton,
   ViewToggle,
 } from "./toolbar";
 import { OriginMenuButton } from "./originMenu";
@@ -38,8 +36,8 @@ import { PublishModalHost } from "./publishModal";
 //
 // 工具栏（toolbar.rs render_toolbar）：标题 + scope 两态滑块（本地 /
 // 共享频道），搜索，agent 筛选条带（有已启用 agent 时），来源/仓库菜
-// 单（有本地技能、有仓库来源或正在筛选时；否则计数 chip），排序菜单，
-// attention 胶囊（全库有待处理时），导入（导入切片预注册），刷新并检
+// 单（有本地技能、有仓库来源或正在筛选时；否则计数 chip），
+// 排序菜单，全库更新按钮，导入（导入切片预注册），刷新并检
 // 查更新，网格/列表切换。共享频道 scope 只留标题 + 滑块 + 搜索：频道
 // 自己的筛选与动作不在本页工具栏。
 //
@@ -75,7 +73,6 @@ export function MySkillsPage(): JSX.Element {
       }}
     >
       <PageBar
-        title={t("sidebar.skills")}
         dragId="my-skills-toolbar-drag"
         titleExtras={[<ScopeSwitch />]}
         search={
@@ -104,11 +101,8 @@ export function MySkillsPage(): JSX.Element {
           </If>,
         ]}
         actions={[
-          <If when={scope() === "local" && (allAttentionCount() > 0 || onlyUpdates())}>
-            <AttentionPill
-              attention={scopedAttentionCount()}
-              pending={pendingUpdateCount()}
-            />
+          <If when={scope() === "local" && (pendingUpdateCount() > 0 || busy() === "update_all")}>
+            <UpdateAllButton count={pendingUpdateCount()} />
           </If>,
           <If when={scope() === "local"}>
             <ImportButton />
@@ -121,16 +115,7 @@ export function MySkillsPage(): JSX.Element {
           </If>,
         ]}
       />
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          flex: 1,
-          minHeight: 0,
-          minWidth: 0,
-          width: "100%",
-        }}
-      >
+      <WorkspacePane testID="skills-content">
         <View
           style={{
             position: "relative",
@@ -155,7 +140,7 @@ export function MySkillsPage(): JSX.Element {
         >
           <DetailDrawerTrack />
         </View>
-      </View>
+      </WorkspacePane>
       {/* SKILL.md 阅读器浮层（skillReaderSlot 切片；readerOpen 驱动）。 */}
       <SkillReaderHost />
       {/* 导入对话框浮层（importModalSlot 切片；importModalOpen 驱动）。 */}
@@ -166,14 +151,7 @@ export function MySkillsPage(): JSX.Element {
   );
 }
 
-/** 计数口径（toolbar.rs filtered_count）：only_updates 时是 scoped 中的
- * 待处理数，否则 scoped 总数。 */
+/** 计数口径（toolbar.rs filtered_count）：当前 scoped 总数。 */
 function originCount(): number {
-  const scoped = currentScoped();
-  return onlyUpdates() ? scoped.filter(needsAttention).length : scoped.length;
-}
-
-/** attention 胶囊的筛选半计数（toolbar.rs attention：scoped 待处理数）。 */
-function scopedAttentionCount(): number {
-  return currentScoped().filter(needsAttention).length;
+  return currentScoped().length;
 }

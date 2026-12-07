@@ -4,7 +4,7 @@ import { dirname } from "path";
 import { SkillCardsShare } from "skillstar-gui/native";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
-import { SHEET_SHADOW } from "../../chrome/dialog";
+import { glassDividerColor, glassSurface } from "../../chrome/liquidGlass";
 import {
   createModalMotion,
   createVeilMotion,
@@ -20,15 +20,16 @@ import { toast } from "../../shell/events";
 //
 //   1. a 7-day `agd-` share code built from the deck's remote sources
 //      (deck `skillSources` first, the hub's git remotes as fallback — the
-//      lookup runs behind the bridge, off the UI thread), copied to the
-//      clipboard with a success notice;
+//      lookup runs behind the bridge, off the UI thread). Pressing the
+//      code well copies it and posts a success notice; there is no
+//      separate copy button.
 //   2. a `.agd` bundle export (remote members ship their source link, local
 //      members their content) that lands in the download directory, shows
 //      its path and can reveal the folder in the file manager.
 //
 // Local-only members cannot ride a code: they are counted in the warning
-// line beside the copy button and are the bundle's job. The GPUI sheet
-// parks in a kit dialog measured to the window's center (open_centered);
+// line under the code and are the bundle's job. The GPUI sheet parks in a
+// kit dialog measured to the window's center (open_centered);
 // here a flex-centered card on the shared prompt veil does the same, with
 // the FadeSlide entrance the kit gives it (opacity + a short settle from
 // just above rest; Reduce Motion lands it directly).
@@ -215,14 +216,7 @@ function DeckShareSheet(): JSX.Element {
           width: 460,
           borderRadius: 12,
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          // open_share_sheet's surface: card in light, panel in dark. The
-          // card sizes to its content (the kit's measured height): both
-          // sections are bounded — the code well is a fixed 96px viewport
-          // and the path line truncates — so no clamp is needed, and one
-          // would clip the bundle section away on short viewports.
-          backgroundColor: paletteToken(isLight() ? "card" : "panel"),
-          boxShadow: SHEET_SHADOW,
+          ...glassSurface("elevated"),
           ...cardMotion.style,
         }}
         onPress={() => {
@@ -241,7 +235,7 @@ function DeckShareSheet(): JSX.Element {
           }}
         >
           <CodeSection />
-          <View style={{ height: 1, backgroundColor: paletteToken("border_soft") }} />
+          <View style={{ height: 1, backgroundColor: glassDividerColor() }} />
           <BundleSection />
         </View>
       </View>
@@ -270,7 +264,7 @@ function Header(props: { deckName: string }): JSX.Element {
       <Icon name="share" size={16} color={paletteToken("accent")} />
       <Text
         style={{
-          fontSize: 16,
+          fontSize: 15,
           fontWeight: "600",
           color: paletteToken("fg"),
         }}
@@ -281,7 +275,7 @@ function Header(props: { deckName: string }): JSX.Element {
         style={{
           flex: 1,
           minWidth: 0,
-          fontSize: 14,
+          fontSize: 13,
           color: paletteToken("fg_muted"),
           overflow: "hidden",
         }}
@@ -299,7 +293,7 @@ function SectionTitle(props: {
   return (
     <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Icon name={props.icon} size={16} color={paletteToken("accent")} />
-      <Text style={{ fontSize: 14, fontWeight: "600", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("fg") }}>
         {props.label}
       </Text>
     </View>
@@ -310,14 +304,18 @@ function CodeSection(): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <SectionTitle icon="qrCode" label={t("skillCards.shareCodeSection")} />
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
         {`${t("shareResultCard.pasteToImportHint")} · ${tf("skillCards.shareCodeCount", {
           count: codeRemote(),
         })}`}
       </Text>
       {/* The code well: a fixed 96px viewport (the GPUI max_h) that scrolls
-          inside — an explicit pixel frame, never a max-h scroll wrapper. */}
+          inside — an explicit pixel frame, never a max-h scroll wrapper.
+          The well itself is the copy control. */}
       <View
+        testID="share-code"
+        role="button"
+        accessibilityLabel={t("common.copy")}
         style={{
           width: "100%",
           height: 96,
@@ -326,41 +324,39 @@ function CodeSection(): JSX.Element {
           borderColor: paletteToken("border"),
           backgroundColor: paletteToken("well"),
           overflow: "hidden",
+          cursor: code() ? "pointer" : "default",
+        }}
+        hoverStyle={{ borderColor: paletteToken("accent") }}
+        activeStyle={{
+          borderColor: paletteToken("accent"),
+          backgroundColor: paletteToken("panel_hover"),
+        }}
+        onPress={() => {
+          void copyCode();
         }}
       >
         <Scroll
-          testID="share-code"
           smoothWheel
           style={{ width: "100%", height: 96, padding: 8 }}
           contentStyle={{ display: "flex", flexDirection: "column" }}
         >
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               lineHeight: 16,
               color: paletteToken("fg_muted"),
+              userSelect: "none",
             }}
           >
             {code() ?? t("skillCards.shareCodeGenerating")}
           </Text>
         </Scroll>
       </View>
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-          flexWrap: "wrap",
-        }}
-      >
-        <PrimaryButton testID="share-copy" label={t("common.copy")} onPress={() => void copyCode()} />
-        <If when={codeLocal() > 0}>
-          <Text style={{ fontSize: 12, color: paletteToken("warn") }}>
-            {tf("skillCards.shareCodeExcluded", { count: codeLocal() })}
-          </Text>
-        </If>
-      </View>
+      <If when={codeLocal() > 0}>
+        <Text style={{ fontSize: 11, color: paletteToken("warn") }}>
+          {tf("skillCards.shareCodeExcluded", { count: codeLocal() })}
+        </Text>
+      </If>
     </View>
   );
 }
@@ -369,7 +365,7 @@ function BundleSection(): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <SectionTitle icon="packageOpen" label={t("skillCards.shareBundleSection")} />
-      <Text style={{ fontSize: 12, lineHeight: 18, color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, lineHeight: 18, color: paletteToken("fg_muted") }}>
         {t("skillCards.shareBundleHint")}
       </Text>
       <PrimaryButton
@@ -403,7 +399,7 @@ function BundleSection(): JSX.Element {
               style={{
                 flex: 1,
                 minWidth: 0,
-                fontSize: 12,
+                fontSize: 11,
                 color: paletteToken("fg_muted"),
                 overflow: "hidden",
               }}
@@ -455,7 +451,7 @@ function PrimaryButton(props: {
       onPress={props.onPress}
     >
       {props.leading}
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("on_accent") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("on_accent") }}>
         {props.label}
       </Text>
     </View>
@@ -484,7 +480,7 @@ function GhostButton(props: { testID: string; label: string; onPress: () => void
       }}
       onPress={props.onPress}
     >
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
         {props.label}
       </Text>
     </View>

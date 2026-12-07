@@ -33,6 +33,8 @@ pub enum McpFormat {
     Desktop,
     Codex,
     Antigravity,
+    Amp,
+    Muse,
     Cursor,
     OpenCode,
     PiNative,
@@ -62,6 +64,8 @@ impl McpFormat {
             Self::Desktop => "desktop",
             Self::Codex => "codex",
             Self::Antigravity => "antigravity",
+            Self::Amp => "amp",
+            Self::Muse => "muse",
             Self::Cursor => "cursor",
             Self::OpenCode => "opencode",
             Self::PiNative => "pi-native",
@@ -94,6 +98,7 @@ impl McpFormat {
             self,
             Self::Desktop
                 | Self::Codex
+                | Self::Muse
                 | Self::PiNative
                 | Self::Goose
                 | Self::Dsh
@@ -133,6 +138,11 @@ pub struct McpServer {
     pub headers: BTreeMap<String, String>,
     #[serde(default, alias = "hidden", skip_serializing_if = "is_false")]
     pub paused: bool,
+    /// Reach agents through SkillStar's loopback MCP router
+    /// (`http://127.0.0.1:<port>/mcp/<agent>`) instead of writing this
+    /// server's command or URL into their configs.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub route: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -278,7 +288,7 @@ pub struct CheckResult {
     pub duration_ms: u64,
 }
 
-/// Project-level config snippet generated for one of the 10 project formats.
+/// Project-level config snippet generated for a supported project format.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSnippet {

@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 static ENV_DOLLAR_BRACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}").unwrap());
 static ENV_BRACE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\{env:([A-Za-z_][A-Za-z0-9_]*)\}").unwrap());
+    LazyLock::new(|| Regex::new(r"\$?\{env:([A-Za-z_][A-Za-z0-9_]*)\}").unwrap());
 static SAFE_JS_IDENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").unwrap());
 

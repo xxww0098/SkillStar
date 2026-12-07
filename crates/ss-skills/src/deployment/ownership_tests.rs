@@ -71,7 +71,10 @@ fn marker_content_hash_must_match_or_the_copy_is_foreign() {
     assert_eq!(owned_deployment(&dir, "foo"), Ownership::Copy);
 
     std::fs::write(dir.join("SKILL.md"), "edited").unwrap();
-    assert_eq!(owned_deployment(&dir, "foo"), Ownership::SkillStarModifiedCopy);
+    assert_eq!(
+        owned_deployment(&dir, "foo"),
+        Ownership::SkillStarModifiedCopy
+    );
     assert_eq!(remove_owned(&dir, "foo").unwrap(), Removal::Foreign);
     assert!(dir.join("SKILL.md").is_file(), "an edited copy must stay");
 }

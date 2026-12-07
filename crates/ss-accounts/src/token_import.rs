@@ -47,16 +47,19 @@ pub(crate) fn parse(agent: &str, payload: &str) -> AccountResult<ImportedToken> 
         ));
     }
     let text = unwrap_keychain(text)?;
-    let text = if agent == "zcode" && text.starts_with("enc:v1:") {
-        open_zcode_value(&zcode_key(), &text)?
+    let text = if agent == "zcode" && text.starts_with("enc:") {
+        open_zcode_value(&zcode_keys(), &text)?
     } else {
         text
     };
     if text.trim_start().starts_with('{') {
-        let root: Value = serde_json::from_str(&text)?;
+        let mut root: Value = serde_json::from_str(&text)?;
         if agent == "zcode" {
             parse_zcode_json(&root)
         } else {
+            // WorkBuddy 客户端开着凭据保护时，粘贴的是它的加密信封：用本机客户端的主密钥开
+            // （见 `switch::workbuddy::open_pasted`）。
+            crate::switch::workbuddy::open_pasted(agent, &mut root)?;
             parse_json(agent, &root)
         }
     } else {
@@ -87,19 +90,25 @@ fn unwrap_keychain(text: &str) -> AccountResult<String> {
     })
 }
 
-fn zcode_key() -> [u8; 32] {
+/// 粘贴进来的 ZCode 密文按本机的密钥解：v1 用回退材料，v2 还会去系统钥匙串
+/// 或托管密钥取密钥（所以 `os` 源的值只在同一台机器的同一路径下解得开）。
+fn zcode_keys() -> crate::switch::zcode_store::Keys {
     let roots = crate::switch::paths::PathRoots::from_env();
-    crate::switch::zcode_store::credential_key(
-        &roots.home,
-        &crate::switch::zcode_store::current_username(),
+    crate::switch::zcode_store::Keys::resolve(
+        &roots,
+        &crate::switch::paths::zcode_credentials_path(&roots),
     )
 }
 
-fn open_zcode_value(key: &[u8; 32], raw: &str) -> AccountResult<String> {
-    if !raw.starts_with("enc:v1:") {
+fn open_zcode_value(
+    keys: &crate::switch::zcode_store::Keys,
+    raw: &str,
+) -> AccountResult<String> {
+    if !raw.starts_with("enc:") {
         return Ok(raw.to_string());
     }
-    crate::switch::zcode_store::open(key, raw).map_err(|error| AccountError::Client(error.to_string()))
+    crate::switch::zcode_store::open(keys, raw)
+        .map_err(|error| AccountError::Client(error.to_string()))
 }
 
 /// The expiry spellings the clients on disk actually use: `expires_at`/`expiry`
@@ -124,13 +133,13 @@ struct Fields {
 fn parse_zcode_json(root: &Value) -> AccountResult<ImportedToken> {
     let session = nested_session("zcode", root);
     let key = std::cell::OnceCell::new();
-    let get_key = || key.get_or_init(zcode_key);
+    let get_key = || key.get_or_init(zcode_keys);
     let decode = |raw: &str| -> AccountResult<Option<String>> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return Ok(None);
         }
-        let plain = if trimmed.starts_with("enc:v1:") {
+        let plain = if trimmed.starts_with("enc:") {
             open_zcode_value(get_key(), trimmed)?
         } else {
             trimmed.to_string()
@@ -171,11 +180,8 @@ fn parse_zcode_json(root: &Value) -> AccountResult<ImportedToken> {
     let user_key = format!("oauth:{provider}:user_info");
 
     let id_token = zcode_field(&["zcodejwttoken", "zcodeJwtToken", "id_token", "idToken", "jwt"])?;
-    let access_token = zcode_field(&[&access_key, "access_token", "accessToken", "token"])?
-        .or_else(|| id_token.clone())
-        .ok_or_else(|| {
-            AccountError::Client("the pasted JSON carries no access token".to_string())
-        })?;
+    let login_token = zcode_field(&[&access_key, "access_token", "accessToken", "token"])?
+        .or_else(|| id_token.clone());
     let refresh_token = zcode_field(&[&refresh_key, "refresh_token", "refreshToken"])?;
 
     let user_info = [session, root].into_iter().find_map(|scope| {
@@ -194,6 +200,18 @@ fn parse_zcode_json(root: &Value) -> AccountResult<ImportedToken> {
         }
         None
     });
+
+    // bigmodel 家族的业务令牌：关联账号带来的那条优先于登录腿自己的，与本机导入同一口径。
+    let linked = if provider == "bigmodel" {
+        zcode_field(&["oauth:linked_bigmodel"])?.and_then(|raw| {
+            crate::switch::zcode::linked_access_token(Some(&raw), user_info.as_ref())
+        })
+    } else {
+        None
+    };
+    let access_token = linked.or(login_token).ok_or_else(|| {
+        AccountError::Client("the pasted JSON carries no access token".to_string())
+    })?;
 
     let token_preview = TokenSet {
         access_token: access_token.clone(),
@@ -233,12 +251,17 @@ fn parse_json(agent: &str, root: &Value) -> AccountResult<ImportedToken> {
     let session = nested_session(agent, root);
     let access_keys: &[&str] = match agent {
         "devin-desktop" => &[
+            "windsurf_api_key",
+            "windsurfApiKey",
+            "sessionToken",
+            "session_token",
             "apiKey",
             "api_key",
             "auth1Token",
             "access_token",
             "accessToken",
             "token",
+            "key",
         ],
         "grok" => &["access_token", "accessToken", "token", "key"],
         _ => &["access_token", "accessToken", "token"],
@@ -264,6 +287,12 @@ fn parse_json(agent: &str, root: &Value) -> AccountResult<ImportedToken> {
         (agent == "kiro")
             .then(|| text_from(session, root, &["profileArn", "profile_arn"]))
             .flatten()
+    })
+    // WorkBuddy 的账号在文件自己的 `account` 块里，不在 `auth` 那一层。
+    .or_else(|| {
+        (agent == "workbuddy")
+            .then(|| workbuddy_account_field(root, &["uid"]))
+            .flatten()
     });
     let email = text_from(session, root, &["email", "cachedEmail", "loginHint"]);
     let display_name = text_from(session, root, &["display_name", "displayName", "name"])
@@ -271,15 +300,28 @@ fn parse_json(agent: &str, root: &Value) -> AccountResult<ImportedToken> {
             (agent == "grok")
                 .then(|| grok_full_name(session).or_else(|| grok_full_name(root)))
                 .flatten()
+        })
+        .or_else(|| {
+            (agent == "workbuddy")
+                .then(|| workbuddy_account_field(root, &["nickname", "phoneNumber"]))
+                .flatten()
         });
     let plan = (agent == "claude-code")
         .then(|| text_from(session, root, &["subscriptionType", "rateLimitTier"]))
         .flatten();
     let provider_state = match agent {
         "kiro" => kiro_state_from(session, root),
-        "devin-desktop" => crate::switch::devin_desktop::api_server_state(
+        "devin-desktop" => crate::switch::devin::provider_state_from(
             text_from(session, root, &["apiServerUrl", "api_server_url"]).as_deref(),
+            text_from(session, root, &["devinWebappHost", "devin_webapp_host"]).as_deref(),
+            text_from(session, root, &["devinApiUrl", "devin_api_url"]).as_deref(),
         ),
+        "workbuddy" => crate::oauth::agents::workbuddy::WorkbuddyState {
+            uid: account_id.clone(),
+            domain: text_from(session, root, &["domain"]),
+            client_profile: None,
+        }
+        .to_value(),
         "claude-code" => plan
             .as_ref()
             .map(|tier| serde_json::json!({ "plan": tier })),
@@ -329,6 +371,11 @@ fn grok_full_name(value: &Value) -> Option<String> {
     }
 }
 
+/// A field of the `account` block a WorkBuddy client file carries next to `auth`.
+fn workbuddy_account_field(root: &Value, keys: &[&str]) -> Option<String> {
+    text_field(root.get("account")?, keys)
+}
+
 fn text_from(session: &Value, root: &Value, keys: &[&str]) -> Option<String> {
     text_field(session, keys).or_else(|| text_field(root, keys))
 }
@@ -353,6 +400,12 @@ fn nested_session<'a>(agent: &str, root: &'a Value) -> &'a Value {
     {
         return entry;
     }
+    // WorkBuddy 客户端的文件：令牌在 `auth` 块里，账号在旁边的 `account` 块里。
+    if agent == "workbuddy"
+        && let Some(entry) = root.get("auth").filter(|value| value.is_object())
+    {
+        return entry;
+    }
     ["tokens", "token"]
         .into_iter()
         .find_map(|key| root.get(key).filter(|value| value.is_object()))
@@ -363,7 +416,7 @@ fn build(agent: &str, fields: Fields) -> AccountResult<ImportedToken> {
     let access_token = fields.access_token.trim().to_string();
     if crate::switch::cursor::is_safe_storage_ciphertext(&access_token) {
         return Err(AccountError::Client(
-            "粘贴的 Cursor 令牌是本地加密密文（cursor-safe-storage:v1:），请改用「本地导入」或粘贴 cursor.accessToken 明文令牌"
+            "粘贴的 Grok Build 令牌是本地加密密文（cursor-safe-storage:v1:），请改用「本地导入」或粘贴 cursor.accessToken 明文令牌"
                 .to_string(),
         ));
     }

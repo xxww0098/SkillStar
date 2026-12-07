@@ -200,7 +200,9 @@ impl GitSkillFacade {
             .as_deref()
             .is_some_and(|revision| revision != acquired.revision)
         {
-            anyhow::bail!("Well-known index changed since the preview. Scan again before installing.");
+            anyhow::bail!(
+                "Well-known index changed since the preview. Scan again before installing."
+            );
         }
         self.session.emit_stage(
             crate::git::transport::InstallStage::Materializing,
@@ -286,7 +288,23 @@ impl GitSkillFacade {
     }
 
     pub fn update_skills(&self, names: &[String]) -> SkillUpdateReport {
-        self.update_skills_admitting(names, crate::update::OverwriteAdmission::Overwrite)
+        self.update_skills_notifying(names, &|_| {})
+    }
+
+    /// Same overwrite path as [`Self::update_skills`]. `on_settled` runs once
+    /// per name when that name's install result is known, including names
+    /// rejected before any fetch. It may run on a worker thread while other
+    /// names are still updating, and must be `Sync`.
+    pub fn update_skills_notifying(
+        &self,
+        names: &[String],
+        on_settled: &(dyn Fn(&str) + Sync),
+    ) -> SkillUpdateReport {
+        self.update_skills_admitting(
+            names,
+            crate::update::OverwriteAdmission::Overwrite,
+            on_settled,
+        )
     }
 
     /// Same path as [`Self::update_skills`]. `admission` is enforced inside
@@ -295,6 +313,7 @@ impl GitSkillFacade {
         &self,
         names: &[String],
         admission: crate::update::OverwriteAdmission,
+        on_settled: &(dyn Fn(&str) + Sync),
     ) -> SkillUpdateReport {
         let policy = crate::skill_mutation::policy();
         let mut report = SkillUpdateReport::default();
@@ -306,18 +325,23 @@ impl GitSkillFacade {
                         name: name.clone(),
                         repository_id,
                     });
+                    on_settled(name);
                 }
                 Ok(None) => generic.push(name.clone()),
-                Err(error) => report.failed.push(SkillUpdateFailure {
-                    name: name.clone(),
-                    error: format!("{error:#}"),
-                }),
+                Err(error) => {
+                    report.failed.push(SkillUpdateFailure {
+                        name: name.clone(),
+                        error: format!("{error:#}"),
+                    });
+                    on_settled(name);
+                }
             }
         }
         let mut refreshed = Vec::new();
         // No update guard may span this call: scoped apply workers take it on
         // their own threads, and the caller waits for all of them to join.
-        let applied = crate::update::apply_updates_admitting(&generic, &self.session, admission);
+        let applied =
+            crate::update::apply_updates_admitting(&generic, &self.session, admission, on_settled);
         for applied in applied {
             let name = applied.name;
             match applied.result {

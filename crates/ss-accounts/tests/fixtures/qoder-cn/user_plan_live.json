@@ -1,0 +1,15 @@
+{
+  "user_type": "personal_professional",
+  "plan_tier_name": "Pro",
+  "is_personal_version": true,
+  "is_paid_plan": true,
+  "is_highest_tier": false,
+  "feature_allowed": {
+    "wiki": true,
+    "quest": true,
+    "code_review": true,
+    "commit_indexing": true
+  },
+  "start_date": 1794466142982,
+  "end_date": 1797091200000
+}

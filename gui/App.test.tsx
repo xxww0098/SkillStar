@@ -8,7 +8,6 @@ import { expect, open, test } from "nsh/test";
 import { Settings } from "skillstar-gui/native";
 import { normalizeLocale } from "./src/services/locale";
 import {
-  PAGE_PAD,
   PANEL_BORDER_X,
   RAIL_COLLAPSED_W,
   RAIL_W,
@@ -42,13 +41,13 @@ test("layout invariants hold (layout.rs const-assertion parity)", () => {
 // The hidden title bar draws the platform's window controls over the app
 // (D-115): the page bands have to end before them instead of under them.
 test("page bands stop beside the platform's caption buttons", () => {
-  // macOS: the traffic lights are on the left, so the bands keep PAGE_PAD.
-  expect(bandPadRight(0)).toBe(PAGE_PAD);
+  // macOS: the traffic lights are on the left, so the bands stay flush with WorkspacePane.
+  expect(bandPadRight(0)).toBe(0);
   // Windows: three 46pt caption buttons at the top right, and the page sits
   // SHELL_GAP inside the window, so the band ends that much narrower.
   expect(bandPadRight(3 * 46)).toBe(3 * 46 - SHELL_GAP);
   // A caption area narrower than the gutter never squeezes the band further.
-  expect(bandPadRight(SHELL_GAP)).toBe(PAGE_PAD);
+  expect(bandPadRight(SHELL_GAP)).toBe(0);
 });
 
 test("sidebar shows the skill-mode navigation in zh-CN", async () => {
@@ -115,19 +114,89 @@ test("toggling the theme keeps the shell standing", async () => {
   expect(app.texts()).toContain("SkillStar");
 });
 
-test("pressing the settings footer button opens the settings page and returns cleanly", async () => {
-  const app = await open("./App.tsx", { width: WINDOW_W, height: WINDOW_H });
+test("settings opens over the current page, switches its theme and closes in place", async () => {
+  const app = await open("./App.tsx", {
+    width: WINDOW_W, height: WINDOW_H,
+    modules: { "skillstar-gui/native": {
+      "Settings.loadPrefs": { language: "zh-CN", background_style: "current" },
+      "Settings.savePrefs": null,
+      "Settings.loadProxy": {},
+      "Settings.saveProxy": null,
+    } },
+  });
+  await app.press("nav-market");
   await app.press("sidebar-settings");
-  await app.waitUntil(() => app.shows("id:page-settings"));
-  await app.press("nav-skills");
-  await app.waitUntil(() => app.shows("id:page-my_skills"));
+  await app.waitFor("id:settings-dialog");
+  const dialog = app.layout("id:settings-dialog")!;
+  expect(Math.abs(dialog.x - (WINDOW_W - dialog.width) / 2)).toBeLessThanOrEqual(1);
+  expect(Math.abs(dialog.y - (WINDOW_H - dialog.height) / 2)).toBeLessThanOrEqual(1);
+  await app.press("settings-general");
+  await app.press("appearance-paper");
+  expect(app.viewStyle("id:settings-dialog")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:settings-nav-box")?.backgroundColor).toBe("#e8e8e8ff");
+  expect(app.viewStyle("id:skills-nav-box")?.backgroundColor).toBe("#ebebebff");
+  await app.press("appearance-current");
+  expect(app.viewStyle("id:settings-dialog")?.backgroundColor).toBe("#070708ff");
+  expect(app.viewStyle("id:settings-nav-box")?.backgroundColor).toBe("#262529ff");
+  expect(app.viewStyle("id:skills-nav-box")?.backgroundColor).toBe("#201e25ff");
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:settings-dialog", { state: "gone" });
+  expect(app.accessibility("id:nav-market")?.selected).toBe(true);
+  await app.press("sidebar-settings");
+  await app.press("settings-close");
+  await app.waitFor("id:settings-dialog", { state: "gone" });
+  expect(app.accessibility("id:nav-market")?.selected).toBe(true);
+  await app.press("sidebar-settings");
+  await app.press("settings-veil", { position: { x: 4, y: 4 } });
+  await app.waitFor("id:settings-dialog", { state: "gone" });
+});
+
+test("settings search finds controls, keeps slash in text fields and follows the breadcrumb", async () => {
+  const app = await open("./App.tsx", {
+    width: WINDOW_W, height: WINDOW_H,
+    modules: { "skillstar-gui/native": {
+      "Settings.loadPrefs": { language: "zh-CN", background_style: "current" },
+      "Settings.savePrefs": null,
+      "Settings.loadProxy": {},
+      "Settings.saveProxy": null,
+    } },
+  });
+  await app.press("sidebar-settings");
+  await app.waitFor("id:settings-search");
+  await app.keyboard.press("/");
+  await app.keyboard.press("s");
+  expect(app.value("id:settings-search")).toBe("s");
+  await app.clear("id:settings-search");
+  await app.type("id:settings-search", "代理");
+  await app.waitFor("id:settings-result-settings.networkProxy");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:proxy-host");
+  expect(app.accessibility("id:settings-breadcrumb-current")?.label).toBe("网络");
+  await app.type("id:proxy-host", "local");
+  await app.keyboard.press("/");
+  expect(app.value("id:proxy-host")).toContain("local/");
+  expect(app.value("id:settings-search")).toBe("");
+
+  await app.press("settings-breadcrumb-root");
+  await app.press("settings-result-settings.translation");
+  expect(app.accessibility("id:settings-breadcrumb-current")?.label).toBe("翻译");
+  await app.setViewport(650, 640);
+  await app.type("id:settings-search", "nomatch-999");
+  await app.waitFor("id:settings-search-empty");
+  await app.press("settings-search-clear");
+  await app.type("id:settings-search", "背景");
+  await app.press("settings-result-settings.backgroundStyle");
+  await app.waitFor("id:appearance-paper");
+  expect(app.accessibility("id:settings-breadcrumb-current")?.label).toBe("常规");
 });
 
 test("collapsing the rail keeps the four nav rows clickable", async () => {
   const app = await open("./App.tsx");
   await app.press("sidebar-collapse");
   await app.press("nav-decks");
-  expect(app.texts()).toContain("卡组");
+  // A collapsed rail hides its labels, so the page swap is the only signal
+  // that the row took the click.
+  await app.waitUntil(() => app.shows("id:page-skill_cards"));
   await app.press("sidebar-collapse");
 });
 
@@ -400,6 +469,25 @@ test("jobBoard endJob updates settled title and auto-closes finished job cards",
   expect(board.jobList().find((j) => j.id === "test-batch")).toBeUndefined();
 });
 
+for (const trayEnabled of [false, true]) {
+  test(`startup reconciles client accounts on the skills page with the tray ${trayEnabled ? "on" : "off"}`, async () => {
+    let reconciliations = 0;
+    let listLoads = 0;
+    const app = await open("./App.tsx", {
+      platform: "macos", width: WINDOW_W, height: WINDOW_H, clock: {},
+      modules: { "skillstar-gui/native": {
+        "Settings.loadTrayQuotaPrefs": { enabled: trayEnabled },
+        "Accounts.reconcile": () => { reconciliations++; return []; },
+        "Accounts.list": () => { listLoads++; return []; },
+      } },
+    });
+    await app.wait(1000); // Advance the test clock past tray warm-up.
+    expect(app.shows("id:page-my_skills")).toBe(true);
+    expect(reconciliations).toBe(1);
+    expect(listLoads).toBe(trayEnabled ? 1 : 0);
+  });
+}
+
 test("desktop application menu shortcuts and lifecycle foreground resume work cleanly", async () => {
   const app = await open("./App.tsx", { width: WINDOW_W, height: WINDOW_H, platform: "macos" });
   await app.keyboard.press("mod+5");
@@ -484,9 +572,10 @@ test("sidebar mode switcher and skills nav expose selected accessibilityState ac
   expect(app.accessibility("id:nav-market")?.selected).toBe(true);
   expect(app.accessibility("id:nav-skills")?.selected).toBe(false);
 
-  // Settings clears skills-nav selection.
   await app.press("sidebar-settings");
-  expect(app.accessibility("id:nav-market")?.selected).toBe(false);
+  await app.waitFor("id:settings-dialog");
+  await app.press("settings-close");
+  expect(app.accessibility("id:nav-market")?.selected).toBe(true);
   expect(app.accessibility("id:nav-skills")?.selected).toBe(false);
 
   // Collapse keeps accessible labels on both mode switcher tabs and nav rows, and
@@ -513,8 +602,8 @@ test("sidebar collapse updates active page width synchronously while freezing hi
   await app.waitUntil(
     () => app.shows("id:skills-scroll") || app.shows("id:my-skills-goto-marketplace"),
   );
-  const expandedW = WINDOW_W - SHELL_GAP * 3 - RAIL_W - PANEL_BORDER_X;
-  const collapsedW = WINDOW_W - SHELL_GAP * 3 - RAIL_COLLAPSED_W - PANEL_BORDER_X;
+  const expandedW = WINDOW_W - SHELL_GAP * 3 - RAIL_W;
+  const collapsedW = WINDOW_W - SHELL_GAP * 3 - RAIL_COLLAPSED_W;
 
   // Visit marketplace and accounts so both keep-alive pages and the accounts rail mount.
   await app.press("nav-market");
@@ -550,4 +639,35 @@ test("sidebar collapse updates active page width synchronously while freezing hi
   expect(app.layout("id:page-accounts")?.width).toBe(expandedW);
   expect(app.layout("id:rail-icon-codex")?.width).toBe(16);
   expect(app.shows("id:sidebar-github-status")).toBe(true);
+});
+
+test("the toolbar sits on the canvas and only the dark window shows the starfield", async () => {
+  const app = await open("./App.tsx", {
+    width: WINDOW_W, height: WINDOW_H,
+    modules: { "skillstar-gui/native": {
+      "Settings.loadPrefs": { language: "zh-CN", background_style: "current" },
+      "Settings.savePrefs": null,
+      "MySkills.snapshot": {
+        skills: [{ name: "theme-sample", source: "example/skills", updateAvailable: false }],
+        agents: [], favorites: [], descriptionChoices: {},
+      },
+    } },
+  });
+  await app.waitFor("id:skill-card-theme-sample");
+  await app.press("skill-card-theme-sample");
+  await app.waitFor("id:drawer-uninstall-btn");
+  const toolbar = app.layout("id:my-skills-toolbar-drag-drag")!;
+  expect(app.layout("id:skills-content")!.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+  const hasStars = () => app.shows("id:deep-space-shader") || app.shows("id:deep-space-fallback");
+  for (let i = 0; i < 2; i++) {
+    const light = app.viewStyle("id:canvas-backdrop")?.backgroundColor === "#fafafaff";
+    expect(app.viewStyle("id:canvas-backdrop")?.backgroundColor).toBe(light ? "#fafafaff" : "#111014ff");
+    expect(hasStars()).toBe(!light);
+    expect(app.viewStyle("id:skills-content")?.backgroundColor).toBe(light ? "#ffffffff" : "#070708ff");
+    expect(app.viewStyle("id:drawer-uninstall-btn")?.backgroundColor).toBe(light ? "#fde8eaff" : "#381216ff");
+    expect(app.viewStyle("id:skills-nav-box")?.backgroundColor).toBe(light ? "#ebebebff" : "#201e25ff");
+    await app.press("sidebar-theme");
+    await app.waitUntil(() => (app.viewStyle("id:canvas-backdrop")?.backgroundColor === "#fafafaff") !== light);
+    expect(hasStars()).toBe(light);
+  }
 });

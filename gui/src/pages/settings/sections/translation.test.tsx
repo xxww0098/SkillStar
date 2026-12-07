@@ -31,8 +31,6 @@ function baseConfig(overrides: Partial<TranslationConfigDto> = {}): TranslationC
     llm_base_url: "",
     llm_model: "",
     llm_model_pinned: false,
-    llm_account_id: "",
-    llm_account_catalog: "",
     ...overrides,
   };
 }

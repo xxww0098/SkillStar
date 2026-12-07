@@ -19,7 +19,16 @@ export type GitStatusDto =
 export type ReleaseOutcomeDto =
   | { kind: "up_to_date" }
   | { kind: "no_published_release" }
-  | { kind: "available"; tag: string; url: string }
+  | {
+      kind: "available";
+      tag: string;
+      url: string;
+      name?: string;
+      notes?: string;
+      published_at?: string;
+      asset_name?: string;
+      asset_url?: string;
+    }
   | { kind: "failed"; reason: string };
 
 export interface ReleaseRecordDto {
@@ -76,7 +85,16 @@ function asSnapshot(value: unknown): AboutSnapshotDto {
     outcomeRaw === null
       ? null
       : outcomeRaw.kind === "available"
-        ? { kind: "available", tag: str(outcomeRaw.tag), url: str(outcomeRaw.url) }
+        ? {
+            kind: "available",
+            tag: str(outcomeRaw.tag),
+            url: str(outcomeRaw.url),
+            name: str(outcomeRaw.name),
+            notes: str(outcomeRaw.notes),
+            published_at: str(outcomeRaw.published_at),
+            asset_name: str(outcomeRaw.asset_name),
+            asset_url: str(outcomeRaw.asset_url),
+          }
         : outcomeRaw.kind === "failed"
           ? { kind: "failed", reason: str(outcomeRaw.reason) }
           : outcomeRaw.kind === "up_to_date"

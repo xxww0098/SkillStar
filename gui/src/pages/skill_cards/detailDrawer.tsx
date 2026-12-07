@@ -9,11 +9,13 @@ import {
   type JSX,
   type ListRef,
 } from "nsh";
-import { Menu, MenuItem, MenuSeparator, Switch } from "nsh/base";
+import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
+import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { DETAIL_BAR_TILE, detailBarStyle } from "../../chrome/toolbar";
 import { Sheet } from "../../chrome/sheet";
 import { Tip } from "../../chrome/tooltip";
 import { AgentBadge } from "../../chrome/agentRail";
@@ -21,7 +23,7 @@ import { deckAgentLinkState, nextEnableForAgentState } from "./deckQuery";
 import { dt } from "./deckStrings";
 import { openConfirm } from "../../chrome/dialog";
 import { publishToast } from "../../shell/events";
-import { settleTransition } from "../../chrome/motion";
+import { SlideSwitch } from "../../chrome/slideSwitch";
 import {
   agentLinkNotice,
   deckGlyph,
@@ -151,62 +153,49 @@ export function DeckDetailDrawer(props: DeckDetailDrawerProps): JSX.Element {
 
   return (
     <Sheet>
-      {/* Header: the card's own glyph tile and title, then the description
-          and the count badges; the close control clears the selection. */}
-      <View
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: 8,
-          flexShrink: 0,
-          paddingHorizontal: 16,
-          paddingTop: 16,
-          paddingBottom: 12,
-          borderBottomWidth: 1,
-          borderBottomColor: paletteToken("border"),
-        }}
-      >
-        <View style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1, minWidth: 0 }}>
+      {/* Header: the card's own glyph tile and title, then the count badges;
+          the close control clears the selection. One fixed bar height for
+          every detail column — the description scrolls with the body. */}
+      <View style={detailBarStyle()}>
+        <View
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            flex: 1,
+            minWidth: 0,
+          }}
+        >
           <View
-            style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: DETAIL_BAR_TILE,
+              height: DETAIL_BAR_TILE,
+              flexShrink: 0,
+              borderRadius: 8,
+              backgroundColor: paletteToken("well"),
+              borderWidth: 1,
+              borderColor: paletteToken("edge"),
+            }}
           >
-            <View
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 32,
-                height: 32,
-                flexShrink: 0,
-                borderRadius: 8,
-                backgroundColor: paletteToken("well"),
-                borderWidth: 1,
-                borderColor: paletteToken("edge"),
-              }}
-            >
-              <Text style={{ fontSize: 18, color: paletteToken("fg") }}>{deckGlyph(props.deck)}</Text>
-            </View>
-            <View style={{ minWidth: 0 }}>
-              <Text style={{ fontSize: 14, color: paletteToken("fg") }}>{props.deck.name}</Text>
-            </View>
+            <Text style={{ fontSize: 17, color: paletteToken("fg") }}>{deckGlyph(props.deck)}</Text>
           </View>
-          <View style={{ minWidth: 0 }}>
+          <View style={{ minWidth: 0, flexShrink: 1 }}>
             <Text
               style={{
-                fontSize: 12,
-                color: paletteToken("fg_muted"),
-                fontStyle: props.deck.description.trim().length === 0 ? "italic" : "normal",
-                opacity: props.deck.description.trim().length === 0 ? 0.6 : 1,
+                fontSize: 13,
+                color: paletteToken("fg"),
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
               }}
             >
-              {props.deck.description.trim().length > 0
-                ? props.deck.description.trim()
-                : t("skillCards.noDescription")}
+              {props.deck.name}
             </Text>
           </View>
-          <View style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+          <View style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
             <Badge
               bg={paletteToken("card_hover")}
               fg={paletteToken("fg_muted")}
@@ -256,12 +245,28 @@ export function DeckDetailDrawer(props: DeckDetailDrawerProps): JSX.Element {
           smoothWheel
           header={
             <View style={{ paddingBottom: 4 }}>
+              {/* The deck description left the bar with the fixed height: it
+                  rides the list header so it scrolls with the members. */}
+              <View style={{ minWidth: 0, paddingBottom: 8 }}>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    color: paletteToken("fg_muted"),
+                    fontStyle: props.deck.description.trim().length === 0 ? "italic" : "normal",
+                    opacity: props.deck.description.trim().length === 0 ? 0.6 : 1,
+                  }}
+                >
+                  {props.deck.description.trim().length > 0
+                    ? props.deck.description.trim()
+                    : t("skillCards.noDescription")}
+                </Text>
+              </View>
               {fieldLabel(t("skillCards.deckSkills"))}
             </View>
           }
           empty={
             <View style={{ paddingHorizontal: 8, paddingVertical: 6 }}>
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                 {t("skillCards.deckEmpty")}
               </Text>
             </View>
@@ -320,10 +325,8 @@ export function DeckDetailDrawer(props: DeckDetailDrawerProps): JSX.Element {
             minWidth: 168,
             padding: 4,
             borderRadius: 8,
-            backgroundColor: paletteToken("card"),
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            boxShadow: "0px 8px 16px -6px rgba(0,0,0,0.35)",
+            ...glassSurface("elevated"),
           }}
           trigger={
             <GhostIconButton
@@ -349,17 +352,17 @@ export function DeckDetailDrawer(props: DeckDetailDrawerProps): JSX.Element {
               paddingVertical: 6,
               borderRadius: 6,
             }}
-            hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+            hoverStyle={glassHover("ghost")}
           >
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Icon name="copy" size={14} color={paletteToken("fg_muted")} />
-              <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
                 {t("skillCards.duplicateDeck")}
               </Text>
             </View>
           </MenuItem>
           <MenuSeparator
-            style={{ height: 1, marginVertical: 4, backgroundColor: paletteToken("border") }}
+            style={{ height: 1, marginVertical: 4, backgroundColor: glassDividerColor() }}
           />
           <MenuItem
             onSelect={confirmDelete}
@@ -374,7 +377,7 @@ export function DeckDetailDrawer(props: DeckDetailDrawerProps): JSX.Element {
           >
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Icon name="trash" size={14} color={paletteToken("danger")} />
-              <Text style={{ fontSize: 12, color: paletteToken("danger") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("danger") }}>
                 {t("skillCards.deleteDeck")}
               </Text>
             </View>
@@ -391,7 +394,7 @@ function errText(err: unknown): string {
 
 /** field_label parity: the quiet xs section label. */
 function fieldLabel(label: string): JSX.Element {
-  return <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{label}</Text>;
+  return <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{label}</Text>;
 }
 
 /** chrome::badge parity: a tiny semibold count chip. */
@@ -405,7 +408,7 @@ function Badge(props: { bg: string; fg: string; label: string }): JSX.Element {
         backgroundColor: props.bg,
       }}
     >
-      <Text style={{ fontSize: 12, fontWeight: "600", color: props.fg }}>{props.label}</Text>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: props.fg }}>{props.label}</Text>
     </View>
   );
 }
@@ -438,7 +441,7 @@ function MemberRow(props: {
         <Icon name="checkCircle" size={13} color={paletteToken("ok")} />
       </If>
       <View style={{ minWidth: 0, overflow: "hidden" }}>
-        <Text style={{ fontSize: 12, color: paletteToken(isInstalled() ? "fg" : "fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken(isInstalled() ? "fg" : "fg_muted") }}>
           {props.skill()}
         </Text>
       </View>
@@ -447,7 +450,7 @@ function MemberRow(props: {
 }
 
 // The agent box: one switch per targetable agent, with deploy-all on top.
-// Keeps every <Switch> stably mounted across jobBusy / agentLinks changes.
+// Keeps every slide switch stably mounted across jobBusy / agentLinks changes.
 function AgentSection(props: {
   deck: Accessor<DrawerDeck>;
   agents: Accessor<DrawerAgent[]>;
@@ -469,9 +472,8 @@ function AgentSection(props: {
           gap: 6,
           padding: 8,
           borderRadius: 8,
-          backgroundColor: paletteToken("card"),
           borderWidth: 1,
-          borderColor: paletteToken("border"),
+          ...glassSurface("well"),
         }}
       >
         <If
@@ -490,7 +492,7 @@ function AgentSection(props: {
                 }
               />
               <View>
-                <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+                <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                   {t("skillCards.linkAllHint")}
                 </Text>
               </View>
@@ -498,7 +500,7 @@ function AgentSection(props: {
           }
         >
           <View style={{ paddingHorizontal: 8, paddingVertical: 6 }}>
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {t("selectionBar.noAgents")}
             </Text>
           </View>
@@ -559,7 +561,7 @@ function AgentSwitchRow(props: {
           size={18}
         />
         <View style={{ minWidth: 0, overflow: "hidden" }}>
-          <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
             {props.agent().displayName}
           </Text>
         </View>
@@ -582,39 +584,12 @@ function AgentSwitchRow(props: {
           </View>
         </If>
       </View>
-      <Switch
+      <SlideSwitch
         testID={`deck-drawer-toggle-${props.deck().id}-${props.agent().id}`}
         checked={linked()}
+        mixed={mixed()}
         disabled={props.blockRail()}
         accessibilityLabel={tf(labelKey(), { agent: props.agent().displayName })}
-        trackStyle={{
-          width: 28,
-          height: 16,
-          borderRadius: 8,
-          borderWidth: 1,
-          backgroundColor: linked()
-            ? paletteToken("ok")
-            : mixed()
-              ? paletteToken("warn_bg")
-              : paletteToken("input"),
-          borderColor: linked()
-            ? paletteToken("ok_border")
-            : mixed()
-              ? paletteToken("warn_border")
-              : paletteToken("edge"),
-        }}
-        thumbStyle={{
-          width: 12,
-          height: 12,
-          borderRadius: 6,
-          backgroundColor: mixed() ? paletteToken("warn") : paletteToken("on_accent"),
-          transform: linked()
-            ? "translateX(12px)"
-            : mixed()
-              ? "translateX(6px)"
-              : "translateX(0px)",
-          ...settleTransition(),
-        }}
         onChange={() => {
           const deckId = props.deck().id;
           const agentId = props.agent().id;
@@ -685,7 +660,7 @@ function DrawerButton(props: {
           spin={true}
         />
       </If>
-      <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{props.label}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{props.label}</Text>
     </View>
   );
 }

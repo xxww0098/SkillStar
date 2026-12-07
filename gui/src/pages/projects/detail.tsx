@@ -10,6 +10,8 @@ import { t, tf } from "../../services/translation";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
 import { Icon, type IconName } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
+import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { DETAIL_BAR_TILE, detailBarStyle } from "../../chrome/toolbar";
 import { Tip } from "../../chrome/tooltip";
 import { errorAlert } from "../../chrome/alerts";
 import { openChangePathDialog, openForgetCopyConfirm, openRemoveDialog } from "./dialogs";
@@ -62,19 +64,7 @@ export function ProjectDetail(props: { state: ProjectsState }): JSX.Element {
 function DetailHeader(props: { state: ProjectsState }): JSX.Element {
   const state = props.state;
   return (
-    <View
-      style={{
-        display: "flex",
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "space-between",
-        padding: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
-        gap: 12,
-      }}
-    >
+    <View style={detailBarStyle()}>
       <View
         style={{
           display: "flex",
@@ -86,9 +76,9 @@ function DetailHeader(props: { state: ProjectsState }): JSX.Element {
       >
         <View
           style={{
-            width: 40,
-            height: 40,
-            borderRadius: 12,
+            width: DETAIL_BAR_TILE,
+            height: DETAIL_BAR_TILE,
+            borderRadius: 10,
             backgroundColor: paletteToken("accent_soft"),
             borderWidth: 1,
             borderColor: paletteToken("accent"),
@@ -98,12 +88,12 @@ function DetailHeader(props: { state: ProjectsState }): JSX.Element {
             flexShrink: 0,
           }}
         >
-          <Icon name="folderOpen" size={20} color={paletteToken("accent_fg")} />
+          <Icon name="folderOpen" size={18} color={paletteToken("accent_fg")} />
         </View>
         <View style={{ display: "flex", flex: 1, minWidth: 0 }}>
           <Text
             style={{
-              fontSize: 14,
+              fontSize: 13,
               color: paletteToken("fg"),
               numberOfLines: 1,
             }}
@@ -112,7 +102,7 @@ function DetailHeader(props: { state: ProjectsState }): JSX.Element {
           </Text>
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               color: paletteToken("fg_muted"),
               numberOfLines: 1,
             }}
@@ -201,7 +191,7 @@ function SmallButton(props: {
       </If>
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           color:
             (props.disabled ?? false)
               ? paletteToken("fg_faint")
@@ -231,8 +221,7 @@ function CopyStatusSection(props: { state: ProjectsState }): JSX.Element {
         padding: 14,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("panel"),
+        ...glassSurface("card"),
       }}
     >
       <View
@@ -243,7 +232,7 @@ function CopyStatusSection(props: { state: ProjectsState }): JSX.Element {
           gap: 8,
         }}
       >
-        <Text style={{ fontSize: 14, color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 13, color: paletteToken("fg") }}>
           {t("projects.copyStatusTitle")}
         </Text>
         <View style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -265,12 +254,12 @@ function CopyStatusSection(props: { state: ProjectsState }): JSX.Element {
           />
         </View>
       </View>
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
         {t("projects.copyStatusHint")}
       </Text>
       <CopyProbeMark state={state} />
       <If when={state.dirty()}>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {t("projects.copySaveFirst")}
         </Text>
       </If>
@@ -311,7 +300,7 @@ function CopyProbeMark(props: { state: ProjectsState }): JSX.Element {
           when={show() && state.copyError() === null}
           else={
             <If when={state.copyError() === null}>
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
                 {tf("projects.copyStatusCount", {
                   count: state.copyRecords().length,
                   pending: state.pendingCopyCount(),
@@ -320,7 +309,7 @@ function CopyProbeMark(props: { state: ProjectsState }): JSX.Element {
             </If>
           }
         >
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {t("projects.checkingCopies")}
           </Text>
         </If>
@@ -352,15 +341,15 @@ function CopyRecordRow(props: { state: ProjectsState; record: CopyRecord }): JSX
       }}
     >
       <View style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1, minWidth: 0 }}>
-        <Text style={{ fontSize: 14, color: paletteToken("fg") }}>{props.record.skillName}</Text>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 13, color: paletteToken("fg") }}>{props.record.skillName}</Text>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {`${props.record.relativePath}/${props.record.skillName}`}
         </Text>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {t(copyStateKey(props.record.state))}
         </Text>
         <If when={props.record.detail !== null}>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {props.record.detail}
           </Text>
         </If>
@@ -393,9 +382,8 @@ function AgentsCard(props: { state: ProjectsState }): JSX.Element {
         flexShrink: 0,
         padding: 14,
         borderRadius: 16,
-        backgroundColor: paletteToken("card"),
         borderWidth: 1,
-        borderColor: paletteToken("border"),
+        ...glassSurface("card"),
       }}
     >
       <View
@@ -405,11 +393,11 @@ function AgentsCard(props: { state: ProjectsState }): JSX.Element {
           justifyContent: "space-between",
         }}
       >
-        <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
           {t("projects.perAgentTitle")}
         </Text>
         <If when={state.visibleAgents().length > 0}>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {tf("projects.agentsEnabledTotal", {
               enabled: Object.keys(state.agentSkills()).length,
               total: state.visibleAgents().length,
@@ -430,7 +418,7 @@ function AgentsCard(props: { state: ProjectsState }): JSX.Element {
           </View>
         }
       >
-        <Text style={{ fontSize: 12, fontStyle: "italic", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, fontStyle: "italic", color: paletteToken("fg_muted") }}>
           {t("projects.noAgentsEnabled")}
         </Text>
       </If>
@@ -448,10 +436,10 @@ function DeployModeCard(): JSX.Element {
   ): JSX.Element => (
     <View style={{ display: "flex", alignItems: "center", gap: 8 }}>
       <Icon name={glyph} size={13} color={iconColor} />
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
         {t(nameKey)}
       </Text>
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{t(hintKey)}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{t(hintKey)}</Text>
     </View>
   );
   return (
@@ -467,11 +455,10 @@ function DeployModeCard(): JSX.Element {
         paddingVertical: 10,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
       }}
     >
-      <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{t("projects.deployMode")}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{t("projects.deployMode")}</Text>
       {modeRow("link", paletteToken("accent_fg"), "projects.deploySymlink", "projects.deployModeSymlinkHint")}
       {modeRow("copy", paletteToken("warn"), "projects.deployCopy", "projects.deployModeCopyHint")}
     </View>
@@ -492,9 +479,8 @@ function RulesCard(props: { state: ProjectsState }): JSX.Element {
         flexShrink: 0,
         padding: 14,
         borderRadius: 16,
-        backgroundColor: paletteToken("card"),
         borderWidth: 1,
-        borderColor: paletteToken("border"),
+        ...glassSurface("card"),
       }}
     >
       <View
@@ -506,11 +492,11 @@ function RulesCard(props: { state: ProjectsState }): JSX.Element {
       >
         <View style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <Icon name="scan" size={14} color={paletteToken("accent_fg")} />
-          <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
             {t("projects.rulesTitle")}
           </Text>
         </View>
-        <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
           {tf("projects.rulesFound", { count: state.detectedRules().length })}
         </Text>
       </View>
@@ -536,7 +522,7 @@ function RulesCard(props: { state: ProjectsState }): JSX.Element {
                   <Icon name="fileText" size={12} color={paletteToken("accent_fg")} />
                   <Text
                     style={{
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: "500",
                       color: paletteToken("fg"),
                     }}
@@ -549,7 +535,7 @@ function RulesCard(props: { state: ProjectsState }): JSX.Element {
           </View>
         }
       >
-        <Text style={{ fontSize: 12, fontStyle: "italic", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, fontStyle: "italic", color: paletteToken("fg_muted") }}>
           {t("projects.noRules")}
         </Text>
       </If>
@@ -573,14 +559,13 @@ function DetailFooter(props: { state: ProjectsState }): JSX.Element {
         justifyContent: "space-between",
         padding: 16,
         borderTopWidth: 1,
-        borderTopColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        borderTopColor: glassDividerColor(),
         gap: 12,
       }}
     >
       <View style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
         <View style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
             {tf("projects.footerSummary", { skills: totalSkills(), agents: enabledAgents() })}
           </Text>
           <If when={state.dirty()}>
@@ -595,7 +580,7 @@ function DetailFooter(props: { state: ProjectsState }): JSX.Element {
                 borderColor: paletteToken("warn_border"),
               }}
             >
-              <Text style={{ fontSize: 12, color: paletteToken("warn") }}>
+              <Text style={{ fontSize: 11, color: paletteToken("warn") }}>
                 {t("projects.unsavedBadge")}
               </Text>
             </View>
@@ -604,7 +589,7 @@ function DetailFooter(props: { state: ProjectsState }): JSX.Element {
         <If when={state.statusMessage() !== null}>
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               color: state.statusIsError() ? paletteToken("danger") : paletteToken("accent_fg"),
             }}
           >
@@ -624,13 +609,14 @@ function DetailFooter(props: { state: ProjectsState }): JSX.Element {
           borderRadius: 10,
           cursor: state.busy() || !state.canApply() ? "default" : "pointer",
           borderWidth: 1,
-          borderColor: state.canApply() ? "transparent" : paletteToken("border"),
-          backgroundColor: state.canApply() ? paletteToken("accent") : "transparent",
+          ...(state.canApply()
+            ? glassSurface("primary")
+            : { borderColor: paletteToken("border"), backgroundColor: "transparent" }),
           opacity: state.canApply() ? 1 : 0.6,
         }}
         hoverStyle={
           state.canApply() && !state.busy()
-            ? { backgroundColor: paletteToken("accent_hover") }
+            ? glassHover("primary")
             : undefined
         }
         disabled={state.busy() || !state.canApply()}
@@ -648,7 +634,7 @@ function DetailFooter(props: { state: ProjectsState }): JSX.Element {
         />
         <Text
           style={{
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: "500",
             color: state.canApply() ? paletteToken("on_accent") : paletteToken("fg_muted"),
           }}
@@ -691,12 +677,12 @@ export function SelectProjectHint(): JSX.Element {
       >
         <Icon name="briefcase" size={28} color={paletteToken("accent_fg")} />
       </View>
-      <Text style={{ fontSize: 18, fontWeight: "700", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 17, fontWeight: "700", color: paletteToken("fg") }}>
         {t("projects.selectProjectTitle")}
       </Text>
       <Text
         style={{
-          fontSize: 14,
+          fontSize: 13,
           maxWidth: 280,
           textAlign: "center",
           color: paletteToken("fg_muted"),

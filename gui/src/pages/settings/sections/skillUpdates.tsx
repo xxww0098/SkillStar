@@ -149,7 +149,7 @@ function IntervalRow(props: { state: SkillUpdatesState }): JSX.Element {
     >
       <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Icon name="clock" size={13} color={paletteToken("fg_muted")} />
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
           {t("settings.skillUpdatesInterval")}
         </Text>
       </View>

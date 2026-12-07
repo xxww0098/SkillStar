@@ -41,6 +41,52 @@ test("local and source-less skills show a clickable local path indicator that op
   await app.waitUntil(() => app.texts().includes("selected:orca-cli"));
 });
 
+test("updating cards spin together and each stops when that skill settles", async () => {
+  const app = await open(HOST, { width: 900, height: 760, reducedMotion: true });
+  await app.waitUntil(() => app.shows("id:skill-card-update-fast-skill"));
+  await app.waitUntil(() => app.shows("id:skill-card-update-slow-skill"));
+  expect(app.shows("id:skill-card-update-spin")).toBe(false);
+
+  // 一次调用带上两个名字，两张卡同时转。
+  await app.press("id:host-update-pair");
+  await app.waitUntil(
+    () =>
+      app.shows("id:skill-card-update-fast-skill >> id:skill-card-update-spin") &&
+      app.shows("id:skill-card-update-slow-skill >> id:skill-card-update-spin"),
+  );
+  expect(app.texts()).toContain("calls:fast-skill+slow-skill");
+
+  // 快的先有结果：只停这一张，慢的继续转。
+  await app.host.send("harness", { action: "settle-fast" });
+  await app.waitUntil(
+    () =>
+      !app.shows("id:skill-card-update-fast-skill >> id:skill-card-update-spin") &&
+      app.shows("id:skill-card-update-slow-skill >> id:skill-card-update-spin"),
+  );
+  expect(app.texts()).toContain("更新中");
+
+  await app.host.send("harness", { action: "settle-slow" });
+  await app.waitUntil(() => !app.shows("id:skill-card-update-spin"));
+  expect(app.texts()).not.toContain("更新中");
+});
+
+test("the card update pill spins beside 更新中 instead of showing dots", async () => {
+  const app = await open(HOST, { width: 1480, height: 360, reducedMotion: true });
+  await app.waitUntil(() => app.shows("id:skill-card-update-needs-update"));
+  expect(app.texts()).toContain("更新");
+  expect(app.shows("id:skill-card-update-spin")).toBe(false);
+  expect(app.shows("id:skill-update-dots")).toBe(false);
+
+  await app.press("id:host-busy-update");
+  await app.waitUntil(() => app.texts().includes("更新中"));
+  await app.waitFor("id:skill-card-update-needs-update >> id:skill-card-update-spin");
+  expect(app.shows("id:skill-update-dots")).toBe(false);
+
+  await app.press("id:host-busy-update");
+  await app.waitUntil(() => !app.texts().includes("更新中"));
+  await app.waitFor("id:skill-card-update-spin", { state: "gone" });
+});
+
 // 卡面不写保存状态行：夹具已把 `update:` / `link:` 两个保存 id 置成进行中，
 // 卡身仍然只有身份、描述和底栏，不多出一行「正在保存」或「已保存」。
 test("the card face carries no inline save status line", async () => {

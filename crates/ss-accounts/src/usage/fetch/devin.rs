@@ -5,19 +5,18 @@
 //! 响应可能是 JSON（本 crate 只读 JSON；planStatus protobuf 解不开就报 Unreadable，
 //! 不猜字段）。
 //!
-//! 凭据是 **apiKey**：它没有 refresh 概念，导入即用；apiServer 默认
-//! https://server.codeium.com，导入时从 state.vscdb 里读到的值会覆盖它。
+//! 凭据是 session token 或 apiKey，没有 refresh。apiServer 默认
+//! https://server.codeium.com，账号 `provider_state` 里的值会覆盖它。
 
 use serde_json::{Value, json};
 
 use crate::usage::credentials::{Credentials, UsageOutcome};
 use crate::usage::error::{UsageError, UsageResult};
 
-use super::devin_desktop_parse;
+use super::devin_parse::{self, DEFAULT_API_SERVER};
 use super::parse;
 
 const SEAT_SERVICE: &str = "exa.seat_management_pb.SeatManagementService";
-const DEFAULT_API_SERVER: &str = "https://server.codeium.com";
 const LABEL: &str = "devin-desktop GetUserStatus";
 /// provider_state 里的键。
 const API_SERVER_KEY: &str = "api_server_url";
@@ -71,7 +70,7 @@ fn outcome_from_body(body: &str, now: i64, creds: &Credentials) -> UsageResult<U
             parse::snippet(body)
         ))
     })?;
-    let snapshot = devin_desktop_parse::snapshot_from(&payload, Some(&payload), now);
+    let snapshot = devin_parse::snapshot_from(&payload, Some(&payload), now);
     if snapshot.windows.is_empty() && snapshot.plan.is_none() {
         return Err(UsageError::Unreadable(format!(
             "{LABEL}: the reply carries no quota field: {}",
@@ -87,11 +86,7 @@ fn outcome_from_body(body: &str, now: i64, creds: &Credentials) -> UsageResult<U
 }
 
 fn identity_from_status(payload: &Value) -> crate::oauth::Identity {
-    crate::oauth::Identity {
-        display_name: parse::text_in(payload, &["name", "displayName", "username"]),
-        email: devin_desktop_parse::email_of(payload),
-        ..crate::oauth::Identity::default()
-    }
+    devin_parse::account_identity(payload)
 }
 
 /// 这次读该打哪个 apiServer：provider_state 里记的优先。
@@ -144,6 +139,7 @@ mod tests {
             account_id: None,
             provider_state: None,
             needs_identity: false,
+            subscription_expires_at: None,
         };
         let error = fetch(&creds).expect_err("no api key");
         assert!(matches!(error, UsageError::AuthRequired(_)), "got {error:?}");

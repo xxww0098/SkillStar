@@ -3,6 +3,8 @@ import { Marketplace, MarketplaceDrawer } from "skillstar-gui/native";
 import { paletteToken } from "../../../services/themeMode";
 import { bindDelayedFlag } from "../../../chrome/delayedFlag";
 import { Icon } from "../../../chrome/icons";
+import { glassHover, glassSurface } from "../../../chrome/liquidGlass";
+import { DETAIL_BAR_CLOSE, detailBarStyle } from "../../../chrome/toolbar";
 import { Tip } from "../../../chrome/tooltip";
 import { Sheet } from "../../../chrome/sheet";
 import { IconSpin, IconSweep, Pulse } from "../../../chrome/feedback";
@@ -144,11 +146,10 @@ export function MarketDetailColumn(props: MarketDetailColumnProps): JSX.Element 
                 paddingVertical: 8,
                 borderRadius: 10,
                 borderWidth: 1,
-                borderColor: paletteToken("border"),
-                backgroundColor: paletteToken("card"),
+                ...glassSurface("well"),
                 cursor: "pointer",
               }}
-              hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+              hoverStyle={glassHover("well")}
               onPress={() => {
                 const skill = props.skill;
                 const readme = readmeText();
@@ -158,7 +159,7 @@ export function MarketDetailColumn(props: MarketDetailColumnProps): JSX.Element 
               }}
             >
               <Icon name="fileText" size={14} color={paletteToken("fg")} />
-              <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg") }}>
                 {mt("detailPanel.viewSkillMd")}
               </Text>
             </View>
@@ -192,36 +193,36 @@ function DetailHeader(props: { skill: MarketSkill | null; onClose(): void }): JS
   const showBadges = () => props.skill !== null && (showInstalled() || showHot() || showRank());
 
   return (
-    <View
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "flex-start",
-        justifyContent: "space-between",
-        gap: 8,
-        flexShrink: 0,
-        paddingHorizontal: 16,
-        paddingTop: 16,
-        paddingBottom: 12,
-        borderBottomWidth: 1,
-        borderBottomColor: paletteToken("border"),
-      }}
-    >
-      <View style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1, minWidth: 0 }}>
+    <View style={detailBarStyle()}>
+      <View
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
         <View
-          style={{ minWidth: 0 }}
+          style={{ minWidth: 0, flexShrink: 1 }}
           tooltip={props.skill === null ? undefined : <Tip text={props.skill.name} />}
         >
           <Text
             testID="mk-detail-name"
-            style={{ fontSize: 14, color: paletteToken("fg"), numberOfLines: 1 }}
+            style={{
+              fontSize: 13,
+              color: paletteToken("fg"),
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
           >
             {props.skill === null ? "" : props.skill.name}
           </Text>
         </View>
         {/* 徽章行只在有内容时占位（badge_row 的 show_badges）。 */}
         <If when={showBadges()}>
-          <View style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+          <View style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
             <If when={showRank()}>
               <Chip bg={paletteToken("warn_bg")} fg={paletteToken("warn")} label={`#${props.skill?.rank ?? 0}`} />
             </If>
@@ -247,8 +248,8 @@ function DetailHeader(props: { skill: MarketSkill | null; onClose(): void }): JS
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          width: 28,
-          height: 28,
+          width: DETAIL_BAR_CLOSE,
+          height: DETAIL_BAR_CLOSE,
           flexShrink: 0,
           borderRadius: 6,
           cursor: "pointer",
@@ -332,7 +333,7 @@ function DescriptionSection(props: {
     <If when={props.skill !== null}>
       <View testID="mk-detail-description" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-          <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted") }}>
             {mt("detailPanel.description")}
           </Text>
           <If when={gate()?.visible === true}>
@@ -417,14 +418,13 @@ function TranslateRetry(props: { onPress(): void }): JSX.Element {
         paddingVertical: 4,
         borderRadius: 6,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("well"),
         cursor: "pointer",
       }}
-      hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+      hoverStyle={glassHover("well")}
       onPress={props.onPress}
     >
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
         {mt("common.retry")}
       </Text>
     </View>
@@ -465,12 +465,12 @@ function TranslateButton(props: { pending: boolean; tip: string; onPress(): void
 function FailureRow(props: { error: string; onRetry(): void }): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <Text style={{ fontSize: 12, color: paletteToken("danger") }}>
+      <Text style={{ fontSize: 11, color: paletteToken("danger") }}>
         {mt("marketplace.detailFailed")}
       </Text>
       <If when={props.error.trim().length > 0}>
         <View testID="mk-detail-error" tooltip={<Tip text={props.error} />}>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), numberOfLines: 2 }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), numberOfLines: 2 }}>
             {props.error}
           </Text>
         </View>
@@ -487,14 +487,13 @@ function FailureRow(props: { error: string; onRetry(): void }): JSX.Element {
           paddingVertical: 4,
           borderRadius: 6,
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("card"),
+          ...glassSurface("well"),
           cursor: "pointer",
         }}
-        hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+        hoverStyle={glassHover("well")}
         onPress={props.onRetry}
       >
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
           {mt("common.retry")}
         </Text>
       </View>
@@ -562,9 +561,8 @@ function MetadataCard(props: { skill: MarketSkill | null; phase: DetailPhase }):
           gap: 8,
           padding: 12,
           borderRadius: 12,
-          backgroundColor: paletteToken("card"),
           borderWidth: 1,
-          borderColor: paletteToken("border"),
+          ...glassSurface("well"),
         }}
       >
         <If when={meta()?.source !== null}>
@@ -599,11 +597,11 @@ function MetadataCard(props: { skill: MarketSkill | null; phase: DetailPhase }):
 function MetaRow(props: { label: string; value: string; testID: string }): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, minWidth: 0 }}>
-      <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg_muted"), flexShrink: 0 }}>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted"), flexShrink: 0 }}>
         {props.label}
       </Text>
       <View style={{ minWidth: 0 }} tooltip={<Tip text={props.value} />}>
-        <Text testID={props.testID} style={{ fontSize: 12, color: paletteToken("fg"), numberOfLines: 1 }}>
+        <Text testID={props.testID} style={{ fontSize: 11, color: paletteToken("fg"), numberOfLines: 1 }}>
           {props.value}
         </Text>
       </View>
@@ -615,7 +613,7 @@ function MetaRow(props: { label: string; value: string; testID: string }): JSX.E
 function LinkRow(props: { url: string }): JSX.Element {
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-      <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg_muted"), flexShrink: 0 }}>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted"), flexShrink: 0 }}>
         {mt("detailPanel.gitSource")}
       </Text>
       <View
@@ -628,7 +626,7 @@ function LinkRow(props: { url: string }): JSX.Element {
       >
         <Text
           style={{
-            fontSize: 12,
+            fontSize: 11,
             color: paletteToken("accent"),
             numberOfLines: 1,
             textDecorationLine: "underline",
@@ -667,7 +665,7 @@ function AuditSection(props: { phase: DetailPhase }): JSX.Element {
   return (
     <If when={audits().length > 0}>
       <View style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted") }}>
           {mt("marketplace.detailAudits")}
         </Text>
         <View
@@ -678,9 +676,8 @@ function AuditSection(props: { phase: DetailPhase }): JSX.Element {
             gap: 6,
             padding: 12,
             borderRadius: 12,
-            backgroundColor: paletteToken("card"),
             borderWidth: 1,
-            borderColor: paletteToken("border"),
+            ...glassSurface("well"),
           }}
         >
           <Each of={audits()} key={(audit) => `${audit.name}:${audit.result}`}>
@@ -691,7 +688,7 @@ function AuditSection(props: { phase: DetailPhase }): JSX.Element {
                   style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, minWidth: 0 }}
                 >
                   <View style={{ minWidth: 0 }}>
-                    <Text style={{ fontSize: 12, color: paletteToken("fg"), numberOfLines: 1 }}>
+                    <Text style={{ fontSize: 11, color: paletteToken("fg"), numberOfLines: 1 }}>
                       {audit().name}
                     </Text>
                   </View>
@@ -716,9 +713,7 @@ function DetailActions(props: {
 }): JSX.Element {
   const installed = () => props.skill?.installed === true;
   const label = () => (installed() ? mt("common.uninstall") : mt("common.install"));
-  const bg = () => (installed() ? paletteToken("danger_bg") : paletteToken("accent"));
   const fg = () => (installed() ? paletteToken("danger") : paletteToken("on_accent"));
-  const hoverBg = () => (installed() ? paletteToken("danger_hover") : paletteToken("accent_hover"));
   const sourceUrl = computed(() => {
     const skill = props.skill;
     if (skill === null) return null;
@@ -753,10 +748,22 @@ function DetailActions(props: {
             width: "100%",
             paddingVertical: 8,
             borderRadius: 10,
-            backgroundColor: bg(),
+            borderWidth: 1,
+            ...(installed()
+              ? {
+                  backgroundColor: paletteToken("danger_bg"),
+                  borderColor: paletteToken("danger_border"),
+                }
+              : glassSurface("primary")),
             cursor: props.busy ? "default" : "pointer",
           }}
-          hoverStyle={props.busy ? undefined : { backgroundColor: hoverBg() }}
+          hoverStyle={
+            props.busy
+              ? undefined
+              : installed()
+                ? { backgroundColor: paletteToken("danger_hover") }
+                : glassHover("primary")
+          }
           onPress={() => {
             if (!props.busy && props.skill !== null) props.onToggleInstall(props.skill);
           }}
@@ -768,7 +775,7 @@ function DetailActions(props: {
             spin={props.busy}
             resetKey={props.skill?.name ?? ""}
           />
-          <Text style={{ fontSize: 12, fontWeight: "600", color: fg() }}>{label()}</Text>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: fg() }}>{label()}</Text>
         </View>
       </If>
       <If when={sourceUrl() !== null}>
@@ -791,7 +798,7 @@ function DetailActions(props: {
         >
           <Icon name="externalLink" size={12} color={paletteToken("accent")} />
           <Text
-            style={{ fontSize: 12, color: paletteToken("accent"), textDecorationLine: "underline" }}
+            style={{ fontSize: 11, color: paletteToken("accent"), textDecorationLine: "underline" }}
           >
             {mt("detailPanel.viewOnSkillsSh")}
           </Text>
@@ -809,7 +816,7 @@ function TextBlock(props: { text: string }): JSX.Element {
     <View style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <Each of={props.text.split("\n")} key="index">
         {(line: () => string) => (
-          <Text style={{ fontSize: 12, lineHeight: 18, color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 11, lineHeight: 18, color: paletteToken("fg") }}>
             {line().length === 0 ? " " : line()}
           </Text>
         )}
@@ -822,7 +829,7 @@ function MutedLine(props: { text: string; testID?: string }): JSX.Element {
   // testID 挂 View：无头引擎按可命中视图寻址 id:（Text 不参与命中）。
   return (
     <View testID={props.testID}>
-      <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{props.text}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{props.text}</Text>
     </View>
   );
 }

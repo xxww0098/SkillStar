@@ -306,7 +306,7 @@ pub fn snapshot(roots: &PathRoots) -> AccountResult<ClientSnapshot> {
     snapshot_file(&credential_path(roots))
 }
 
-/// 我们的作用域条目优先；否则按 Cockpit Tools 的读法取第一个带 key 的条目
+/// 我们的作用域条目优先；否则取第一个带 key 的条目
 /// （键排序，保证同一份文件每次读到同一条）。
 fn read_entry(path: &Path) -> AccountResult<Option<StoredEntry>> {
     let Some(root) = read_json_file(path)? else {

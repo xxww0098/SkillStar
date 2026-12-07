@@ -1,6 +1,7 @@
 //! Backend-owned user configuration for SkillStar.
 
 pub mod github_health;
+pub mod mcp_router;
 pub mod github_mirror;
 pub mod github_rewrite;
 pub mod network_doctor;

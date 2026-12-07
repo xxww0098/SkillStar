@@ -1,14 +1,17 @@
-import { Text, View, type JSX, type ViewStyle } from "nsh";
+import { Text, View, computed, type JSX, type ViewStyle } from "nsh";
 import { paletteToken, type PaletteToken } from "../../services/themeMode";
-import { pressScaleStyle, settleTransition } from "../../chrome/motion";
-import { Icon, type IconName } from "../../chrome/icons";
 import { IconSpin, RotatingChevron } from "../../chrome/feedback";
+import { Icon, type IconName } from "../../chrome/icons";
+import { glassDividerColor, glassSurface } from "../../chrome/liquidGlass";
+import { pressScaleStyle } from "../../chrome/motion";
+import { SlideSwitch } from "../../chrome/slideSwitch";
 import { st } from "./settingsStrings";
+import { settingAnchor } from "./search";
 import type { SettingsSectionEntry, StandaloneSectionEntry } from "./sections";
 
 // 设置分区共享设计与布局原语：
 // - 等宽字体常量 MONO_FONT（路径 / URL / 版本 / 命令行 / 毫秒计数）
-// - 分区外壳 SectionShell（36×36 图标底座 + 18px 标题 + 副标题导语 + 分组/单卡模式）
+// - 分区外壳 SectionShell（分区级状态与操作、分组或单卡布局）
 // - 分组卡片 SettingsGroup、设置行 SettingRow（支持行首图标底座）、统一开关 SettingsSwitch
 // - 语义徽标 StatusPill / MetaChip、统一按钮 SettingsButton、ChoicePills、字节格式化
 
@@ -109,9 +112,8 @@ export function card(style?: ViewStyle): ViewStyle {
     width: "100%",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: paletteToken("border"),
-    backgroundColor: paletteToken("card"),
     overflow: "hidden",
+    ...glassSurface("card"),
     ...style,
   };
 }
@@ -147,7 +149,7 @@ export function StatusPill(props: {
       </If>
       <Text
         style={{
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: "600",
           color: paletteToken(tokens().fg),
           ...(props.mono ? { fontFamily: MONO_FONT, fontVariant: ["tabular-nums"] } : {}),
@@ -183,7 +185,7 @@ export function MetaChip(props: {
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           color: paletteToken(tokens().fg),
           ...(props.mono ? { fontFamily: MONO_FONT, fontVariant: ["tabular-nums"] } : {}),
           numberOfLines: 1,
@@ -219,7 +221,7 @@ export function FieldLabel(props: {
           minWidth: 0,
         }}
       >
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
           {props.title}
         </Text>
         {props.trailing ?? null}
@@ -229,7 +231,7 @@ export function FieldLabel(props: {
   );
 }
 
-/** 统一设置开关（开启 ok 绿，关闭 edge，滑块 on_accent 白，回弹落位）。 */
+/** 设置页外壳。外观、居中和回弹都在 `chrome/slideSwitch`。 */
 export function SettingsSwitch(props: {
   id?: string;
   testID?: string;
@@ -237,49 +239,13 @@ export function SettingsSwitch(props: {
   disabled?: boolean;
   onToggle: () => void;
 }): JSX.Element {
-  const trackW = 38;
-  const trackH = 22;
-  const thumb = 16;
-  const pad = 3;
-  const off = () => props.disabled === true;
   return (
-    <View
+    <SlideSwitch
       testID={props.testID ?? props.id}
-      role="switch"
-      accessibilityState={{ checked: props.checked, disabled: off() }}
-      style={{
-        width: trackW,
-        height: trackH,
-        borderRadius: trackH / 2,
-        backgroundColor: props.checked ? paletteToken("ok") : paletteToken("edge"),
-        display: "flex",
-        alignItems: "center",
-        padding: pad,
-        flexShrink: 0,
-        cursor: off() ? "default" : "pointer",
-        opacity: off() ? 0.45 : 1,
-      }}
-      hoverStyle={off() ? undefined : { opacity: 0.9 }}
-      focusVisibleStyle={{
-        outlineWidth: 2,
-        outlineColor: paletteToken("accent"),
-        outlineOffset: 1,
-      }}
-      onPress={() => {
-        if (!off()) props.onToggle();
-      }}
-    >
-      <View
-        style={{
-          width: thumb,
-          height: thumb,
-          borderRadius: thumb / 2,
-          backgroundColor: paletteToken("on_accent"),
-          transform: [{ translateX: props.checked ? trackW - thumb - pad * 2 : 0 }],
-          ...settleTransition(),
-        }}
-      />
-    </View>
+      checked={props.checked}
+      disabled={props.disabled}
+      onChange={() => props.onToggle()}
+    />
   );
 }
 
@@ -347,7 +313,7 @@ export function SettingsButton(props: {
       </If>
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "500",
           color: paletteToken(tokens().fg),
           numberOfLines: 1,
@@ -366,16 +332,17 @@ export function SettingsGroup(props: {
   style?: ViewStyle;
   children: JSX.Element;
 }): JSX.Element {
+  const anchor = settingAnchor(() => props.title);
   return (
-    <View style={card(props.style)}>
+    <View ref={anchor} style={card(props.style)}>
       <If when={Boolean(props.title)}>
         <View
           style={{
             paddingHorizontal: 18,
             paddingVertical: 11,
             borderBottomWidth: 1,
-            borderBottomColor: paletteToken("border_soft"),
-            backgroundColor: paletteToken("panel"),
+            borderBottomColor: glassDividerColor(),
+            backgroundColor: paletteToken("well"),
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
@@ -386,7 +353,7 @@ export function SettingsGroup(props: {
         >
           <Text
             style={{
-              fontSize: 13,
+              fontSize: 12,
               fontWeight: "600",
               color: paletteToken("fg"),
               numberOfLines: 1,
@@ -413,14 +380,16 @@ export function SettingRow(props: {
   children?: JSX.Element | null;
 }): JSX.Element {
   const toneTokens = () => TONE_MAP[props.iconTone ?? "neutral"];
+  const anchor = settingAnchor(() => props.title);
   return (
     <View
+      ref={anchor}
       style={{
         display: "flex",
         flexDirection: "column",
         width: "100%",
         ...(props.borderTop
-          ? { borderTopWidth: 1, borderTopColor: paletteToken("border_soft") }
+          ? { borderTopWidth: 1, borderTopColor: glassDividerColor() }
           : {}),
       }}
     >
@@ -473,11 +442,11 @@ export function SettingRow(props: {
               minWidth: 0,
             }}
           >
-            <Text style={{ fontSize: 14, fontWeight: "500", color: paletteToken("fg") }}>
+            <Text style={{ fontSize: 13, fontWeight: "500", color: paletteToken("fg") }}>
               {props.title}
             </Text>
             <If when={Boolean(props.hint)}>
-              <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), lineHeight: 18 }}>
+              <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
                 {props.hint}
               </Text>
             </If>
@@ -490,9 +459,7 @@ export function SettingRow(props: {
   );
 }
 
-/**
- * 分区外壳：36×36 图标底座 + 18px 标题与导语副标题 + 可选 meta/action + 单卡或分组卡片栈。
- */
+/** 面包屑提供可见的分区名，正文作为有名称的无障碍区域。 */
 export function SectionShell(props: {
   section: SettingsSectionEntry | StandaloneSectionEntry;
   meta?: JSX.Element | null;
@@ -501,93 +468,30 @@ export function SectionShell(props: {
   bodyStyle?: ViewStyle;
   children: JSX.Element;
 }): JSX.Element {
-  const section = props.section;
+  const meta = computed(() => props.meta);
+  const action = computed(() => props.action);
   return (
-    <View style={{ width: "100%", flexShrink: 0, display: "flex", flexDirection: "column" }}>
-      <View
-        style={{
-          marginBottom: 16,
-          paddingHorizontal: 2,
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          width: "100%",
-        }}
-      >
+    <View
+      role="region"
+      accessibilityLabel={st(props.section.labelKey)}
+      accessibilityDescription={props.section.subtitleKey ? st(props.section.subtitleKey) : undefined}
+      style={{ width: "100%", flexShrink: 0, display: "flex", flexDirection: "column" }}
+    >
+      <If when={meta() != null || action() != null}>
         <View
           style={{
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
-            gap: 12,
-            minWidth: 0,
-            flex: 1,
+            gap: 8,
+            marginBottom: 12,
           }}
         >
-          <View
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              flexShrink: 0,
-              borderWidth: 1,
-              borderColor: paletteToken("accent_soft_edge"),
-              backgroundColor: paletteToken("accent_soft"),
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Icon name={section.icon} size={18} color={paletteToken("accent")} />
-          </View>
-          <View
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 2,
-              minWidth: 0,
-              flex: 1,
-            }}
-          >
-            <View
-              style={{
-                display: "flex",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                minWidth: 0,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 18,
-                  fontWeight: "600",
-                  color: paletteToken("fg"),
-                  numberOfLines: 1,
-                }}
-              >
-                {st(section.labelKey)}
-              </Text>
-              {props.meta ?? null}
-            </View>
-            {section.subtitleKey ? (
-              <Text
-                style={{
-                  fontSize: 12,
-                  color: paletteToken("fg_muted"),
-                  lineHeight: 18,
-                  numberOfLines: 2,
-                }}
-              >
-                {st(section.subtitleKey)}
-              </Text>
-            ) : null}
-          </View>
+          {meta()}
+          <View style={{ flex: 1 }} />
+          {action()}
         </View>
-        {props.action ? <View style={{ flexShrink: 0 }}>{props.action}</View> : null}
-      </View>
+      </If>
       {props.grouped === true ? (
         <View
           style={{
@@ -676,7 +580,7 @@ function ChoicePill(props: {
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: props.selected ? "600" : "400",
           color: props.selected ? paletteToken("accent_fg") : paletteToken("fg_muted"),
         }}

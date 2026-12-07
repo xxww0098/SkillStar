@@ -5,12 +5,13 @@ import { Text, View, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
 import { Pulse } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
-import { CARD_GAP, SKILL_CARD_W } from "../../layout";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { CARD_GAP, QUOTA_CARD_W, SKILL_CARD_W } from "../../layout";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 
-/** 首次列表拉取期间的 3 列脉冲骨架，与真实卡片共用同一 `SKILL_CARD_W` / `CARD_GAP` 轨道。 */
-export function AccountsSkeletonGrid(): JSX.Element {
+/** 首次加载时，占位卡沿用当前卡片视图的列宽。 */
+export function AccountsSkeletonGrid(props: { fullCards: boolean }): JSX.Element {
   return (
     <View
       testID="acct-skeleton"
@@ -22,79 +23,81 @@ export function AccountsSkeletonGrid(): JSX.Element {
         width: "100%",
       }}
     >
-      {[0, 1, 2].map((index) => (
-        <View
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-            width: SKILL_CARD_W,
-            paddingVertical: 12,
-            paddingHorizontal: 14,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("card"),
-          }}
-        >
-          <View
-            style={{
-              display: "flex",
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-            }}
-          >
-            <Pulse id={`acct-skel-${index}-title`} style={{ width: "56%", height: 14, borderRadius: 6 }} />
-            <Pulse
-              id={`acct-skel-${index}-badge`}
-              secondary
-              style={{ width: 46, height: 18, borderRadius: 999 }}
-            />
-          </View>
-          <Pulse
-            id={`acct-skel-${index}-sub`}
-            secondary
-            style={{ width: "74%", height: 11, borderRadius: 5 }}
-          />
+      <Each of={props.fullCards ? [0, 1] : [0, 1, 2]} key="index">
+        {(index) => (
           <View
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: 8,
-              padding: 10,
-              borderRadius: 10,
+              gap: 10,
+              width: props.fullCards ? QUOTA_CARD_W : SKILL_CARD_W,
+              maxWidth: "100%",
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+              borderRadius: 16,
               borderWidth: 1,
-              borderColor: paletteToken("border_soft"),
-              backgroundColor: paletteToken("well"),
+              ...glassSurface("card"),
             }}
           >
-            <Pulse id={`acct-skel-${index}-q1`} style={{ width: "86%", height: 10, borderRadius: 5 }} />
+            <View
+              style={{
+                display: "flex",
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <Pulse id={`acct-skel-${index()}-title`} style={{ width: "56%", height: 14, borderRadius: 6 }} />
+              <Pulse
+                id={`acct-skel-${index()}-badge`}
+                secondary
+                style={{ width: 46, height: 18, borderRadius: 999 }}
+              />
+            </View>
             <Pulse
-              id={`acct-skel-${index}-q2`}
+              id={`acct-skel-${index()}-sub`}
               secondary
-              style={{ width: "68%", height: 8, borderRadius: 4 }}
+              style={{ width: "74%", height: 11, borderRadius: 5 }}
             />
+            <View
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                padding: 10,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: paletteToken("border_soft"),
+                backgroundColor: paletteToken("well"),
+              }}
+            >
+              <Pulse id={`acct-skel-${index()}-q1`} style={{ width: "86%", height: 10, borderRadius: 5 }} />
+              <Pulse
+                id={`acct-skel-${index()}-q2`}
+                secondary
+                style={{ width: "68%", height: 8, borderRadius: 4 }}
+              />
+            </View>
+            <View
+              style={{
+                display: "flex",
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingTop: 6,
+              }}
+            >
+              <Pulse
+                id={`acct-skel-${index()}-meta`}
+                secondary
+                style={{ width: "40%", height: 10, borderRadius: 5 }}
+              />
+              <Pulse id={`acct-skel-${index()}-act`} style={{ width: 58, height: 22, borderRadius: 999 }} />
+            </View>
           </View>
-          <View
-            style={{
-              display: "flex",
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingTop: 6,
-            }}
-          >
-            <Pulse
-              id={`acct-skel-${index}-meta`}
-              secondary
-              style={{ width: "40%", height: 10, borderRadius: 5 }}
-            />
-            <Pulse id={`acct-skel-${index}-act`} style={{ width: 58, height: 22, borderRadius: 999 }} />
-          </View>
-        </View>
-      ))}
+        )}
+      </Each>
     </View>
   );
 }
@@ -124,8 +127,8 @@ export function AccountsEmptyState(props: {
         borderRadius: 16,
         borderWidth: 1,
         borderStyle: "dashed",
+        ...glassSurface("card"),
         borderColor: paletteToken("edge"),
-        backgroundColor: paletteToken("panel"),
       }}
     >
       <View
@@ -147,7 +150,7 @@ export function AccountsEmptyState(props: {
       <Text
         testID="acct-add-label"
         style={{
-          fontSize: 15,
+          fontSize: 14,
           fontWeight: "600",
           color: paletteToken("fg"),
           textAlign: "center",
@@ -159,7 +162,7 @@ export function AccountsEmptyState(props: {
       <Text
         style={{
           maxWidth: 420,
-          fontSize: 12,
+          fontSize: 11,
           color: paletteToken("fg_muted"),
           textAlign: "center",
           lineHeight: 18,
@@ -189,7 +192,7 @@ export function AccountsEmptyState(props: {
         <Icon name="plus" size={14} color={paletteToken("on_accent")} />
         <Text
           style={{
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: "600",
             color: paletteToken("on_accent"),
           }}
@@ -218,14 +221,13 @@ export function AccountsNoMatchState(props: { onClear: () => void }): JSX.Elemen
         paddingHorizontal: 24,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
       }}
     >
       <Icon name="search" size={22} color={paletteToken("fg_faint")} />
       <Text
         style={{
-          fontSize: 14,
+          fontSize: 13,
           fontWeight: "600",
           color: paletteToken("fg"),
         }}
@@ -234,7 +236,7 @@ export function AccountsNoMatchState(props: { onClear: () => void }): JSX.Elemen
       </Text>
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           color: paletteToken("fg_muted"),
         }}
       >
@@ -251,18 +253,14 @@ export function AccountsNoMatchState(props: { onClear: () => void }): JSX.Elemen
           paddingHorizontal: 12,
           borderRadius: 999,
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("panel"),
+          ...glassSurface("well"),
           cursor: "pointer",
           marginTop: 4,
         }}
-        hoverStyle={{
-          backgroundColor: paletteToken("panel_hover"),
-          borderColor: paletteToken("edge"),
-        }}
+        hoverStyle={glassHover("well")}
         onPress={props.onClear}
       >
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
           {t("accountsPage.clearFilters")}
         </Text>
       </View>

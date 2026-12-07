@@ -11,6 +11,7 @@ import {
 } from "nsh";
 import { SPIN_MS } from "../chrome/feedback";
 import { Icon, type IconName } from "../chrome/icons";
+import { glassHover, glassSurface } from "../chrome/liquidGlass";
 import {
   DURATION_LG,
   DURATION_MD,
@@ -74,16 +75,7 @@ export function dismissReplaceKey(key: string): void {
   board.dismissReplaceKey(key);
 }
 
-function scrimShadow(): string {
-  const scrim = paletteToken("scrim");
-  return `0px 16px 36px ${hexAlpha(scrim, 0.08)}, 0px 3px 10px ${hexAlpha(scrim, 0.05)}`;
-}
-
-function toastFill(): string {
-  return `linear-gradient(to bottom, ${paletteToken("card")}, ${paletteToken("panel")})`;
-}
-
-export function NoticeBand(): JSX.Element {
+export function NoticeBand(props: { top?: number }): JSX.Element {
   effect(() => {
     const entry = board.current();
     if (!entry) {
@@ -122,7 +114,7 @@ export function NoticeBand(): JSX.Element {
       <View
         style={{
           position: "absolute",
-          top: TOOLBAR_H + 12,
+          top: props.top ?? TOOLBAR_H + 12,
           left: 0,
           right: 0,
           display: "flex",
@@ -235,9 +227,7 @@ function ToastCard(): JSX.Element {
             paddingVertical: 6,
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundImage: toastFill(),
-            boxShadow: scrimShadow(),
+            ...glassSurface("pill"),
             overflow: "hidden",
           }}
         >
@@ -279,7 +269,7 @@ function ToastCard(): JSX.Element {
                 }}
                 hoverStyle={{ backgroundColor: paletteToken("accent_soft") }}
               >
-                <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("accent_fg") }}>
+                <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("accent_fg") }}>
                   {board.current()?.action?.label ?? ""}
                 </Text>
               </View>
@@ -303,7 +293,7 @@ function ToastCard(): JSX.Element {
                 cursor: "pointer",
                 backgroundColor: "transparent",
               }}
-              hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+              hoverStyle={glassHover("ghost")}
             >
               <Icon name="x" size={14} color={paletteToken("fg_muted")} />
             </View>
@@ -592,7 +582,7 @@ function ToastCopy(): JSX.Element {
             left: 0,
             right: 0,
             top: 0,
-            fontSize: 14,
+            fontSize: 13,
             lineHeight: 20,
             color: paletteToken("fg"),
             opacity: prevOut() ? 0 : 1,
@@ -610,7 +600,7 @@ function ToastCopy(): JSX.Element {
         role="summary"
         android={{ accessibilityLiveRegion: "polite" }}
         style={{
-          fontSize: 14,
+          fontSize: 13,
           lineHeight: 20,
           color: paletteToken("fg"),
           opacity: lineIn() ? 1 : 0,

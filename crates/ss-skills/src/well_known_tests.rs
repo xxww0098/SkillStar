@@ -1,9 +1,10 @@
 use super::archive::{safe_archive_path, unpack_archive};
 use super::index::{
-    index_candidates, indexes_to_try, is_candidate, parse_index, scope_miss_if_root_published,
-    scope_of, valid_digest, ArtifactKind, FetchedIndex, IndexEntry, ParsedIndex, SCHEMA_V2,
+    ArtifactKind, FetchedIndex, IndexEntry, ParsedIndex, SCHEMA_V2, index_candidates,
+    indexes_to_try, is_candidate, parse_index, scope_miss_if_root_published, scope_of,
+    valid_digest,
 };
-use crate::skill_lock::{source_type_for, SourceType};
+use crate::skill_lock::{SourceType, source_type_for};
 use crate::source_resolver::Source;
 
 fn digest() -> String {
@@ -51,9 +52,10 @@ fn scoped_miss_does_not_select_the_root_index() {
     let hits = vec![root];
     assert!(indexes_to_try(Some(&scope), &hits).is_empty());
     let miss = scope_miss_if_root_published(Some(&scope), &hits).expect("root published");
-    assert!(miss
-        .message()
-        .contains("Not falling back to the root skills index"));
+    assert!(
+        miss.message()
+            .contains("Not falling back to the root skills index")
+    );
     assert!(miss.message().contains("/s/my-list"));
     let secret = scope_of("https://user:secret@example.com/s/my-list").expect("auth scope");
     let leaked = scope_miss_if_root_published(

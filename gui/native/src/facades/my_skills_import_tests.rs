@@ -128,7 +128,12 @@ fn local_scan_to_install_round_trip() {
             .as_nanos()
     ));
     let repo = parent.join("demo-repo");
-    write_skill(&repo, "demo-skill", "demo-skill", "A demo skill for the import chain");
+    write_skill(
+        &repo,
+        "demo-skill",
+        "demo-skill",
+        "A demo skill for the import chain",
+    );
     let facade = GitSkillFacade::from_file_store();
 
     let (scan, preselected) = scan_with_command(&facade, repo.to_str().unwrap(), false, false)

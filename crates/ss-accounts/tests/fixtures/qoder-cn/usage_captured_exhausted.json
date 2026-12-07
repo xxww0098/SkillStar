@@ -1,0 +1,29 @@
+{
+  "displayMode": "qoder",
+  "qoderUsage": {
+    "addOnQuota": {
+      "detailUrl": "https://qoder.cn/account/credits",
+      "percentage": 1,
+      "remaining": 0,
+      "total": 2500,
+      "unit": "credits",
+      "used": 2500
+    },
+    "expiresAt": 1797091200000,
+    "isPlanQuotaProrated": false,
+    "isQuotaExceeded": true,
+    "refreshAt": 1797091200000,
+    "totalUsagePercentage": 1,
+    "upgradeUrl": "https://qoder.cn/pricing",
+    "usageType": "credits",
+    "userId": "u-20001",
+    "userQuota": {
+      "percentage": 1,
+      "remaining": 0,
+      "total": 2000,
+      "unit": "credits",
+      "used": 2000
+    },
+    "userType": "personal_professional"
+  }
+}

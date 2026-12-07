@@ -456,7 +456,9 @@ mod tests {
         let cached = load_cached_response(url).expect("cached response");
         assert_eq!(cached.etag, "W/\"abc123\"");
         assert!(cached.body.contains("deadbeef"));
-        assert!(cache_path_for_url(url).starts_with(ss_core::infra::paths::github_trees_cache_dir()));
+        assert!(
+            cache_path_for_url(url).starts_with(ss_core::infra::paths::github_trees_cache_dir())
+        );
     }
 
     #[test]
@@ -502,11 +504,23 @@ mod tests {
         // Production queries use a branch/commit, and GitHub then puts that
         // commit SHA in `sha`. The parser still stores whatever the API
         // returned at the root; the checker accepts either object type.
-        assert_eq!(tree.folders.get("").map(String::as_str), Some("root-tree-sha"));
-        assert_eq!(tree.folders.get("skills").map(String::as_str), Some("skills-tree"));
-        assert_eq!(tree.folders.get("skills/demo").map(String::as_str), Some("demo-tree"));
+        assert_eq!(
+            tree.folders.get("").map(String::as_str),
+            Some("root-tree-sha")
+        );
+        assert_eq!(
+            tree.folders.get("skills").map(String::as_str),
+            Some("skills-tree")
+        );
+        assert_eq!(
+            tree.folders.get("skills/demo").map(String::as_str),
+            Some("demo-tree")
+        );
         // Blobs are not subtrees.
-        assert_eq!(tree.folders.get("skills/demo/SKILL.md").map(String::as_str), None);
+        assert_eq!(
+            tree.folders.get("skills/demo/SKILL.md").map(String::as_str),
+            None
+        );
         // Missing folder → unknown (caller preserves the badge).
         assert_eq!(tree.folders.get("gone").map(String::as_str), None);
     }

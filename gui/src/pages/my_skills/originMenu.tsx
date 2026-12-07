@@ -13,6 +13,7 @@ import {
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
 import { IconSpin } from "../../chrome/feedback";
 import { createPopoverMotion } from "../../chrome/motion";
@@ -21,7 +22,6 @@ import { BAR_GAP, BAR_RADIUS, BAR_SLOT_RADIUS } from "../../chrome/toolbar";
 import { SaveStatus } from "../../chrome/saveStatus";
 import {
   SOURCE_FILTERS,
-  needsAttention,
   orderRepos,
   type SourceFilter,
 } from "./filters";
@@ -31,7 +31,6 @@ import {
   currentScoped,
   favoriteRepos,
   favoritesLocked,
-  onlyUpdates,
   reinstallingRepo,
   repoFilter,
   reinstallRepoSource,
@@ -61,16 +60,13 @@ import {
 const ORIGIN_REPOS_VISIBLE = 8;
 const ORIGIN_REPOS_VIEW_H = 280;
 
-const menuOpen = signal(false);
-const triggerRef = signal<ViewRef | null>(null);
-
-/** 触发器 + 弹层宿主（下拉弹层同款 Overlay 模式）：面板以触发器 ref
- * 为锚（bottom/start，间距 6）挂在 root 层——PageBar 的命令区
- * overflow:hidden 会裁掉普通 absolute 子树；透明幕是不带锚的 fixed
- * Overlay 垫在面板下面，点外收起。计数口径 = toolbar.rs
+/** 面板以触发器 ref 为锚（bottom/start，间距 6）挂在 root 层，点外收起。
+ * 计数口径 = toolbar.rs
  * filtered_count；repos = repo_sources(skills)：本组件无 props，一切动
  * 态量落在自家 JSX 表达式里（nsh 组件体只执行一次的纪律）。 */
 export function OriginMenuButton(): JSX.Element {
+  const menuOpen = signal(false);
+  const triggerRef = signal<ViewRef | null>(null);
   return (
     <View style={{ position: "relative", flexShrink: 0, display: "flex" }}>
       <View
@@ -78,7 +74,7 @@ export function OriginMenuButton(): JSX.Element {
           triggerRef.set(node);
         }}
       >
-        <OriginTrigger />
+        <OriginTrigger onPress={() => menuOpen.update((open) => !open)} />
       </View>
       <If when={menuOpen()}>
         <Overlay
@@ -96,7 +92,7 @@ export function OriginMenuButton(): JSX.Element {
   );
 }
 
-function OriginTrigger(): JSX.Element {
+function OriginTrigger(props: { onPress: () => void }): JSX.Element {
   return (
     <BarMenuTrigger
       testID="my-skills-origin-trigger"
@@ -104,15 +100,14 @@ function OriginTrigger(): JSX.Element {
       label={() => String(originCount())}
       tip={() => `${t("toolbar.source")}: ${repoLabel()}`}
       active={() => sourceFilter() !== "all" || repoFilter() !== null}
-      onPress={() => menuOpen.update((open) => !open)}
+      onPress={props.onPress}
     />
   );
 }
 
 /** 计数口径（toolbar.rs filtered_count）。 */
 function originCount(): number {
-  const scoped = currentScoped();
-  return onlyUpdates() ? scoped.filter(needsAttention).length : scoped.length;
+  return currentScoped().length;
 }
 
 function repoLabel(): string {
@@ -140,9 +135,7 @@ function OriginPanel(props: { onClose: () => void }): JSX.Element {
         width: showRepos() ? 340 : 220,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
-        boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+        ...glassSurface("elevated"),
         overflow: "hidden",
         display: "flex",
         flexDirection: "column",
@@ -177,7 +170,7 @@ function OriginPanel(props: { onClose: () => void }): JSX.Element {
               <Icon name="gitBranch" size={12} color={paletteToken("fg_muted")} />
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: "600",
                   color: paletteToken("fg_muted"),
                 }}
@@ -260,8 +253,7 @@ function SourceSegment(props: { onClose: () => void }): JSX.Element {
         height: 32,
         borderRadius: BAR_RADIUS,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("bg"),
+        ...glassSurface("well"),
         padding: 2,
         gap: 2,
       }}
@@ -300,12 +292,14 @@ function SourceSegTab(props: {
         flex: 1,
         height: 26,
         borderRadius: BAR_SLOT_RADIUS,
+        borderCurve: "continuous",
         cursor: "pointer",
-        backgroundColor: props.selected ? paletteToken("card") : "transparent",
         borderWidth: 1,
-        borderColor: props.selected ? paletteToken("border") : "transparent",
+        borderColor: "transparent",
+        backgroundColor: "transparent",
+        ...(props.selected ? glassSurface("capsule") : {}),
       }}
-      hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+      hoverStyle={props.selected ? undefined : glassHover("ghost")}
       onPress={() => {
         sourceFilter.set(props.kind);
         if (props.kind === "local") repoFilter.set(null);
@@ -314,7 +308,7 @@ function SourceSegTab(props: {
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           color: props.selected ? paletteToken("accent") : paletteToken("fg_muted"),
         }}
       >
@@ -337,7 +331,7 @@ function PlainRepoRow(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "500",
           color: props.active ? paletteToken("accent") : paletteToken("fg"),
           numberOfLines: 1,
@@ -475,7 +469,7 @@ function RepoName(props: { repo: string; active: boolean }): JSX.Element {
         style={{
           flex: 1,
           minWidth: 0,
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "500",
           color: props.active ? paletteToken("accent") : paletteToken("fg"),
           numberOfLines: 1,
@@ -496,16 +490,16 @@ function RepoName(props: { repo: string; active: boolean }): JSX.Element {
       >
         <View style={{ maxWidth: 112, minWidth: 0 }}>
           <Text
-            style={{ fontSize: 12, color: paletteToken("fg_muted"), numberOfLines: 1 }}
+            style={{ fontSize: 11, color: paletteToken("fg_muted"), numberOfLines: 1 }}
           >
             {props.repo.slice(0, slash)}
           </Text>
         </View>
-        <Text style={{ flexShrink: 0, fontSize: 12, color: paletteToken("fg_faint") }}>/</Text>
+        <Text style={{ flexShrink: 0, fontSize: 11, color: paletteToken("fg_faint") }}>/</Text>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               fontWeight: "500",
               color: props.active ? paletteToken("accent") : paletteToken("fg"),
               numberOfLines: 1,

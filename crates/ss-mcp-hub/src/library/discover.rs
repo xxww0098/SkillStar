@@ -1,6 +1,7 @@
-use crate::error::McpHubResult;
+use crate::error::{McpHubError, McpHubResult};
 use crate::formats::{read_entries_from_target, remove_server_from_path, shadowed_managed_names};
-use crate::model::{FoundServer, LibraryFile, McpServer, RemovalScope, SyncWarning};
+use crate::model::{FoundServer, LibraryFile, RemovalScope, SyncWarning};
+use crate::targets::paths::is_app_owned_internal;
 use crate::targets::{McpPathRoots, builtin_targets, resolve_target_spec};
 use std::collections::BTreeSet;
 
@@ -16,6 +17,10 @@ pub fn discover_found_servers(
     let mut seen_paths: BTreeSet<std::path::PathBuf> = BTreeSet::new();
 
     for spec in builtin_targets(roots) {
+        // A standalone Cursor installation can have the same file as Grok Build.
+        if spec.id == "grok-build-desktop" && !spec.installed {
+            continue;
+        }
         if !spec.primary_path.exists() && !spec.also_paths.iter().any(|p| p.exists()) {
             continue;
         }
@@ -45,7 +50,9 @@ pub fn discover_found_servers(
             match read_entries_from_target(&spec, path) {
                 Ok(entries) => {
                     for srv in entries {
-                        if is_app_owned_internal(&spec.id, &srv) || managed.contains(&srv.name) {
+                        if is_app_owned_internal(roots, &spec.id, &srv)
+                            || managed.contains(&srv.name)
+                        {
                             continue;
                         }
                         if seen_names_for_agent.insert(srv.name.clone()) {
@@ -89,7 +96,8 @@ pub fn discover_found_servers(
 /// Remove an unmanaged MCP entry from an agent's config files with rolling backup protection.
 ///
 /// The user picked this entry by name, so it goes whoever wrote it, from every file
-/// the agent composes. Each file is read back afterwards: an entry that survived is
+/// the agent composes, except an entry the agent bundles itself: that one is refused.
+/// Each file is read back afterwards: an entry that survived is
 /// reported, never passed off as removed.
 pub fn remove_unmanaged_server(
     roots: &McpPathRoots,
@@ -97,9 +105,25 @@ pub fn remove_unmanaged_server(
     server_name: &str,
 ) -> McpHubResult<Vec<SyncWarning>> {
     let spec = resolve_target_spec(roots, agent_id)?;
-    let mut warnings = Vec::new();
     let mut paths = vec![spec.primary_path.clone()];
     paths.extend(spec.also_paths.iter().cloned());
+    // An entry the agent bundles itself is the agent's own, whoever asks for it to go.
+    let bundled = paths.iter().filter(|path| path.exists()).any(|path| {
+        read_entries_from_target(&spec, path)
+            .map(|entries| {
+                entries.iter().any(|srv| {
+                    srv.name == server_name && is_app_owned_internal(roots, &spec.id, srv)
+                })
+            })
+            .unwrap_or(false)
+    });
+    if bundled {
+        return Err(McpHubError::AgentOwnedInternal {
+            agent: spec.id.clone(),
+            server: server_name.to_string(),
+        });
+    }
+    let mut warnings = Vec::new();
     for path in paths {
         if !path.exists() {
             continue;
@@ -140,25 +164,4 @@ pub fn remove_unmanaged_server(
         }
     }
     Ok(warnings)
-}
-
-/// Filter out runtime servers bundled internally by agents (such as Codex CUA node/runtime bridges).
-fn is_app_owned_internal(agent_id: &str, srv: &McpServer) -> bool {
-    if agent_id == "codex" {
-        let cmd = srv.command.replace('\\', "/");
-        if cmd.contains("/cua_node/") || cmd.contains("/openai/codex/runtimes/") {
-            return true;
-        }
-        if srv
-            .args
-            .iter()
-            .any(|a| {
-                let norm = a.replace('\\', "/");
-                norm.contains("/cua_node/") || norm.contains("/openai/codex/runtimes/")
-            })
-        {
-            return true;
-        }
-    }
-    false
 }

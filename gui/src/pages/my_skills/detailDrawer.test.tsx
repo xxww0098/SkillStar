@@ -552,7 +552,7 @@ test("a held master job disables the switch until it settles", async () => {
 });
 
 test("the update button follows the busy token and the overwrites hint", async () => {
-  const app = await open(HOST);
+  const app = await open(HOST, { reducedMotion: true });
   await app.setViewport(1280, 900);
   await app.waitUntil(() => app.texts().some((text) => text === "更新"));
   await app.press("id:host-reset-calls");
@@ -560,9 +560,13 @@ test("the update button follows the busy token and the overwrites hint", async (
   await app.waitUntil(() => app.texts().some((text) => text.includes("update:drawer-demo")));
   // busy=技能名：label 转「更新中」且按钮禁用（不重复提交）。
   await app.press("id:host-busy-demo");
-  await app.waitUntil(() => app.texts().some((text) => text === "更新中..."));
-  await app.waitUntil(() => app.enabled("id:drawer-update-btn") === false);
+  await app.waitUntil(() => app.texts().some((text) => text === "更新中"));
+  const dots = "id:drawer-update-btn >> id:skill-update-dots";
+  await app.waitFor(dots);
+  expect(app.enabled("id:drawer-update-btn")).toBe(false);
+  expect(app.accessibility("id:drawer-update-btn")?.busy).toBe(true);
   await app.press("id:host-busy-demo");
+  await app.waitFor(dots, { state: "gone" });
 });
 
 test("view SKILL.md and open folder route through the page entries", async () => {
@@ -613,7 +617,6 @@ test("filteredSkills matches the original called name case-insensitively", () =>
     sourceFilter: "all",
     repoFilter: null,
     agentFilterId: null,
-    onlyUpdates: false,
     sortBy: "name",
   });
   expect(matched.map((s) => s.name)).toEqual(["demo-owner"]);

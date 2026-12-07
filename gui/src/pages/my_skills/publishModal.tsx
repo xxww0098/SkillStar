@@ -12,12 +12,14 @@ import {
   type Accessor,
   type JSX,
 } from "nsh";
-import { Input, Switch } from "nsh/base";
+import { Input } from "nsh/base";
 import { MySkillsGitHub } from "skillstar-gui/native";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
-import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
-import { createModalMotion, createVeilMotion, settleTransition } from "../../chrome/motion";
+import { promptVeil } from "../../chrome/dialog";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { createModalMotion, createVeilMotion } from "../../chrome/motion";
+import { SlideSwitch } from "../../chrome/slideSwitch";
 import { isLight, paletteToken } from "../../services/themeMode";
 import { openGitHubSignIn } from "./githubSignInSlot";
 import { github } from "./state";
@@ -228,9 +230,7 @@ function PublishDialog(): JSX.Element {
             width: 460,
             borderRadius: 12,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: isLight() ? paletteToken("card") : paletteToken("panel"),
-            boxShadow: SHEET_SHADOW,
+            ...glassSurface("elevated"),
             ...cardMotion.style,
           }}
           onPress={() => {
@@ -279,10 +279,10 @@ function ModalHeader(): JSX.Element {
           <Icon name="gitBranch" size={16} color={paletteToken("accent")} />
         </View>
         <View style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-          <Text style={{ fontSize: 15, fontWeight: "600", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 14, fontWeight: "600", color: paletteToken("fg") }}>
             {pt("publish.title")}
           </Text>
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted"), numberOfLines: 1 }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), numberOfLines: 1 }}>
             {skillLabel()}
           </Text>
         </View>
@@ -313,7 +313,7 @@ function ModalBody(): JSX.Element {
       <If when={phase()?.kind === "checking"}>
         <View testID="publish-phase-checking" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 12 }}>
           <IconSpin name="loader" size={14} color={paletteToken("fg_muted")} spin defer={false} />
-          <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>{pt("publish.checking")}</Text>
+          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>{pt("publish.checking")}</Text>
         </View>
       </If>
       <If when={phase()?.kind === "not_installed"}>
@@ -328,7 +328,7 @@ function ModalBody(): JSX.Element {
       <If when={phase()?.kind === "publishing"}>
         <View testID="publish-phase-publishing" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 16 }}>
           <IconSpin name="loader" size={14} color={paletteToken("accent")} spin defer={false} />
-          <Text style={{ fontSize: 13, color: paletteToken("fg") }}>{pt("publish.submitting")}</Text>
+          <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{pt("publish.submitting")}</Text>
         </View>
       </If>
       <If when={phase()?.kind === "done"}>
@@ -360,10 +360,10 @@ function GitMissingView(): JSX.Element {
           borderColor: paletteToken("warn_border"),
         }}
       >
-        <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("warn") }}>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("warn") }}>
           {pt("publish.gitMissingTitle")}
         </Text>
-        <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{pt("publish.gitMissingBody")}</Text>
+        <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{pt("publish.gitMissingBody")}</Text>
       </View>
       <Each of={info()?.gitInstallInstructions ?? []} key={(item) => item.label}>
         {(item: Accessor<GitInstallInstruction>) => (
@@ -383,8 +383,8 @@ function GitMissingView(): JSX.Element {
             }}
           >
             <View style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 }}>
-              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>{item().label}</Text>
-              <Text style={{ fontSize: 12, fontFamily: "monospace", color: paletteToken("fg") }}>
+              <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>{item().label}</Text>
+              <Text style={{ fontSize: 11, fontFamily: "monospace", color: paletteToken("fg") }}>
                 {item().command}
               </Text>
             </View>
@@ -434,13 +434,13 @@ function AuthRequiredView(): JSX.Element {
           borderColor: paletteToken("info_border"),
         }}
       >
-        <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("info") }}>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("info") }}>
           {pt("publish.authRequiredTitle")}
         </Text>
-        <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
           {isExpired() ? pt("publish.authExpiredBody") : pt("publish.authSignedOutBody")}
         </Text>
-        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
           {ptf("publish.permissionNotice", { name: targetSkill() ?? "" })}
         </Text>
       </View>
@@ -485,13 +485,13 @@ function ReadyFormView(): JSX.Element {
           borderColor: paletteToken("ok_border"),
         }}
       >
-        <Text testID="publish-ready-user" style={{ fontSize: 12, fontWeight: "600", color: paletteToken("ok") }}>
+        <Text testID="publish-ready-user" style={{ fontSize: 11, fontWeight: "600", color: paletteToken("ok") }}>
           {ptf("publish.readyBadge", { username: info()?.username ?? "github" })}
         </Text>
       </View>
 
       <View style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
           {pt("publish.repoNameLabel")}
         </Text>
         <Input
@@ -506,14 +506,14 @@ function ReadyFormView(): JSX.Element {
             borderWidth: 1,
             borderColor: valid() ? paletteToken("border") : paletteToken("danger"),
             backgroundColor: paletteToken("input"),
-            fontSize: 13,
+            fontSize: 12,
             color: paletteToken("fg"),
             placeholderColor: paletteToken("fg_muted"),
           }}
           onChange={(event: { value: string }) => repoName.set(event.value)}
         />
         <If when={!valid()}>
-          <Text testID="publish-repo-error" style={{ fontSize: 11, color: paletteToken("danger") }}>
+          <Text testID="publish-repo-error" style={{ fontSize: 10, color: paletteToken("danger") }}>
             {pt("publish.repoNameError")}
           </Text>
         </If>
@@ -528,40 +528,25 @@ function ReadyFormView(): JSX.Element {
           paddingVertical: 4,
         }}
       >
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
           {pt("publish.visibilityLabel")}
         </Text>
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text testID="publish-visibility-label" style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text testID="publish-visibility-label" style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {isPrivate() ? pt("publish.privateRepo") : pt("publish.publicRepo")}
           </Text>
-          <Switch
+          <SlideSwitch
             testID="publish-private-switch"
             checked={isPrivate()}
+            tone="accent"
             accessibilityLabel={pt("publish.visibilityLabel")}
-            trackStyle={{
-              width: 30,
-              height: 16,
-              borderRadius: 8,
-              borderWidth: 1,
-              backgroundColor: isPrivate() ? paletteToken("accent") : paletteToken("input"),
-              borderColor: isPrivate() ? paletteToken("accent") : paletteToken("edge"),
-            }}
-            thumbStyle={{
-              width: 12,
-              height: 12,
-              borderRadius: 6,
-              backgroundColor: paletteToken("on_accent"),
-              transform: isPrivate() ? "translateX(14px)" : "translateX(0px)",
-              ...settleTransition(),
-            }}
             onChange={() => isPrivate.set(!isPrivate())}
           />
         </View>
       </View>
 
       <View style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
           {pt("publish.descriptionLabel")}
         </Text>
         <Input
@@ -576,7 +561,7 @@ function ReadyFormView(): JSX.Element {
             borderWidth: 1,
             borderColor: paletteToken("border"),
             backgroundColor: paletteToken("input"),
-            fontSize: 13,
+            fontSize: 12,
             color: paletteToken("fg"),
             placeholderColor: paletteToken("fg_muted"),
           }}
@@ -584,7 +569,7 @@ function ReadyFormView(): JSX.Element {
         />
       </View>
 
-      <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
         {ptf("publish.permissionNotice", { name: info()?.skillName ?? "" })}
       </Text>
 
@@ -623,13 +608,13 @@ function DoneView(): JSX.Element {
           borderColor: paletteToken("ok_border"),
         }}
       >
-        <Text style={{ fontSize: 13, fontWeight: "600", color: paletteToken("ok") }}>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("ok") }}>
           {pt("publish.doneTitle")}
         </Text>
-        <Text testID="publish-done-url" style={{ fontSize: 12, fontFamily: "monospace", color: paletteToken("fg") }}>
+        <Text testID="publish-done-url" style={{ fontSize: 11, fontFamily: "monospace", color: paletteToken("fg") }}>
           {outcome()?.url ?? ""}
         </Text>
-        <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
           {ptf("publish.doneFolder", { folder: outcome()?.sourceFolder ?? "" })}
         </Text>
       </View>
@@ -673,7 +658,7 @@ function ErrorView(): JSX.Element {
           borderColor: paletteToken("danger_border"),
         }}
       >
-        <Text testID="publish-error-msg" style={{ fontSize: 12, color: paletteToken("danger_fg") }}>
+        <Text testID="publish-error-msg" style={{ fontSize: 11, color: paletteToken("danger_fg") }}>
           {errState()?.message ?? ""}
         </Text>
       </View>
@@ -715,7 +700,7 @@ function GhostBtn(props: { testID: string; label: string; onPress: () => void })
       hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
       onPress={props.onPress}
     >
-      <Text style={{ fontSize: 12, color: paletteToken("fg") }}>{props.label}</Text>
+      <Text style={{ fontSize: 11, color: paletteToken("fg") }}>{props.label}</Text>
     </View>
   );
 }
@@ -736,17 +721,18 @@ function PrimaryBtn(props: {
         justifyContent: "center",
         height: 30,
         paddingHorizontal: 16,
-        borderRadius: 6,
-        backgroundColor: paletteToken("accent"),
+        borderRadius: 7,
+        borderWidth: 1,
+        ...glassSurface("primary"),
         opacity: props.disabled === true ? 0.5 : 1,
         cursor: props.disabled === true ? "default" : "pointer",
       }}
-      hoverStyle={props.disabled === true ? undefined : { backgroundColor: paletteToken("accent_hover") }}
+      hoverStyle={props.disabled === true ? undefined : glassHover("primary")}
       onPress={() => {
         if (props.disabled !== true) props.onPress();
       }}
     >
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("on_accent") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("on_accent") }}>
         {props.label}
       </Text>
     </View>

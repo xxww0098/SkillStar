@@ -1,7 +1,5 @@
 import {
-  Canvas,
   Overlay,
-  Path2D,
   Scroll,
   Text,
   View,
@@ -14,25 +12,22 @@ import {
   windowSize,
   type Accessor,
   type JSX,
-  type ViewRef,
 } from "nsh";
 import { TextView } from "nsh/base";
-import { paletteToken } from "../../services/themeMode";
+import { hexAlpha, paletteToken } from "../../services/themeMode";
 import { Tip } from "../../chrome/tooltip";
+import { Icon } from "../../chrome/icons";
 import { IconSweep, Pulse } from "../../chrome/feedback";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
-import { promptVeil, SHEET_SHADOW } from "../../chrome/dialog";
-import {
-  createModalMotion,
-  createPopoverMotion,
-  createVeilMotion,
-  motionEnabled,
-} from "../../chrome/motion";
+import { promptVeil } from "../../chrome/dialog";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { createModalMotion, createVeilMotion, motionEnabled } from "../../chrome/motion";
 import { dismissReplaceKey } from "../../shell/notify";
 import { publishToast, translationPrefsChanged } from "../../shell/events";
 import { MySkillsReader } from "skillstar-gui/native";
 import { splitMarkdown, type MdBlock } from "./readerBlocks";
-import { readerLineTheme, readerTypography, translationBase } from "./readerStyle";
+import { readerTypography, translationTypography } from "./readerStyle";
+import { createReaderStyleMenu } from "./readerStyleMenu";
 import { t } from "../../services/translation";
 import { readerRejectionMessage, rt } from "./readerStrings";
 
@@ -52,16 +47,19 @@ import { readerRejectionMessage, rt } from "./readerStrings";
 // SKILL.md 开关，翻译按钮翻转不落盘）。排程对位 schedule_when :206：
 // 开着译文才排、blocked/已拒绝不排、一次至多 24 段、inflight 去重、传输
 // 失败本会话静默；模型 HTTP-400 拒绝 → 会话级钉住 + 通知带（replaceKey
-// 互相顶替），下一次「原文→译文」清除（retry_rejected）。
+// 互相顶替），下一次「原文→译文」清除（retry_rejected）。桥是同步 native
+// 调用：needs_translation 按文档记一次、lookup 一代之内每段一次
+// （lookupCached / proseNeeds），在途段落在原文下画脉冲占位。
 //
 // 【样式】译文行样式菜单（reader_style.rs）：18 款保存样式，选中写
-// reader_theme 并整面重绘；样式映射与译文行主题在 readerStyle.ts。
+// reader_theme 并整面重绘；菜单在 readerStyleMenu.tsx，样式映射与译文行
+// 主题在 readerStyle.ts。
 //
 // 【渲染】nsh TextView + readerTypography()（波 3 spike 裁决：无需自研
 // 渲染器）。非翻译模式单 TextView + options.frontmatter + renderCustom
 // 把 frontmatter 复刻为 ```yaml 栅栏（peel_frontmatter :527 的干净对位，
 // 比字符预处理多白得语法高亮）；翻译模式按 readerBlocks.ts 分块逐块挂
-// TextView。
+// TextView，译文行同样交给 TextView（translationTypography()）。
 //
 // 【nsh 纪律】组件体只执行一次（Solid 式语义）：signal 消费全部落在 JSX
 // 表达式、<If>/<Each> 或 effect 里；模块级 effect 是页面实体（state.ts
@@ -76,7 +74,9 @@ const ENTRANCE_MS = 320;
 const DIALOG_MARGIN = 32;
 
 /** Padding and border outside the measured child (`DialogChrome::Padded`
- * :36-37) — the card's own padding + border here. */
+ * :36-37) — the card's chrome budget: its outer padding (now carried by the
+ * header row and the body, so the header's buttons reach the corner) + border.
+ * The card's height stays `shellHeight() + DIALOG_CHROME`. */
 const DIALOG_CHROME = 34;
 
 /** The dialog subtracts the window title inset before that max height
@@ -151,10 +151,21 @@ const revealed = signal(false);
 const showTranslation = signal(false);
 /** 代数：译文落地/拒绝/清标记/换样式后 bump，JSX 借它重读 lookup。 */
 const generation = signal(0);
+/** 在途集合的代数：段落进/出 inflight 时 bump，逐段占位借它重读。 */
+const inflightEpoch = signal(0);
 /** 会话级模型拒绝文案（failure_line 的数据面）。 */
 const rejectionLine = signal<string | null>(null);
-const styleMenuOpen = signal(false);
-const styleTriggerRef = signal<ViewRef | null>(null);
+/** 本次打开里按下过翻译而引擎没配好：卡片顶部的灰字提示升格为错误横幅。 */
+const configError = signal(false);
+/** 引擎是否被阻断（LLM 选了但缺模型或密钥）。必须是普通函数，不能做成
+ * computed：`bridge` 是模块级可换变量（挂载时才从真桥换成测试假桥），computed
+ * 会在第一次求值时记下依赖——若那次读的还是真桥，依赖里就没有假桥的信号，
+ * 之后怎么切阻断都收不到通知，停在过期的 false（2026-12-06 踩过：阻断态下
+ * 提示行不显示、照常排程）。读 generation 让设置保存后的重绘再问一次桥。 */
+function blockedNow(): boolean {
+  void generation();
+  return bridge.blocked();
+}
 
 /** 会话簿记（GPUI 进程级 statics 的对位物，translate.ts 同款）。 */
 const inflight = new Set<string>();
@@ -170,6 +181,7 @@ translationPrefsChanged.subscribe(() => {
   inflight.clear();
   failed.clear();
   batch(() => {
+    inflightEpoch.update((n) => n + 1);
     rejectionLine.set(null);
     generation.update((n) => n + 1);
   });
@@ -189,6 +201,7 @@ export function openSkillReader(name: string): void {
   batch(() => {
     phase.set({ kind: "loading" });
     revealed.set(!motionEnabled());
+    configError.set(false);
     readerOpen.set(name);
   });
 }
@@ -203,7 +216,8 @@ function closeReader(): void {
   batch(() => {
     readerOpen.set(null);
     revealed.set(false);
-    styleMenuOpen.set(false);
+    styleMenu.close();
+    configError.set(false);
     phase.set({ kind: "loading" });
   });
 }
@@ -220,6 +234,15 @@ function retryRead(): void {
 function bump(): void {
   generation.set(generation() + 1);
 }
+
+/** 译文样式菜单（readerStyleMenu.tsx）：头部行里的样式按钮 + 当前译文行主题。 */
+const styleMenu = createReaderStyleMenu({
+  bridge: () => bridge,
+  generation: () => generation(),
+  bump,
+});
+const { StyleButton } = styleMenu;
+const activeLineTheme = styleMenu.activeLineTheme;
 
 // ---- 读取驱动（start :97-137） -----------------------------------------------
 
@@ -261,33 +284,51 @@ async function runRead(epoch: number, name: string): Promise<void> {
 
 // ---- 翻译排程（render :216-233 + schedule_when :206） -------------------------
 
+/** 一代之内每段只查一次桥：`lookup` 是同步 native 调用，长文档里同一段在
+ * 一代里会被问三遍（按钮门、排程、译文行）。代数一变即作废。 */
+let lookupMemo = new Map<string, string | null>();
+let lookupMemoGeneration = -1;
+
+function lookupCached(source: string): string | null {
+  const current = generation();
+  if (current !== lookupMemoGeneration) {
+    lookupMemo = new Map();
+    lookupMemoGeneration = current;
+  }
+  const hit = lookupMemo.get(source);
+  if (hit !== undefined) return hit;
+  const value = bridge.lookup(source);
+  lookupMemo.set(source, value);
+  return value;
+}
+
 effect(() => {
   if (!revealed() || !showTranslation()) return;
   const current = phase();
   void generation();
   if (current.kind !== "ready") return;
-  const markdown = current.markdown;
   // 同上：桥的 lookup/blocked 读取不进依赖（测试装置的信号）。
   untracked(() => {
-    const prose = splitMarkdown(markdown)
-      .filter((block) => block.kind === "prose")
-      .map((block) => block.markdown);
-    scheduleProse(prose);
+    scheduleProse(proseSources(), proseNeeds());
   });
 });
 
-function scheduleProse(sources: string[]): void {
-  if (bridge.blocked() || rejectionLine() !== null) return;
+/** `needs` 与 sources 同序（文档级门）；缺省时逐段问桥（单段重试）。 */
+function scheduleProse(sources: string[], needs?: boolean[]): void {
+  if (blockedNow() || rejectionLine() !== null) return;
   const batch: string[] = [];
-  for (const source of sources) {
-    const trimmed = source.trim();
-    if (trimmed.length === 0 || !bridge.needsTranslation(trimmed)) continue;
-    if (bridge.lookup(trimmed) !== null || failed.has(trimmed) || inflight.has(trimmed)) continue;
+  for (let index = 0; index < sources.length; index += 1) {
+    const trimmed = sources[index].trim();
+    if (trimmed.length === 0) continue;
+    const needsIt = needs === undefined ? bridge.needsTranslation(trimmed) : needs[index];
+    if (!needsIt) continue;
+    if (lookupCached(trimmed) !== null || failed.has(trimmed) || inflight.has(trimmed)) continue;
     inflight.add(trimmed);
     batch.push(trimmed);
     if (batch.length === FILL_BATCH_CAP) break;
   }
   if (batch.length === 0) return;
+  inflightEpoch.update((n) => n + 1);
   const runPrefsEpoch = prefsEpoch;
   bridge
     .fill(batch)
@@ -316,7 +357,7 @@ function scheduleProse(sources: string[]): void {
           dismissReplaceKey("translation-model-rejected");
         }
       }
-      bump();
+      settleInflight();
     })
     .catch(() => {
       if (runPrefsEpoch !== prefsEpoch) return;
@@ -325,15 +366,23 @@ function scheduleProse(sources: string[]): void {
         inflight.delete(source);
         failed.add(source);
       }
-      bump();
+      settleInflight();
     });
 }
 
+/** 一批落地：占位收走、译文行重读缓存（同一批渲染里一起发生）。 */
+function settleInflight(): void {
+  batch(() => {
+    inflightEpoch.update((n) => n + 1);
+    bump();
+  });
+}
+
 /** resolved() ：170-193：已缓存/不需要译/已拒绝/已失败 都算落定。 */
-function proseResolved(source: string): boolean {
+function proseResolved(source: string, needs: boolean): boolean {
   const trimmed = source.trim();
-  if (trimmed.length === 0 || !bridge.needsTranslation(trimmed)) return true;
-  if (bridge.lookup(trimmed) !== null || rejectionLine() !== null) return true;
+  if (trimmed.length === 0 || !needs) return true;
+  if (lookupCached(trimmed) !== null || rejectionLine() !== null) return true;
   return failed.has(trimmed);
 }
 
@@ -389,33 +438,16 @@ function ReaderCard(props: { name: string }): JSX.Element {
             height: shellHeight() + DIALOG_CHROME,
             minHeight: 0,
             minWidth: 0,
-            padding: 16,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
             borderRadius: 12,
-            backgroundColor: paletteToken("panel"),
-            boxShadow: SHEET_SHADOW,
+            ...glassSurface("elevated"),
             ...card.style,
           }}
           onPress={() => {
             // 吞掉按压，veil 不关窗。
           }}
         >
-          {/* DialogTitle（title.rs：text_base semibold lh1.25）。 */}
-          <Text
-            testID="skill-md-title"
-            style={{
-              fontSize: 16,
-              fontWeight: "600",
-              lineHeight: 20,
-              color: paletteToken("fg"),
-              paddingRight: 24,
-              flexShrink: 0,
-            }}
-          >
-            {props.name}
-          </Text>
-          <ActionRow />
+          <ReaderHeader name={props.name} />
           <ReaderBody />
         </View>
       </View>
@@ -423,12 +455,12 @@ function ReaderCard(props: { name: string }): JSX.Element {
   );
 }
 
-// ---- 操作行（label_row :246-274 的右半） --------------------------------------
+// ---- 头部行（DialogTitle + label_row :246-274 的右半） ----------------------
 
-/** 样式按钮与翻译按钮，只在 offers_translation 时出现（中文文案时两枚都不画，
+/** 样式按钮与翻译按钮只在 offers_translation 时出现（中文文案时两枚都不画，
  * reader_style 测试同款）。行首那枚「SKILL.md」文件标签按用户裁定去掉
- * （2026-11-16）：卡片标题就是技能名，再挂一行文件名是重复信息。整行跟着
- * 按钮一起藏：没有可翻的内容时不占高度。 */
+ * （2026-11-16）：卡片标题就是技能名，再挂一行文件名是重复信息。按钮不画时
+ * 头部只剩标题与关闭。 */
 const parsedBlocks = computed<MdBlock[]>(() => {
   const current = phase();
   if (current.kind !== "ready" || current.markdown.trim().length === 0) {
@@ -443,41 +475,104 @@ const proseSources = computed<string[]>(() =>
     .map((block) => block.markdown),
 );
 
+/** 文档级门：每段是否需要翻译（与 proseSources 同序）。按文档记忆化，按钮门
+ * 与排程不必每代把整篇再问一遍桥。needs_translation 只看文本和目标语言，而
+ * 目标语言在阅读器打开期间改不了（模态浮层盖住设置页），重开时 phase 流转
+ * 会让它重算。注意求值顺序：先读 proseSources() 再碰桥——computed 创建时就会
+ * 求值一次，那时桥可能还没换（见 blockedNow 的说明），先读 phase 才能保证
+ * 第一次真正问桥是在换桥之后。 */
+const proseNeeds = computed<boolean[]>(() =>
+  proseSources().map((source) => bridge.needsTranslation(source)),
+);
+
 /** offers_translation ：506 / translation_pending ：513。 */
 const translateGate = computed<{ visible: boolean; pending: boolean }>(() => {
   void generation();
   const prose = proseSources();
+  const needs = proseNeeds();
   if (prose.length === 0) {
     return { visible: false, pending: false };
   }
-  const visible = prose.some((source) => bridge.needsTranslation(source));
+  const visible = needs.some((need) => need);
   const pending =
     visible &&
     showTranslation() &&
-    !bridge.blocked() &&
-    prose.some((source) => !proseResolved(source));
+    !blockedNow() &&
+    prose.some((source, index) => needs[index] && !proseResolved(source, true));
   return { visible, pending };
 });
 
-function ActionRow(): JSX.Element {
+/** 头部行：标题（title.rs：text_base semibold lh1.25，过长省略）在左，
+ * 样式 / 翻译 / 关闭贴卡片右上角（8px 内缩，与圆角保持距离）。 */
+function ReaderHeader(props: { name: string }): JSX.Element {
   return (
-    <If when={translateGate().visible}>
-      <View
+    <View
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        flexShrink: 0,
+        paddingTop: 8,
+        paddingRight: 8,
+        paddingLeft: 16,
+      }}
+    >
+      <Text
+        testID="skill-md-title"
         style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          gap: 8,
+          flex: 1,
           minWidth: 0,
-          paddingRight: 24,
-          flexShrink: 0,
+          fontSize: 16,
+          fontWeight: "600",
+          lineHeight: 20,
+          color: paletteToken("fg"),
+          numberOfLines: 1,
         }}
       >
-        <StyleButton />
-        <TranslateButton />
-      </View>
-    </If>
+        {props.name}
+      </Text>
+      <If when={translateGate().visible}>
+        <View
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            flexShrink: 0,
+          }}
+        >
+          <StyleButton />
+          <TranslateButton />
+        </View>
+      </If>
+      <CloseButton />
+    </View>
+  );
+}
+
+/** 关闭按钮：头部行最右一枚，收起回到抽屉（与点外 / Escape 同一条路）。 */
+function CloseButton(): JSX.Element {
+  return (
+    <View
+      testID="skill-md-close"
+      accessibilityLabel={t("common.close")}
+      tooltip={<Tip text={t("common.close")} />}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: 26,
+        height: 26,
+        flexShrink: 0,
+        borderRadius: 6,
+        cursor: "pointer",
+      }}
+      hoverStyle={glassHover("ghost")}
+      onPress={closeReader}
+    >
+      <Icon name="x" size={14} color={paletteToken("fg_muted")} />
+    </View>
   );
 }
 
@@ -490,18 +585,21 @@ function TranslateButton(): JSX.Element {
       tooltip={<Tip text={translateTip()} />}
       style={{
         display: "flex",
-        padding: 3,
+        alignItems: "center",
+        justifyContent: "center",
+        width: 26,
+        height: 26,
         borderRadius: 6,
         flexShrink: 0,
         cursor: "pointer",
       }}
-      hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+      hoverStyle={glassHover("ghost")}
       onPress={toggleTranslation}
     >
       <IconSweep
         name="languages"
         size={14}
-        color={paletteToken("fg_muted")}
+        color={paletteToken(blockedNow() ? "fg_faint" : "fg_muted")}
         sweep={translateGate().pending}
         testID="skill-md-translate-sweep"
       />
@@ -510,6 +608,7 @@ function TranslateButton(): JSX.Element {
 }
 
 function translateTip(): string {
+  if (blockedNow()) return rt("detailPanel.translationNeedsConfig");
   const gate = translateGate();
   return showTranslation() && !gate.pending
     ? rt("detailPanel.showOriginal")
@@ -517,213 +616,18 @@ function translateTip(): string {
 }
 
 function toggleTranslation(): void {
+  if (blockedNow()) {
+    // 引擎没配好（LLM 缺模型或密钥）：翻译无从谈起。按下不翻面，把卡片顶部的
+    // 灰字提示升格成错误横幅。不走通知带：它在阅读器浮层下面，发出去看不见。
+    configError.set(true);
+    return;
+  }
   const next = !showTranslation();
   showTranslation.set(next);
   if (next) {
     // retry_rejected：从原文翻过去清拒绝与失败标记，引擎可以再问。
     rejectionLine.set(null);
     failed.clear();
-  }
-  bump();
-}
-
-// ---- 本地图形（chrome/icons 无 highlighter 字形；切片自持，24×24 stroke
-//      网格同款。翻译按钮的 languages 字形与激光扫描走 chrome 的
-//      Icon / IconSweep） ------------------------------------------------------
-
-const GLYPHS: Record<string, string[]> = {
-  // Lucide "highlighter"：笔尖加笔杆。
-  highlighter: [
-    "m9 11-6 6v3h9l3-3",
-    "m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4",
-  ],
-  // Lucide "check"：样式菜单的选中勾（chrome/icons 同形）。
-  check: ["M20 6 9 17l-5-5"],
-};
-
-function Glyph(props: { name: keyof typeof GLYPHS; size?: number; color: string }): JSX.Element {
-  const size = props.size ?? 14;
-  const scale = size / 24;
-  return (
-    <Canvas
-      style={{ width: size, height: size, flexShrink: 0 }}
-      draw={(cx) => {
-        cx.scale(scale, scale);
-        cx.strokeStyle = props.color;
-        cx.lineWidth = 2;
-        cx.lineCap = "round";
-        cx.lineJoin = "round";
-        for (const d of GLYPHS[props.name]) {
-          cx.stroke(new Path2D(d));
-        }
-      }}
-    />
-  );
-}
-
-// ---- 样式按钮与菜单（reader_style.rs） ---------------------------------------
-
-/** 样式按钮：highlighter 图标，弹层锚定触发器（sortMenu 同款 Overlay），
- * 320 宽菜单、8 行可见（VISIBLE_ROWS×ROW_H）内滚。 */
-function StyleButton(): JSX.Element {
-  return (
-    <View style={{ position: "relative", display: "flex", flexShrink: 0 }}>
-      <View
-        ref={(node) => {
-          styleTriggerRef.set(node);
-        }}
-      >
-        <View
-          testID="skill-md-style"
-          tooltip={<Tip text={rt("settings.tranReaderTheme")} />}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 26,
-            height: 26,
-            borderRadius: 6,
-            cursor: "pointer",
-          }}
-          hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-          onPress={() => styleMenuOpen.update((open) => !open)}
-        >
-          <Glyph name="highlighter" size={14} color={paletteToken("fg_muted")} />
-        </View>
-      </View>
-      <If when={styleMenuOpen()}>
-        <Overlay
-          anchor={styleTriggerRef()}
-          placement="top"
-          align="end"
-          offset={6}
-          onPressOutside={() => styleMenuOpen.set(false)}
-          onCancel={() => styleMenuOpen.set(false)}
-        >
-          <StyleMenu />
-        </Overlay>
-      </If>
-    </View>
-  );
-}
-
-/** 当前保存样式（generation 里重读：换样式/译文落地后只读一次桥）。 */
-const currentReaderTheme = computed(() => {
-  void generation();
-  return bridge.readerTheme();
-});
-const activeLineTheme = computed(() => readerLineTheme(currentReaderTheme()));
-
-function StyleMenu(): JSX.Element {
-  const themes = bridge.readerThemes();
-  const menu = createPopoverMotion("up");
-  cleanup(() => menu.stop());
-  return (
-    <View
-      testID="skill-md-style-menu"
-      style={{
-        display: "flex",
-        width: 320,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
-        boxShadow: SHEET_SHADOW,
-        ...menu.style,
-      }}
-      onPress={() => {
-        // 吞掉按压，透明幕不收菜单。
-      }}
-    >
-      <View style={{ width: "100%", height: 8 * 44 }}>
-        <Scroll testID="skill-md-style-list" smoothWheel style={{ width: "100%", height: "100%" }}>
-          <View style={{ display: "flex", flexDirection: "column", gap: 4, padding: 4 }}>
-            <Each of={themes} key={(theme) => theme.id}>
-              {(theme: () => { id: string; labelKey: string }) => (
-                <StyleRow
-                  id={theme().id}
-                  labelKey={theme().labelKey}
-                  selected={theme().id === currentReaderTheme()}
-                />
-              )}
-            </Each>
-          </View>
-        </Scroll>
-      </View>
-    </View>
-  );
-}
-
-/** 样式行（style_row :89-141）：样式样例 + 名称（96 宽）+ 选中 Check。 */
-function StyleRow(props: { id: string; labelKey: string; selected: boolean }): JSX.Element {
-  const line = readerLineTheme(props.id);
-  return (
-    <View
-      testID={`skill-md-style-${props.id}`}
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        width: "100%",
-        minWidth: 0,
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 6,
-        backgroundColor: props.selected ? paletteToken("accent_soft") : "transparent",
-        cursor: "pointer",
-      }}
-      hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-      onPress={() => applyReaderTheme(props.id)}
-    >
-      <View
-        style={{
-          flex: 1,
-          minWidth: 0,
-          overflow: "hidden",
-          display: "flex",
-          ...line.view,
-        }}
-      >
-        <Text style={{ fontSize: 14, fontWeight: "600", ...line.text }}>
-          {rt("settings.tranStyleSample")}
-        </Text>
-      </View>
-      <Text
-        style={{
-          width: 96,
-          flexShrink: 0,
-          fontSize: 12,
-          color: props.selected ? paletteToken("fg") : paletteToken("fg_muted"),
-        }}
-      >
-        {rt(props.labelKey)}
-      </Text>
-      <View style={{ width: 14, height: 14, flexShrink: 0 }}>
-        <If when={props.selected}>
-          <Glyph name="check" size={14} color={paletteToken("accent")} />
-        </If>
-      </View>
-    </View>
-  );
-}
-
-function applyReaderTheme(id: string): void {
-  styleMenuOpen.set(false);
-  try {
-    const result = bridge.setReaderTheme(id);
-    if (result && typeof (result as Promise<void>).then === "function") {
-      void (result as Promise<void>)
-        .catch((err) => {
-          console.warn("failed to save the reader style:", String(err));
-        })
-        .finally(() => {
-          bump();
-        });
-      return;
-    }
-  } catch (err) {
-    console.warn("failed to save the reader style:", String(err));
   }
   bump();
 }
@@ -748,7 +652,16 @@ const isReadyContent = computed(
 function ReaderBody(): JSX.Element {
   return (
     <View
-      style={{ flex: 1, minHeight: 0, width: "100%", minWidth: 0, display: "flex" }}
+      style={{
+        flex: 1,
+        minHeight: 0,
+        width: "100%",
+        minWidth: 0,
+        display: "flex",
+        paddingLeft: 16,
+        paddingRight: 16,
+        paddingBottom: 16,
+      }}
       testID={bodyReady() ? "skill-md-body" : undefined}
     >
       <View
@@ -791,7 +704,10 @@ function ReaderPhaseBody(): JSX.Element {
         <MutedLine text={rt("detailPanel.emptySkillMd")} />
       </If>
       <If when={isReadyContent()}>
-        <FileColumn />
+        <View style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%", minWidth: 0 }}>
+          <ConfigNotice />
+          <FileColumn />
+        </View>
       </If>
     </View>
   );
@@ -817,6 +733,53 @@ function ReaderLoading(): JSX.Element {
 function MutedLine(props: { text: string }): JSX.Element {
   return (
     <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>{props.text}</Text>
+  );
+}
+
+/** 引擎没配好的提示，画在卡片顶部——通知带在阅读器浮层下面（它是 absolute
+ * zIndex 50，阅读器是 fixed），发出去用户看不见，反馈只能画在卡片里。译文模式
+ * 下先是一行灰字；按下翻译后，任何模式下都升格成错误横幅。 */
+function ConfigNotice(): JSX.Element {
+  return (
+    <If when={blockedNow()}>
+      <If
+        when={configError()}
+        else={
+          <If when={showTranslation()}>
+            <MutedLine text={rt("detailPanel.translationNeedsConfig")} />
+          </If>
+        }
+      >
+        <ConfigErrorBanner />
+      </If>
+    </If>
+  );
+}
+
+/** 按下翻译而引擎没配好：与「读取失败」卡同一套错误色（danger / danger_bg）。 */
+function ConfigErrorBanner(): JSX.Element {
+  return (
+    <View
+      testID="skill-md-config-error"
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        width: "100%",
+        minWidth: 0,
+        padding: 10,
+        borderRadius: 8,
+        backgroundColor: paletteToken("danger_bg"),
+        borderWidth: 1,
+        borderColor: hexAlpha(paletteToken("danger"), 0.35),
+      }}
+    >
+      <Icon name="alertTriangle" size={14} color={paletteToken("danger")} />
+      <Text style={{ flex: 1, minWidth: 0, fontSize: 14, lineHeight: 20, color: paletteToken("danger") }}>
+        {rt("detailPanel.translationNeedsConfig")}
+      </Text>
+    </View>
   );
 }
 
@@ -883,11 +846,6 @@ function SingleDocument(props: { markdown: string }): JSX.Element {
   );
 }
 
-function isBlocked(): boolean {
-  void generation();
-  return bridge.blocked();
-}
-
 /** 翻译模式：逐块 TextView + 译文行（file_column :460-494）。 */
 function TranslatedColumn(): JSX.Element {
   return (
@@ -895,12 +853,12 @@ function TranslatedColumn(): JSX.Element {
       testID="skill-md-column"
       style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%", minWidth: 0 }}
     >
-      {/* blocked 提示优先，其次会话级拒绝行（:447-459）。 */}
-      <If when={isBlocked()} else={<RejectionHint />}>
-        <MutedLine text={rt("detailPanel.translationNeedsConfig")} />
+      {/* 阻断提示画在卡片顶部（ConfigNotice），优先于会话级拒绝行（:447-459）。 */}
+      <If when={!blockedNow()}>
+        <RejectionHint />
       </If>
       <Each of={parsedBlocks()} key="index">
-        {(block: () => MdBlock) => (
+        {(block: () => MdBlock, index: () => number) => (
           <If
             when={block().kind === "prose"}
             else={<TextView markdown={block().markdown} styles={readerTypography()} />}
@@ -915,7 +873,7 @@ function TranslatedColumn(): JSX.Element {
               }}
             >
               <TextView markdown={block().markdown} styles={readerTypography()} />
-              <TranslationLine source={() => block().markdown} />
+              <TranslationLine source={() => block().markdown} index={index} />
             </View>
           </If>
         )}
@@ -933,29 +891,44 @@ function RejectionHint(): JSX.Element {
 }
 
 /** display_when ：161-167 + paint_reader：开着且缓存命中（译文≠原文）才画
- * 译文行，样式取保存的 reader 主题。generation 里重读（译文落地/换样式）。 */
-function TranslationLine(props: { source: Accessor<string> }): JSX.Element {
+ * 译文行，样式取保存的 reader 主题。generation 里重读（译文落地/换样式）。
+ * 译文按 Markdown 交给 TextView（标记不再原样印出）；已交给引擎、译文还没
+ * 落地的段落先画一条脉冲占位，让逐批落地看得见。 */
+function TranslationLine(props: { source: Accessor<string>; index: Accessor<number> }): JSX.Element {
   const lookupState = computed(() => {
     void generation();
     const source = props.source();
     const trimmed = source.trim();
-    const translated = bridge.lookup(source) ?? source;
+    const translated = lookupCached(source) ?? source;
     const hasTranslation = translated !== source;
     const broken = trimmed.length > 0 && failed.has(trimmed) && !hasTranslation;
     return { trimmed, translated, hasTranslation, broken };
   });
+  const pending = computed(() => {
+    void inflightEpoch();
+    void generation();
+    const source = props.source();
+    return inflight.has(source.trim()) && lookupCached(source) === null;
+  });
   return (
-    <If when={lookupState().hasTranslation || lookupState().broken}>
+    <If when={lookupState().hasTranslation || lookupState().broken || pending()}>
       <View style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%", minWidth: 0 }}>
         <If when={lookupState().hasTranslation}>
           <View
             testID="skill-md-translation"
             style={{ width: "100%", minWidth: 0, ...activeLineTheme().view }}
           >
-            <Text style={{ ...translationBase(), ...activeLineTheme().text }}>
-              {lookupState().translated}
-            </Text>
+            <TextView
+              markdown={lookupState().translated}
+              styles={translationTypography(activeLineTheme())}
+            />
           </View>
+        </If>
+        <If when={pending()}>
+          <Pulse
+            id={`skill-md-pending-${props.index()}`}
+            style={{ height: 14, width: "58%", borderRadius: 4 }}
+          />
         </If>
         <If when={lookupState().broken}>
           <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>

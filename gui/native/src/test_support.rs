@@ -74,6 +74,36 @@ impl Drop for IsolatedDataDir {
     }
 }
 
+/// Put one account holding a live OAuth token in the isolated account store,
+/// the way a finished login leaves it. Tests use it to prove a feature does
+/// not borrow an account's credential.
+pub(crate) fn store_oauth_account(id: &str, agent: &str) {
+    let tokens = serde_json::json!({
+        "access_token": "oauth-access-token-of-a-stored-account",
+        "refresh_token": "oauth-refresh-token-of-a-stored-account",
+        "token_type": "Bearer",
+    });
+    let account = ss_accounts::record::Account {
+        id: id.to_owned(),
+        agent: agent.to_owned(),
+        display_name: "stored@example.test".to_owned(),
+        email: Some("stored@example.test".to_owned()),
+        plan: None,
+        account_id: None,
+        tokens_encrypted: ss_accounts::crypto::encrypt(&tokens.to_string()),
+        provider_state_encrypted: None,
+        access_fingerprint: None,
+        refresh_fingerprint: None,
+        created_at: 1_000,
+        last_used_at: None,
+        requires_reauth: false,
+        usage: None,
+        auto_check_in: false,
+        check_in: None,
+    };
+    ss_accounts::store::upsert(&account).expect("store the account");
+}
+
 #[test]
 fn unwinding_restores_the_environment_and_removes_temporary_files() {
     const KEY: &str = "SKILLSTAR_BRIDGE_TEST_UNWIND";

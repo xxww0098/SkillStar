@@ -422,6 +422,7 @@ mod tests {
             disabled_tools: vec!["rm_file".into()],
             startup_timeout_sec: Some(25.0),
             paused: true,
+            route: true,
             market_id: Some("featured:alpha".into()),
             agents: vec!["claude".into()],
             ..Default::default()
@@ -438,11 +439,14 @@ mod tests {
             &[],
             &["claude".to_string()],
             true,
+            false,
             true,
         )
         .unwrap();
 
         let updated = get_server("alpha").unwrap();
+        // An edit that does not mention --route leaves the flag as it was.
+        assert!(updated.route);
         assert_eq!(updated.command, "uvx");
         assert_eq!(updated.args, vec!["new-pkg"]);
         assert_eq!(updated.disabled_tools, vec!["rm_file"]);

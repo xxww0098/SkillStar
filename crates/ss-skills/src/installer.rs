@@ -182,14 +182,14 @@ fn install_units_as(
             (base_name, fallback_called)
         } else {
             let raw_id = unit.id.trim();
-            let existing_disambiguated = (!raw_id.is_empty())
+            let matches_base = raw_id == base_name && is_same_source(&base_name);
+            let existing_disambiguated = (!raw_id.is_empty() && !matches_base)
                 .then(|| {
                     existing_lib
                         .skills
                         .iter()
                         .find(|(slot, entry)| {
-                            entry.called.as_deref() == Some(raw_id)
-                                && is_same_source(slot)
+                            entry.called.as_deref() == Some(raw_id) && is_same_source(slot)
                         })
                         .map(|(slot, _)| slot.clone())
                         .or_else(|| {
@@ -197,10 +197,7 @@ fn install_units_as(
                                 .skills
                                 .iter()
                                 .find(|(slot, entry)| {
-                                    entry
-                                        .extra
-                                        .get("called")
-                                        .and_then(|v| v.as_str())
+                                    entry.extra.get("called").and_then(|v| v.as_str())
                                         == Some(raw_id)
                                         && is_same_source(slot)
                                 })
@@ -213,30 +210,38 @@ fn install_units_as(
                 (slot, Some(raw_id.to_string()))
             } else if !is_occupied(&base_name) || is_same_source(&base_name) {
                 let preserved_called = fallback_called.or_else(|| {
-                    (raw_id == base_name && is_occupied(&base_name) && is_same_source(&base_name))
+                    (matches_base && is_occupied(&base_name))
                         .then(|| existing_called(&base_name))
                         .flatten()
                 });
                 (base_name, preserved_called)
             } else {
-                let mut chosen = None;
-                let base_candidate = format!("{base_name}-{owner_slug}");
-                if let Ok(valid) = canonical_skill_name(&base_candidate)
-                    && (!is_occupied(&valid) || is_same_source(&valid))
-                {
-                    chosen = Some(valid);
-                } else {
-                    for n in 2..=25u32 {
-                        let candidate = format!("{base_name}-{owner_slug}-{n}");
-                        if let Ok(valid) = canonical_skill_name(&candidate)
-                            && (!is_occupied(&valid) || is_same_source(&valid))
-                        {
-                            chosen = Some(valid);
-                            break;
-                        }
+                let reusable = |slot: &str| {
+                    if !is_same_source(slot) {
+                        return false;
                     }
-                }
-                let final_name = chosen.unwrap_or(base_name);
+                    if let Some(called) = existing_called(slot) {
+                        return called == raw_id;
+                    }
+                    // Older installs may only identify the skill by its repository subdirectory.
+                    let folder = existing_lock
+                        .entry_for_folder(slot)
+                        .map(|(_, entry)| entry.skill_path.as_deref().unwrap_or_default())
+                        .or_else(|| {
+                            existing_lib
+                                .skills
+                                .get(slot)
+                                .map(|entry| entry.subpath.as_deref().unwrap_or_default())
+                        });
+                    folder == Some(unit.folder_path.as_str())
+                };
+                let chosen = (1..=25)
+                    .map(|n| materialize::suffixed_skill_name(&base_name, &owner_slug, n))
+                    .filter_map(|candidate| canonical_skill_name(&candidate).ok())
+                    .find(|name| !is_occupied(name) || reusable(name));
+                let Some(final_name) = chosen else {
+                    bail!("No free install name for '{base_name}' from {}", spec.short);
+                };
                 let orig_called = if raw_id.is_empty() {
                     fallback_called
                 } else {

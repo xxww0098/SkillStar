@@ -2,16 +2,16 @@ import { Text, View, type JSX } from "nsh";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { selectPage } from "../../shell/events";
-import { clearFilters, onlyUpdates } from "./state";
+import { clearFilters } from "./state";
 import { ChannelsWorkspace } from "./channelsView";
 
-// 四套空状态 + 错误横幅 — my_skills/empty_state.rs + view.rs 对位：
+// 三套空状态 + 错误横幅 — my_skills/empty_state.rs + view.rs 对位：
 // 1. 空库（render_empty_installed）：🧩 媒面 + 去市场 CTA；
 // 2. 空搜索（render_empty_search）：搜索媒面 + 清除筛选（query 为空时
 //    提示「没有符合条件的技能」，否则「请尝试其他搜索词」）；
-// 3. 无待更新（render_empty_updates）：ok 勾媒面 + 显示全部；
-// 4. 频道（render_channels_scope）：Layers 媒面 + 三态门（Unknown 静态 /
+// 3. 频道（render_channels_scope）：Layers 媒面 + 三态门（Unknown 静态 /
 //    SignedOut 登录提示+按钮 / Connected 已登录行）。
 // 登录对话框本体在 githubSignInSlot.tsx（github_sign_in.rs 对位）：本
 // 文件只挂三态门与打开入口。
@@ -46,9 +46,8 @@ function MediaChip(props: { children: JSX.Element }): JSX.Element {
       style={{
         padding: 12,
         borderRadius: 999,
-        backgroundColor: paletteToken("card"),
         borderWidth: 1,
-        borderColor: paletteToken("border"),
+        ...glassSurface("pill", { shadow: false }),
       }}
     >
       {props.children}
@@ -58,7 +57,7 @@ function MediaChip(props: { children: JSX.Element }): JSX.Element {
 
 function Title(props: { children: string }): JSX.Element {
   return (
-    <Text style={{ fontSize: 18, fontWeight: "600", color: paletteToken("fg") }}>
+    <Text style={{ fontSize: 17, fontWeight: "600", color: paletteToken("fg") }}>
       {props.children}
     </Text>
   );
@@ -69,7 +68,7 @@ function Desc(props: { children: string }): JSX.Element {
     <Text
       style={{
         maxWidth: 400,
-        fontSize: 12,
+        fontSize: 11,
         textAlign: "center",
         color: paletteToken("fg_muted"),
       }}
@@ -105,7 +104,7 @@ function PrimaryButton(props: {
       <If when={props.glyph !== undefined}>
         <Icon name={props.glyph!} size={14} color={paletteToken("on_accent")} />
       </If>
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("on_accent") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("on_accent") }}>
         {props.label}
       </Text>
     </View>
@@ -116,7 +115,7 @@ function PrimaryButton(props: {
 export function EmptyInstalled(): JSX.Element {
   return (
     <CenteredFill>
-      <Text style={{ fontSize: 30 }}>🧩</Text>
+      <Text style={{ fontSize: 29 }}>🧩</Text>
       <Title>{t("emptyState.mySkillsTitle")}</Title>
       <Desc>{t("emptyState.mySkillsDesc")}</Desc>
       <PrimaryButton
@@ -151,48 +150,13 @@ export function EmptySearch(props: { query: string }): JSX.Element {
           borderRadius: 6,
           cursor: "pointer",
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("card"),
+          ...glassSurface("well"),
         }}
-        hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
+        hoverStyle={glassHover("well")}
         onPress={() => clearFilters()}
       >
-        <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
           {t("settings.clearAgentFilters")}
-        </Text>
-      </View>
-    </CenteredFill>
-  );
-}
-
-/** 无待更新（empty_state.rs render_empty_updates）。 */
-export function EmptyUpdates(): JSX.Element {
-  return (
-    <CenteredFill>
-      <MediaChip>
-        <Icon name="check" size={24} color={paletteToken("ok")} />
-      </MediaChip>
-      <Title>{t("emptyState.upToDateTitle")}</Title>
-      <Desc>{t("emptyState.upToDateDesc")}</Desc>
-      <View
-        testID="my-skills-show-all"
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          height: 28,
-          paddingHorizontal: 12,
-          borderRadius: 6,
-          cursor: "pointer",
-          borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: paletteToken("card"),
-        }}
-        hoverStyle={{ backgroundColor: paletteToken("card_hover") }}
-        onPress={() => onlyUpdates.set(false)}
-      >
-        <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
-          {t("toolbar.showAllSkills")}
         </Text>
       </View>
     </CenteredFill>
@@ -221,7 +185,7 @@ export function ErrorBanner(props: { error: string }): JSX.Element {
       >
         <Text
           style={{
-            fontSize: 12,
+            fontSize: 11,
             textAlign: "center",
             color: paletteToken("danger_fg"),
           }}

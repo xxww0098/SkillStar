@@ -2,6 +2,7 @@ import { List, Text, View, computed, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
 import { RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
+import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
 import { PAGE_PAD } from "../../layout";
 import { paletteToken } from "../../services/themeMode";
@@ -11,13 +12,12 @@ import type { FoundServer } from "./types";
 
 /** Agent names the collapsed strip names before it falls back to "and N more". */
 const NAMED_AGENTS = 2;
-/** Height budget of the expanded list: 3 × 34px rows + 8px padding, capped at 116px. */
-const FOUND_VIEWPORT_H = 116;
+/** Height budget of the expanded list: up to 3 rows + padding, capped at 120px. */
+const FOUND_VIEWPORT_H = 120;
 
 /**
- * Unmanaged entries discovered in agent configs. One line by default so the
- * library stays on screen; the list opens on demand inside a fixed viewport
- * instead of pushing the page down.
+ * Unmanaged entries discovered in existing agent configs. Offers one-click
+ * "Import All" when multiple entries exist, or per-row Import / Remove.
  */
 export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
   const items = () => props.state.filteredFound();
@@ -48,10 +48,10 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
       testID="mcp-found-banner"
       style={{
         marginHorizontal: PAGE_PAD,
-        borderRadius: 12,
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
+        borderColor: paletteToken("accent_soft_edge"),
         overflow: "hidden",
       }}
     >
@@ -62,21 +62,21 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
           flexDirection: "row",
           alignItems: "center",
           gap: 8,
-          height: 38,
+          height: 40,
           paddingLeft: 12,
-          paddingRight: 8,
+          paddingRight: 10,
         }}
       >
         <Icon name="scan" size={14} color={paletteToken("accent")} />
-        <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg"), flexShrink: 0 }}>
+        <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg"), flexShrink: 0 }}>
           {ms().foundLabel}
         </Text>
         <View
           style={{
-            height: 18,
-            minWidth: 18,
-            paddingHorizontal: 5,
-            borderRadius: 5,
+            height: 20,
+            minWidth: 20,
+            paddingHorizontal: 6,
+            borderRadius: 6,
             backgroundColor: paletteToken("accent_soft"),
             display: "flex",
             alignItems: "center",
@@ -100,7 +100,7 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
           style={{
             flex: 1,
             minWidth: 0,
-            fontSize: 11,
+            fontSize: 10,
             color: paletteToken("fg_muted"),
             numberOfLines: 1,
             textOverflow: "ellipsis",
@@ -108,6 +108,17 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
         >
           {headerSuffix()}
         </Text>
+
+        <If when={items().length > 1}>
+          <SmallAction
+            testID="mcp-adopt-all"
+            label={ms().adoptAllBtn}
+            primary
+            disabled={props.state.busy()}
+            onPress={() => void props.state.importAllFound()}
+          />
+        </If>
+
         <View
           testID="mcp-found-toggle"
           role="button"
@@ -117,22 +128,18 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
             flexDirection: "row",
             alignItems: "center",
             gap: 4,
-            height: 24,
+            height: 26,
             paddingHorizontal: 8,
             borderRadius: 7,
             borderWidth: 1,
-            borderColor: paletteToken("border"),
-            backgroundColor: paletteToken("bg"),
+            ...glassSurface("well"),
             cursor: "pointer",
             flexShrink: 0,
           }}
-          hoverStyle={{
-            backgroundColor: paletteToken("panel_hover"),
-            borderColor: paletteToken("edge"),
-          }}
+          hoverStyle={glassHover("well")}
           onPress={() => props.state.setFoundOpen(!props.state.foundOpen())}
         >
-          <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
+          <Text style={{ fontSize: 10, fontWeight: "500", color: paletteToken("fg") }}>
             {props.state.foundOpen() ? ms().foundCollapse : ms().foundExpand}
           </Text>
           <RotatingChevron
@@ -156,7 +163,7 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
                 paddingVertical: 8,
               }}
             >
-              <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
+              <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
                 {ms().foundEmptyHint}
               </Text>
             </View>
@@ -164,7 +171,7 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
         >
           <View
             style={{
-              height: Math.min(items().length * 34 + 8, FOUND_VIEWPORT_H),
+              height: Math.min(items().length * 36 + 8, FOUND_VIEWPORT_H),
               maxHeight: FOUND_VIEWPORT_H,
               borderTopWidth: 1,
               borderTopColor: paletteToken("border_soft"),
@@ -173,7 +180,7 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
             <List
               each={items()}
               keyExtractor={(f: FoundServer) => `${f.agentId}::${f.server.name}`}
-              estimatedItemSize={34}
+              estimatedItemSize={36}
               smoothWheel
               scrollEventThrottle={32}
               style={{ width: "100%", height: "100%" }}
@@ -197,14 +204,14 @@ function FoundRow(props: { state: McpState; found: () => FoundServer }): JSX.Ele
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        height: 34,
+        height: 36,
         paddingLeft: 8,
         paddingRight: 4,
-        borderRadius: 7,
+        borderRadius: 8,
       }}
       hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
     >
-      <AgentIcon id={props.found().agentId} size={14} />
+      <AgentIcon id={props.found().agentId} size={15} />
       <Text
         style={{
           fontSize: 12,
@@ -221,7 +228,7 @@ function FoundRow(props: { state: McpState; found: () => FoundServer }): JSX.Ele
       </Text>
       <Text
         style={{
-          fontSize: 11,
+          fontSize: 10,
           color: paletteToken("fg_muted"),
           flexShrink: 0,
           numberOfLines: 1,
@@ -253,37 +260,46 @@ function SmallAction(props: {
   testID: string;
   label: string;
   primary?: boolean;
+  disabled?: boolean;
   onPress: () => void;
 }): JSX.Element {
   return (
     <View
       testID={props.testID}
       role="button"
+      accessibilityState={{ disabled: props.disabled === true }}
       style={{
-        height: 24,
-        paddingHorizontal: 9,
+        height: 26,
+        paddingHorizontal: 10,
         borderRadius: 7,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         flexShrink: 0,
-        cursor: "pointer",
+        opacity: props.disabled ? 0.5 : 1,
+        cursor: props.disabled ? "default" : "pointer",
         borderWidth: 1,
         borderColor: props.primary ? paletteToken("accent") : paletteToken("border"),
         backgroundColor: props.primary ? paletteToken("accent") : "transparent",
       }}
-      hoverStyle={{
-        backgroundColor: props.primary
-          ? paletteToken("accent_hover")
-          : paletteToken("panel_hover"),
-        borderColor: props.primary ? paletteToken("accent_hover") : paletteToken("edge"),
+      hoverStyle={
+        props.disabled
+          ? undefined
+          : {
+              backgroundColor: props.primary
+                ? paletteToken("accent_hover")
+                : paletteToken("panel_hover"),
+              borderColor: props.primary ? paletteToken("accent_hover") : paletteToken("edge"),
+            }
+      }
+      onPress={() => {
+        if (!props.disabled) props.onPress();
       }}
-      onPress={props.onPress}
     >
       <Text
         style={{
-          fontSize: 11,
-          fontWeight: props.primary ? "500" : "400",
+          fontSize: 10,
+          fontWeight: props.primary ? "600" : "500",
           color: props.primary ? paletteToken("on_accent") : paletteToken("fg_muted"),
         }}
       >

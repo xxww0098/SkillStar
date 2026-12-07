@@ -1,0 +1,82 @@
+{
+  "code": 0,
+  "msg": "OK",
+  "data": {
+    "Packages": [
+      {
+        "PackageCode": "TCACA_code_007_nzdH5h4Nl0",
+        "CycleTotalCapacity": "3804",
+        "CycleRemainCapacity": "2804",
+        "CycleUsedCapacity": "1000",
+        "CycleFrozenCapacity": "0",
+        "CapacityUnit": "credits",
+        "TotalCount": 31
+      },
+      {
+        "PackageCode": "TCACA_code_026_BaESVICNoi",
+        "CycleTotalCapacity": "4000",
+        "CycleRemainCapacity": "3474.44000022",
+        "CycleUsedCapacity": "525.55999978",
+        "CycleFrozenCapacity": "0",
+        "CapacityUnit": "credits",
+        "TotalCount": 1
+      },
+      {
+        "PackageCode": "TCACA_code_028_NtpWi0jzXs",
+        "CycleTotalCapacity": "5000",
+        "CycleRemainCapacity": "5000",
+        "CycleUsedCapacity": "0",
+        "CycleFrozenCapacity": "0",
+        "CapacityUnit": "credits",
+        "TotalCount": 1
+      }
+    ],
+    "TotalCredits": "11278.44000022",
+    "SubscriptionPackageCode": "TCACA_code_026_BaESVICNoi",
+    "SubscriptionPackageName": "高级版",
+    "IsPaidUser": true,
+    "IsProtectedPriceUser": false,
+    "CreditGroups": [
+      {
+        "Kind": "plan_base",
+        "Name": "套餐基础积分",
+        "CycleTotalCapacity": "4000",
+        "CycleRemainCapacity": "3474.44000022",
+        "CycleUsedCapacity": "525.55999978",
+        "CycleFrozenCapacity": "0",
+        "CapacityUnit": "credits",
+        "TotalCount": 1
+      },
+      {
+        "Kind": "plan_bonus",
+        "Name": "套餐赠送积分",
+        "CycleTotalCapacity": "5000",
+        "CycleRemainCapacity": "5000",
+        "CycleUsedCapacity": "0",
+        "CycleFrozenCapacity": "0",
+        "CapacityUnit": "credits",
+        "TotalCount": 1
+      },
+      {
+        "Kind": "addon",
+        "Name": "购买积分",
+        "CycleTotalCapacity": "0",
+        "CycleRemainCapacity": "0",
+        "CycleUsedCapacity": "0",
+        "CycleFrozenCapacity": "0",
+        "CapacityUnit": "credits",
+        "TotalCount": 0
+      },
+      {
+        "Kind": "benefit",
+        "Name": "平台奖励积分",
+        "CycleTotalCapacity": "3804",
+        "CycleRemainCapacity": "2804",
+        "CycleUsedCapacity": "1000",
+        "CycleFrozenCapacity": "0",
+        "CapacityUnit": "credits",
+        "TotalCount": 31
+      }
+    ]
+  }
+}

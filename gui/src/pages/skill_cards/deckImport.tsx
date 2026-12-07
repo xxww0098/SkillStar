@@ -2,9 +2,10 @@ import { Overlay, Text, View, cleanup, signal, type JSX, type Signal } from "nsh
 import { Input } from "nsh/base";
 import { SkillCardsImport } from "skillstar-gui/native";
 import { bindSlow } from "../../chrome/delayedFlag";
-import { SHEET_SHADOW, promptVeil } from "../../chrome/dialog";
+import { promptVeil } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
+import { glassDividerColor, glassSurface } from "../../chrome/liquidGlass";
 import { createModalMotion, createVeilMotion } from "../../chrome/motion";
 import { endJob, putJob } from "../../shell/jobBoard";
 import { groupsChanged, requestImportSource, selectPage } from "../../shell/events";
@@ -320,9 +321,7 @@ function DeckImportModalFrame(props: {
           maxWidth: "100%",
           borderRadius: 12,
           borderWidth: 1,
-          borderColor: paletteToken("border"),
-          backgroundColor: isLight() ? paletteToken("card") : paletteToken("panel"),
-          boxShadow: SHEET_SHADOW,
+          ...glassSurface("elevated"),
           ...cardMotion.style,
         }}
         onPress={() => {
@@ -350,7 +349,7 @@ function Header(): JSX.Element {
         paddingBottom: 12,
         flexShrink: 0,
         borderBottomWidth: 1,
-        borderBottomColor: paletteToken("border_soft"),
+        borderBottomColor: glassDividerColor(),
       }}
     >
       <View
@@ -375,7 +374,7 @@ function Header(): JSX.Element {
           <Icon name="download" size={16} color={paletteToken("accent")} />
         </View>
         <Text
-          style={{ fontSize: 16, fontWeight: "600", color: paletteToken("fg") }}
+          style={{ fontSize: 15, fontWeight: "600", color: paletteToken("fg") }}
         >
           {t("skillCards.importTitle")}
         </Text>
@@ -406,7 +405,7 @@ function InputPhase(props: {
       }}
     >
       <View style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
           {t("skillCards.importHint")}
         </Text>
         {/* Any edit can flip the detected banner (the facade sniffs share
@@ -414,7 +413,7 @@ function InputPhase(props: {
         <If when={SkillCardsImport.looksLikeShareCode(value())}>
           <View testID="deck-import-detected" style={detectedBannerStyle()}>
             <Icon name="share" size={14} color={paletteToken("accent")} />
-            <Text style={{ fontSize: 12, color: paletteToken("accent") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("accent") }}>
               {t("skillCards.shareCodeDetected")}
             </Text>
           </View>
@@ -427,7 +426,7 @@ function InputPhase(props: {
         >
           <View testID="deck-import-repo-detected" style={detectedBannerStyle()}>
             <Icon name="gitBranch" size={14} color={paletteToken("accent")} />
-            <Text style={{ fontSize: 12, color: paletteToken("accent") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("accent") }}>
               {t("skillCards.repoSourceDetected")}
             </Text>
           </View>
@@ -454,7 +453,7 @@ function InputPhase(props: {
             style={{
               flex: 1,
               minWidth: 0,
-              fontSize: 14,
+              fontSize: 13,
               color: paletteToken("fg"),
             }}
             value={value()}
@@ -493,7 +492,7 @@ function InputPhase(props: {
           />
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               fontWeight: "500",
               color: paletteToken("fg_muted"),
             }}
@@ -549,7 +548,7 @@ function LoadingPhase(props: { label: string; onBackground: () => void }): JSX.E
       >
         <IconSpin name="loader" size={24} color={paletteToken("accent")} spin />
       </View>
-      <Text style={{ fontSize: 14, color: paletteToken("fg_muted") }}>
+      <Text style={{ fontSize: 13, color: paletteToken("fg_muted") }}>
         {props.label}
       </Text>
       <If when={slow()}>
@@ -558,7 +557,7 @@ function LoadingPhase(props: { label: string; onBackground: () => void }): JSX.E
           onPress={props.onBackground}
           style={{ cursor: "pointer", paddingHorizontal: 12, paddingVertical: 6 }}
         >
-          <Text style={{ fontSize: 12, color: paletteToken("accent") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("accent") }}>
             {t("wait.continueInBackground")}
           </Text>
         </View>
@@ -615,13 +614,13 @@ function CompletedPhase(props: { done: ImportDone; onDone: () => void }): JSX.El
         }}
       >
         <Text
-          style={{ fontSize: 16, fontWeight: "600", color: paletteToken("fg") }}
+          style={{ fontSize: 15, fontWeight: "600", color: paletteToken("fg") }}
         >
           {t("skillCards.importDone")}
         </Text>
         <Text
           style={{
-            fontSize: 14,
+            fontSize: 13,
             color: paletteToken("fg_muted"),
             textAlign: "center",
           }}
@@ -659,7 +658,7 @@ function CompletedPhase(props: { done: ImportDone; onDone: () => void }): JSX.El
         >
           <Text
             style={{
-              fontSize: 12,
+              fontSize: 11,
               fontWeight: "500",
               color: paletteToken("fg_muted"),
             }}
@@ -672,7 +671,7 @@ function CompletedPhase(props: { done: ImportDone; onDone: () => void }): JSX.El
         </View>
       </If>
       <If when={done.nameTaken}>
-        <Text style={{ width: "100%", fontSize: 12, color: paletteToken("warn") }}>
+        <Text style={{ width: "100%", fontSize: 11, color: paletteToken("warn") }}>
           {t("skillCards.importNameTaken")}
         </Text>
       </If>
@@ -702,7 +701,6 @@ const KNOWN_REASONS = [
 
 /// One skipped skill: name + localized reason chip.
 function SkippedRow(props: { entry: SkippedEntry }): JSX.Element {
-  const warn = paletteToken("warn");
   const reason = KNOWN_REASONS.includes(props.entry.reason)
     ? props.entry.reason
     : "install_failed";
@@ -716,15 +714,15 @@ function SkippedRow(props: { entry: SkippedEntry }): JSX.Element {
         gap: 8,
         borderRadius: 6,
         borderWidth: 1,
-        borderColor: withAlpha(warn, 0.2),
-        backgroundColor: withAlpha(warn, 0.05),
+        borderColor: withAlpha(paletteToken("warn"), 0.2),
+        backgroundColor: withAlpha(paletteToken("warn"), 0.05),
         paddingHorizontal: 8,
         paddingVertical: 6,
       }}
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 11,
           color: paletteToken("fg"),
           flex: 1,
           minWidth: 0,
@@ -733,7 +731,7 @@ function SkippedRow(props: { entry: SkippedEntry }): JSX.Element {
       >
         {props.entry.name}
       </Text>
-      <Text style={{ fontSize: 12, flexShrink: 0, color: warn }}>
+      <Text style={{ fontSize: 11, flexShrink: 0, color: paletteToken("warn") }}>
         {t(`shareCodeImport.skipReason.${reason}`)}
       </Text>
     </View>
@@ -776,14 +774,14 @@ function FailedPhase(props: { message: string; onRetry: () => void }): JSX.Eleme
         }}
       >
         <Text
-          style={{ fontSize: 16, fontWeight: "600", color: paletteToken("fg") }}
+          style={{ fontSize: 15, fontWeight: "600", color: paletteToken("fg") }}
         >
           {t("skillCards.importFailed")}
         </Text>
         <Text
           style={{
             maxWidth: 320,
-            fontSize: 14,
+            fontSize: 13,
             color: paletteToken("fg_muted"),
             textAlign: "center",
           }}
@@ -808,7 +806,7 @@ function FailedPhase(props: { message: string; onRetry: () => void }): JSX.Eleme
         onPress={props.onRetry}
       >
         <Icon name="rotateCcw" size={14} color={paletteToken("fg_muted")} />
-        <Text style={{ fontSize: 12, color: paletteToken("fg") }}>
+        <Text style={{ fontSize: 11, color: paletteToken("fg") }}>
           {t("common.retry")}
         </Text>
       </View>
@@ -828,7 +826,7 @@ function ChipGroup(props: {
   return (
     <View style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%" }}>
       <Text
-        style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg_muted") }}
+        style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}
       >
         {props.title}
       </Text>
@@ -850,7 +848,7 @@ function ChipGroup(props: {
                 backgroundColor: props.bg,
               }}
             >
-              <Text style={{ fontSize: 12, color: props.fg }}>{name()}</Text>
+              <Text style={{ fontSize: 11, color: props.fg }}>{name()}</Text>
             </View>
           )}
         </Each>
@@ -892,7 +890,7 @@ function PrimaryAction(props: {
     >
       <Icon name={props.glyph} size={14} color={paletteToken("on_accent")} />
       <Text
-        style={{ fontSize: 12, fontWeight: "500", color: paletteToken("on_accent") }}
+        style={{ fontSize: 11, fontWeight: "500", color: paletteToken("on_accent") }}
       >
         {props.label}
       </Text>
@@ -928,7 +926,7 @@ function OutlineAction(props: {
       onPress={props.onPress}
     >
       <Icon name={props.glyph} size={14} color={paletteToken("fg")} />
-      <Text style={{ fontSize: 12, fontWeight: "500", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg") }}>
         {props.label}
       </Text>
     </View>

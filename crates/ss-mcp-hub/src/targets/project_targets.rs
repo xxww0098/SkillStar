@@ -1,8 +1,9 @@
+use super::canonical_agent_id;
 use crate::formats::encode_project_snippet;
 use crate::model::{McpFormat, McpServer, ProjectSnippet};
 use std::path::Path;
 
-/// Specification of one project-level MCP file format (matching magpie `project_mcp.go`).
+/// Specification of one project-level MCP file format.
 #[derive(Debug, Clone)]
 pub struct ProjectTargetSpec {
     pub agent_id: &'static str,
@@ -31,11 +32,19 @@ static PROJECT_TARGET_LIST: &[ProjectTargetSpec] = &[
         no_cmd_refs: false,
     },
     ProjectTargetSpec {
-        agent_id: "cursor",
-        agent_name: "Cursor",
+        agent_id: "grok-build-desktop",
+        agent_name: "Grok Build",
         rel_path: ".cursor/mcp.json",
         alt_rel_path: None,
         format: McpFormat::Cursor,
+        no_cmd_refs: false,
+    },
+    ProjectTargetSpec {
+        agent_id: "grok",
+        agent_name: "Grok",
+        rel_path: ".grok/config.toml",
+        alt_rel_path: None,
+        format: McpFormat::Grok,
         no_cmd_refs: false,
     },
     ProjectTargetSpec {
@@ -63,45 +72,37 @@ static PROJECT_TARGET_LIST: &[ProjectTargetSpec] = &[
         no_cmd_refs: false,
     },
     ProjectTargetSpec {
-        agent_id: "qoder",
-        agent_name: "Qoder",
-        rel_path: ".qoder/settings.json",
-        alt_rel_path: None,
-        format: McpFormat::Omp,
-        no_cmd_refs: false,
-    },
-    ProjectTargetSpec {
-        agent_id: "qoder-cn",
-        agent_name: "Qoder CN",
-        rel_path: ".qoder/settings.json",
-        alt_rel_path: None,
-        format: McpFormat::Omp,
-        no_cmd_refs: false,
-    },
-    ProjectTargetSpec {
-        agent_id: "codebuddy",
-        agent_name: "CodeBuddy",
+        agent_id: "muse-code",
+        agent_name: "Muse Code",
         rel_path: ".mcp.json",
-        alt_rel_path: Some("mcp.json"),
-        format: McpFormat::Claude,
+        alt_rel_path: None,
+        format: McpFormat::Muse,
         no_cmd_refs: false,
     },
     ProjectTargetSpec {
-        agent_id: "droid",
-        agent_name: "Droid",
-        rel_path: ".factory/mcp.json",
+        agent_id: "amp",
+        agent_name: "Amp",
+        rel_path: ".amp/settings.json",
+        alt_rel_path: Some(".amp/settings.jsonc"),
+        format: McpFormat::Amp,
+        no_cmd_refs: false,
+    },
+    ProjectTargetSpec {
+        agent_id: "kiro",
+        agent_name: "Kiro",
+        rel_path: ".kiro/settings/mcp.json",
         alt_rel_path: None,
-        format: McpFormat::Claude,
-        no_cmd_refs: true,
+        format: McpFormat::Kiro,
+        no_cmd_refs: false,
     },
 ];
 
-/// Return all 10 project-level MCP snippet specs.
+/// Return the supported project-level MCP snippet specs.
 pub fn project_targets() -> &'static [ProjectTargetSpec] {
     PROJECT_TARGET_LIST
 }
 
-/// Generate project-level MCP configuration previews for selected agents (or all 10 if empty).
+/// Generate project-level MCP configuration previews for selected agents (or all project targets if empty).
 pub fn build_project_snippets(
     project_root: Option<&Path>,
     servers: &[McpServer],
@@ -112,18 +113,29 @@ pub fn build_project_snippets(
     }
     let mut out = Vec::new();
     for spec in PROJECT_TARGET_LIST {
-        if !agent_filter.is_empty() && !agent_filter.iter().any(|a| a == spec.agent_id) {
+        if !agent_filter.is_empty()
+            && !agent_filter
+                .iter()
+                .any(|a| canonical_agent_id(a) == spec.agent_id)
+        {
             continue;
         }
         let chosen_rel = match (project_root, spec.alt_rel_path) {
-            (Some(root), Some(alt)) if !root.join(spec.rel_path).exists() && root.join(alt).exists() => alt,
+            (Some(root), Some(alt))
+                if !root.join(spec.rel_path).exists() && root.join(alt).exists() =>
+            {
+                alt
+            }
             _ => spec.rel_path,
         };
         let active: Vec<&McpServer> = servers
             .iter()
             .filter(|s| {
                 !s.paused
-                    && (s.agents.is_empty() || s.agents.iter().any(|a| a == spec.agent_id))
+                    && (s.agents.is_empty()
+                        || s.agents
+                            .iter()
+                            .any(|a| canonical_agent_id(a) == spec.agent_id))
             })
             .collect();
         let content = encode_project_snippet(spec.format, spec.no_cmd_refs, &active);

@@ -13,6 +13,7 @@ import { bindDelayedFlag } from "../../../chrome/delayedFlag";
 import { Icon } from "../../../chrome/icons";
 import { Pulse } from "../../../chrome/feedback";
 import { cardTrackWidth, gridColumnsForPane, packCardRows } from "../../../chrome/cardShell";
+import { glassHover, glassSurface } from "../../../chrome/liquidGlass";
 import { BackToTopButton, SHOW_AFTER_PX } from "../../../chrome/scrollTop";
 import { createPaneWidth } from "../../../shell/nav";
 import { MarketCard } from "../card";
@@ -224,8 +225,7 @@ function PublisherSkeletons(props: { cardWidth: number }): JSX.Element {
             padding: 12,
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: paletteToken("border_soft"),
-            backgroundColor: paletteToken("card"),
+            ...glassSurface("card"),
           }}
         >
           <Pulse id={`pd-skel-${index}-title`} style={{ width: 160, height: 16 }} />
@@ -252,7 +252,7 @@ function EmptyBlock(props: { testID: string; glyph: "folder" | "package"; label:
       }}
     >
       <Icon name={props.glyph} size={32} color={paletteToken("fg_muted")} />
-      <Text style={{ fontSize: 16, fontWeight: "700", color: paletteToken("fg") }}>
+      <Text style={{ fontSize: 15, fontWeight: "700", color: paletteToken("fg") }}>
         {props.label}
       </Text>
     </View>
@@ -345,11 +345,10 @@ function RepoRow(props: {
         padding: 12,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: paletteToken("border"),
-        backgroundColor: paletteToken("card"),
+        ...glassSurface("card"),
         cursor: "pointer",
       }}
-      hoverStyle={{ backgroundColor: paletteToken("card_hover"), borderColor: paletteToken("accent") }}
+      hoverStyle={{ ...glassHover("card"), borderColor: paletteToken("accent") }}
       onPress={() => props.onOpen(props.repo().source)}
     >
       <View
@@ -365,7 +364,7 @@ function RepoRow(props: {
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
             style={{
-              fontSize: 14,
+              fontSize: 13,
               fontWeight: "600",
               fontFamily: "monospace",
               color: paletteToken("fg"),
@@ -387,14 +386,14 @@ function RepoRow(props: {
       >
         <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 4 }}>
           <Icon name="package" size={12} color={paletteToken("fg_muted")} />
-          <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
             {mtf("marketplace.skillCount", { count: props.repo().skillCount })}
           </Text>
         </View>
         <If when={installsLabel(props.repo()) !== null}>
           <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 4 }}>
             <Icon name="download" size={12} color={paletteToken("fg_muted")} />
-            <Text style={{ fontSize: 12, color: paletteToken("fg_muted") }}>
+            <Text style={{ fontSize: 11, color: paletteToken("fg_muted") }}>
               {installsLabel(props.repo()) ?? ""}
             </Text>
           </View>

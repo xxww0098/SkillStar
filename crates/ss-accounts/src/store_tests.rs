@@ -5,7 +5,7 @@ use super::{
     upsert, upsert_replacing_identity,
 };
 use crate::record::Account;
-use crate::test_support::Sandbox;
+use crate::test_support::{Sandbox, set_disk_display_name};
 use crate::oauth::{Identity, TokenSet};
 
 fn tokens(marker: &str) -> TokenSet {
@@ -208,6 +208,140 @@ fn identity_matching_uses_the_provider_account_id_too() {
     assert_eq!(replaced.id, first.id);
     assert_eq!(replaced.account_id.as_deref(), Some("acc-1"));
     assert_eq!(list().unwrap().len(), 1);
+}
+
+const COMPOSED: &str = "dev@example.com · My Team";
+
+/// A row as an earlier Devin seat composer left it on disk: the organisation had
+/// displaced the user name, in the record and in the index alike.
+///
+/// This build already puts such a name right while it writes, so the row is
+/// stored and both files are then set back by hand.
+fn store_composed_seat() -> Account {
+    let identity = Identity {
+        email: Some("dev@example.com".to_string()),
+        display_name: Some(COMPOSED.to_string()),
+        plan: Some("Devin Free".to_string()),
+        account_id: Some("org-1".to_string()),
+    };
+    let stored = Account::from_login("devin-desktop", &identity, &tokens("seat"), None, 100).unwrap();
+    upsert(&stored).unwrap();
+    set_disk_display_name(&stored.id, COMPOSED);
+    stored
+}
+
+fn disk_is_put_right(id: &str) -> bool {
+    let record = std::fs::read_to_string(record_path(id)).unwrap();
+    let index = std::fs::read_to_string(super::index_path()).unwrap();
+    !record.contains("My Team") && !index.contains("My Team")
+}
+
+#[test]
+fn a_name_composed_from_the_email_and_an_org_goes_back_to_the_email() {
+    let _sandbox = Sandbox::new();
+    let stored = store_composed_seat();
+
+    // Reading the row hands out the email and puts it right on disk.
+    let loaded = get(&stored.id).unwrap();
+    assert_eq!(loaded.display_name, "dev@example.com");
+    assert_eq!(loaded.email.as_deref(), Some("dev@example.com"));
+    assert_eq!(loaded.account_id.as_deref(), Some("org-1"), "the org id stays");
+    assert_eq!(loaded.created_at, 100);
+    assert!(
+        !std::fs::read_to_string(record_path(&stored.id))
+            .unwrap()
+            .contains("My Team")
+    );
+
+    // The index still carries the composed name: that counts as out of step.
+    assert!(std::fs::read_to_string(super::index_path()).unwrap().contains("My Team"));
+    let entries = index().unwrap();
+    assert_eq!(entries[0].display_name, "dev@example.com");
+    assert!(disk_is_put_right(&stored.id));
+
+    // Nothing left to put right: the next read leaves the index alone.
+    let before = std::fs::read(super::index_path()).unwrap();
+    assert_eq!(index().unwrap(), entries);
+    assert_eq!(std::fs::read(super::index_path()).unwrap(), before);
+}
+
+#[test]
+fn the_index_read_puts_composed_names_right_without_a_read_by_id() {
+    let _sandbox = Sandbox::new();
+    let stored = store_composed_seat();
+
+    // The page's own read of the index.
+    let listed = index_supported().unwrap();
+    assert_eq!(listed[0].display_name, "dev@example.com");
+    assert!(disk_is_put_right(&stored.id));
+}
+
+#[test]
+fn a_lost_index_is_rebuilt_from_records_put_right_as_they_are_read() {
+    let _sandbox = Sandbox::new();
+    let stored = store_composed_seat();
+    std::fs::remove_file(super::index_path()).unwrap();
+
+    let all = list().unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].display_name, "dev@example.com");
+    assert!(disk_is_put_right(&stored.id));
+}
+
+#[test]
+fn a_relogin_hands_a_composed_row_its_user_name() {
+    let _sandbox = Sandbox::new();
+    let stored = store_composed_seat();
+
+    // A fresh login brings the user name the composer had displaced. Unlike a
+    // hand-made rename, the composed name is not kept over it.
+    let identity = Identity {
+        email: Some("dev@example.com".to_string()),
+        display_name: Some("Dev Example".to_string()),
+        plan: None,
+        account_id: Some("org-1".to_string()),
+    };
+    let relogin =
+        Account::from_login("devin-desktop", &identity, &tokens("new"), None, 900).unwrap();
+    let replaced = upsert_replacing_identity(relogin).unwrap();
+    assert_eq!(replaced.id, stored.id);
+    assert_eq!(replaced.display_name, "Dev Example");
+    assert_eq!(get(&stored.id).unwrap().display_name, "Dev Example");
+    assert!(disk_is_put_right(&stored.id));
+}
+
+#[test]
+fn names_that_are_not_the_email_plus_an_org_are_left_alone() {
+    let _sandbox = Sandbox::new();
+    let kept = [
+        ("Dev Example", "dev@example.com"),
+        ("Dev · Acme", "dev@example.com"),
+        ("dev@example.com.co · Acme", "dev@example.com"),
+        // The email, a separator and nothing after it: no organisation.
+        ("dev@example.com · ", "dev@example.com"),
+    ];
+    let mut ids = Vec::new();
+    for (offset, (name, email)) in kept.iter().enumerate() {
+        let mut row = account("devin-desktop", email, 100 + offset as i64);
+        row.display_name = name.to_string();
+        upsert(&row).unwrap();
+        ids.push((row.id, *name));
+    }
+
+    for (id, name) in &ids {
+        assert_eq!(&get(id).unwrap().display_name, name);
+        let record = std::fs::read_to_string(record_path(id)).unwrap();
+        assert!(record.contains(name), "{name} was rewritten on disk");
+    }
+    let listed: Vec<String> = index_supported()
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.display_name)
+        .collect();
+    assert_eq!(
+        listed,
+        kept.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>()
+    );
 }
 
 #[test]

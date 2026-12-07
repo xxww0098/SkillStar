@@ -44,6 +44,19 @@ pub fn same_identity(left: Option<&str>, right: Option<&str>) -> bool {
     }
 }
 
+/// Whether a stored name is the account's own email with an organisation
+/// appended after ` · `.
+///
+/// An earlier Devin seat composer wrote exactly that (`email · org`). The
+/// organisation is not part of the identity, so such a name carries no
+/// username: the row's name is the email. A name that merely contains the
+/// separator, or starts with something else, is a name and stays.
+pub fn is_email_with_org(name: &str, email: &str) -> bool {
+    name.split_once(" · ").is_some_and(|(head, org)| {
+        !org.trim().is_empty() && same_identity(Some(head), Some(email))
+    })
+}
+
 /// The claims of a JWT, without verifying its signature.
 ///
 /// Signature verification is the provider's job; here the payload is only read
@@ -103,8 +116,8 @@ pub fn jwt_subject_tail(token: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        fingerprint, jwt_claim, jwt_email, jwt_exp, jwt_nested_claim, jwt_subject_tail, normalize,
-        same_identity,
+        fingerprint, is_email_with_org, jwt_claim, jwt_email, jwt_exp, jwt_nested_claim,
+        jwt_subject_tail, normalize, same_identity,
     };
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
@@ -133,6 +146,19 @@ mod tests {
         assert!(!same_identity(Some("   "), Some("   ")));
         assert_eq!(normalize("  A@B "), Some("a@b".to_string()));
         assert_eq!(normalize("  "), None);
+    }
+
+    #[test]
+    fn only_the_own_email_plus_an_organisation_reads_as_one() {
+        assert!(is_email_with_org("dev@example.com · My Team", "dev@example.com"));
+        assert!(is_email_with_org(" Dev@Example.com · Acme ", "dev@example.com"));
+        // The email alone, or with the separator but nothing after it.
+        assert!(!is_email_with_org("dev@example.com", "dev@example.com"));
+        assert!(!is_email_with_org("dev@example.com · ", "dev@example.com"));
+        // The separator inside a real username, or after some other string.
+        assert!(!is_email_with_org("Dev · Acme", "dev@example.com"));
+        assert!(!is_email_with_org("dev@example.com.co · Acme", "dev@example.com"));
+        assert!(!is_email_with_org("dev@example.com · Acme", ""));
     }
 
     #[test]

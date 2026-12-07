@@ -1,7 +1,16 @@
-import { Text, View, mount, signal, type JSX } from "nsh";
+import { Text, View, host, mount, signal, type JSX } from "nsh";
+import { Button } from "nsh/base";
 import { beginSave } from "../../chrome/saveStatus";
 import { SkillCard, cardHandle } from "./skillCard";
-import { busy, selectedSkill } from "./state";
+import {
+  busy,
+  selectedSkill,
+  setSkillUpdateCallForTest,
+  setSnapshotLoaderForTest,
+  skills,
+  updateAllPending,
+  updatingBatch,
+} from "./state";
 import type { SkillRecord } from "./filters";
 
 // 技能卡副标题（来源 chip）的无头装置：卡身点击与来源点击的落点必须分开
@@ -40,6 +49,21 @@ const LOCAL_UNTRACKED: SkillRecord = {
   localPath: "/Users/test/.skillstar/data/skills/installed/orca-cli",
 };
 
+const NEEDS_UPDATE: SkillRecord = {
+  name: "needs-update",
+  description: "A hub skill with an upstream update.",
+  skillType: "hub",
+  stars: 0,
+  installed: true,
+  updateAvailable: true,
+  upstreamChange: null,
+  lastUpdated: "",
+  gitUrl: "https://github.com/acme/needs-update",
+  author: "acme",
+  agentLinks: [],
+  source: "acme/needs-update",
+};
+
 const LOCAL_EXPLICIT: SkillRecord = {
   name: "local-notes",
   description: "User-authored local skill.",
@@ -55,12 +79,67 @@ const LOCAL_EXPLICIT: SkillRecord = {
   localPath: "/Users/test/.skillstar/data/skills/installed/local-notes",
 };
 
+const FAST_SKILL: SkillRecord = {
+  ...NEEDS_UPDATE,
+  name: "fast-skill",
+  source: "acme/fast",
+  gitUrl: "https://github.com/acme/fast",
+};
+
+const SLOW_SKILL: SkillRecord = {
+  ...NEEDS_UPDATE,
+  name: "slow-skill",
+  source: "acme/slow",
+  gitUrl: "https://github.com/acme/slow",
+};
+
 const openedFolders = signal<string[]>([]);
 cardHandle.onOpenFolder = (name) => {
   openedFolders.set([...openedFolders(), name]);
 };
 
 busy.set("card-fixture-hold");
+skills.set([FAST_SKILL, SLOW_SKILL]);
+
+// 这一轮刷新走空快照，finally 不再打真网。批量更新留在这个进程里：
+// nsh 的 modules 替身把函数参数收成 JSON null，测不到「谁先完成谁停」。
+setSnapshotLoaderForTest(async () => ({
+  skills: [],
+  agents: [],
+  favorites: [],
+  favoritesLocked: false,
+  descriptionChoices: {},
+}));
+
+const updateCalls = signal("none");
+let releaseFast: (() => void) | null = null;
+let releaseSlow: (() => void) | null = null;
+setSkillUpdateCallForTest(async (names, onSettled) => {
+  updateCalls.set(names.join("+"));
+  await new Promise<void>((resolve) => {
+    releaseFast = resolve;
+  });
+  onSettled({ name: FAST_SKILL.name });
+  await new Promise<void>((resolve) => {
+    releaseSlow = resolve;
+  });
+  onSettled({ name: SLOW_SKILL.name });
+  return {
+    updated: names.map((name) => ({ name, agentLinkFailures: [], projectsUpdated: [] })),
+    failed: [],
+    skipped: [],
+    identityChanged: [],
+    channelManaged: [],
+    notUpdatable: [],
+    projectsUpdated: [],
+    projectFailures: [],
+  };
+});
+host.on("harness", (data) => {
+  const action = (data as { action?: string } | null)?.action;
+  if (action === "settle-fast") releaseFast?.();
+  if (action === "settle-slow") releaseSlow?.();
+});
 
 // 卡面不放保存状态行（界面约定）：卡会用到的那两个保存 id 都置成进行中，
 // 卡身不该因此多出「正在保存」，翻转成功后也不该多出「已保存」。
@@ -74,9 +153,40 @@ function App(): JSX.Element {
         <SkillCard skill={() => LINKED} listMode={false} />
         <SkillCard skill={() => LOCAL_UNTRACKED} listMode={false} />
         <SkillCard skill={() => LOCAL_EXPLICIT} listMode={false} />
+        <SkillCard skill={() => NEEDS_UPDATE} listMode={false} />
       </View>
+      <Button
+        testID="host-update-pair"
+        onPress={() => {
+          // 装载尾的空快照会把名单刷掉，按下时再放回这两张。
+          skills.set([FAST_SKILL, SLOW_SKILL]);
+          busy.set(null);
+          updateAllPending();
+        }}
+      >
+        <Text>update-pair</Text>
+      </Button>
+      <Button
+        testID="host-busy-update"
+        onPress={() => {
+          if (busy() === NEEDS_UPDATE.name) {
+            busy.set("card-fixture-hold");
+            updatingBatch.set(new Set());
+          } else {
+            busy.set(NEEDS_UPDATE.name);
+            updatingBatch.set(new Set([NEEDS_UPDATE.name]));
+          }
+        }}
+      >
+        <Text>busy-update</Text>
+      </Button>
       <Text testID="card-selected">{`selected:${selectedSkill() ?? "none"}`}</Text>
       <Text testID="opened-folders">{`folders:${openedFolders().join(",") || "none"}`}</Text>
+      <View style={{ display: "flex", flexDirection: "row", gap: 12 }}>
+        <SkillCard skill={() => FAST_SKILL} listMode={false} />
+        <SkillCard skill={() => SLOW_SKILL} listMode={false} />
+      </View>
+      <Text testID="update-calls">{`calls:${updateCalls()}`}</Text>
     </View>
   );
 }

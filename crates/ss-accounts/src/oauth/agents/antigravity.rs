@@ -1,9 +1,8 @@
 //! Antigravity（Google IDE）登录：Google OAuth 授权码 + 本机回调换票。
 //!
-//! 和 Codex 的差别有两处，都来自"照 Cockpit Tools 复刻这家 agent"这件事：
-//! 授权 URL 不带 PKCE（Google 的安装型 client 不需要 code_challenge），回调
-//! 路径是客户端注册好的 `/oauth-callback`、端口优先 51121。换票与刷新都带
-//! native OAuth 的 UA，Google 侧按 UA 判断请求来源。
+//! 和 Codex 的差别有两处：授权 URL 不带 PKCE（Google 的安装型 client 不需要
+//! code_challenge），回调路径是客户端注册好的 `/oauth-callback`、端口优先
+//! 51121。换票与刷新都带 native OAuth 的 UA，Google 侧按 UA 判断请求来源。
 //!
 //! 身份只来自 userinfo：email 是账号身份，必取；显示名 name → given+family。
 
@@ -16,7 +15,7 @@ use url::Url;
 use crate::oauth::agents::antigravity_config::{self, ClientConfig};
 use crate::oauth::agents::{Started, code_from_query};
 use crate::oauth::error::{OAuthError, OAuthResult};
-use crate::oauth::loopback::{CALLBACK_TIMEOUT, LoopbackServer, QueryMap};
+use crate::oauth::loopback::{CALLBACK_TIMEOUT, LoopbackCallback, LoopbackServer};
 use crate::oauth::session::{CancelSignal, LoginFlow, LoginStart, PendingLogin, StartOptions};
 use crate::oauth::token::{self, TokenFlavor};
 use crate::oauth::{Identity, LoginOutcome, TokenSet, rt};
@@ -31,7 +30,7 @@ const CALLBACK_PATH: &str = "/oauth-callback";
 /// 它注册的端口；占用时退回随机端口（redirect_uri 跟着实际监听端口走）。
 const FIXED_PORTS: [u16; 1] = [51121];
 
-/// Google 要的 7 条 scope，空格分隔，顺序与 Cockpit Tools 一致。
+/// Google 要的 7 条 scope，空格分隔，顺序与桌面客户端注册时一致。
 const SCOPES: &str = concat!(
     "openid ",
     "https://www.googleapis.com/auth/cloud-platform ",
@@ -152,7 +151,7 @@ fn is_invalid_grant(error: &OAuthError) -> bool {
 /// 回调到换票的整条链路。
 fn receive_and_exchange(
     server: LoopbackServer,
-    callbacks: mpsc::Receiver<QueryMap>,
+    callbacks: mpsc::Receiver<LoopbackCallback>,
     state: &str,
     redirect_uri: &str,
     config: &ClientConfig,
@@ -348,7 +347,10 @@ mod tests {
             query.get("redirect_uri").map(String::as_str),
             Some("http://localhost:51121/oauth-callback")
         );
-        assert_eq!(query.get("access_type").map(String::as_str), Some("offline"));
+        assert_eq!(
+            query.get("access_type").map(String::as_str),
+            Some("offline")
+        );
         assert_eq!(query.get("prompt").map(String::as_str), Some("consent"));
         assert_eq!(
             query.get("include_granted_scopes").map(String::as_str),
@@ -426,13 +428,19 @@ mod tests {
     #[test]
     fn refresh_without_a_refresh_token_requires_a_login() {
         let error = refresh(&TokenSet::default()).expect_err("no refresh token");
-        assert!(matches!(error, OAuthError::AuthRequired(_)), "got {error:?}");
+        assert!(
+            matches!(error, OAuthError::AuthRequired(_)),
+            "got {error:?}"
+        );
     }
 
     #[test]
     fn tokens_without_an_access_token_require_a_login() {
         let error = tokens_from_response(&json!({ "refresh_token": "r" })).expect_err("no access");
-        assert!(matches!(error, OAuthError::AuthRequired(_)), "got {error:?}");
+        assert!(
+            matches!(error, OAuthError::AuthRequired(_)),
+            "got {error:?}"
+        );
 
         let tokens = tokens_from_response(&json!({
             "access_token": "at-1",
@@ -472,7 +480,10 @@ mod tests {
         assert_eq!(identity.display_name.as_deref(), Some("Dev Example"));
 
         let error = identity_from_userinfo(&json!({ "name": "Dev" })).expect_err("no email");
-        assert!(matches!(error, OAuthError::AuthRequired(_)), "got {error:?}");
+        assert!(
+            matches!(error, OAuthError::AuthRequired(_)),
+            "got {error:?}"
+        );
     }
 
     #[test]
@@ -492,7 +503,8 @@ mod tests {
         .expect("identity");
         assert_eq!(given_only.display_name.as_deref(), Some("Dev"));
 
-        let none = identity_from_userinfo(&json!({ "email": "dev@example.com" })).expect("identity");
+        let none =
+            identity_from_userinfo(&json!({ "email": "dev@example.com" })).expect("identity");
         assert_eq!(none.display_name, None);
     }
 

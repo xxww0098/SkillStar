@@ -272,3 +272,64 @@ export function readerLineTheme(id: string): ReaderLineTheme {
       return PLAIN;
   }
 }
+
+/** 译文行的 TextView 排版。译文是引擎对 Markdown 源文的直译：行内标记
+ * （`**粗体**`、反引号、链接）与块级结构（列表、引用、表格）都还留在
+ * 里面，按纯文本画会把标记原样印出来。整行基础样式（14px / 行高 20 + 保存
+ * 的译文样式）挂在 root（text styles there pass to every part），部件只给
+ * 紧凑的间距与等宽字号，让译文行始终从属于上面的原文。 */
+export function translationTypography(line: ReaderLineTheme): TextViewStyles {
+  // 给了墨色的主题（hi / fuzzy / grad）里，行内部件跟墨色走，免得默认链接色
+  // 或代码色压在主题底色上读不出来；其余主题保持引擎默认。
+  const ink = line.text.color;
+  const tinted = <T extends TextStyle>(style: T): T =>
+    ink === undefined ? style : { ...style, color: ink };
+  // 译文里的标题压回正文尺寸：它只是原文标题的对照，不该再起一节。
+  const heading: TextStyle = {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: 600,
+    marginTop: 0,
+    marginBottom: 4,
+  };
+  return {
+    // 保存的译文样式整行挂在 root：底色类主题（马克笔 / 渐变）在这里和纯文本
+    // 时代一样是整行宽带（被拉伸的 Text 与 TextView 的 root 实测同宽）。
+    root: { ...translationBase(), ...line.text },
+    paragraph: { marginBottom: 0 },
+    heading,
+    heading1: heading,
+    heading2: heading,
+    heading3: heading,
+    heading4: heading,
+    heading5: heading,
+    heading6: heading,
+    strong: tinted({ fontWeight: 600 }),
+    emphasis: tinted({ fontStyle: "italic" }),
+    strikethrough: tinted({ textDecorationLine: "line-through" }),
+    code: tinted({ fontFamily: "monospace", fontSize: 13 }),
+    codeBlock: {
+      fontSize: 13,
+      lineHeight: 20,
+      paddingHorizontal: 12,
+      paddingTop: 8,
+      paddingBottom: 8,
+      borderRadius: 6,
+      backgroundColor: paletteToken("well"),
+      borderWidth: 1,
+      borderColor: paletteToken("border"),
+    },
+    link: ink === undefined ? undefined : { color: ink, textDecorationLine: "underline" },
+    blockquote: {
+      borderLeftWidth: 2,
+      borderLeftColor: paletteToken("border"),
+      paddingLeft: 8,
+      marginBottom: 0,
+    },
+    list: { marginBottom: 0 },
+    listItem: { marginBottom: 2 },
+    table: { fontSize: 13, borderWidth: 1, borderColor: paletteToken("border"), borderRadius: 6 },
+    tableHead: { backgroundColor: paletteToken("card_hover") },
+    rule: { marginTop: 6, marginBottom: 6 },
+  };
+}
