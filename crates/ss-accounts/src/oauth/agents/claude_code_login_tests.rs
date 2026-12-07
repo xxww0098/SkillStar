@@ -156,13 +156,16 @@ fn make_runnable(path: &Path) {
 }
 
 fn entries(dir: &Path) -> Vec<String> {
-    std::fs::read_dir(dir)
+    let mut names: Vec<String> = std::fs::read_dir(dir)
         .map(|read| {
             read.filter_map(std::result::Result::ok)
                 .map(|entry| entry.file_name().to_string_lossy().into_owned())
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // `read_dir` order is not the same on Linux and macOS.
+    names.sort();
+    names
 }
 
 /// Wait for `condition`, failing the test with `what` if it never holds.

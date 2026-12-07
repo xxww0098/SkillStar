@@ -204,18 +204,24 @@ fn a_malformed_value_is_an_error_not_a_plaintext() {
 #[test]
 fn the_fallback_key_material_names_platform_home_and_user() {
     let _sandbox = crate::test_support::Sandbox::new();
+    let home = Path::new("/Users/dev");
     assert_eq!(
-        fallback_secret("darwin", Path::new("/Users/dev"), "dev"),
+        fallback_secret("darwin", home, "dev"),
         "zcode-credential-fallback:darwin:/Users/dev:dev"
     );
-    // 与官方一致的派生：sha256("zcode-credential-fallback:darwin:/Users/dev:dev")。
-    let first = credential_key(Path::new("/Users/dev"), "dev");
+    // 官方向量钉死 darwin 这串材料。真正用来封存的钥匙跟当前系统走：
+    // macOS 是 darwin，Linux 是 linux，Windows 是 win32。
     assert_eq!(
-        first,
+        digest(fallback_secret("darwin", home, "dev").as_bytes()),
         digest(b"zcode-credential-fallback:darwin:/Users/dev:dev")
     );
+    let first = credential_key(home, "dev");
+    assert_eq!(
+        first,
+        digest(fallback_secret(platform_name(), home, "dev").as_bytes())
+    );
     // 同一个输入给同一把钥匙，换一个输入就换一把。
-    assert_eq!(first, credential_key(Path::new("/Users/dev"), "dev"));
+    assert_eq!(first, credential_key(home, "dev"));
     assert_ne!(first, credential_key(Path::new("/Users/other"), "dev"));
     assert_eq!(first.len(), 32);
 }
