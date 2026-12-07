@@ -61,9 +61,12 @@ name: Release
 #    so a release where you followed the lesson #1 checklist gets ~30-45 s
 #    slower and the legs still run fully in parallel with each other. If CI is
 #    still running on the commit (the common `git push --follow-tags` race)
-#    the gate polls for up to 45 min rather than failing, so pushing main and
+#    the gate polls for up to 120 min rather than failing, so pushing main and
 #    the tag together still works — it just costs CI's own wall clock, which
-#    is the point.
+#    is the point. Windows CI is the long leg: on 2026-12-08 its nsh GUI
+#    suite took about 45 min and the workspace tests were still running when
+#    a 45 min poll expired, so the release never built. The cap has to
+#    outlast that job. The job timeout below stays above the poll.
 #    A commit that CI never ran at all cannot be released. That is intended:
 #    push it to main or open a PR first. The only bypass is a manual
 #    workflow_dispatch with skip_ci_gate=true, which is unreachable from a tag
@@ -96,7 +99,7 @@ jobs:
   require-green-ci:
     name: Require green CI on the release commit
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 130
     permissions:
       contents: read
       actions: read
@@ -112,9 +115,10 @@ jobs:
           # Workflow *filenames* (stable across renames of their `name:`).
           # Keep this list in step with the workflows that actually gate main.
           REQUIRED: "ci.yml windows-ci.yml"
-          # How long to wait for a run that EXISTS to finish. Sized for a cold
-          # `cargo test --workspace` + clippy ratchet on the Linux leg.
-          TIMEOUT_MINUTES: "45"
+          # How long to wait for a run that EXISTS to finish. Windows CI is the
+          # long one (nsh GUI, then the workspace tests); 45 min expired while
+          # that job was still running on 2026-12-08.
+          TIMEOUT_MINUTES: "120"
           # How long to wait for a run to appear AT ALL. Actions queues a run
           # within seconds of a push, so "still nothing" almost always means
           # this commit was never pushed to main / never opened as a PR. Fail

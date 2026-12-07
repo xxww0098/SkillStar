@@ -344,14 +344,16 @@ fn computer_use_keeps_the_agents_that_do_not_bundle_it() {
     assert!(snap.found.is_empty(), "{:?}", snap.found);
 
     // Claude's entry is SkillStar's, written as for any other server.
-    let claude = |config: &str| -> String {
+    // Compare the decoded command. `Value::to_string` escapes `\`, so a
+    // quoted raw Windows path never matches the JSON text.
+    let claude = |config: &str| -> serde_json::Value {
         let json: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(sb.home().join(config)).unwrap()).unwrap();
-        json["mcpServers"]["computer-use"]["command"].to_string()
+        json["mcpServers"]["computer-use"]["command"].clone()
     };
     assert_eq!(
         claude(".claude.json"),
-        format!("\"{}\"", computer_use_command(&codex_dir))
+        serde_json::Value::String(computer_use_command(&codex_dir))
     );
     // Codex's is Codex's.
     assert_eq!(fs::read_to_string(&codex).unwrap(), own);
@@ -364,7 +366,7 @@ fn computer_use_keeps_the_agents_that_do_not_bundle_it() {
 
     // Deleting the library server withdraws it from Claude and leaves Codex's entry alone.
     remove_server("computer-use").unwrap();
-    assert_eq!(claude(".claude.json"), "null");
+    assert_eq!(claude(".claude.json"), serde_json::Value::Null);
     assert_eq!(fs::read_to_string(&codex).unwrap(), own);
 }
 
