@@ -105,12 +105,13 @@ test("an expiring window wears a clock and reads its expiry date on the plate", 
 test("the plate flips to expired at the expiry minute and the line goes with it", async () => {
   const app = await openHost();
   await app.waitFor("id:acct-plate-bonus");
-  // 到期前一分钟：牌还是到期日，线还在。
-  await app.clock!.runFor((EXPIRES_IN - 60) * 1000);
+  // 到期前一分钟：牌还是到期日，线还在。一次跳到该时刻；逐帧走这三小时会在
+  // macOS 上超 30s 测试预算，而牌和线只看跳完后的墙钟。
+  await app.clock!.fastForward((EXPIRES_IN - 60) * 1000);
   expect(app.shows("id:acct-pace-bonus")).toBe(true);
   expect(app.texts()).toContain(formatStamp(T0 + EXPIRES_IN));
   // 过了到期时刻：没有下一窗，线不画了，牌读「已过期」。
-  await app.clock!.runFor(2 * MIN);
+  await app.clock!.fastForward(2 * MIN);
   expect(app.shows("id:acct-pace-bonus")).toBe(false);
   expect(app.texts()).not.toContain(formatStamp(T0 + EXPIRES_IN));
   expect(app.texts()).toContain(t("accountsPage.windowExpired"));

@@ -89,17 +89,18 @@ test("the pace line and the countdown follow the wall clock", async () => {
   expect(app.texts()).toContain("2h 30m");
   near(app.layout("id:acct-pace-five_hour")!.x - x, TRACK * 0.5);
 
-  // 半小时后（分钟钟敲了 30 下）：5h 窗口剩 2h → 线到 40%，倒计时换字。
-  await app.clock!.runFor(30 * MIN);
+  // 半小时后：一次跳到终点。逐帧走会让分钟沿每分钟重排一次，三小时在 macOS
+  // 上超 30s 测试预算。读数订阅分钟沿、数值用跳完后的墙钟现算。5h 窗口剩 2h →
+  // 线到 40%，倒计时换字。沿最多比终点早一分钟：线落在 120px 到 121.1px 之间。
+  await app.clock!.fastForward(30 * MIN);
   const moved = app.layout("id:acct-pace-five_hour")!.x - x;
-  // 最后一次分钟沿最多比终点早一分钟：线落在 120px 到 121.1px 之间。
   expect(moved).toBeGreaterThanOrEqual(TRACK * 0.4);
   expect(moved).toBeLessThan(TRACK * 0.4 + 1.2);
   expect(app.texts().some((text) => /^2h( 1m)?$/.test(text))).toBe(true);
 
   // 过了重置时刻：线回到右端重新走，不再钉在左端；牌读「已重置」，剩余率还是上一窗的
   // 70%，等刷新带回新窗口。此刻下一窗剩 4h 到 4h01m（分钟沿最多晚一分钟）。
-  await app.clock!.runFor(3 * 60 * MIN);
+  await app.clock!.fastForward(3 * 60 * MIN);
   const back = app.layout("id:acct-pace-five_hour")!.x - x;
   expect(back).toBeGreaterThanOrEqual(TRACK * 0.8 - 0.6);
   expect(back).toBeLessThanOrEqual(TRACK * ((4 * 3600 + 60) / (5 * 3600)) + 0.6);
