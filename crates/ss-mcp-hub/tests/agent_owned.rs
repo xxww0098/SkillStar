@@ -28,6 +28,26 @@ fn computer_use_command(codex_dir: &Path) -> String {
         .into_owned()
 }
 
+/// Escape a value for a TOML basic string. A Windows path's `\U` is otherwise
+/// read as a unicode escape and the fixture stops parsing.
+fn toml_basic(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            other if other.is_control() => {
+                escaped.push_str(&format!("\\u{:04X}", other as u32));
+            }
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
 fn computer_use(codex_dir: &Path, agents: &[&str]) -> McpServer {
     McpServer {
         name: "computer-use".into(),
@@ -43,7 +63,7 @@ fn computer_use(codex_dir: &Path, agents: &[&str]) -> McpServer {
 fn codex_entry(codex_dir: &Path) -> String {
     format!(
         "[mcp_servers.computer-use]\nargs = [\"mcp\"]\ncommand = \"{}\"\n",
-        computer_use_command(codex_dir)
+        toml_basic(&computer_use_command(codex_dir))
     )
 }
 
@@ -104,9 +124,11 @@ fn codex_computer_use_is_neither_found_nor_adoptable_nor_removable() {
     let own = format!(
         "# Codex top comment\nmodel = \"gpt-5\"\n\n{}\n[mcp_servers.alpha]\ncommand = \"npx\"\nargs = [\"-y\", \"alpha-mcp\"]\n\n[mcp_servers.sky]\ncommand = \"node\"\nargs = [\"{}\"]\n",
         codex_entry(&codex_dir),
-        codex_dir
-            .join("computer-use/Codex Computer Use.app/Contents/Resources/server.js")
-            .display()
+        toml_basic(
+            &codex_dir
+                .join("computer-use/Codex Computer Use.app/Contents/Resources/server.js")
+                .to_string_lossy(),
+        )
     );
     fs::write(&codex, &own).unwrap();
     // The same name run by the user elsewhere is theirs to manage: the path decides.
