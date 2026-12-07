@@ -8,7 +8,7 @@ mod gateway;
 mod store;
 
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -284,7 +284,7 @@ where
 
     pub async fn start_device_flow(&self) -> Result<DeviceAuthorization, GitHubAuthError> {
         let generation = {
-            let mut runtime = self.runtime.lock().expect("github auth runtime lock");
+            let mut runtime = self.lock_runtime()?;
             runtime.generation = runtime.generation.wrapping_add(1);
             runtime.pending = None;
             runtime.generation
@@ -297,7 +297,7 @@ where
             expires_at,
             interval_seconds: grant.interval_seconds,
         };
-        let mut runtime = self.runtime.lock().expect("github auth runtime lock");
+        let mut runtime = self.lock_runtime()?;
         if runtime.generation != generation {
             return Err(no_pending_authorization());
         }
@@ -312,7 +312,7 @@ where
 
     pub async fn poll_device_flow(&self) -> Result<DeviceFlowPoll, GitHubAuthError> {
         let (generation, device_code, expires_at, interval_seconds) = {
-            let runtime = self.runtime.lock().expect("github auth runtime lock");
+            let runtime = self.lock_runtime()?;
             let pending = runtime.pending.as_ref().ok_or_else(|| {
                 GitHubAuthError::new(
                     GitHubAuthErrorCode::NoPendingAuthorization,
@@ -328,7 +328,7 @@ where
         };
 
         if self.clock.now() >= expires_at {
-            self.clear_pending(generation);
+            self.clear_pending(generation)?;
             return Ok(DeviceFlowPoll::Expired);
         }
 
@@ -341,7 +341,7 @@ where
             }
             GatewayDevicePoll::SlowDown => {
                 let retry_after_seconds = interval_seconds.saturating_add(5);
-                let mut runtime = self.runtime.lock().expect("github auth runtime lock");
+                let mut runtime = self.lock_runtime()?;
                 let pending = pending_for_generation(&mut runtime, generation)?;
                 pending.interval_seconds = retry_after_seconds;
                 Ok(DeviceFlowPoll::SlowDown {
@@ -349,11 +349,11 @@ where
                 })
             }
             GatewayDevicePoll::Denied => {
-                self.clear_pending(generation);
+                self.clear_pending(generation)?;
                 Ok(DeviceFlowPoll::Denied)
             }
             GatewayDevicePoll::Expired => {
-                self.clear_pending(generation);
+                self.clear_pending(generation)?;
                 Ok(DeviceFlowPoll::Expired)
             }
             GatewayDevicePoll::Authorized(grant) => {
@@ -362,7 +362,7 @@ where
                 let credential = credential_from_grant(grant, self.clock.now());
                 let connection =
                     connection_from_credential(&credential, identity.clone(), self.clock.now());
-                let mut runtime = self.runtime.lock().expect("github auth runtime lock");
+                let mut runtime = self.lock_runtime()?;
                 pending_for_generation(&mut runtime, generation)?;
                 self.credentials.save(&credential)?;
                 runtime.pending = None;
@@ -379,26 +379,17 @@ where
     }
 
     pub async fn status(&self) -> Result<GitHubConnectionStatus, GitHubAuthError> {
-        let generation = self
-            .runtime
-            .lock()
-            .expect("github auth runtime lock")
-            .generation;
+        let generation = self.lock_runtime()?.generation;
         let Some(credential) = self.credentials.load()? else {
             return Ok(GitHubConnectionStatus::SignedOut);
         };
         let now = self.clock.now();
-        let cached_identity = self
-            .runtime
-            .lock()
-            .expect("github auth runtime lock")
-            .identity
-            .clone();
+        let cached_identity = self.lock_runtime()?.identity.clone();
         if credential
             .access_expires_at
             .is_some_and(|expires_at| now >= expires_at)
         {
-            if !self.is_generation_current(generation) {
+            if !self.is_generation_current(generation)? {
                 return Ok(GitHubConnectionStatus::SignedOut);
             }
             return Ok(GitHubConnectionStatus::Expired {
@@ -409,7 +400,7 @@ where
             Some(identity) => identity,
             None => self.gateway.current_user(&credential.access_token).await?,
         };
-        let mut runtime = self.runtime.lock().expect("github auth runtime lock");
+        let mut runtime = self.lock_runtime()?;
         if runtime.generation != generation {
             return Ok(GitHubConnectionStatus::SignedOut);
         }
@@ -418,11 +409,7 @@ where
     }
 
     pub async fn refresh(&self) -> Result<GitHubConnectionStatus, GitHubAuthError> {
-        let generation = self
-            .runtime
-            .lock()
-            .expect("github auth runtime lock")
-            .generation;
+        let generation = self.lock_runtime()?.generation;
         let existing = self.credentials.load()?.ok_or_else(|| {
             GitHubAuthError::new(
                 GitHubAuthErrorCode::NotAuthenticated,
@@ -465,7 +452,7 @@ where
                 existing.refresh_expires_at
             },
         };
-        let mut runtime = self.runtime.lock().expect("github auth runtime lock");
+        let mut runtime = self.lock_runtime()?;
         if runtime.generation != generation {
             return Err(GitHubAuthError::new(
                 GitHubAuthErrorCode::NotAuthenticated,
@@ -478,31 +465,37 @@ where
     }
 
     pub fn logout(&self) -> Result<(), GitHubAuthError> {
-        let mut runtime = self.runtime.lock().expect("github auth runtime lock");
+        let mut runtime = self.lock_runtime()?;
         runtime.generation = runtime.generation.wrapping_add(1);
         runtime.pending = None;
         runtime.identity = None;
         self.credentials.delete()
     }
 
-    fn clear_pending(&self, generation: u64) {
-        let mut runtime = self.runtime.lock().expect("github auth runtime lock");
+    fn clear_pending(&self, generation: u64) -> Result<(), GitHubAuthError> {
+        let mut runtime = self.lock_runtime()?;
         if runtime.generation == generation {
             runtime.pending = None;
         }
+        Ok(())
     }
 
     fn ensure_pending(&self, generation: u64) -> Result<(), GitHubAuthError> {
-        let mut runtime = self.runtime.lock().expect("github auth runtime lock");
+        let mut runtime = self.lock_runtime()?;
         pending_for_generation(&mut runtime, generation).map(|_| ())
     }
 
-    fn is_generation_current(&self, generation: u64) -> bool {
-        self.runtime
-            .lock()
-            .expect("github auth runtime lock")
-            .generation
-            == generation
+    fn is_generation_current(&self, generation: u64) -> Result<bool, GitHubAuthError> {
+        Ok(self.lock_runtime()?.generation == generation)
+    }
+
+    fn lock_runtime(&self) -> Result<MutexGuard<'_, RuntimeState>, GitHubAuthError> {
+        self.runtime.lock().map_err(|_| {
+            GitHubAuthError::new(
+                GitHubAuthErrorCode::Unavailable,
+                "GitHub authentication state is unavailable",
+            )
+        })
     }
 }
 

@@ -250,7 +250,16 @@ pub async fn run_check(current: &str) -> ReleaseCheckOutcome {
             }
         }
     };
-    persist_record(current, outcome.clone());
+    // Sync helpers stay on the caller thread; this async path must not.
+    let version = current.to_string();
+    let stored = outcome.clone();
+    if let Err(error) = tokio::task::spawn_blocking(move || persist_record(&version, stored)).await
+    {
+        tracing::warn!(
+            target: "release_check",
+            "unable to persist the release check result: {error}"
+        );
+    }
     outcome
 }
 

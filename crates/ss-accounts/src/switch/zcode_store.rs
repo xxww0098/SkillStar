@@ -440,14 +440,21 @@ fn managed_secret(
         return Some(secret.as_bytes().to_vec());
     }
     match env_file {
-        Some(path) => read_secret_file(path, false),
-        None => read_secret_file(&dir?.join(MANAGED_FILE), true),
+        Some(path) => read_secret_file(path, SecretFileMode::Unchecked),
+        None => read_secret_file(&dir?.join(MANAGED_FILE), SecretFileMode::OwnerOnly),
     }
 }
 
-fn read_secret_file(path: &Path, enforce_mode: bool) -> Option<Vec<u8>> {
+/// 环境变量指向的文件不看权限位；旁边的 `credential-secret` 必须仅属主可读。
+enum SecretFileMode {
+    Unchecked,
+    OwnerOnly,
+}
+
+fn read_secret_file(path: &Path, mode: SecretFileMode) -> Option<Vec<u8>> {
     let metadata = std::fs::metadata(path).ok()?;
-    if !metadata.is_file() || (enforce_mode && !owner_only(&metadata)) {
+    if !metadata.is_file() || (matches!(mode, SecretFileMode::OwnerOnly) && !owner_only(&metadata))
+    {
         return None;
     }
     let body = std::fs::read(path).ok()?;

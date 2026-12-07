@@ -16,12 +16,22 @@ pub fn migrate_legacy_paths() {
 fn migrate_paths() {
     let root = paths::data_root();
 
-    let _ = std::fs::create_dir_all(paths::config_dir());
-    let _ = std::fs::create_dir_all(paths::logs_dir());
-    let _ = std::fs::create_dir_all(paths::state_dir());
+    if let Err(error) = std::fs::create_dir_all(paths::config_dir()) {
+        tracing::debug!("failed to create config dir: {error}");
+    }
+    if let Err(error) = std::fs::create_dir_all(paths::logs_dir()) {
+        tracing::debug!("failed to create logs dir: {error}");
+    }
+    if let Err(error) = std::fs::create_dir_all(paths::state_dir()) {
+        tracing::debug!("failed to create state dir: {error}");
+    }
     create_private_dir(&paths::secrets_dir());
-    let _ = std::fs::create_dir_all(paths::cache_dir());
-    let _ = std::fs::create_dir_all(paths::runtime_locks_dir());
+    if let Err(error) = std::fs::create_dir_all(paths::cache_dir()) {
+        tracing::debug!("failed to create cache dir: {error}");
+    }
+    if let Err(error) = std::fs::create_dir_all(paths::runtime_locks_dir()) {
+        tracing::debug!("failed to create runtime locks dir: {error}");
+    }
 
     // v1 flat-root files → their v4 homes.
     migrate_file(&root.join("ai_config.json"), &paths::ai_config_path());
@@ -92,7 +102,9 @@ fn migrate_paths() {
     migrate_v1_hub(&root);
     migrate_v3_to_v4_files(&root);
 
-    let _ = std::fs::remove_file(root.join("security_scan_cache.json"));
+    if let Err(error) = std::fs::remove_file(root.join("security_scan_cache.json")) {
+        tracing::debug!("failed to remove legacy security scan cache: {error}");
+    }
 
     tracing::info!("Storage path migration check completed");
 }
@@ -146,8 +158,12 @@ fn migrate_v3_to_v4_files(root: &Path) {
     let _ = remove_dir_if_empty(&paths::legacy_hub_root());
 
     // Remove legacy channel lock files misplaced under config/.
-    let _ = std::fs::remove_file(config_dir.join("shared_channels.lock"));
-    let _ = std::fs::remove_file(config_dir.join("shared_channel_subscriptions.lock"));
+    if let Err(error) = std::fs::remove_file(config_dir.join("shared_channels.lock")) {
+        tracing::debug!("failed to remove legacy shared_channels lock: {error}");
+    }
+    if let Err(error) = std::fs::remove_file(config_dir.join("shared_channel_subscriptions.lock")) {
+        tracing::debug!("failed to remove legacy shared_channel_subscriptions lock: {error}");
+    }
     if let Ok(entries) = std::fs::read_dir(&config_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name();
@@ -155,7 +171,10 @@ fn migrate_v3_to_v4_files(root: &Path) {
                 && s.starts_with("shared_channel_auto_update_")
                 && s.ends_with(".lock")
             {
-                let _ = std::fs::remove_file(entry.path());
+                let path = entry.path();
+                if let Err(error) = std::fs::remove_file(&path) {
+                    tracing::debug!("failed to remove legacy lock {path:?}: {error}");
+                }
             }
         }
     }
@@ -192,8 +211,10 @@ fn migrate_v1_hub(root: &Path) {
 
 fn migrate_file(old: &Path, new: &Path) {
     if old.exists() && !new.exists() {
-        if let Some(parent) = new.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        if let Some(parent) = new.parent()
+            && let Err(error) = std::fs::create_dir_all(parent)
+        {
+            tracing::debug!("failed to create migration parent {parent:?}: {error}");
         }
         match std::fs::rename(old, new) {
             Ok(()) => tracing::info!("Migrated {:?} → {:?}", old, new),
@@ -208,7 +229,9 @@ fn migrate_dir_contents(old: &Path, new: &Path, skip: &[&str]) {
     let Ok(entries) = std::fs::read_dir(old) else {
         return;
     };
-    let _ = std::fs::create_dir_all(new);
+    if let Err(error) = std::fs::create_dir_all(new) {
+        tracing::debug!("failed to create migration dir {new:?}: {error}");
+    }
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
@@ -235,15 +258,21 @@ fn create_private_dir(dir: &Path) {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+            if let Err(error) =
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            {
+                tracing::debug!("failed to set private permissions on {dir:?}: {error}");
+            }
         }
     }
 }
 
 fn migrate_dir(old: &Path, new: &Path) {
     if old.is_dir() && !new.exists() {
-        if let Some(parent) = new.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        if let Some(parent) = new.parent()
+            && let Err(error) = std::fs::create_dir_all(parent)
+        {
+            tracing::debug!("failed to create migration parent {parent:?}: {error}");
         }
         match std::fs::rename(old, new) {
             Ok(()) => tracing::info!("Migrated dir {:?} → {:?}", old, new),
@@ -279,6 +308,7 @@ mod tests {
             .unwrap_or_else(|p| p.into_inner());
         let temp = TempDir::new().unwrap();
         let root = temp.path();
+        // SAFETY: `_env_lock` from `test_env_lock()` is held until this test returns.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", root);
             std::env::remove_var("SKILLSTAR_HUB_DIR");
@@ -400,6 +430,7 @@ mod tests {
         );
         assert!(root.join("cache/marketplace/marketplace.db").exists());
 
+        // SAFETY: the same `_env_lock` is still held while `SKILLSTAR_DATA_DIR` is cleared.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -413,6 +444,8 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let root = temp.path().join("data");
         let previous_home = std::env::var_os("HOME");
+        // SAFETY: `_env_lock` from `test_env_lock()` is held until this test returns.
+        // `HOME` was read above while that guard was already held.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", &root);
             std::env::remove_var("SKILLSTAR_HUB_DIR");
@@ -430,6 +463,8 @@ mod tests {
         assert!(!paths::hub_skills_dir().join("alpha").exists());
         assert!(!root.join(".agents").exists());
 
+        // SAFETY: the same `_env_lock` is still held. `HOME` is restored to the
+        // value captured under that lock, or removed when it was unset.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
             match previous_home {
@@ -446,6 +481,7 @@ mod tests {
             .unwrap_or_else(|p| p.into_inner());
         let temp = TempDir::new().unwrap();
         let root = temp.path();
+        // SAFETY: `_env_lock` from `test_env_lock()` is held until this test returns.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", root);
             std::env::remove_var("SKILLSTAR_HUB_DIR");
@@ -496,6 +532,7 @@ mod tests {
         assert!(!root.join("state/groups.json").exists());
         assert!(!root.join("config/shared_channels.json").exists());
 
+        // SAFETY: the same `_env_lock` is still held while `SKILLSTAR_DATA_DIR` is cleared.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }

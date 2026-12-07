@@ -245,7 +245,14 @@ pub(super) fn start_with(login_id: &str, launch: &Launch) -> OAuthResult<Started
     let deadline = Instant::now() + launch.login_timeout;
     std::thread::spawn(move || {
         let outcome = running.finish(&pastes, &channel.cancel, deadline);
-        let _ = channel.results.send(outcome);
+        // A closed channel means the result has nowhere to go. Do not fail the login for that.
+        if let Err(error) = channel.results.send(outcome) {
+            tracing::warn!(
+                target: "accounts",
+                %error,
+                "a Claude Code login finished after nothing was left to take its result"
+            );
+        }
     });
     Ok(Started {
         start: LoginStart {
@@ -421,8 +428,9 @@ fn wait_for_link(
         if printed_at.is_none() && lock_said(said).link.is_some() {
             printed_at = Some(Instant::now());
         }
-        if printed_at.is_some_and(|at| Instant::now() >= at + handoff_grace) {
-            let url = lock_said(said).link.clone().expect("printed before this");
+        if printed_at.is_some_and(|at| Instant::now() >= at + handoff_grace)
+            && let Some(url) = lock_said(said).link.clone()
+        {
             return link_of(&url);
         }
         if Instant::now() >= give_up {

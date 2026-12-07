@@ -9,7 +9,7 @@
 
 #[cfg(any(target_os = "macos", test))]
 use std::sync::{
-    Mutex, OnceLock,
+    Mutex, MutexGuard, OnceLock,
     atomic::{AtomicU64, Ordering},
 };
 
@@ -130,6 +130,15 @@ struct ActiveWatch {
     tx: oneshot::Sender<bool>,
 }
 
+/// How an armed outside-click watch ended. The oneshot payload stays `bool`
+/// so [`wait_outside_click`] does not change.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WatchEnd {
+    Dismissed,
+    NotDismissed,
+}
+
 #[cfg(any(target_os = "macos", test))]
 static NEXT_GEN: AtomicU64 = AtomicU64::new(1);
 
@@ -142,27 +151,35 @@ fn watcher_slot() -> &'static Mutex<Option<ActiveWatch>> {
 }
 
 #[cfg(any(target_os = "macos", test))]
+fn lock_watcher() -> MutexGuard<'static, Option<ActiveWatch>> {
+    watcher_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn signal_watch(tx: oneshot::Sender<bool>, end: WatchEnd) {
+    let dismissed = matches!(end, WatchEnd::Dismissed);
+    if let Err(dismissed) = tx.send(dismissed) {
+        eprintln!("popover outside-click watcher already dropped; ignored {dismissed}");
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
 fn arm() -> (u64, oneshot::Receiver<bool>) {
     let generation = NEXT_GEN.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = oneshot::channel();
-    let prev = {
-        let mut guard = watcher_slot()
-            .lock()
-            .expect("popover dismiss watcher lock poisoned");
-        guard.replace(ActiveWatch { generation, tx })
-    };
+    let prev = lock_watcher().replace(ActiveWatch { generation, tx });
     if let Some(prev) = prev {
-        let _ = prev.tx.send(false);
+        signal_watch(prev.tx, WatchEnd::NotDismissed);
     }
     (generation, rx)
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn finish(generation: u64, dismissed: bool) -> bool {
+fn finish(generation: u64, end: WatchEnd) -> bool {
     let taken = {
-        let mut guard = watcher_slot()
-            .lock()
-            .expect("popover dismiss watcher lock poisoned");
+        let mut guard = lock_watcher();
         if guard
             .as_ref()
             .is_some_and(|active| active.generation == generation)
@@ -173,7 +190,7 @@ fn finish(generation: u64, dismissed: bool) -> bool {
         }
     };
     if let Some(active) = taken {
-        let _ = active.tx.send(dismissed);
+        signal_watch(active.tx, end);
         true
     } else {
         false
@@ -182,23 +199,15 @@ fn finish(generation: u64, dismissed: bool) -> bool {
 
 #[cfg(any(target_os = "macos", test))]
 fn cancel() {
-    let taken = {
-        let mut guard = watcher_slot()
-            .lock()
-            .expect("popover dismiss watcher lock poisoned");
-        guard.take()
-    };
+    let taken = lock_watcher().take();
     if let Some(active) = taken {
-        let _ = active.tx.send(false);
+        signal_watch(active.tx, WatchEnd::NotDismissed);
     }
 }
 
 #[cfg(any(target_os = "macos", test))]
 fn is_active(generation: u64) -> bool {
-    let guard = watcher_slot()
-        .lock()
-        .expect("popover dismiss watcher lock poisoned");
-    guard
+    lock_watcher()
         .as_ref()
         .is_some_and(|active| active.generation == generation)
 }
@@ -264,8 +273,8 @@ mod macos {
     use objc2_foundation::NSRect;
 
     use super::{
-        ScreenPoint, ScreenRect, WindowRole, classify_window, finish, is_active, rect_contains,
-        should_dismiss_for_global_click, should_dismiss_for_local_click,
+        ScreenPoint, ScreenRect, WatchEnd, WindowRole, classify_window, finish, is_active,
+        rect_contains, should_dismiss_for_global_click, should_dismiss_for_local_click,
     };
 
     struct ActiveMonitors {
@@ -298,8 +307,14 @@ mod macos {
         super::blur_guarded(mono_ms(), INSIDE_PRESS_AT_MS.load(Ordering::Relaxed))
     }
 
-    fn remember_panel_press(role: Option<WindowRole>, inside_popover: bool) {
-        if inside_popover || matches!(role, Some(WindowRole::PopoverPanel)) {
+    #[derive(Clone, Copy)]
+    enum PopoverPress {
+        Inside,
+        Outside,
+    }
+
+    fn remember_panel_press(role: Option<WindowRole>, press: PopoverPress) {
+        if matches!(press, PopoverPress::Inside) || matches!(role, Some(WindowRole::PopoverPanel)) {
             note_inside_press();
         }
     }
@@ -333,15 +348,13 @@ mod macos {
 
     fn remove_monitors(monitors: ActiveMonitors) {
         if let Some(global) = monitors.global {
-            // SAFETY: `global` is an opaque monitor token returned by
-            // `addGlobalMonitorForEventsMatchingMask:handler:`, removed outside any
-            // monitor handler callback on the AppKit main thread.
+            // `global` is the token from `addGlobalMonitorForEventsMatchingMask:handler:`.
+            // SAFETY: removed on the AppKit main thread, never from inside a monitor callback.
             unsafe { NSEvent::removeMonitor(&global) };
         }
         if let Some(local) = monitors.local {
-            // SAFETY: `local` is an opaque monitor token returned by
-            // `addLocalMonitorForEventsMatchingMask:handler:`, removed outside any
-            // monitor handler callback on the AppKit main thread.
+            // `local` is the token from `addLocalMonitorForEventsMatchingMask:handler:`.
+            // SAFETY: removed on the AppKit main thread, never from inside a monitor callback.
             unsafe { NSEvent::removeMonitor(&local) };
         }
     }
@@ -395,12 +408,12 @@ mod macos {
 
     pub(super) fn install(generation: u64) {
         let Some(mtm) = MainThreadMarker::new() else {
-            finish(generation, false);
+            finish(generation, WatchEnd::NotDismissed);
             return;
         };
         let app = NSApplication::sharedApplication(mtm);
         if !app.isRunning() {
-            finish(generation, false);
+            finish(generation, WatchEnd::NotDismissed);
             return;
         }
         if !is_active(generation) {
@@ -425,11 +438,18 @@ mod macos {
             let app = NSApplication::sharedApplication(mtm);
             let (inside_popover, inside_status_bar) =
                 flags_for_points(&app, &click_points(event, mtm));
-            remember_panel_press(None, inside_popover);
+            remember_panel_press(
+                None,
+                if inside_popover {
+                    PopoverPress::Inside
+                } else {
+                    PopoverPress::Outside
+                },
+            );
             if should_dismiss_for_global_click(primary_left, inside_popover, inside_status_bar) {
                 // Never call `NSEvent::removeMonitor` inside the handler block itself;
                 // completing the channel triggers uninstall on a subsequent main-thread hop.
-                finish(generation, true);
+                finish(generation, WatchEnd::Dismissed);
             }
         });
 
@@ -443,27 +463,34 @@ mod macos {
                 let app = NSApplication::sharedApplication(mtm);
                 let (inside_popover, inside_status_bar) =
                     flags_for_points(&app, &click_points(event, mtm));
-                remember_panel_press(role, inside_popover);
+                remember_panel_press(
+                    role,
+                    if inside_popover {
+                        PopoverPress::Inside
+                    } else {
+                        PopoverPress::Outside
+                    },
+                );
                 if should_dismiss_for_local_click(
                     role,
                     primary_left,
                     inside_popover,
                     inside_status_bar,
                 ) {
-                    finish(generation, true);
+                    finish(generation, WatchEnd::Dismissed);
                 }
             }
             event_ptr.as_ptr()
         });
 
         let global = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global_block);
-        // SAFETY: `local_block` always returns the original non-null `NSEvent` pointer
-        // unchanged, and `MONITORS` is removed on the main thread outside callbacks.
+        // `local_block` returns the original non-null `NSEvent` pointer unchanged.
+        // SAFETY: the handler does not free or replace that event, and monitors are removed on the main thread outside callbacks.
         let local =
             unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &local_block) };
 
         if global.is_none() && local.is_none() {
-            finish(generation, false);
+            finish(generation, WatchEnd::NotDismissed);
             return;
         }
 
@@ -623,9 +650,12 @@ mod tests {
     async fn watcher_arm_finish_cancel_and_generation_guard() {
         let (gen1, rx1) = arm();
         assert!(is_active(gen1));
-        assert!(finish(gen1, true));
+        assert!(finish(gen1, WatchEnd::Dismissed));
         assert!(!is_active(gen1));
-        assert!(!finish(gen1, true), "finish is one-shot per generation");
+        assert!(
+            !finish(gen1, WatchEnd::Dismissed),
+            "finish is one-shot per generation"
+        );
         assert!(rx1.await.expect("gen1 result"));
 
         let (gen2, rx2) = arm();
@@ -636,9 +666,12 @@ mod tests {
         let (gen3, rx3) = arm();
         let (gen4, rx4) = arm();
         assert!(!rx3.await.expect("superseded generation resolves false"));
-        assert!(!finish(gen3, true), "stale generation cannot finish gen4");
+        assert!(
+            !finish(gen3, WatchEnd::Dismissed),
+            "stale generation cannot finish gen4"
+        );
         assert!(is_active(gen4));
-        assert!(finish(gen4, true));
+        assert!(finish(gen4, WatchEnd::Dismissed));
         assert!(rx4.await.expect("gen4 resolves true"));
     }
 }
