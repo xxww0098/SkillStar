@@ -1,12 +1,12 @@
 //! Check-only SkillStar release detection against GitHub Releases (D-103).
 //!
-//! The app never downloads or replaces itself: binaries are unsigned and the
-//! signed updater was retired with D-091. This module answers whether a
-//! published release is newer than `current`, and when it is, keeps the
+//! The app never downloads or replaces itself: the installers are unsigned
+//! and the signed updater was retired with D-091. This module answers whether
+//! a published release is newer than `current`, and when it is, keeps the
 //! title, a short notes excerpt, and the download URL of the Windows, macOS,
-//! or Linux binary that matches this machine. The request goes through the
-//! anonymous GitHub chain (accelerators first, direct fallback) so the check
-//! still works where github.com is slow. Results persist to
+//! or Linux installer that matches this machine (D-133). The request goes
+//! through the anonymous GitHub chain (accelerators first, direct fallback)
+//! so the check still works where github.com is slow. Results persist to
 //! `state/app/release_check.json`; the About section shows the last record
 //! and can run a manual check, and a background wake re-checks at most once
 //! every 24 h.
@@ -54,8 +54,8 @@ pub enum ReleaseCheckOutcome {
         /// GitHub `published_at`, copied as returned. Empty when absent.
         #[serde(default)]
         published_at: String,
-        /// Asset file name for this OS, or empty when this machine has no
-        /// Windows / macOS / Linux build in the release.
+        /// Installer file name for this OS, or empty when this machine has no
+        /// Windows / macOS / Linux installer in the release.
         #[serde(default)]
         asset_name: String,
         /// `browser_download_url` for `asset_name`. Empty when there is no match.
@@ -96,19 +96,33 @@ fn parse_triple(text: &str) -> Option<(u64, u64, u64)> {
     Some((major, minor, patch))
 }
 
-/// File name of the release binary for this machine.
+/// Every installer a release carries: the system and CPU it is for, and its
+/// file name with `{version}` standing for the product version
+/// (`MAJOR.MINOR.PATCH`, the tag without its `v`).
 ///
-/// The release workflow uploads exactly these four files: Windows x64, macOS
-/// Apple Silicon, macOS Intel, and Linux x64. Any other OS or CPU gets no
-/// download link and the About card opens the release page instead.
-pub fn release_asset_name(os: &str, arch: &str) -> Option<&'static str> {
-    match (os, arch) {
-        ("macos", "aarch64") => Some("skillstar-aarch64-apple-darwin"),
-        ("macos", "x86_64") => Some("skillstar-x86_64-apple-darwin"),
-        ("linux", "x86_64") => Some("skillstar-x86_64-unknown-linux-gnu"),
-        ("windows", "x86_64") => Some("skillstar-x86_64-pc-windows-msvc.exe"),
-        _ => None,
-    }
+/// `scripts/release/` writes these names for `.github/workflows/release.yml`
+/// — a disk image per Mac processor, the Debian and the RPM package, the
+/// Inno Setup installer — and `asset_templates_match_the_packaging_scripts`
+/// fails when a script and this table drift apart.
+const RELEASE_ASSETS: [(&str, &str, &str); 5] = [
+    ("macos", "aarch64", "SkillStar-{version}-macos-arm64.dmg"),
+    ("macos", "x86_64", "SkillStar-{version}-macos-x86_64.dmg"),
+    ("linux", "x86_64", "skillstar_{version}_amd64.deb"),
+    ("linux", "x86_64", "skillstar-{version}-1.x86_64.rpm"),
+    ("windows", "x86_64", "SkillStar-{version}-windows-x64-setup.exe"),
+];
+
+/// File name of the installer a release of `version` offers for this machine:
+/// the first one [`RELEASE_ASSETS`] lists for the system and CPU. Linux gets
+/// the Debian package (the RPM sits beside it on the release page).
+///
+/// Any other OS or CPU gets no download link and the About card opens the
+/// release page instead.
+pub fn release_asset_name(os: &str, arch: &str, version: &str) -> Option<String> {
+    RELEASE_ASSETS
+        .iter()
+        .find(|(asset_os, asset_arch, _)| *asset_os == os && *asset_arch == arch)
+        .map(|(_, _, template)| template.replace("{version}", version))
 }
 
 /// Compare `current` against a `/releases/latest` payload for `os`/`arch`.
@@ -132,7 +146,12 @@ fn evaluate_body(current: &str, body: &str, os: &str, arch: &str) -> ReleaseChec
         .and_then(|url| url.as_str())
         .filter(|url| !url.is_empty())
         .unwrap_or(RELEASES_PAGE_URL);
-    let (asset_name, asset_url) = match_asset(value.get("assets"), os, arch);
+    let (asset_name, asset_url) = match_asset(
+        value.get("assets"),
+        os,
+        arch,
+        tag.trim_start_matches(['v', 'V']),
+    );
     ReleaseCheckOutcome::Available {
         tag: tag.to_string(),
         url: url.to_string(),
@@ -154,8 +173,15 @@ fn evaluate_body(current: &str, body: &str, os: &str, arch: &str) -> ReleaseChec
     }
 }
 
-fn match_asset(assets: Option<&serde_json::Value>, os: &str, arch: &str) -> (String, String) {
-    let Some(want) = release_asset_name(os, arch) else {
+/// The installer named for this machine among a release's `assets`, by the
+/// version its tag carries.
+fn match_asset(
+    assets: Option<&serde_json::Value>,
+    os: &str,
+    arch: &str,
+    version: &str,
+) -> (String, String) {
+    let Some(want) = release_asset_name(os, arch, version) else {
         return (String::new(), String::new());
     };
     let Some(list) = assets.and_then(|assets| assets.as_array()) else {

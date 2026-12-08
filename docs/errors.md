@@ -4,6 +4,14 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。
 
+## 2026-12-08 - 打包脚本在各处的「差一点」：macOS 的 bash 3.2、dpkg-shlibdeps 要 debian/control、Ubuntu 的 rpmbuild 不认 %license、BSD sed 的 q
+
+- Symptom: 给 Release 写三平台安装包脚本（D-133）时连踩四个坑：macOS 上 `declare -A` 直接报 `arm64: unbound variable`；`dpkg-shlibdeps -O -e<二进制>` 退出码 25、屏幕上什么都没有；Ubuntu 自带的 `rpmbuild` 在 `%license` 上报 `File not found: …/usr/share/licenses/skillstar-<版本>/LICENSE`；GNU sed 的 `{s/…;q}` 在 macOS 的 BSD sed 上报 `extra characters at the end of q command`。
+- Root cause: ① macOS 的系统 bash 是 3.2，没有关联数组。② `dpkg-shlibdeps` 即使只用 `-O` 打印，也要先读当前目录的 `debian/control`；我把它排在管道里又丢掉了 stderr，只剩退出码。③ Debian/Ubuntu 打包的 rpm 跟 Fedora 的脚本不同：`%license <路径>` 在那里是从构建目录拷文件，而且打包前会对预编译二进制跑 strip 等 brp 脚本。④ BSD sed 不许 `q` 后面再跟 `}`。
+- Fix: ① 脚本只写 bash 3.2 认的语法（`case` 代替关联数组）。② 先在临时目录写一份最小的 `debian/control` 再跑，stderr 一起收进变量，失败时原样打印。③ 用各版本通行的 `%doc LICENSE`，并 `%global __os_install_post %{nil}` 关掉发行版的再处理，包里的二进制和构建出来的一致。④ workflow 里读版本号用 `awk`。
+- Files: `scripts/release/{macos-dmg.sh,linux-packages.sh}`、`.github/workflows/release.yml`。
+- Self-check: 改完脚本先跑到底再提交。macOS：`scripts/release/macos-dmg.sh <二进制> <版本> arm64 <输出目录>`，再把 `.app` 拷出来、用隔离的 `HOME` 启动一次。Linux：`docker run --platform linux/amd64 … ubuntu:22.04`，装 `dpkg-dev rpm binutils xz-utils` 后跑 `linux-packages.sh`，再到干净的 Debian 和 Fedora 容器里各装一次。Windows 的脚本本机跑不了，走 release workflow 的空跑（`publish` 不勾）。
+
 ## 2026-12-07 - 工具栏来源/排序筛选菜单跑到窗口左上角 `(0, 0)` 盖住红绿灯
 
 - Symptom: 点击「我的技能」工具栏来源筛选（`my-skills-origin-trigger`）或切换作用域后展开菜单，弹层跑偏到窗口左上角 `(0, 0)` 遮挡 macOS 红绿灯，而不是锚定在触发钮下方。

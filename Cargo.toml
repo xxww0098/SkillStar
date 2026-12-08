@@ -3,7 +3,7 @@ name = "ss-bin"
 # Product version. Library crates inherit the placeholder in
 # `[workspace.package]`; release checks compare this field, passed in as
 # `CARGO_PKG_VERSION`. Do not switch this package to `version.workspace`.
-version = "0.0.3"
+version = "0.0.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -182,3 +182,9 @@ debug = false
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# The icon and version properties embedded in `skillstar.exe` (Windows only;
+# root `build.rs`). Unused on macOS and Linux: the build script calls into it
+# only for a Windows target, so those builds need no resource compiler.
+[build-dependencies]
+embed-resource = "3.0.12"

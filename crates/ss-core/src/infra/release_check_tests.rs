@@ -29,8 +29,8 @@ impl Sandbox {
 impl Drop for Sandbox {
     fn drop(&mut self) {
         match self.previous.take() {
-            Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
-            None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
+                Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+                None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
         }
     }
 }
@@ -100,48 +100,60 @@ fn evaluate_body_reports_available_up_to_date_and_failures() {
 }
 
 #[test]
-fn evaluate_body_keeps_notes_and_the_binary_for_this_os() {
+fn evaluate_body_keeps_notes_and_the_installer_for_this_os() {
+    // The release of v0.0.4, with an older version's installer still listed
+    // ahead of the right one: the version in the name is what matches.
     let body = r#"{
-        "tag_name": "v0.0.3",
-        "name": "SkillStar v0.0.3",
-        "html_url": "https://github.com/xxww0098/SkillStar/releases/tag/v0.0.3",
+        "tag_name": "v0.0.4",
+        "name": "SkillStar v0.0.4",
+        "html_url": "https://github.com/xxww0098/SkillStar/releases/tag/v0.0.4",
         "published_at": "2026-12-08T01:02:03Z",
         "draft": false,
         "prerelease": false,
-        "body": "Windows, macOS, and Linux binaries.\nSecond line.\n",
+        "body": "Installers for Windows, macOS, and Linux.\nSecond line.\n",
         "assets": [
-            {"name": "skillstar-aarch64-apple-darwin", "browser_download_url": "https://example.com/mac-arm"},
-            {"name": "skillstar-x86_64-apple-darwin", "browser_download_url": "https://example.com/mac-intel"},
-            {"name": "skillstar-x86_64-unknown-linux-gnu", "browser_download_url": "https://example.com/linux"},
-            {"name": "skillstar-x86_64-pc-windows-msvc.exe", "browser_download_url": "https://example.com/windows"},
+            {"name": "SkillStar-0.0.3-windows-x64-setup.exe", "browser_download_url": "https://example.com/old-windows"},
+            {"name": "SkillStar-0.0.4-macos-arm64.dmg", "browser_download_url": "https://example.com/mac-arm"},
+            {"name": "SkillStar-0.0.4-macos-x86_64.dmg", "browser_download_url": "https://example.com/mac-intel"},
+            {"name": "skillstar-0.0.4-1.x86_64.rpm", "browser_download_url": "https://example.com/linux-rpm"},
+            {"name": "skillstar_0.0.4_amd64.deb", "browser_download_url": "https://example.com/linux-deb"},
+            {"name": "SkillStar-0.0.4-windows-x64-setup.exe", "browser_download_url": "https://example.com/windows"},
             {"name": "checksums.txt", "browser_download_url": "https://example.com/checksums"}
         ]
     }"#;
+    let offer = |asset_name: &str, asset_url: &str| ReleaseCheckOutcome::Available {
+        tag: "v0.0.4".into(),
+        url: "https://github.com/xxww0098/SkillStar/releases/tag/v0.0.4".into(),
+        name: "SkillStar v0.0.4".into(),
+        notes: "Installers for Windows, macOS, and Linux.\nSecond line.".into(),
+        published_at: "2026-12-08T01:02:03Z".into(),
+        asset_name: asset_name.into(),
+        asset_url: asset_url.into(),
+    };
     assert_eq!(
-        evaluate_body("0.0.2", body, "windows", "x86_64"),
-        ReleaseCheckOutcome::Available {
-            tag: "v0.0.3".into(),
-            url: "https://github.com/xxww0098/SkillStar/releases/tag/v0.0.3".into(),
-            name: "SkillStar v0.0.3".into(),
-            notes: "Windows, macOS, and Linux binaries.\nSecond line.".into(),
-            published_at: "2026-12-08T01:02:03Z".into(),
-            asset_name: "skillstar-x86_64-pc-windows-msvc.exe".into(),
-            asset_url: "https://example.com/windows".into(),
-        }
+        evaluate_body("0.0.3", body, "windows", "x86_64"),
+        offer(
+            "SkillStar-0.0.4-windows-x64-setup.exe",
+            "https://example.com/windows"
+        )
     );
     assert_eq!(
-        evaluate_body("0.0.2", body, "macos", "aarch64"),
-        ReleaseCheckOutcome::Available {
-            tag: "v0.0.3".into(),
-            url: "https://github.com/xxww0098/SkillStar/releases/tag/v0.0.3".into(),
-            name: "SkillStar v0.0.3".into(),
-            notes: "Windows, macOS, and Linux binaries.\nSecond line.".into(),
-            published_at: "2026-12-08T01:02:03Z".into(),
-            asset_name: "skillstar-aarch64-apple-darwin".into(),
-            asset_url: "https://example.com/mac-arm".into(),
-        }
+        evaluate_body("0.0.3", body, "macos", "aarch64"),
+        offer("SkillStar-0.0.4-macos-arm64.dmg", "https://example.com/mac-arm")
     );
-    match evaluate_body("0.0.2", body, "linux", "aarch64") {
+    assert_eq!(
+        evaluate_body("0.0.3", body, "macos", "x86_64"),
+        offer(
+            "SkillStar-0.0.4-macos-x86_64.dmg",
+            "https://example.com/mac-intel"
+        )
+    );
+    // Linux gets the Debian package; the RPM sits beside it on the page.
+    assert_eq!(
+        evaluate_body("0.0.3", body, "linux", "x86_64"),
+        offer("skillstar_0.0.4_amd64.deb", "https://example.com/linux-deb")
+    );
+    match evaluate_body("0.0.3", body, "linux", "aarch64") {
         ReleaseCheckOutcome::Available {
             asset_name,
             asset_url,
@@ -151,6 +163,93 @@ fn evaluate_body_keeps_notes_and_the_binary_for_this_os() {
             assert_eq!(asset_url, "");
         }
         other => panic!("expected an offer without an asset, got {other:?}"),
+    }
+
+    // A release that lists no installer of its own version (only an older
+    // one, or none) is an offer without a download.
+    let stale = r#"{"tag_name":"v0.0.4","assets":[
+        {"name": "SkillStar-0.0.3-windows-x64-setup.exe", "browser_download_url": "https://example.com/old"}
+    ]}"#;
+    assert_eq!(
+        evaluate_body("0.0.3", stale, "windows", "x86_64"),
+        available("v0.0.4", RELEASES_PAGE_URL)
+    );
+}
+
+#[test]
+fn the_installer_for_this_machine_is_named_by_version() {
+    for (os, arch, name) in [
+        (
+            "macos",
+            "aarch64",
+            "SkillStar-0.0.4-macos-arm64.dmg",
+        ),
+        (
+            "macos",
+            "x86_64",
+            "SkillStar-0.0.4-macos-x86_64.dmg",
+        ),
+        ("linux", "x86_64", "skillstar_0.0.4_amd64.deb"),
+        (
+            "windows",
+            "x86_64",
+            "SkillStar-0.0.4-windows-x64-setup.exe",
+        ),
+    ] {
+        assert_eq!(
+            release_asset_name(os, arch, "0.0.4").as_deref(),
+            Some(name),
+            "{os} {arch}"
+        );
+    }
+    assert_eq!(release_asset_name("windows", "aarch64", "0.0.4"), None);
+    assert_eq!(release_asset_name("linux", "aarch64", "0.0.4"), None);
+    assert_eq!(release_asset_name("freebsd", "x86_64", "0.0.4"), None);
+}
+
+/// Every `"…{version}…"` a packaging script writes is a file name template.
+fn templates_in(script: &str) -> Vec<String> {
+    let mut templates: Vec<String> = script
+        .lines()
+        .flat_map(|line| line.split('"').skip(1).step_by(2))
+        .filter(|part| part.contains("{version}"))
+        .map(str::to_owned)
+        .collect();
+    templates.sort();
+    templates
+}
+
+/// A release carries what `scripts/release/` writes, under the names the
+/// About card looks for. A script and [`RELEASE_ASSETS`] that disagree mean a
+/// release whose installer the card cannot find (it would open the release
+/// page instead): change the name in both places.
+#[test]
+fn asset_templates_match_the_packaging_scripts() {
+    for (os, script) in [
+        (
+            "macos",
+            include_str!("../../../../scripts/release/macos-dmg.sh"),
+        ),
+        (
+            "linux",
+            include_str!("../../../../scripts/release/linux-packages.sh"),
+        ),
+        (
+            "windows",
+            include_str!("../../../../scripts/release/windows-installer.ps1"),
+        ),
+    ] {
+        let mut named: Vec<String> = RELEASE_ASSETS
+            .iter()
+            .filter(|(asset_os, _, _)| *asset_os == os)
+            .map(|(_, _, template)| (*template).to_owned())
+            .collect();
+        named.sort();
+        assert_eq!(
+            templates_in(script),
+            named,
+            "the {os} installers' names: scripts/release and RELEASE_ASSETS disagree"
+        );
     }
 }
 

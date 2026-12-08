@@ -56,12 +56,20 @@ SkillStar 将桌面 GUI（`nsh` 原生 AppView 宿主）与 CLI 收敛在同一�
 
 ## 安装与桌面使用
 
-从 [GitHub Releases](https://github.com/xxww0098/SkillStar/releases/latest) 下载对应平台的 `skillstar` 可执行文件并加入 `PATH`：
+从 [GitHub Releases](https://github.com/xxww0098/SkillStar/releases/latest) 下载本机系统的安装包。只发 Windows、macOS、Linux 三个系统，都没有代码签名：
 
-- **无参数运行 `skillstar`**（或 `skillstar gui`）：启动桌面 GUI（当前提供 **macOS AppKit** 与 **Windows Win32** 宿主；Linux 请使用 CLI）。
-- **传入子命令运行 `skillstar <cmd>`**：在同一二进制内直接执行 CLI，也可作为本机 MCP Server 运行。
+| 系统 | 安装包 | 怎么装 |
+| --- | --- | --- |
+| macOS 14+（Apple Silicon） | `SkillStar-<版本>-macos-arm64.dmg` | 打开镜像，把 SkillStar 拖进「应用程序」。首次打开到「系统设置 → 隐私与安全性」点「仍要打开」 |
+| macOS 14+（Intel） | `SkillStar-<版本>-macos-x86_64.dmg` | 同上 |
+| Windows 10 1809+（x64） | `SkillStar-<版本>-windows-x64-setup.exe` | 按向导安装到当前用户（不需要管理员权限），开始菜单里有 SkillStar，默认把安装目录加进用户 PATH。SmartScreen 提示时点「更多信息 → 仍要运行」 |
+| Linux x64（Debian / Ubuntu） | `skillstar_<版本>_amd64.deb` | `sudo apt install ./skillstar_<版本>_amd64.deb`（glibc 2.35 起：Ubuntu 22.04、Debian 12 及更新） |
+| Linux x64（Fedora / openSUSE） | `skillstar-<版本>-1.x86_64.rpm` | `sudo dnf install ./skillstar-<版本>-1.x86_64.rpm` |
+
+- **启动**：macOS 从「应用程序」、Windows 从开始菜单启动，或无参数运行 `skillstar`（`skillstar gui` 一样）。桌面 GUI 当前提供 **macOS AppKit** 与 **Windows Win32** 宿主；Linux 只有 CLI。
+- **命令行**：`skillstar <cmd>` 在同一程序内直接执行 CLI，也可作为本机 MCP Server 运行。macOS 的命令行在 `SkillStar.app/Contents/MacOS/skillstar`，要全局可用就建一个软链：`sudo ln -s /Applications/SkillStar.app/Contents/MacOS/skillstar /usr/local/bin/skillstar`。
 - **状态栏额度窗与后台运行**：macOS 菜单栏与 Windows 系统托盘支持常驻图标及快捷键（`⌥⇧Q` / `Alt+Shift+Q`）一键呼出独立额度速览窗；「设置 → 常规」的「后台运行」开关（默认关闭）开启后，关闭主窗口仅隐藏而不退出进程，后台检查与定时唤醒继续保持（macOS 点击 Dock 图标恢复，Windows 点击系统托盘图标或再次启动恢复；通过退出菜单或 `⌘Q` 彻底结束进程）。
-- **版本检查**：应用每日最多检查一次 GitHub Releases。有新版本时，「设置 → 关于」写出说明，并打开 Windows、macOS 或 Linux 里对应当前系统的安装包；替换二进制由用户自己完成。
+- **版本检查**：应用每日最多检查一次 GitHub Releases。有新版本时，「设置 → 关于」写出说明，并打开本机系统对应的安装包；安装由用户自己完成。
 
 ---
 

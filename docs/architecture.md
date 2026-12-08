@@ -174,7 +174,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 ## 发布与验证
 
 - Linux、macOS 和 Windows CI 都运行 `cargo test --workspace --locked`。
-- tag `v*` 构建并上传 `skillstar` 二进制。没有签名安装包，也没有应用内更新清单。
+- tag `v*` 构建并上传三个系统的安装包，不上传裸二进制（[D-133](./decisions.md)）：macOS 的 `.dmg`、Windows 的 Inno Setup 安装器、Linux 的 `.deb` 与 `.rpm`，由 `scripts/release/` 的脚本打包。安装包不签名，也没有应用内更新清单。
 - 日常完整门槛见根 [AGENTS.md](../AGENTS.md)；功能级验证见对应 `docs/features/` 文档。
 
 ## 变化触发器

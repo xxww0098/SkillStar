@@ -1,9 +1,17 @@
 name: Release
 
-# Build the skillstar binary for macOS, Linux, and Windows whenever a
-# version tag (v*) is pushed. Drafts a GitHub Release and uploads that binary.
-# Signed installers and the Tauri updater were retired with D-091. Do not
-# put tauri-action back.
+# Build the installers of SkillStar for macOS, Windows, and Linux whenever a
+# version tag (v*) is pushed: a disk image per Mac processor, the Inno Setup
+# installer, a Debian and an RPM package. Drafts a GitHub Release and uploads
+# the installers; a bare binary is not an asset of a release (D-133). Each
+# system is packaged by its script in scripts/release/, which runs by hand too.
+#
+# workflow_dispatch with `publish` unchecked is the dry run: the same gate and
+# the same build, and the installers are attached to the workflow run instead
+# of a release. Run it on main before tagging (failure lesson #8).
+#
+# These installers are not code signed: the signed installers and the Tauri
+# updater retired with D-091 stay retired. Do not put tauri-action back.
 #
 # ## Failure lessons (from Actions history — do not re-learn the hard way)
 #
@@ -24,9 +32,10 @@ name: Release
 #    Fixed later by "declare junction as Windows-only dependency"; the
 #    successful v0.0.1 / v0.0.2 releases only landed after that.
 #
-# 3. There is no updater signing step. TAURI_SIGNING_PRIVATE_KEY is unused.
-#    Do not add a fake latest.json. A partial matrix still costs real compile
-#    time, so do not push a tag to see what happens.
+# 3. There is no signing step, for the app or for the installers.
+#    TAURI_SIGNING_PRIVATE_KEY is unused. Do not add a fake latest.json.
+#    A partial matrix still costs real compile time, so do not push a tag to
+#    see what happens: dry-run first (lesson #8).
 #
 # 4. Matrix is `fail-fast: false` on purpose so one platform's failure still
 #    surfaces the others (v0.0.1 junction was Windows-only; without fail-fast
@@ -78,7 +87,30 @@ name: Release
 #    multiple runners finish at once; verifying `vX.Y.Z` against `Cargo.toml`
 #    `[package].version` and `gui/nsh.json` `"version"` plus creating the
 #    draft release serially in `prepare-release` eliminates both the race and
-#    late tag/manifest mismatch failures.
+#    late tag/manifest mismatch failures. The legs then read the version from
+#    `Cargo.toml`, the one place both checks agree on.
+#
+# 8. Dry-run the packaging before tagging. A tag names its commit, and a tag
+#    push runs the workflow file *in that commit*: an installer script that
+#    fails there cannot be fixed for that tag, only by moving the tag or
+#    burning a version. So after touching scripts/release/ or this file,
+#    push to main, "Run workflow" on main with `publish` left unchecked (and
+#    `skip_ci_gate` ticked to run beside CI), and wait for the
+#    `installers-*` artifacts of all three systems before tagging. Written on
+#    2026-12-08, when the installers replaced the bare binaries and none of
+#    the scripts had run on a runner yet.
+#
+# 9. The Windows installer needs what the root build.rs embeds in
+#    skillstar.exe (the icon, the version properties). build.rs only warns
+#    when it cannot (no resource compiler on the machine), so that a Windows
+#    checkout without the SDK still builds. windows-installer.ps1 refuses an
+#    executable without them; do not relax that check to get a release out.
+#
+# 10. The asset names are shared with the product. The About page's upgrade
+#    card opens the installer of the user's system by name
+#    (ss-core infra/release_check.rs, RELEASE_ASSETS), and a test there fails
+#    when a packaging script's names drift from it. Rename an asset in the
+#    script and in that table together.
 on:
   push:
     tags:
@@ -86,7 +118,11 @@ on:
   workflow_dispatch:
     inputs:
       skip_ci_gate:
-        description: "Publish without a green CI run on this commit (emergency use only)"
+        description: "Build without a green CI run on this commit (emergency use only, or for a dry run beside CI)"
+        type: boolean
+        default: false
+      publish:
+        description: "Upload the installers to the Release of this ref's tag. Unchecked: build them and attach them to this run (dry run)"
         type: boolean
         default: false
 
@@ -196,8 +232,12 @@ jobs:
             sleep "$POLL_SECONDS"
           done
 
+  # Publishing needs a tag: on a tag push, or a manual run with `publish`
+  # ticked. A dry run (a manual run without it) skips this job, and the
+  # legs read the version from Cargo.toml.
   prepare-release:
     name: Verify version tag and prepare draft release
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
     needs: require-green-ci
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -247,29 +287,37 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ github.ref_name }}"
-          notes="SkillStar desktop shell (nsh) and CLI. This release uploads the skillstar binary only."
+          notes="SkillStar desktop app (nsh) and CLI. Installers for Windows, macOS (Apple Silicon and Intel) and Linux. None of them is code signed, so the system asks before it opens one."
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --title "SkillStar $tag" --notes "$notes"
 
   release:
-    needs: prepare-release
+    # Runs when the gate passed and the draft exists, or was skipped in a dry
+    # run. A failed gate or a failed tag check leaves every leg skipped.
+    if: needs.require-green-ci.result == 'success' && needs.prepare-release.result != 'failure' && needs.prepare-release.result != 'cancelled'
+    needs: [require-green-ci, prepare-release]
     strategy:
       fail-fast: false
-      # Desktop binaries only: Windows, macOS, and Linux. macOS keeps both
-      # Apple Silicon and Intel builds. Do not add installers or other targets.
+      # Windows x64, macOS (Apple Silicon and Intel), Linux x64: the systems
+      # the product ships for. Each leg packages what it built with its
+      # scripts/release/ script; none uploads a bare binary (D-133).
       matrix:
         include:
           - platform: macos-latest
             target: aarch64-apple-darwin
-            asset: skillstar-aarch64-apple-darwin
+            system: macos
+            arch: arm64
           - platform: macos-latest
             target: x86_64-apple-darwin
-            asset: skillstar-x86_64-apple-darwin
+            system: macos
+            arch: x86_64
           - platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            asset: skillstar-x86_64-unknown-linux-gnu
+            system: linux
+            arch: x86_64
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
-            asset: skillstar-x86_64-pc-windows-msvc.exe
+            system: windows
+            arch: x86_64
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -279,6 +327,8 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
+          # rpm brings rpmbuild (linux-packages.sh); build-essential brings
+          # dpkg-dev, binutils and gcc.
           sudo apt-get install -y \
             pkg-config \
             build-essential \
@@ -287,7 +337,9 @@ jobs:
             libwayland-dev \
             libvulkan-dev \
             libfontconfig1-dev \
-            libfreetype6-dev
+            libfreetype6-dev \
+            rpm \
+            xz-utils
 
       - name: Verify GitHub App client ID
         shell: bash
@@ -322,23 +374,74 @@ jobs:
           if [ "${{ matrix.platform }}" = "windows-latest" ]; then
             bin="${bin}.exe"
           fi
+          test -s "$bin"
           mkdir -p dist
-          cp "$bin" "dist/${{ matrix.asset }}"
+          echo "bin=$bin" >> "$GITHUB_ENV"
 
-      - name: Upload release binary
+      # The product version of the commit. On a tag push prepare-release has
+      # already checked that the tag says the same; a dry run has no tag.
+      - name: Read the product version
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The first line that starts with one: [package].version. CRLF is
+          # fine here, a Windows checkout rewrites the line endings.
+          version="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Cargo.toml [package].version is '$version', not MAJOR.MINOR.PATCH"; exit 1; }
+          echo "version=$version" >> "$GITHUB_ENV"
+          # Whom the Debian package names as its maintainer: the commit's author.
+          echo "maintainer=$(git log -1 --format='%an <%ae>')" >> "$GITHUB_ENV"
+
+      - name: Package the macOS disk image
+        if: matrix.system == 'macos'
+        shell: bash
+        run: scripts/release/macos-dmg.sh "$bin" "$version" "${{ matrix.arch }}" dist
+
+      - name: Package the Linux packages
+        if: matrix.system == 'linux'
+        shell: bash
+        run: scripts/release/linux-packages.sh "$bin" "$version" "$maintainer" dist
+
+      - name: Package the Windows installer
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: scripts/release/windows-installer.ps1 -Binary "$env:bin" -Version "$env:version" -OutDir dist
+
+      - name: List the installers
+        shell: bash
+        working-directory: dist
+        run: |
+          ls -la
+          sha256sum -- * 2>/dev/null || shasum -a 256 -- *
+
+      - name: Upload installers to the release
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           tag="${{ github.ref_name }}"
-          asset="dist/${{ matrix.asset }}"
-          for attempt in 1 2 3; do
-            if gh release upload "$tag" "$asset" --clobber; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              sleep "$((attempt * 5))"
-            fi
+          shopt -s nullglob
+          installers=(dist/*)
+          [ "${#installers[@]}" -gt 0 ] || { echo "::error::no installer was packaged"; exit 1; }
+          for asset in "${installers[@]}"; do
+            for attempt in 1 2 3; do
+              if gh release upload "$tag" "$asset" --clobber; then
+                continue 2
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                sleep "$((attempt * 5))"
+              fi
+            done
+            exit 1
           done
-          exit 1
+
+      - name: Attach installers to this run (dry run)
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.system }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

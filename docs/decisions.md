@@ -545,6 +545,25 @@
   - 客户端升级后若读不出主密钥，报错里带上「认不出这一版 WorkBuddy 的凭据保护」与程序路径；真机只读探针 `cargo test -p ss-accounts --locked --lib the_real_login_file_opens -- --ignored --nocapture` 一次验掉读密钥与开信封两段。
 - 证据：`crates/ss-accounts/src/switch/{workbuddy.rs,workbuddy_tests.rs,workbuddy_build.rs,workbuddy_build_tests.rs,workbuddy_store.rs,workbuddy_store_tests.rs,paths.rs}`、`crates/ss-accounts/src/{agents.rs,service.rs,service_sessions.rs,service_tests.rs,token_import.rs}`、`crates/ss-accounts/src/oauth/agents/workbuddy.rs`、`crates/ss-accounts/src/usage/fetch/{workbuddy.rs,workbuddy_tests.rs}` 与 `tests/fixtures/workbuddy/accounts.json`（真实回答脱敏原样落盘）、[Accounts](./features/accounts/README.md)、[Usage](./features/usage/README.md)、[errors.md](./errors.md)。
 
+## D-133：Release 只发三平台安装包，不发裸二进制
+
+- 日期：2026-12-08
+- 状态：accepted
+- 背景：到 v0.0.3 为止，Release 挂的是 `skillstar` 可执行文件：用户要自己放进 PATH；macOS 上没有 `.app`，Dock 里是通用图标，登录项和通知没有稳定的身份；Windows 上开始菜单项、卸载项、覆盖升级都得手工。D-091 退掉的是签名安装包和 Tauri 更新器，从没决定过「只发二进制」，`release.yml` 里那句「不要加安装包」是当时顺手写的。
+- 决策：
+  1. **Release 的资产只有安装包**，只发 Windows、macOS、Linux 三个系统：macOS 两种处理器各一个 `.dmg`（`SkillStar.app`，ad hoc 签名），Windows x64 一个 Inno Setup 安装器，Linux x64 一个 `.deb` 和一个 `.rpm`。不再上传 `skillstar` 可执行文件，不发其它平台。
+  2. **打包逻辑在 `scripts/release/`，一个系统一个脚本**；`.github/workflows/release.yml` 只负责构建、调用和上传。脚本都能在本机或容器里手跑，先于 CI 验证。
+  3. **形状照 nsh 自己的 `nsh package`**（nsh-cli 的 `windows.rs`）：按当前用户安装、不需要管理员权限，Windows 装进 `%LOCALAPPDATA%\Programs\SkillStar`，AppId 用 `gui/nsh.json` 的 `id`，升级时关掉常驻中的应用再覆盖，卸载时带走登录项和通知注册、不动用户数据。
+  4. **`skillstar.exe` 带图标和版本信息**：根 `build.rs` 用 `embed-resource` 嵌入；嵌不了只告警、不挡构建（没有资源编译器的机器照样能编译），`windows-installer.ps1` 打包前核对，缺了就不出安装器。
+  5. **资产名和产品代码共用一张表**：「关于」页的升级卡片按文件名打开本机系统的安装包（`ss-core::infra::release_check` 的 `RELEASE_ASSETS`），测试 `asset_templates_match_the_packaging_scripts` 盯住脚本里的文件名模板和这张表。
+  6. **都不签名**：仓库没有证书。版本检查仍然只提示、不下载（D-103 不变）。
+- 后果：
+  - 用户拿到能装、能卸、能覆盖升级的程序。未签名的代价写进了 README：macOS 首次打开要在「系统设置 → 隐私与安全性」放行，Windows 有 SmartScreen 提示，Linux 的包没签名。
+  - macOS 的命令行在 `SkillStar.app/Contents/MacOS/skillstar`，要全局可用得自己建软链；Windows 安装器默认把安装目录加进用户 PATH；Linux 这条腿只有 CLI。
+  - tag 跑的是 tag 指向的提交里的 workflow，打不出来就没法为那个 tag 修，所以改过打包脚本或 workflow 先空跑（`workflow_dispatch`，不勾 `publish`）再打 tag。
+  - 从裸二进制换成 `.app` 后，macOS 按新的应用身份记系统权限（通知、自动化授权），可能重新问一次。这一条是按 TCC 的规则推断的，没有在真机上从旧版升过来试过。
+- 证据：`scripts/release/`、`.github/workflows/release.yml`、`build.rs`、`crates/ss-core/src/infra/release_check.rs`、[Platform](./features/platform/README.md#updater-与发布)。
+
 ## 新增记录格式
 
 ```text

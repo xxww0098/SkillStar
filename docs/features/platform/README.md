@@ -26,7 +26,7 @@
 - 加速源候选链按用户在 Settings 里排的顺序回退（`config.order`，首位为选中源）；连续两次传输失败打开 20 分钟熔断，熔断只把开路源从链中跳过，不改变其余源的相对顺序；全部开路则 fail-open。保存新配置重置 circuit；test 命令 GET 一个公开 raw 文件，而不是 HEAD 加速源根。
 - SOCKS5 出网使用 `socks5h`（远端 DNS）。新建代理配置带国内 LLM 默认 bypass，已有 `proxy.json` 不自动改写。
 - Settings 网络诊断探测代理、直连 GitHub、各加速源和 skills.sh。
-- 没有应用内更新器：版本检查只提示不下载，也不再生成 `latest.json`。加速源不得用来安装二进制。见 [Updater 与发布](#updater-与发布)。
+- 没有应用内更新器：版本检查只提示不下载，也不再生成 `latest.json`。加速源不得用来下载安装包。见 [Updater 与发布](#updater-与发布)。
 
 ## 窗口、Tray 与后台运行
 
@@ -48,16 +48,19 @@
 ## Updater 与发布
 
 - 没有 updater endpoint，也没有签名私钥；不设自动更新器，也不生成 `latest.json`。
-- 版本检查是 check-only（D-103）：域逻辑在 `ss-core::infra::release_check`，经匿名 GitHub 链路请求 `api.github.com` 的 `/releases/latest`，与产品版本（根 `Cargo.toml` `[package]` 的 `CARGO_PKG_VERSION`，由 `skillstar` 二进制启动时传入 GUI）做严格 `MAJOR.MINOR.PATCH` 比较。解析不了的 tag、草稿和预发布一律不当作可升级版本。比当前新时，记录里留下发布标题、说明摘录、发布时间，以及和本机系统对应的那一个安装包地址。结果持久化到 `state/app/release_check.json`；GUI 每小时评估一次、24 小时至多实际检查一次，共享 GitHub API 冷却（`state/skills/github_api_cooldown.json`，与技能更新检查同一份）期间跳过。设置 → 关于 可手动检查；有新版本时在版本卡下方给出升级说明，用系统浏览器打开本机对应的安装包，没有对应包时打开 Releases 页。应用不下载、不替换二进制。
-- `v*` tag 触发 `.github/workflows/release.yml`，只上传三套桌面二进制：Windows x64、macOS（Apple Silicon 与 Intel 各一份）和 Linux x64。不打安装包，也不打其它平台。
+- 版本检查是 check-only（D-103）：域逻辑在 `ss-core::infra::release_check`，经匿名 GitHub 链路请求 `api.github.com` 的 `/releases/latest`，与产品版本（根 `Cargo.toml` `[package]` 的 `CARGO_PKG_VERSION`，由 `skillstar` 二进制启动时传入 GUI）做严格 `MAJOR.MINOR.PATCH` 比较。解析不了的 tag、草稿和预发布一律不当作可升级版本。比当前新时，记录里留下发布标题、说明摘录、发布时间，以及和本机系统对应的那一个安装包地址。结果持久化到 `state/app/release_check.json`；GUI 每小时评估一次、24 小时至多实际检查一次，共享 GitHub API 冷却（`state/skills/github_api_cooldown.json`，与技能更新检查同一份）期间跳过。设置 → 关于 可手动检查；有新版本时在版本卡下方给出升级说明，用系统浏览器打开本机对应的安装包，没有对应包时打开 Releases 页。安装包按文件名找（`release_asset_name`，清单是 `RELEASE_ASSETS`，与 `scripts/release/` 里的文件名模板由测试钉在一起）；安装由用户自己完成，应用不下载、不安装。
+- `v*` tag 触发 `.github/workflows/release.yml`，只上传三个系统的安装包，不上传裸二进制（[D-133](../../decisions.md)）：macOS 的 Apple Silicon 与 Intel 各一个 `.dmg`、Windows x64 的 Inno Setup 安装器（`-setup.exe`）、Linux x64 的 `.deb` 与 `.rpm`（这条腿只有 CLI）。不发其它平台。
+- 打包脚本在 `scripts/release/`，一个系统一个脚本，workflow 只是调用它们。安装包都不签名（仓库没有证书）。Windows 的 `skillstar.exe` 由根 `build.rs` 嵌入图标和版本信息，`windows-installer.ps1` 打包前核对；嵌入不了时 `build.rs` 只告警。
+- 改过打包脚本或 workflow 先空跑再打 tag：在 main 上手动触发 Release（`publish` 不勾），安装包挂到那次 workflow run 上，不进 Release。
 - GitHub `/releases/latest` 只看到已发布 release。draft 上传完成后由维护者人工发布；发布后客户端最迟 24 小时内（或手动检查时）发现新版本，但只提示，不自动下载。
 
 发布前：
 
-1. 产品版本只改根 `Cargo.toml` 的 `[package] version`，并更新 `Cargo.lock`。
-2. 确认普通 CI 全绿。
-3. 提交后打 `vX.Y.Z` tag，等待 release matrix。
-4. 检查四个二进制后发布 draft。
+1. 产品版本改两处并保持一致：根 `Cargo.toml` 的 `[package] version` 和 `gui/nsh.json` 的 `version`（`prepare-release` 核对 tag 与这两处）。
+2. 动过 `scripts/release/` 或 release workflow 的，push 到 main 后先空跑一次（`workflow_dispatch`，不勾 `publish`），等 `installers-*` 产物齐全。
+3. 等 `ci.yml` 和 `windows-ci.yml` 在要打 tag 的提交上全绿。
+4. 打 `vX.Y.Z` tag，等待四条 release 腿。
+5. 检查五个安装包（两个 `.dmg`、`-setup.exe`、`.deb`、`.rpm`）都在、版本对，再发布 draft。
 
 ## 验证
 
