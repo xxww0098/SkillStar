@@ -56,8 +56,8 @@
 
 发布前：
 
-1. 产品版本改两处并保持一致：根 `Cargo.toml` 的 `[package] version` 和 `gui/nsh.json` 的 `version`（`prepare-release` 核对 tag 与这两处）。
-2. 动过 `scripts/release/` 或 release workflow 的，push 到 main 后先空跑一次（`workflow_dispatch`，不勾 `publish`），等 `installers-*` 产物齐全。
+1. 产品版本改两处并保持一致：根 `Cargo.toml` 的 `[package] version` 和 `gui/nsh.json` 的 `version`（`prepare-release` 核对 tag 与这两处）。`gui/native/src/lib.rs` 的 `root_version_came_from_the_repository_root` 把这个版本号钉在断言里，一起改，否则测试红。
+2. 动过 `scripts/release/` 或 release workflow 的，push 到 main 后先空跑一次（`workflow_dispatch`，不勾 `publish`），等四条腿的 `installers-*` 产物都在。空跑成不成看产物，不看绿勾：腿被跳过的空跑也是绿的（[release.yml](../../../.github/workflows/release.yml) 的 `Failure lessons` 第 11 条）。
 3. 等 `ci.yml` 和 `windows-ci.yml` 在要打 tag 的提交上全绿。
 4. 打 `vX.Y.Z` tag，等待四条 release 腿。
 5. 检查五个安装包（两个 `.dmg`、`-setup.exe`、`.deb`、`.rpm`）都在、版本对，再发布 draft。

@@ -111,6 +111,14 @@ name: Release
 #    (ss-core infra/release_check.rs, RELEASE_ASSETS), and a test there fails
 #    when a packaging script's names drift from it. Rename an asset in the
 #    script and in that table together.
+
+# 11. A dry run that needs a skipped job is skipped too. The `release` job
+#     needs `prepare-release`, which a dry run skips; a job-level `if` with
+#     no status function gets `success()` in front of it and never ran. The
+#     first dry run (2026-12-08) went green in 12 s with every leg skipped
+#     and nothing built. Start such an `if` with `!cancelled()` and say the
+#     rest yourself, and judge a dry run by its `installers-*` artifacts,
+#     never by its green tick.
 on:
   push:
     tags:
@@ -293,7 +301,14 @@ jobs:
   release:
     # Runs when the gate passed and the draft exists, or was skipped in a dry
     # run. A failed gate or a failed tag check leaves every leg skipped.
-    if: needs.require-green-ci.result == 'success' && needs.prepare-release.result != 'failure' && needs.prepare-release.result != 'cancelled'
+    # `!cancelled()` goes first on purpose (lesson #11): without a status
+    # function Actions adds `success()` in front, and a job that needs a
+    # skipped job never runs.
+    if: >-
+      !cancelled() &&
+      needs.require-green-ci.result == 'success' &&
+      needs.prepare-release.result != 'failure' &&
+      needs.prepare-release.result != 'cancelled'
     needs: [require-green-ci, prepare-release]
     strategy:
       fail-fast: false
