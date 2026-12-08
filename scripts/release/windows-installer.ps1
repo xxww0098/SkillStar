@@ -71,9 +71,11 @@ function Assert-EmbeddedResources([string]$Path) {
   if ($resourceSize -lt 32768) {
     throw "windows-installer.ps1: $Path has no icon embedded (its resource section is $resourceSize bytes); see the 'cargo:warning' lines of the ss-bin build script"
   }
+  # Inno Setup pads the version strings of an installer it builds, so the
+  # values are compared without the padding.
   $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
-  if ($info.ProductName -ne 'SkillStar' -or $info.ProductVersion -ne $Version) {
-    throw "windows-installer.ps1: $Path says it is '$($info.ProductName) $($info.ProductVersion)', not 'SkillStar $Version'"
+  if ($info.ProductName.Trim() -ne 'SkillStar' -or $info.ProductVersion.Trim() -ne $Version) {
+    throw "windows-installer.ps1: $Path says it is '$($info.ProductName.Trim()) $($info.ProductVersion.Trim())', not 'SkillStar $Version'"
   }
 }
 
@@ -134,8 +136,8 @@ if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
   throw "windows-installer.ps1: ISCC.exe reported success but $installer is missing"
 }
 $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($installer)
-if ($info.ProductName -ne 'SkillStar' -or $info.ProductVersion -ne $Version) {
-  throw "windows-installer.ps1: the installer says it is '$($info.ProductName) $($info.ProductVersion)', not 'SkillStar $Version'"
+if ($info.ProductName.Trim() -ne 'SkillStar' -or $info.ProductVersion.Trim() -ne $Version) {
+  throw "windows-installer.ps1: the installer says it is '$($info.ProductName.Trim()) $($info.ProductVersion.Trim())', not 'SkillStar $Version'"
 }
 Write-Host "windows-installer.ps1: $asset is $([math]::Round((Get-Item -LiteralPath $installer).Length / 1MB, 1)) MB"
 

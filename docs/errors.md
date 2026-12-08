@@ -4,6 +4,14 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。
 
+## 2026-12-08 - Windows 安装器脚本的两处「差一点」：带语言前缀的自定义消息、被补齐空格的版本信息
+
+- Symptom: Release 空跑的 Windows 腿红在 `Package the Windows installer`：`Error on line 85 in windows-installer.iss: Unknown language name "english"`，ISCC 退出码 2。只改掉这一处，脚本还会在最后一步的终检上误报 `the installer says it is 'SkillStar 0.0.4 …', not 'SkillStar 0.0.4'`。
+- Root cause: ① `[CustomMessages]` 里写成了 `english.AddToPath=…`。带语言前缀的消息要求 `[Languages]` 里用 `Name:` 登记过这个语言名，而脚本没有 `[Languages]` 段。② Inno Setup 给自己生成的安装器的版本信息字符串补空格，`[System.Diagnostics.FileVersionInfo]` 读回来的 `ProductVersion` 是 `"0.0.4            "`，与版本号原样比较不相等。两处都只有在 Windows 上才看得出来：本机没有 Windows 环境，Docker 里的 Wine 也没能把 Inno Setup 跑通。
+- Fix: ① 自定义消息不带语言前缀（对所有语言生效）。② `windows-installer.ps1` 的两处比较都先 `Trim()`。
+- Files: `scripts/release/windows-installer.iss`、`scripts/release/windows-installer.ps1`。
+- Self-check: 动过这两个文件，别拿三十多分钟的空跑去试语法。推一个临时分支，带一个只在 `windows-latest` 上跑的小 workflow：用系统自带的 `notepad.exe` 当替身直接调 `ISCC.exe`（runner 自带 Inno Setup 6），再把编出来的安装器当 `-Binary` 把真正的脚本跑一遍，一分钟内出结果；完事删掉分支和它的运行。ISCC 的退出码只有 0（成功，有告警也是 0）、1（参数无效）、2（编译失败）。
+
 ## 2026-12-08 - 打包脚本在各处的「差一点」：macOS 的 bash 3.2、dpkg-shlibdeps 要 debian/control、Ubuntu 的 rpmbuild 不认 %license、BSD sed 的 q
 
 - Symptom: 给 Release 写三平台安装包脚本（D-133）时连踩四个坑：macOS 上 `declare -A` 直接报 `arm64: unbound variable`；`dpkg-shlibdeps -O -e<二进制>` 退出码 25、屏幕上什么都没有；Ubuntu 自带的 `rpmbuild` 在 `%license` 上报 `File not found: …/usr/share/licenses/skillstar-<版本>/LICENSE`；GNU sed 的 `{s/…;q}` 在 macOS 的 BSD sed 上报 `extra characters at the end of q command`。

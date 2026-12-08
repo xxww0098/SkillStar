@@ -82,8 +82,10 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [CustomMessages]
-english.CommandLineGroup=Command line:
-english.AddToPath=Add SkillStar to the user PATH, so that "skillstar" runs from any terminal
+; Not prefixed with a language: there is no [Languages] section, and a
+; prefixed name ("english.AddToPath") is an unknown language to the compiler.
+CommandLineGroup=Command line:
+AddToPath=Add SkillStar to the user PATH, so that "skillstar" runs from any terminal
 
 [Code]
 const
