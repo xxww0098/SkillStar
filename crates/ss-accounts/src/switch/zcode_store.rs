@@ -549,7 +549,10 @@ impl SystemKeyStore for SystemStore {
 /// 钥匙串条目的账号：credentials.json 绝对路径的 SHA-256，十六进制。
 #[cfg_attr(
     not(any(target_os = "macos", target_os = "windows", target_os = "linux", test)),
-    allow(dead_code)
+    allow(
+        dead_code,
+        reason = "the macOS, Windows and Linux stores call it; on any other system only tests do"
+    )
 )]
 fn keychain_account(credentials_path: &Path) -> String {
     hex(&Sha256::digest(

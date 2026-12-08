@@ -84,6 +84,15 @@ name: CI
 #    child was not isolated that is the Actions step group. Do not "fix"
 #    this by raising a timeout that does not exist, and do not drop the
 #    cancel coverage.
+#
+# 9. This job is the only place the workspace meets clippy, and a developer
+#    machine is a Mac. Whatever sits behind a platform gate — an allowance
+#    under `not(target_os = "macos")`, an import only a macOS-only test
+#    uses, the host crate's desktop-only items — is invisible to clippy
+#    there and shows up here for the first time. On 2026-12-08 the zero
+#    baseline from D-132 met that code and went red four ways at once,
+#    one crate at a time. Before pushing such code, run clippy in a mirror
+#    whose cfg predicates show the Linux view (docs/errors.md, 2026-12-08).
 on:
   push:
     branches: [main]

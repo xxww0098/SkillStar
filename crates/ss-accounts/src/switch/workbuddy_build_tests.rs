@@ -1,7 +1,6 @@
 //! 主密钥读取的测试：映像在内存里现造。循环的寄存器分配照客户端那一段，常量是编的；
 //! 仓库里不出现任何版本的密钥或混淆常量。
 
-use std::path::Path;
 
 use super::{
     ADD, CHUNK, EOR, SUB, AtRestKey, Shift, adrp, add_imm64, branch_target, cmp_imm64,
@@ -475,7 +474,7 @@ fn the_key_is_derived_the_way_the_client_derives_it() {
 #[ignore]
 #[cfg(target_os = "macos")]
 fn the_installed_client_hands_over_a_key() {
-    let framework = Path::new(
+    let framework = std::path::Path::new(
         "/Applications/WorkBuddy.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework",
     );
     if !framework.exists() {

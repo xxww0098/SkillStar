@@ -19,11 +19,17 @@
 
 /// 后台截图窗的标题：TSX 侧 `trayQuotaShotWindow.tsx` 的 `QUOTA_SHOT_WINDOW_TITLE`，
 /// 这里靠它从应用的窗口里认出那一扇，两处要对上。无边框窗口的标题不上屏，只是内部记号。
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only the macOS capture looks the window up by it")
+)]
 pub(crate) const SHOT_WINDOW_TITLE: &str = "skillstar-quota-long-shot";
 
 /// 一张长截图：PNG 字节与它的像素尺寸。
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only the macOS capture produces one")
+)]
 pub(crate) struct LongShot {
     pub(crate) png: Vec<u8>,
     pub(crate) width: u32,
@@ -35,7 +41,10 @@ pub(crate) struct LongShot {
 const UNSUPPORTED: &str = "long screenshots of the quota popover need macOS";
 
 /// PNG 头（IHDR）里的像素尺寸；不是 PNG 时 `None`。
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only the macOS capture reads the size of a picture")
+)]
 pub(crate) fn png_size(png: &[u8]) -> Option<(u32, u32)> {
     const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
     if png.len() < 24 || &png[..8] != SIGNATURE || &png[12..16] != b"IHDR" {

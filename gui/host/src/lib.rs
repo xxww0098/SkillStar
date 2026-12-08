@@ -21,6 +21,15 @@
 //!   run() refuses an empty stub.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
+// Only macOS and Windows have a host. Everywhere else this crate is the
+// stand-in `run` further down, and everything the two hosts use is unused.
+#![cfg_attr(
+    not(any(target_os = "macos", target_os = "windows")),
+    allow(
+        dead_code,
+        reason = "only the macOS and Windows hosts use these; other systems get the stand-in `run`"
+    )
+)]
 
 #[cfg(target_os = "macos")]
 use nsh_platform_macos::{AppOptions, AppSource, Appearance, Bundle, Limits, run_app};

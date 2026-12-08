@@ -4,6 +4,14 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。
 
+## 2026-12-08 - 平台门后面的代码，本机 clippy 看不见：零基线第一次在 Linux 上才遇上它们
+
+- Symptom: 推上去的提交本地门禁全绿，Linux CI 红在 clippy 棘轮：`crates/ss-accounts/src/switch/client_restart.rs` 的 `#[cfg_attr(not(target_os = "macos"), allow(dead_code))]` 报 `allow` attribute without specifying a reason。clippy 在第一个出错的 crate 就停了，照着这一处修完再推，Linux 上还会接着红三次：`gui/native/src/quota_shot.rs` 有三处同样的放行；`workbuddy_build_tests.rs` 顶部有一个只有 macOS-only 测试在用的 `use std::path::Path`，在 Linux 上是 unused import；`gui/host/src/lib.rs` 里桌面宿主专用的八个常量与函数，在 Linux 上全是 dead code（那个平台只剩替身 `run`）。
+- Root cause: 这些属性和代码都在平台门后面。`not(target_os = "macos")` 的属性在 macOS 上不生效，只有 macOS 用到的东西在 Linux 上没人用；本地门禁跑在 macOS 上，clippy 对它们视而不见，而整个仓库里跑 clippy 的只有 Linux CI（`ci.yml` 的 `test-linux`）。以前棘轮基线是 153，这些警告一直被基线吞着；D-132 把基线降到 0 时只在 macOS 上量过，Linux 视图下的这些是第一次被数。
+- Fix: 四处放行都带上 `reason`（`zcode_store.rs` 里只在别的系统上才生效的那一处一并补上，规则是每个 `allow` 都带）；测试里的 `Path` 改成就地写全路径；`gui/host/src/lib.rs` 顶上加一条只在「既不是 macOS 也不是 Windows」时生效的 `allow(dead_code)`，写明理由。
+- Files: `crates/ss-accounts/src/switch/{client_restart.rs,workbuddy_build_tests.rs,zcode_store.rs}`、`gui/native/src/quota_shot.rs`、`gui/host/src/lib.rs`。
+- Self-check: 动过平台门后面的代码，或动过 clippy 基线，别拿二十分钟的 CI 去试，在 Linux 视图下本地再跑一遍：`git worktree add --detach /tmp/ss-linux-view HEAD`，把没提交的改动拷进去；用脚本把所有 `.rs` 里的 `target_os = "macos"` 换成一个不存在的系统名、`target_os = "linux"` 换成 `"macos"`（两步要经过一个占位符，连着替换会换回去）；往 `gui/host/gen/bundle.js` 写一行非空内容再 `touch` 它（宿主的 build 脚本见到新鲜的 bundle 就不去调 nsh）；在镜像里跑 `cargo clippy --workspace --all-targets --locked`，依赖走共享缓存，一分钟内出结果。镜像里 `unexpected cfg condition value` 是翻判定带出来的，`unused dependency` 是本机 cargo fork 自己的检查（CI 的日志里没有），这两类不算；其余每一条在 Linux 上都是真的。`cfg(windows)` 门后面的代码没有任何 CI 跑 clippy，这份镜像也看不到。完事 `git worktree remove --force /tmp/ss-linux-view`。
+
 ## 2026-12-08 - Windows 安装器脚本的两处「差一点」：带语言前缀的自定义消息、被补齐空格的版本信息
 
 - Symptom: Release 空跑的 Windows 腿红在 `Package the Windows installer`：`Error on line 85 in windows-installer.iss: Unknown language name "english"`，ISCC 退出码 2。只改掉这一处，脚本还会在最后一步的终检上误报 `the installer says it is 'SkillStar 0.0.4 …', not 'SkillStar 0.0.4'`。

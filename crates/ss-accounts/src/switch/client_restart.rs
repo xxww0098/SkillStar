@@ -110,7 +110,10 @@ impl Look {
 
 /// How the restart script ended, read once it has. Only the macOS script
 /// produces these; every system matches on them.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only the macOS restart script constructs these; the other systems answer before a script runs")
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ScriptEnd {
     /// It opened the client after the go-ahead.
