@@ -8,7 +8,9 @@ name: Release
 #
 # workflow_dispatch with `publish` unchecked is the dry run: the same gate and
 # the same build, and the installers are attached to the workflow run instead
-# of a release. Run it on main before tagging (failure lesson #8).
+# of a release. Run it on main before tagging (failure lesson #8). A tag on
+# the commit of a dry run takes its installers instead of building again
+# (failure lesson #12).
 #
 # These installers are not code signed: the signed installers and the Tauri
 # updater retired with D-091 stay retired. Do not put tauri-action back.
@@ -119,6 +121,22 @@ name: Release
 #     and nothing built. Start such an `if` with `!cancelled()` and say the
 #     rest yourself, and judge a dry run by its `installers-*` artifacts,
 #     never by its green tick.
+#
+# 12. A tag on the commit of a dry run need not build again. The dry run made
+#     the same installers from the same commit with this same file and
+#     attached them to its run. `reuse-dry-run` finds it, checks the four
+#     `installers-*` artifacts and uploads them to the draft, and the legs are
+#     skipped — on 2026-12-08 the Windows leg alone took 36 min to produce a
+#     file that a dry run had already made. Three things keep it honest:
+#     - The dry run must be on exactly the commit the tag names, so tag what
+#       you dry-ran; after another push, dry-run again.
+#     - The job never fails for want of a dry run. None found, one incomplete
+#       or expired (they last 14 days), a file that does not look built for
+#       the version: it says `reused=false` and the legs build as before.
+#     - The legs upload with `--clobber`, so one that runs after a partial
+#       upload replaces what is there.
+#     And a dry run whose legs were skipped has no artifacts (lesson #11), so
+#     it cannot be reused either: judge a dry run by its artifacts.
 on:
   push:
     tags:
@@ -298,18 +316,51 @@ jobs:
           notes="SkillStar desktop app (nsh) and CLI. Installers for Windows, macOS (Apple Silicon and Intel) and Linux. None of them is code signed, so the system asks before it opens one."
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --title "SkillStar $tag" --notes "$notes"
 
+  # The installers of a dry run on the release commit, attached to the draft
+  # in place of a build. scripts/release/reuse-dry-run.sh finds the run and
+  # checks what it downloads; without a usable one it says `reused=false` and
+  # the legs below build. The job does not fail for that (lesson #12).
+  reuse-dry-run:
+    name: Reuse the installers of a dry run on this commit
+    if: >-
+      !cancelled() &&
+      needs.require-green-ci.result == 'success' &&
+      needs.prepare-release.result == 'success'
+    needs: [require-green-ci, prepare-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      reused: ${{ steps.reuse.outputs.reused }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The script's one line on stdout is the result for the job's output;
+      # what it did it says on stderr.
+      - name: Attach the dry run's installers to the draft release
+        id: reuse
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/release/reuse-dry-run.sh "${{ github.ref_name }}" reused --upload >> "$GITHUB_OUTPUT"
+
   release:
-    # Runs when the gate passed and the draft exists, or was skipped in a dry
-    # run. A failed gate or a failed tag check leaves every leg skipped.
-    # `!cancelled()` goes first on purpose (lesson #11): without a status
-    # function Actions adds `success()` in front, and a job that needs a
-    # skipped job never runs.
+    # Runs when the gate passed and the draft exists (a dry run: the draft
+    # job was skipped) and no dry run on this commit already supplied the
+    # installers. A failed gate or a failed tag check leaves every leg
+    # skipped. `!cancelled()` goes first on purpose (lesson #11): without a
+    # status function Actions adds `success()` in front, and a job that needs
+    # a skipped job never runs.
     if: >-
       !cancelled() &&
       needs.require-green-ci.result == 'success' &&
       needs.prepare-release.result != 'failure' &&
-      needs.prepare-release.result != 'cancelled'
-    needs: [require-green-ci, prepare-release]
+      needs.prepare-release.result != 'cancelled' &&
+      needs.reuse-dry-run.outputs.reused != 'true'
+    needs: [require-green-ci, prepare-release, reuse-dry-run]
     strategy:
       fail-fast: false
       # Windows x64, macOS (Apple Silicon and Intel), Linux x64: the systems

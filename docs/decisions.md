@@ -602,6 +602,23 @@
   - 从裸二进制换成 `.app` 后，macOS 按新的应用身份记系统权限（通知、自动化授权），可能重新问一次。这一条是按 TCC 的规则推断的，没有在真机上从旧版升过来试过。
 - 证据：`scripts/release/`、`.github/workflows/release.yml`、`build.rs`、`crates/ss-core/src/infra/release_check.rs`、[Platform](./features/platform/README.md#updater-与发布)。
 
+## D-134：发版流水线不重复已做过的事：tag 用空跑的安装包，无产品改动的提交走 CI 快路径，nsh 的桥构建进缓存
+
+- 日期：2026-12-08
+- 状态：accepted
+- 背景：发 v0.0.4 时量到的三处空转。① 空跑在一个提交上建好了四份安装包，tag 打在同一提交上又原样建一遍，Windows 一条腿 36 分钟。② 只改一行发布脚本的提交也让 `ci.yml` 和 `windows-ci.yml` 从头跑（Windows 那条 58 分钟），而 tag 必须等它们变绿；当天为此重来了两轮。③ nsh 把桥的 Rust 构建放在 `gui/target`，不在 rust-cache 存取的 `target/` 里，每个任务都从零编，Windows 上 15 分钟。
+- 决策：
+  1. **tag 复用空跑的产物**。`release.yml` 在构建腿之前先跑 `scripts/release/reuse-dry-run.sh`：找同一提交上成功的手动运行，四份 `installers-*` 产物齐全且没过期，下载、按种类和版本核对，挂到草稿上，构建腿跳过。找不到可用的就回 `reused=false`，腿照旧构建；这个任务不为「没有空跑」判红。
+  2. **CI 快路径**（规则在 `scripts/internal/ci_scope.sh`，两个 CI workflow 各有一个 `scope` 任务）。同时成立才跳过编译、测试和 lint：是往 main 的 push；本 workflow 最近一次成功运行的提交是本次提交的祖先；两者之间只改了没有任何门读的文件，即 `docs/`、`*.md` 和 `.github/workflows/release.yml`。只改 `scripts/release/` 时另跑读它的那一个 Rust 测试，读清单和文档的结构守卫每次都跑。需要工具链的门跟产品一起跳过，页面导入守卫算在这一类里（它靠 `nsh check` 取文件图），所以快路径上工具链、nsh 和 Cargo 缓存一概不装。PR、手动触发和别的分支没有快路径。
+  3. **nsh 的桥构建进工作区的 `target/`**。工具链动作在恢复缓存之前设 `CARGO_TARGET_DIR`，nsh 照它走（实测：它调 `cargo build` 时不带 `--target-dir`，并到这个目录下找编出来的程序），桥的依赖随 `target/` 一起被 rust-cache 存取。顺序是有意的：rust-cache 把名字以 `CARGO` 开头的环境变量算进键，而键已存在就永不重写，所以这个设置必须排在恢复缓存之前，键才会变一次，之后存的才带着桥的依赖；排在后面则键不变，桥的依赖永远进不了缓存。
+- 后果：
+  - 在空跑过的提交上打 tag，Release 从「最长的一条腿」变成几分钟的下载和上传。空跑因此成了打 tag 的前提而不只是建议：之后又推了提交就得重新空跑，否则 tag 上照旧构建，不会出错，只是慢。查找、下载、核对和上传都在本机对着真实的空跑验过（上传是对一个临时草稿，首次和覆盖各一次；下载下来的文件被动过就拒绝）；只有 workflow 里的接线要到下一次发版才第一次真跑。
+  - 快路径的绿是「上一次绿的基础上只动了不相关的东西」，不是重新跑过。被新 push 取消的那次运行不算绿，所以叠在没检查过的产品改动上的文档提交照样全量。
+  - 快路径的两种情况都在干净的 runner 上跑过（把判定换成固定答案，其余步骤原样）：只改文档 59 秒出绿（Windows CI 37 秒），只改打包脚本 1 分 45 秒。判定本身用任务令牌和真实 API 验过三种模拟提交（只改文档、只改打包脚本、改了源码）。
+  - 「不算产品」的清单只能收着加：新增一条路径之前先搜测试里谁读它。`scripts/release/` 就是查过才知道有测试盯着。
+  - 各任务的缓存多存一份桥依赖的 debug 产物：CI 的三份实测从 0.92 / 1.35 / 1.61 GB 涨到 1.72 / 1.94 / 2.12 GB（Linux / macOS / Windows），三条发布腿也各涨一些，合计贴着仓库缓存 10 GB 的上限，用得少的先被淘汰。缓存留下的是依赖，不是整个构建：整条 CI 从 46 分 51 秒降到 24 分 16 秒，macOS 任务的 nsh 步从 37 分 19 秒降到 18 分 30 秒，Linux 的两步合计从约 20 分钟降到 9 分 26 秒（2026-12-08，同一提交上冷热各跑一遍）；剩下的是工作区自己的 crate，rust-cache 存之前会清掉它们，所以每次照编。键变过一次之后每个任务的第一轮照样要编桥的依赖，之后才精确命中、不再重复保存；键变化的那一轮探针跑在非默认分支上，一份缓存都没恢复到（原因没查明），所以按「第一轮是冷的」来预期。
+- 证据：`.github/workflows/{ci.yml,windows-ci.yml,release.yml}`、`.github/actions/{ci-scope,setup-toolchain}`、`scripts/internal/{ci_scope.sh,test_ci_scope.py}`、`scripts/release/reuse-dry-run.sh`、[Platform](./features/platform/README.md#updater-与发布)。
+
 ## 新增记录格式
 
 ```text

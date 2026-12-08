@@ -64,6 +64,11 @@ name: Windows CI
 #     `/Applications\<name>`, while the tests that script a desktop client
 #     run on every system and expect the text. A path of another system is a
 #     string: spell it, do not join it.
+# 11. A push to main that changed nothing these tests read skips them: the
+#     `scope` job decides by the rules in scripts/internal/ci_scope.sh (the
+#     lessons there and in ci.yml apply). The file-size guard reads sources
+#     only and stays on every push. `scripts/release/` is not product here:
+#     the one test that reads it runs in ci.yml on Linux.
 on:
   push:
     branches: [main]
@@ -75,14 +80,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Decide which gates this push needs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      product: ${{ steps.scope.outputs.product }}
+      packaging: ${{ steps.scope.outputs.packaging }}
+    steps:
+      # The whole history: the push is diffed against the last checked commit.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          workflow: windows-ci.yml
+
   build-and-test:
+    needs: scope
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/setup-toolchain
+        if: needs.scope.outputs.product == 'true'
 
       - name: Check, test, and build nsh GUI
+        if: needs.scope.outputs.product == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -95,6 +124,7 @@ jobs:
       # `--no-fail-fast`: one red run lists every failing test binary instead
       # of stopping at the first. The exit status is unchanged.
       - name: Rust tests (workspace)
+        if: needs.scope.outputs.product == 'true'
         run: cargo test --workspace --locked --no-fail-fast
 
       - name: File-size guard (structural governance)

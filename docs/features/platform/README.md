@@ -44,6 +44,8 @@
 - 只有 `Cargo.lock`。不要恢复 `bun.lock` 或 `package-lock.json`。
 - workflow 顶部 `Failure lessons` 记录真实路径沙箱与构建教训。修改 workflow 前先阅读。
 - 结构棘轮采用 shrink-only baseline：历史债告警，新债失败。看门脚本是 workspace 依赖、文件大小、错误字符串、孤儿模块和依赖图文档。
+- 快路径（[D-134](../../decisions.md)）：往 main 的 push 只改了没有任何门读的文件时，跳过编译、测试和 lint 那几步，运行照样以 `success` 结束（Release 的门要的就是它）。三个条件同时成立才走：是往 main 的 push；本 workflow 最近一次成功运行的提交是本次提交的祖先（被这次 push 取消的那次不算，所以叠在没检查过的产品改动上的文档提交照样全量）；两者之间只改了 `docs/`、`*.md`、`.github/workflows/release.yml`，或只有 `scripts/release/` 变了（这时 Linux 另跑读它的那一个测试，`asset_templates_match_the_packaging_scripts`）。读清单和文档的结构守卫每次都跑，它们只靠 runner 上现成的工具（缺的工具链 rustup 会按需补上），所以快路径上不装工具链、nsh 和 Cargo 缓存；页面导入守卫靠 `nsh check` 取文件图，跟产品门一起跳过。在干净的 runner 上实测：只改文档 59 秒出绿，只改打包脚本 1 分 45 秒。判定在 `scripts/internal/ci_scope.sh`，用例在同目录的 `test_ci_scope.py`；PR、手动触发和别的分支没有快路径。
+- nsh 的桥构建在工作区的 `target/` 里（工具链动作设 `CARGO_TARGET_DIR`），桥的依赖随 rust-cache 一起存取，编过一次就不再编：Linux 运行器上这一步的构建从 374 秒降到 193 秒。工作区自己的 crate 每次照编，缓存不留它们。这个设置排在恢复缓存之前：rust-cache 的键算进了以 `CARGO` 开头的环境变量，键已存在就不会重写，挪动构建目录之后键得变一次，新快照才存得进去；键变化的那一轮每个任务都从冷的起。
 
 ## Updater 与发布
 
@@ -51,7 +53,8 @@
 - 版本检查是 check-only（D-103）：域逻辑在 `ss-core::infra::release_check`，经匿名 GitHub 链路请求 `api.github.com` 的 `/releases/latest`，与产品版本（根 `Cargo.toml` `[package]` 的 `CARGO_PKG_VERSION`，由 `skillstar` 二进制启动时传入 GUI）做严格 `MAJOR.MINOR.PATCH` 比较。解析不了的 tag、草稿和预发布一律不当作可升级版本。比当前新时，记录里留下发布标题、说明摘录、发布时间，以及和本机系统对应的那一个安装包地址。结果持久化到 `state/app/release_check.json`；GUI 每小时评估一次、24 小时至多实际检查一次，共享 GitHub API 冷却（`state/skills/github_api_cooldown.json`，与技能更新检查同一份）期间跳过。设置 → 关于 可手动检查；有新版本时在版本卡下方给出升级说明，用系统浏览器打开本机对应的安装包，没有对应包时打开 Releases 页。安装包按文件名找（`release_asset_name`，清单是 `RELEASE_ASSETS`，与 `scripts/release/` 里的文件名模板由测试钉在一起）；安装由用户自己完成，应用不下载、不安装。
 - `v*` tag 触发 `.github/workflows/release.yml`，只上传三个系统的安装包，不上传裸二进制（[D-133](../../decisions.md)）：macOS 的 Apple Silicon 与 Intel 各一个 `.dmg`、Windows x64 的 Inno Setup 安装器（`-setup.exe`）、Linux x64 的 `.deb` 与 `.rpm`（这条腿只有 CLI）。不发其它平台。
 - 打包脚本在 `scripts/release/`，一个系统一个脚本，workflow 只是调用它们。安装包都不签名（仓库没有证书）。Windows 的 `skillstar.exe` 由根 `build.rs` 嵌入图标和版本信息，`windows-installer.ps1` 打包前核对；嵌入不了时 `build.rs` 只告警。
-- 改过打包脚本或 workflow 先空跑再打 tag：在 main 上手动触发 Release（`publish` 不勾），安装包挂到那次 workflow run 上，不进 Release。
+- 改过打包脚本或 workflow 先空跑再打 tag：在 main 上手动触发 Release（`publish` 不勾），安装包挂到那次 workflow run 上，不进 Release。产物保留 14 天。
+- tag 打在空跑过的那个提交上时，Release 不再构建：`reuse-dry-run` 找同一提交上成功的手动运行，四份 `installers-*` 产物齐全、没过期，下载后按种类和版本核对，挂到草稿上，四条构建腿跳过。找不到可用的空跑（没空跑过、产物不全或过期、之后又推了提交）就照旧在 tag 上构建；`reuse-dry-run` 不为这个判红。逻辑在 [`scripts/release/reuse-dry-run.sh`](../../../scripts/release/reuse-dry-run.sh)，不带 `--upload` 可以在本机对一次真实的空跑试到核对为止；带 `--upload` 要有一个当靶子的草稿 Release（`gh release create <临时 tag> --draft`），用完删掉。
 - GitHub `/releases/latest` 只看到已发布 release。draft 上传完成后由维护者人工发布；发布后客户端最迟 24 小时内（或手动检查时）发现新版本，但只提示，不自动下载。
 
 发布前：
@@ -59,7 +62,7 @@
 1. 产品版本改两处并保持一致：根 `Cargo.toml` 的 `[package] version` 和 `gui/nsh.json` 的 `version`（`prepare-release` 核对 tag 与这两处）。`gui/native/src/lib.rs` 的 `root_version_came_from_the_repository_root` 把这个版本号钉在断言里，一起改，否则测试红。
 2. 动过 `scripts/release/` 或 release workflow 的，push 到 main 后先空跑一次（`workflow_dispatch`，不勾 `publish`），等四条腿的 `installers-*` 产物都在。空跑成不成看产物，不看绿勾：腿被跳过的空跑也是绿的（[release.yml](../../../.github/workflows/release.yml) 的 `Failure lessons` 第 11 条）。
 3. 等 `ci.yml` 和 `windows-ci.yml` 在要打 tag 的提交上全绿。
-4. 打 `vX.Y.Z` tag，等待四条 release 腿。
+4. 打 `vX.Y.Z` tag，打在第 2 步空跑过的那个提交上（Release 直接用空跑的安装包，几分钟；没有可用的空跑才等四条构建腿）。
 5. 检查五个安装包（两个 `.dmg`、`-setup.exe`、`.deb`、`.rpm`）都在、版本对，再发布 draft。
 
 ## 验证

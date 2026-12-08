@@ -24,8 +24,8 @@ SkillStar/
 │   └── ss-app/           # 跨域 use case、CLI 解析、进程启动与周期唤醒
 ├── gui/                  # 唯一 GUI：TSX 前端 + host（ss-gui-host）+ native（ss-gui-bridge）
 ├── docs/                        # 架构边界、关键决策与领域功能活文档
-├── scripts/release/             # 三平台安装包的打包脚本（macOS .dmg、Windows Inno Setup、Linux deb/rpm）；release.yml 调用，本机也能手跑
-├── scripts/internal/            # CI 棘轮和一致性检查
+├── scripts/release/             # 三平台安装包的打包脚本（macOS .dmg、Windows Inno Setup、Linux deb/rpm）和把空跑产物挂到 Release 上的脚本；release.yml 调用，本机也能手跑
+├── scripts/internal/            # CI 棘轮、一致性检查和 CI 快路径的判定
 └── Cargo.toml / Cargo.lock / deny.toml
                                   # 根 Cargo.toml 同时是 workspace 与 package ss-bin（二进制 skillstar）；唯一 lockfile、cargo-deny 配置
 ```

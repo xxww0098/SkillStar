@@ -182,6 +182,9 @@ workspace_manifests() {
   if [ -f .github/actions/setup-toolchain/test_pins.py ]; then
     step "toolchain pins" "$interpreter" "$interpreter" -B .github/actions/setup-toolchain/test_pins.py
   fi
+  if [ -f scripts/internal/test_ci_scope.py ]; then
+    step "CI fast path" "$interpreter" "$interpreter" -B scripts/internal/test_ci_scope.py
+  fi
 }
 
 summary_and_exit() {

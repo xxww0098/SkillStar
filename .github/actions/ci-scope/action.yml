@@ -1,0 +1,34 @@
+name: Decide which CI gates a push needs
+description: >-
+  The CI fast path. Prints product (do the gates that compile, test and lint
+  the product run?) and packaging (did the release packaging scripts change,
+  which one Rust test reads?) for the push at hand. The rules are in
+  scripts/internal/ci_scope.sh. The calling job checks out the whole history
+  first: a local action is read from the workspace, and the push is diffed.
+inputs:
+  workflow:
+    description: >-
+      The file name of the workflow calling this action. The push is measured
+      against the newest commit with a successful run of that workflow.
+    required: true
+outputs:
+  product:
+    description: '"true" when the gates run in full, "false" when they can be skipped.'
+    value: ${{ steps.scope.outputs.product }}
+  packaging:
+    description: >-
+      '"true" when the test that pins the release asset names has to run on
+      its own (the packaging scripts changed, nothing else did).'
+    value: ${{ steps.scope.outputs.packaging }}
+runs:
+  using: composite
+  steps:
+    - name: Classify the push
+      id: scope
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        CI_SCOPE_EVENT: ${{ github.event_name }}
+        CI_SCOPE_REF: ${{ github.ref }}
+      run: scripts/internal/ci_scope.sh "${{ inputs.workflow }}" >> "$GITHUB_OUTPUT"

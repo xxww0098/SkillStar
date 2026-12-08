@@ -6,6 +6,12 @@ name: CI
 # to main. Complements windows-ci.yml, which catches Windows-specific path and
 # shell regressions. The React/Bun gates left with the Tauri shell (D-091).
 #
+# A push to main that changed nothing these gates read (docs, the release
+# workflow, the packaging scripts) keeps only the guards that do read it. The
+# `scope` job decides; the rules are in scripts/internal/ci_scope.sh. The run
+# still concludes `success`, which is what release.yml's require-green-ci
+# looks for.
+#
 # ## Failure lessons (from Actions history — do not re-learn the hard way)
 #
 # 1. Do not skip the frontend check/test/bundle build in CI. Release v0.0.3
@@ -93,6 +99,21 @@ name: CI
 #    baseline from D-132 met that code and went red four ways at once,
 #    one crate at a time. Before pushing such code, run clippy in a mirror
 #    whose cfg predicates show the Linux view (docs/errors.md, 2026-12-08).
+#
+# 10. The fast path is work skipped, not a green tick for free. Two rules in
+#     ci_scope.sh carry it, and neither can be dropped for speed:
+#     - Before a path stops counting as product, search the tests for what
+#       reads it. `scripts/release/` did not pass: one Rust test pins the
+#       release asset names to those scripts, so that path keeps
+#       `packaging=true` and runs that test on its own.
+#     - The last checked commit must have a green run of THIS workflow. A
+#       push cancels the run still in progress (`cancel-in-progress`), so
+#       without the rule a docs push on top of an unchecked product push goes
+#       green, and require-green-ci hands that green to the release.
+#     - A gate that needs the toolchain is skipped with the product, not kept
+#       for every push. The page import guard reads its file graph through
+#       `nsh check gui`: as an always-running step it built the bridge on a
+#       push that changed no page (9 min cold) and forced the toolchain in.
 on:
   push:
     branches: [main]
@@ -104,7 +125,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # What this push needs. A pull request and a manual run always run in full.
+  scope:
+    name: Decide which gates this push needs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      product: ${{ steps.scope.outputs.product }}
+      packaging: ${{ steps.scope.outputs.packaging }}
+    steps:
+      # The whole history: the push is diffed against the last checked commit.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          workflow: ci.yml
+
+  # Runs on every push. The steps that compile, test and lint the product run
+  # when `product` is true — the page import guard among them, since it reads
+  # the file graph through nsh; when only the release packaging scripts changed
+  # (`packaging`), the one Rust test that reads them runs on its own. Every
+  # other step is a guard over manifests, docs or sources that takes seconds,
+  # and needs neither the toolchain nor nsh.
   test-linux:
+    needs: scope
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -112,6 +162,7 @@ jobs:
       # System libraries needed to compile ss-bin and nsh workspace crates on
       # Linux. This job does not produce an installer.
       - name: Install Linux build dependencies
+        if: needs.scope.outputs.product == 'true' || needs.scope.outputs.packaging == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -124,9 +175,13 @@ jobs:
             libfontconfig1-dev \
             libfreetype6-dev
 
+      # Only a gate that compiles needs the toolchain, nsh and the Cargo cache.
+      # On the fast path nothing does, and none of it is installed.
       - uses: ./.github/actions/setup-toolchain
+        if: needs.scope.outputs.product == 'true' || needs.scope.outputs.packaging == 'true'
 
       - name: Check, test, and build nsh GUI
+        if: needs.scope.outputs.product == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -137,10 +192,13 @@ jobs:
           nsh build -o gui/host/gen gui
           test -s gui/host/gen/bundle.js || { echo "::error::gui/host/gen/bundle.js is missing or empty"; exit 1; }
 
-      - name: Check workspace inheritance and toolchain pins
+      # python3, not python: on the fast path this runs without the toolchain
+      # action, and the runner's own Python has no `python`.
+      - name: Check workspace inheritance, toolchain pins and the CI fast path
         run: |
-          python -B scripts/internal/test_workspace_manifests.py
-          python -B .github/actions/setup-toolchain/test_pins.py
+          python3 -B scripts/internal/test_workspace_manifests.py
+          python3 -B .github/actions/setup-toolchain/test_pins.py
+          python3 -B scripts/internal/test_ci_scope.py
 
       - name: Workspace dependency and lockfile guard
         run: scripts/internal/check_workspace_deps.sh
@@ -155,9 +213,17 @@ jobs:
       # and `#[cfg(test)]` code), and on this job the clippy ratchet below runs
       # `--all-targets`, type-checking every target a second time anyway.
       - name: Rust tests (workspace)
+        if: needs.scope.outputs.product == 'true'
         # `--no-fail-fast`: one red run lists every failing test binary instead
         # of stopping at the first. The exit status is unchanged.
         run: cargo test --workspace --locked --no-fail-fast
+
+      # Only the packaging scripts changed. No other gate reads them: the
+      # names a script gives an installer are pinned to the product's table by
+      # this test (docs/decisions.md, D-133).
+      - name: Release asset names match the packaging scripts
+        if: needs.scope.outputs.product != 'true' && needs.scope.outputs.packaging == 'true'
+        run: cargo test -p ss-core --locked asset_templates_match_the_packaging_scripts
 
       - name: File-size guard (structural governance)
         run: scripts/internal/check_file_size.sh
@@ -177,6 +243,7 @@ jobs:
         run: scripts/internal/check_dep_graph_doc.sh
 
       - name: Clippy ratchet
+        if: needs.scope.outputs.product == 'true'
         run: |
           bash scripts/internal/test_clippy_ratchet.sh
           scripts/internal/check_clippy_ratchet.sh
@@ -219,11 +286,15 @@ jobs:
       # continue-on-error and do not widen deny.toml's allow list to make a
       # copyleft finding disappear.
       - name: cargo-deny (advisories / licenses / sources)
+        if: needs.scope.outputs.product == 'true'
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           arguments: --config deny.toml
 
+  # Nothing here but the gates the fast path skips.
   test-macos:
+    needs: scope
+    if: needs.scope.outputs.product == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

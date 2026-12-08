@@ -78,11 +78,12 @@ bash scripts/internal/check_dep_graph_doc.sh
 
 - **Release 只发可安装的安装包，不发裸二进制**，只发 Windows、macOS、Linux 三个系统（[D-133](./docs/decisions.md)）：macOS 的 Apple Silicon / Intel 各一个 `.dmg`、Windows x64 的 Inno Setup 安装器、Linux x64 的 `.deb` 与 `.rpm`。不加别的平台，也不把 `skillstar` 可执行文件挂上去。安装包都不签名。
 - 打包脚本在 `scripts/release/`，一个系统一个脚本，本机也能手跑；打包逻辑写进脚本，不堆在 workflow 里。
+- **只改文档、发布脚本或 release workflow 的提交，CI 走快路径**（[D-134](./docs/decisions.md)）：跳过编译、测试和 lint，一分钟左右出绿，打 tag 不必再等近一小时；读这些文件的守卫照跑。别的改动、PR 和手动触发都是全量。
 - **资产名改两处**：脚本里的文件名模板，和 [`release_check.rs`](./crates/ss-core/src/infra/release_check.rs) 的 `RELEASE_ASSETS`（「关于」页的升级卡片按它找本机的安装包）。测试 `asset_templates_match_the_packaging_scripts` 两边不一致就红。
 - 发版（细则以 [release.yml](./.github/workflows/release.yml) 顶部的 `Failure lessons` 为准，步骤见 [Platform](./docs/features/platform/README.md#updater-与发布)）：
   1. 版本号改两处：根 `Cargo.toml` 的 `[package].version`、`gui/nsh.json` 的 `version`；push main。
   2. 动过 `scripts/release/` 或 release workflow 的，先在 main 上手动触发 Release 空跑（`publish` 不勾），等三端安装包都出来。
-  3. `ci.yml` 和 `windows-ci.yml` 在要打 tag 的提交上全绿后，再推 `vX.Y.Z` tag。
+  3. `ci.yml` 和 `windows-ci.yml` 在要打 tag 的提交上全绿后，再推 `vX.Y.Z` tag。tag 打在空跑过的那个提交上时，Release 直接用空跑的安装包，不再构建（[D-134](./docs/decisions.md)）；之后又推了提交，就重新空跑再打 tag。
   4. Release 先是 draft：五个安装包都在、版本对，再发布。
 
 ## 文档索引
