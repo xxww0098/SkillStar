@@ -77,7 +77,7 @@ pub fn init() {
 /// another entry point has already installed a subscriber, so a failure to
 /// install is ignored.
 pub fn init_stderr(default_filter: &str) {
-    let _ = tracing_subscriber::registry()
+    tracing_subscriber::registry()
         .with(env_filter(default_filter))
         .with(
             tracing_subscriber::fmt::layer()
@@ -85,7 +85,8 @@ pub fn init_stderr(default_filter: &str) {
                 .with_ansi(false)
                 .event_format(ConsoleFormat::new(false)),
         )
-        .try_init();
+        .try_init()
+        .ok();
 }
 
 fn env_filter(default: &str) -> EnvFilter {

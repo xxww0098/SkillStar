@@ -305,6 +305,7 @@ fn package_title(item: &Value) -> Option<String> {
 }
 
 /// 同名的两个包各留一条：第一条用原名，后面的加序号。
+#[expect(clippy::expect_used, reason = "`taken` is finite, so the unbounded `2..` always reaches a number it does not hold")]
 fn unique_label(title: &str, taken: &[String]) -> String {
     if !taken.iter().any(|label| label == title) {
         return title.to_string();

@@ -41,6 +41,7 @@ mod tests {
 
         let prev_home = std::env::var_os("HOME");
         let prev_data = std::env::var_os("SKILLSTAR_DATA_DIR");
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("HOME", &home_dir);
             std::env::set_var("SKILLSTAR_DATA_DIR", &data_dir);
@@ -101,6 +102,7 @@ mod tests {
         assert!(err.to_string().contains("hash mismatch"), "{err}");
 
         // Restore env before dropping guard or tempdir.
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             match prev_home {
                 Some(v) => std::env::set_var("HOME", v),

@@ -1,0 +1,28 @@
+{
+  "allowedTiers": [
+    {
+      "id": "standard-tier",
+      "name": "Antigravity",
+      "description": "Unlimited coding assistant with the most powerful Gemini models",
+      "userDefinedCloudaicompanionProject": true,
+      "privacyNotice": {},
+      "isDefault": true,
+      "usesGcpTos": true
+    }
+  ],
+  "ineligibleTiers": [
+    {
+      "reasonCode": "VALIDATION_REQUIRED",
+      "reasonMessage": "Your current account is not eligible for Antigravity. Verify your account to continue.\n\nAlternatively, try signing in with another personal Google account.",
+      "tierId": "free-tier",
+      "tierName": "Antigravity",
+      "validationErrorMessage": "Verify your account to continue.",
+      "validationUrlLinkText": "Verify your account",
+      "validationUrl": "https://accounts.google.com/v3/signin/continue?plt=REDACTED&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&sarp=1&scc=1&flowName=GlifWebSignIn&authuser",
+      "validationLearnMoreLinkText": "Learn more",
+      "validationLearnMoreUrl": "https://support.google.com/accounts?p=al_alert"
+    }
+  ],
+  "isWorkspaceUser": false
+}
+

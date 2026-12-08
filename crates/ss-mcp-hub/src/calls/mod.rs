@@ -92,7 +92,10 @@ pub(crate) fn activity_in(dir: &Path, period: &str, now: DateTime<Local>) -> Mcp
 /// [`clear_calls`] against an explicit data directory.
 ///
 /// Test seam: production callers go through [`clear_calls`].
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "production callers go through `clear_calls`; only tests pass a directory")
+)]
 pub(crate) fn clear_calls_in(dir: &Path) -> McpHubResult<()> {
     let (current, previous) = store::paths_in(dir);
     store::clear(&current, &previous)

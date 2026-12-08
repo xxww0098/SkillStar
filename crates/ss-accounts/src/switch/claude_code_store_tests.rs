@@ -30,7 +30,7 @@ impl CommandRunner for FakeKeychain {
                 _ => {}
             }
         }
-        if self.locked.iter().any(|locked| *locked == service) {
+        if self.locked.contains(&service) {
             return Ok(answer(36, "", "security: keychain is locked"));
         }
         let key = (service, account);

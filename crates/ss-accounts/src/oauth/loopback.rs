@@ -255,7 +255,11 @@ fn respond(request: tiny_http::Request, status: u16, body: &str) {
     if let Ok(header) = Header::from_bytes(&b"Connection"[..], &b"close"[..]) {
         response = response.with_header(header);
     }
-    let _ = request.respond(response);
+    // The callback's code is already taken by the time this answers; a browser
+    // that cannot be answered is left with its own connection error.
+    if let Err(error) = request.respond(response) {
+        tracing::debug!(target: "accounts", error = %error, "the browser's callback page could not be delivered");
+    }
 }
 
 /// Parse what the user pasted into the same callback the listener produces.

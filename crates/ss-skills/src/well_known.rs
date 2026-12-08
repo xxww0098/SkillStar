@@ -34,7 +34,19 @@ impl Acquired {
 
 impl Drop for Acquired {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        discard_dir(&self.root);
+    }
+}
+
+/// Remove a staging directory nothing will use any more. One that will not
+/// go is left for the temp sweep and noted here.
+fn discard_dir(dir: &Path) {
+    if let Err(error) = std::fs::remove_dir_all(dir) {
+        tracing::debug!(
+            target: "well_known",
+            error = %error,
+            "a well-known staging directory was left behind"
+        );
     }
 }
 
@@ -46,6 +58,10 @@ pub(crate) fn is_candidate(input: &str) -> bool {
 ///
 /// `Ok(None)` means this URL is not a discovery source, so Git clone may
 /// continue. A scoped miss is an error and must not continue.
+///
+/// The runtime below is this call's own and single-threaded: nothing else is
+/// scheduled on it, so the small file writes in `materialize` hold up only
+/// this call and need no blocking pool.
 pub(crate) fn acquire(input: &str) -> Result<Option<Acquired>> {
     let input = input.trim();
     if !is_candidate(input) {
@@ -146,14 +162,14 @@ async fn materialize(input: &str, hit: &index::FetchedIndex) -> Result<Option<Ac
         let installed = install_entry(&client, entry, &dir).await.unwrap_or(false);
         if installed && dir.join("SKILL.md").is_file() {
             wrote = true;
-        } else {
-            let _ = std::fs::remove_dir_all(&dir);
-        }
-    }
-    if !wrote {
-        let _ = std::fs::remove_dir_all(&root);
-        return Ok(None);
-    }
+          } else {
+              discard_dir(&dir);
+          }
+      }
+      if !wrote {
+          discard_dir(&root);
+          return Ok(None);
+      }
     Ok(Some(Acquired {
         spec: source_for(input),
         revision: revision_of(&hit.entries),

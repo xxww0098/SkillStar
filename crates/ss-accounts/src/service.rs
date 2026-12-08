@@ -209,6 +209,14 @@ fn refresh_record_with(
             requires_reauth = false;
         }
         Err(error) => {
+            // 建过项的失败把学到的状态带回来了：跟着失败一起落盘，下一次不再建。
+            if let Some(learned) = error.learned_state()
+                && state.as_ref() != Some(learned)
+            {
+                state = Some(learned.clone());
+                state_changed = true;
+            }
+            let action = error.action().cloned();
             let classified = AccountError::from(error);
             if matches!(classified, AccountError::AuthRequired(_)) {
                 mark_requires_reauth(id)?;
@@ -225,10 +233,12 @@ fn refresh_record_with(
             );
             if let Some(previous) = usage.as_mut() {
                 previous.error = Some(classified.to_string());
+                previous.action = action;
             } else {
                 usage = Some(crate::usage::UsageSnapshot {
                     fetched_at: now_secs(),
                     error: Some(classified.to_string()),
+                    action,
                     ..Default::default()
                 });
             }
@@ -258,7 +268,11 @@ fn refresh_record_with(
 
 /// Make the account's client serve it.
 pub fn activate(id: &str) -> AccountResult<ActivateOutcome> {
-    activate_with(id, crate::oauth::refresh, crate::usage::read)
+    let mut outcome = activate_with(id, crate::oauth::refresh, crate::usage::read)?;
+    // The switch is done whatever a client is doing; this only tells the page
+    // whether to offer a restart (D-131).
+    outcome.client_restart = switch::restart_offer(&outcome.account.agent);
+    Ok(outcome)
 }
 
 /// Activate with injectable provider calls.
@@ -320,11 +334,13 @@ pub(crate) fn activate_with(
         Ok(())
     })?;
     // 5. 客户端进程不动：切号只写凭据。客户端要重启才读到新会话时，由用户自己
-    //    决定什么时候重启（D-121）。
+    //    决定什么时候重启（D-121）；要不要给「重启客户端」的入口，由 `activate`
+    //    在切号成功后另看一眼进程表（D-131），切号事务自己不探测。
     Ok(ActivateOutcome {
         account: view_for_with(&updated, Some(updated.id.as_str()), live_display_name.as_deref()),
         previous,
         target: outcome.target,
+        client_restart: None,
     })
 }
 
@@ -384,7 +400,11 @@ pub fn finish_login(login_id: &str) -> AccountResult<AccountView> {
         outcome.provider_state.as_ref(),
         now_secs(),
     )?;
-    let _ = verify_usage(&mut account, crate::usage::read);
+    // The first reading is a courtesy at login: one that cannot be read is
+    // fetched again on the account's next refresh.
+    if let Err(error) = verify_usage(&mut account, crate::usage::read) {
+        tracing::debug!(target: "accounts", agent = agent.id(), error = %error, "the first usage reading after a login was not read");
+    }
     let stored = store::upsert_replacing_identity(account)?;
     Ok(view_for(&stored))
 }
@@ -437,24 +457,37 @@ fn verify_usage(account: &mut Account, read_usage: UsageRead) -> AccountResult<(
             account.requires_reauth = false;
             Ok(())
         }
-        Err(UsageError::AuthRequired(message)) => Err(AccountError::AuthRequired(message)),
-        Err(tolerated) => {
-            // An unreadable answer is durable, so the reason is kept on the row
-            // and the card can say why the quota is missing. Transient and
-            // unwired agents stay quiet: the next refresh retries them.
-            let diagnostic = matches!(tolerated, UsageError::Unreadable(_));
-            let tolerated = AccountError::from(tolerated);
+        Err(error) => {
+            let learned = error.learned_state().cloned();
+            let action = error.action().cloned();
+            // An unreadable answer, or a step the user has to take first, is
+            // durable, so the reason is kept on the row and the card can say
+            // why the quota is missing. Transient and unwired agents stay
+            // quiet: the next refresh retries them. What a failed read learned
+            // on the way is not a kind of failure: classify what it wrapped.
+            let diagnostic = matches!(
+                error.cause(),
+                UsageError::Unreadable(_) | UsageError::ActionRequired { .. }
+            );
+            let classified = AccountError::from(error);
+            if let AccountError::AuthRequired(message) = classified {
+                return Err(AccountError::AuthRequired(message));
+            }
+            if let Some(state) = learned {
+                account.set_provider_state(Some(&state))?;
+            }
             apply_discovered_identity(account, &token_identity);
             tracing::warn!(
                 target: "accounts",
                 agent = %account.agent,
-                error = %tolerated,
+                error = %classified,
                 "quota read failed; storing the credential without a snapshot"
             );
             if diagnostic {
                 account.usage = Some(crate::usage::UsageSnapshot {
                     fetched_at: now_secs(),
-                    error: Some(tolerated.to_string()),
+                    error: Some(classified.to_string()),
+                    action,
                     ..Default::default()
                 });
             }
@@ -489,7 +522,7 @@ pub(crate) fn mark_requires_reauth(id: &str) -> AccountResult<()> {
 
 /// Whether a client read-back is the account that was just written: the token
 /// fingerprint first (a switch wrote that exact access token), then identity.
-fn serves(live: &switch::LiveCredential, tokens: &TokenSet, account: &Account) -> bool {
+pub(crate) fn serves(live: &switch::LiveCredential, tokens: &TokenSet, account: &Account) -> bool {
     if live.access_fingerprint.as_deref() == Some(crate::identity::fingerprint(&tokens.access_token).as_str())
     {
         return true;
@@ -501,7 +534,7 @@ fn serves(live: &switch::LiveCredential, tokens: &TokenSet, account: &Account) -
 
 /// Put the client's previous credential back and keep the original failure as
 /// the one the user sees (an addendum is appended when the rollback also fails).
-fn roll_back(snapshot: &ClientSnapshot, cause: AccountError) -> AccountError {
+pub(crate) fn roll_back(snapshot: &ClientSnapshot, cause: AccountError) -> AccountError {
     match switch::restore(snapshot) {
         Ok(()) => cause,
         Err(rollback) => {

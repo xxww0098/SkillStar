@@ -656,7 +656,7 @@ fn fake_stdio_server() {
 }
 
 // Keep the unused-import checker quiet about fixtures that only some tests use.
-#[allow(dead_code)]
+#[allow(dead_code, reason = "fixtures that only some tests use")]
 fn _fixture_types() {
     let _ = (McpFormat::Claude, Transport::Stdio, server_json("x"));
 }

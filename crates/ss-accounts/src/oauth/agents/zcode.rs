@@ -82,7 +82,7 @@ pub(crate) fn start(login_id: &str, opts: &StartOptions) -> OAuthResult<Started>
         let outcome = wait_for_paste(&texts, &channel.cancel)
             .and_then(|text| parse_callback(&text, provider, &state))
             .and_then(|code| exchange_code(provider, &code, &state));
-        let _ = channel.results.send(outcome);
+        channel.deliver(outcome);
     });
     Ok(Started {
         start: LoginStart {

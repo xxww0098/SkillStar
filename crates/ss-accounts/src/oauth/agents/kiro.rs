@@ -118,7 +118,7 @@ impl KiroState {
                 map.insert(key.to_string(), Value::String(value.to_string()));
             }
         }
-        (!map.is_empty()).then(|| Value::Object(map))
+        (!map.is_empty()).then_some(Value::Object(map))
     }
 
     /// 有没有可用的 IdC 注册：有就走 IdC 刷新，没有就走门户。
@@ -253,7 +253,7 @@ fn start_portal(login_id: &str, opts: &StartOptions) -> OAuthResult<Started> {
             &verifier,
             &channel.cancel,
         );
-        let _ = channel.results.send(outcome);
+        channel.deliver(outcome);
     });
     Ok(Started {
         start: LoginStart {
@@ -321,6 +321,7 @@ fn port_list(ports: &[u16]) -> String {
 /// 门户授权页。纯函数，测试据此核对参数（PKCE + redirect_from=KiroIDE）。
 ///
 /// `origin` 是监听器的 origin，不带路径。
+#[expect(clippy::expect_used, reason = "the portal origin is a string constant that the `portal_auth_url` tests in `kiro_tests.rs` parse")]
 pub(crate) fn portal_auth_url(origin: &str, state: &str, challenge: &str) -> String {
     let mut url = Url::parse(PORTAL_ORIGIN).expect("static portal endpoint parses");
     url.query_pairs_mut()
@@ -343,6 +344,7 @@ fn login_option(query: &QueryMap) -> &str {
 
 /// 门户授权码换票时用的 redirect_uri：浏览器**实际落地**的地址，原样还给它，
 /// 不是授权请求里报的那个 origin——门户在后面追加了 `login_option`。
+#[expect(clippy::expect_used, reason = "`origin` is the listener's own `http://host:port`, which `exchange_redirect_uri` tests in `kiro_tests.rs` parse")]
 pub(crate) fn exchange_redirect_uri(
     origin: &str,
     callback_path: &str,
@@ -499,7 +501,7 @@ fn start_idc(login_id: &str, region: &str, start_url: Option<&str>) -> OAuthResu
     std::thread::spawn(move || {
         let outcome = poll_idc_tokens(&base, &session, &client_id, &client_secret, &channel.cancel)
             .and_then(|tokens| outcome_from_tokens(tokens, Some(state)));
-        let _ = channel.results.send(outcome);
+        channel.deliver(outcome);
     });
     Ok(Started {
         start: LoginStart {

@@ -66,7 +66,10 @@ export interface Credits {
 
 /** ss-accounts ResetCardKind：一类可用重置卡——重置的是哪个窗口、还剩几张、每张何时过期。 */
 export interface ResetCardKind {
-  /** 重置的窗口，拼法同 UsageWindow.key（five_hour / week）；不分窗口的卡（Codex）是空串。 */
+  /**
+   * 重置的窗口，拼法同 UsageWindow.key（five_hour / week）；不分窗口的卡（Codex）是空串。
+   * Antigravity 按一张卡回满的全部窗口记（five_hour / week / five_hour+week），认不出回满哪些窗口的是 unknown。
+   */
   key: string;
   count: number;
   /** 这一类里最快过期的那张，Unix 秒；上游没给过期时刻时为空。 */
@@ -75,20 +78,28 @@ export interface ResetCardKind {
   expiresAtPerCard?: number[] | null;
 }
 
+/** ss-accounts UsageAction：上游为 `error` 指定的处理入口——它自己的叫法，和打开即办的那条链接（如 Antigravity 的「Verify your account」）。 */
+export interface UsageAction {
+  label: string;
+  url: string;
+}
+
 /** ss-accounts UsageSnapshot：一次额度读取。 */
 export interface UsageSnapshot {
   fetchedAt: number;
   windows: UsageWindow[];
   plan?: string | null;
   credits?: Credits | null;
-  /** 可用重置卡数量（Codex rate_limit_reset_credits.available_count / ZCode 未过期的重置机会）。 */
+  /** 可用重置卡数量（Codex rate_limit_reset_credits.available_count / ZCode 未过期的重置机会 / Antigravity 未过期的 bankedResets 张数）。 */
   resetCredits?: number | null;
   /** 可用重置卡里最快过期的那张，Unix 秒；上游没给过期时刻时为空。 */
   resetCreditsExpiresAt?: number | null;
-  /** 同一批重置卡按类拆开（只列还有可用卡的那些）；不分类的 agent（Codex）为空。 */
+  /** 同一批重置卡按类拆开（只列还有可用卡的那些）；没读到明细时为空。 */
   resetCreditKinds?: ResetCardKind[] | null;
   /** 最近一次读取失败的原因（账号本身仍有效）。 */
   error?: string | null;
+  /** 这次失败要用户先办的那一步（上游给了链接才有，随 error 一起来、一起走）：卡片在原因下面给出入口。 */
+  action?: UsageAction | null;
   /** 订阅到期时刻，Unix 秒：本期付到何时，照抄上游字段（自动续费的在这一刻续费）。上游不报套餐期限的 agent 没有这一项。 */
   subscriptionExpiresAt?: number | null;
 }
@@ -146,11 +157,30 @@ export interface AgentLive {
   source: string;
 }
 
+/** ss-accounts RestartOffer：桌面端只在启动时读凭据，而且此刻正开着（D-131）。 */
+export interface RestartOffer {
+  agent: string;
+  /** 提示里怎么称呼这个客户端（「Antigravity」）。 */
+  client: string;
+}
+
+/** ss-accounts RestartOutcome：一次一键重启怎么收的场。 */
+export interface RestartOutcome {
+  /** 客户端回来了，而且稳住了。 */
+  restarted: boolean;
+  /** 客户端退出时把旧会话写回去了：拉起之前重新写入过账号。 */
+  reapplied: boolean;
+  /** 哪一步没按计划走；客户端带着切好的账号回来了就是空。 */
+  warning?: string | null;
+}
+
 /** ss-accounts ActivateOutcome。 */
 export interface ActivateOutcome {
   account: AccountView;
   previous?: string | null;
   target: string;
+  /** 要重启才生效的桌面端正开着：页面据此给一个「重启客户端」的入口（D-131）。 */
+  clientRestart?: RestartOffer | null;
 }
 
 /** ss-accounts LoginFlow（serde kebab-case）。 */

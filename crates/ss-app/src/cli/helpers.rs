@@ -13,6 +13,21 @@ use ss_skills::source_resolver::same_remote_url;
 
 // ── Name resolution helpers ─────────────────────────────────────────────
 
+/// Write a prompt and flush it before waiting on stdin.
+///
+/// The flush is best effort: stdout going away (`skillstar … | head`) is the
+/// reader's doing, and a prompt is not worth failing the command over.
+pub fn print_prompt(prompt: &str) {
+    print!("{prompt}");
+    if let Err(error) = io::stdout().flush() {
+        tracing::debug!(
+            target: "cli",
+            error = %error,
+            "stdout closed before a prompt could be flushed"
+        );
+    }
+}
+
 /// Derive a skill name hint from a Git URL (single implementation in
 /// `ss-skills::source_resolver`, shared with the domain install path).
 pub fn derive_name_hint(url: &str, explicit_name: Option<&str>) -> String {
@@ -155,8 +170,7 @@ pub fn prompt_for_agent_selection_for_scope(
         "  Press Enter for {} or input comma-separated agent ids.",
         default_text
     );
-    print!("  Agent(s): ");
-    let _ = io::stdout().flush();
+    print_prompt("  Agent(s): ");
 
     let mut input = String::new();
     if io::stdin().read_line(&mut input).is_err() {

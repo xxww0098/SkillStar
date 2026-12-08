@@ -125,8 +125,8 @@ fn print_activity(activity: &McpActivity) {
 
     println!();
     println!(
-        "  {:<28} {:>7} {:>7} {:>7} {:>7}  {}",
-        "server", "calls", "failed", "p50", "p95", "last"
+        "  {:<28} {:>7} {:>7} {:>7} {:>7}  last",
+        "server", "calls", "failed", "p50", "p95"
     );
     for server in &activity.servers {
         println!(

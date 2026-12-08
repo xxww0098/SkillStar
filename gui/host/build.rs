@@ -30,6 +30,7 @@ use std::{
     time::SystemTime,
 };
 
+#[expect(clippy::expect_used, reason = "cargo always sets these for a build script, and the paths they name are fixed by the workspace layout; without them the only sane outcome is a failed build")]
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let gen_dir = manifest_dir.join("gen");
@@ -85,7 +86,8 @@ fn main() {
         return;
     }
 
-    let _ = fs::create_dir_all(&gen_dir);
+    // A `gen/` that cannot be created is reported by the stub write below.
+    fs::create_dir_all(&gen_dir).ok();
     let has_bundle = fs::metadata(&bundle).map(|m| m.len() > 0).unwrap_or(false);
     let reason = if nsh.is_some() {
         "nsh build failed"

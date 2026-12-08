@@ -60,7 +60,9 @@ fn list_tree_entries_with_args(
         .ok_or_else(|| anyhow!("git ls-tree stderr is unavailable"))?;
     let stderr_reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = stderr.read_to_end(&mut bytes);
+        if let Err(error) = stderr.read_to_end(&mut bytes) {
+            tracing::debug!(target: "git_ops", error = %error, "git ls-tree stderr could not be drained to the end");
+        }
         bytes
     });
     let mut stdout = stdout.take((MAX_TREE_OUTPUT_BYTES + 1) as u64);
@@ -69,9 +71,11 @@ fn list_tree_entries_with_args(
         .read_to_end(&mut stdout_bytes)
         .context("Failed to read git ls-tree output")?;
     if stdout_bytes.len() > MAX_TREE_OUTPUT_BYTES {
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = stderr_reader.join();
+        // Stopping an oversized read: a kill, reap or join that fails here
+        // is left to the operating system.
+        child.kill().ok();
+        child.wait().ok();
+        stderr_reader.join().ok();
         return Err(anyhow!("git ls-tree output exceeds the supported limit"));
     }
     let status = child.wait().context("Failed to wait for git ls-tree")?;

@@ -266,7 +266,7 @@ impl GitSkillFacade {
 
     /// D-081 overwrite-update: refetch the locked source and reinstall.
     pub fn update_skill(&self, name: &str) -> anyhow::Result<UpdateResult> {
-        let report = self.update_skills(std::slice::from_ref(&name.to_string()));
+        let mut report = self.update_skills(std::slice::from_ref(&name.to_string()));
         if let Some(managed) = report.channel_managed.first() {
             return Err(anyhow::anyhow!(
                 "'{}' is managed by shared channel {}; update it from the shared-channel view",
@@ -277,11 +277,8 @@ impl GitSkillFacade {
         if report.updated.is_empty() {
             return Err(anyhow::anyhow!("{}", first_failure_text(&report)));
         }
-        let mut result = report
-            .updated
-            .into_iter()
-            .next()
-            .expect("checked non-empty");
+        // Non-empty here; one name was asked for, so the first result is its.
+        let mut result = report.updated.swap_remove(0);
         result.project_failures = report.project_failures;
         result.projects_updated = report.projects_updated;
         Ok(result)

@@ -243,6 +243,7 @@ pub(crate) fn snapshot_from(
         reset_credits_expires_at: None,
         reset_credit_kinds: None,
         subscription_expires_at: None,
+        action: None,
     }
 }
 

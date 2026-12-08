@@ -372,6 +372,7 @@ where
         }
     }
 
+    #[expect(clippy::expect_used, reason = "a poisoned runtime lock means a device-flow step mutated the runtime and bailed; cancelling through it is not safe")]
     pub fn cancel_device_flow(&self) -> bool {
         let mut runtime = self.runtime.lock().expect("github auth runtime lock");
         runtime.generation = runtime.generation.wrapping_add(1);

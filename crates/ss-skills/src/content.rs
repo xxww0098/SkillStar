@@ -498,7 +498,8 @@ fn format_sha256(digest: &[u8]) -> String {
     output.push_str("sha256:");
     for byte in digest {
         use std::fmt::Write as _;
-        let _ = write!(output, "{byte:02x}");
+        // Formatting into a `String` has no error case.
+        write!(output, "{byte:02x}").ok();
     }
     output
 }

@@ -193,10 +193,10 @@ fn classify_entry(
         return;
     }
     let mut skills = skills;
-    if let Some(filter) = parsed.skill_filter {
-        if !skills.iter().any(|name| name == &filter) {
-            skills.push(filter);
-        }
+    if let Some(filter) = parsed.skill_filter
+        && !skills.iter().any(|name| name == &filter)
+    {
+        skills.push(filter);
     }
     let request = RemoteSkillsRequest {
         source: source.to_string(),
@@ -357,11 +357,7 @@ fn shipped_skills(package_dir: &Path) -> Vec<FoundSkill> {
 
 fn read_skill(dir: &Path, folder: &str) -> Option<FoundSkill> {
     let report = inspect_skill_frontmatter(dir);
-    if report
-        .issues
-        .iter()
-        .any(|issue| *issue == FrontmatterIssue::UnreadableManifest)
-    {
+    if report.issues.contains(&FrontmatterIssue::UnreadableManifest) {
         return None;
     }
     Some(FoundSkill {

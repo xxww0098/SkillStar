@@ -20,6 +20,8 @@
 //!   the bundle (docs/errors.md, 2026-11-15), so a stale bundle never ships.
 //!   run() refuses an empty stub.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
+
 #[cfg(target_os = "macos")]
 use nsh_platform_macos::{AppOptions, AppSource, Appearance, Bundle, Limits, run_app};
 #[cfg(target_os = "windows")]
@@ -71,7 +73,8 @@ fn main_window_options() -> anyhow::Result<nsh_core::desktop::MainWindowOptions>
 /// wiring), then the domain runtime's background wakes.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn start_domain(product_version: &'static str) {
-    let _ = PRODUCT_VERSION.set(product_version);
+    // Set once per process; a second start keeps the first version it was given.
+    PRODUCT_VERSION.set(product_version).ok();
     ss_core::infra::logging::init();
     ss_app::bootstrap::prepare_process();
     ss_app::bootstrap::spawn_gui_background(tokio().handle(), product_version);
@@ -272,6 +275,9 @@ mod macos_dock {
         #[name = "SkillStarDockIconObserver"]
         struct Observer;
 
+        // SAFETY: `Observer` subclasses `NSObject` through `define_class!`, which
+        // gives it the reference counting and `isEqual:`/`hash`/`description`
+        // behaviour the protocol requires; it adds no state of its own.
         unsafe impl NSObjectProtocol for Observer {}
 
         impl Observer {
@@ -337,6 +343,7 @@ pub fn run(_product_version: &'static str) -> anyhow::Result<()> {
 /// The domain runtime the background wakes run on — the same shape the GPUI
 /// shell builds (crates/ss-gpui/src/lib.rs:176-185): multi-thread, 2
 /// workers, thread name `skillstar-domain`.
+#[expect(clippy::expect_used, reason = "nothing in the host can run without the domain runtime, and a thread that cannot be spawned cannot be reported anywhere yet")]
 fn tokio() -> &'static tokio::runtime::Runtime {
     static TOKIO: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     TOKIO.get_or_init(|| {
@@ -353,14 +360,20 @@ fn tokio() -> &'static tokio::runtime::Runtime {
 /// `#[native_module("…")]` makes in it (the pattern of the generated host).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn set_app_ss_gui_bridge() -> nsh_core::element::Registry {
-    #[allow(unused_imports)]
+    #[allow(
+        unused_imports,
+        reason = "only used where the bridge declares the entry the call resolves to",
+    )]
     use ss_gui_bridge::*;
     __nsh_native_module() // the crate ss-gui-bridge (nsh.json "rust")
 }
 
 // Without the entry: nsh's stand-in, which fails the build saying what to add.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "this stand-in is unused wherever the bridge declares the entry it stands in for",
+)]
 use nsh_core::element::__private::no_native_module as __nsh_native_module;
 
 /// The app's native components on this platform: what
@@ -369,7 +382,10 @@ use nsh_core::element::__private::no_native_module as __nsh_native_module;
 #[cfg(target_os = "macos")]
 fn app_components(__nsh_components: &nsh_platform_macos::Components) {
     {
-        #[allow(unused_imports)]
+        #[allow(
+            unused_imports,
+            reason = "only used where the bridge declares the entry the call resolves to",
+        )]
         use ss_gui_bridge::*;
         __nsh_native_components_macos(__nsh_components); // the crate ss-gui-bridge
     }
@@ -377,7 +393,10 @@ fn app_components(__nsh_components: &nsh_platform_macos::Components) {
 
 // Without the entry: nsh's stand-in, which registers nothing.
 #[cfg(target_os = "macos")]
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "this stand-in is unused wherever the bridge declares the entry it stands in for",
+)]
 use nsh_core::element::__private::no_native_components as __nsh_native_components_macos;
 
 /// The same on Win32: `#[native_components(windows)]`, which the bridge does
@@ -385,7 +404,10 @@ use nsh_core::element::__private::no_native_components as __nsh_native_component
 #[cfg(target_os = "windows")]
 fn app_components(__nsh_components: &nsh_platform_windows::Components) {
     {
-        #[allow(unused_imports)]
+        #[allow(
+            unused_imports,
+            reason = "only used where the bridge declares the entry the call resolves to",
+        )]
         use ss_gui_bridge::*;
         __nsh_native_components_windows(__nsh_components); // the crate ss-gui-bridge
     }
@@ -393,7 +415,10 @@ fn app_components(__nsh_components: &nsh_platform_windows::Components) {
 
 // Without the entry: nsh's stand-in, which registers nothing.
 #[cfg(target_os = "windows")]
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "this stand-in is unused wherever the bridge declares the entry it stands in for",
+)]
 use nsh_core::element::__private::no_native_components as __nsh_native_components_windows;
 
 #[cfg(test)]

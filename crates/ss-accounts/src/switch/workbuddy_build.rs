@@ -233,27 +233,22 @@ fn segments(source: &mut impl Source, base: u64) -> Result<Vec<Segment>, Fail> {
     }
     let mut raw = vec![0_u8; size as usize];
     source.read_at(base + 32, &mut raw)?;
-    let word = |at: usize| u32::from_le_bytes(raw[at..at + 4].try_into().expect("four bytes"));
-    let double =
-        |at: usize| u64::from_le_bytes(raw[at..at + 8].try_into().expect("eight bytes"));
     let mut segments = Vec::new();
     let mut at = 0;
     for _ in 0..commands {
-        if at + 8 > raw.len() {
+        let (Some(command), Some(size)) = (le_u32(&raw, at), le_u32(&raw, at + 4)) else {
             break;
-        }
-        let (command, command_size) = (word(at), word(at + 4) as usize);
+        };
+        let command_size = size as usize;
         if command_size < 8 || at + command_size > raw.len() {
             break;
         }
         if command == LC_SEGMENT_64 && command_size >= 72 {
-            segments.push(Segment {
-                vmaddr: double(at + 24),
-                // 节区表里的偏移相对这一片架构的起点；换成整份文件里的偏移。
-                fileoff: base + double(at + 40),
-                filesize: double(at + 48),
-                executable: word(at + 60) & PROT_EXECUTE != 0,
-            });
+            // 读不全的节区条目等于表到这儿就完了。
+            let Some(segment) = segment_at(&raw, at, base) else {
+                break;
+            };
+            segments.push(segment);
         }
         at += command_size;
     }
@@ -261,6 +256,30 @@ fn segments(source: &mut impl Source, base: u64) -> Result<Vec<Segment>, Fail> {
         return Err(Fail::Unknown("程序文件里没有节区表"));
     }
     Ok(segments)
+}
+
+/// 节区表里 `at` 处那条加载命令描述的节区（调用处已确认它是 64 位节区、长度够）。
+fn segment_at(raw: &[u8], at: usize, base: u64) -> Option<Segment> {
+    Some(Segment {
+        vmaddr: le_u64(raw, at + 24)?,
+        // 节区表里的偏移相对这一片架构的起点；换成整份文件里的偏移。
+        fileoff: base + le_u64(raw, at + 40)?,
+        filesize: le_u64(raw, at + 48)?,
+        executable: le_u32(raw, at + 60)? & PROT_EXECUTE != 0,
+    })
+}
+
+/// `raw[at..]` 开头的小端整数；越过 `raw` 的末尾时是 `None`。
+fn le_u32(raw: &[u8], at: usize) -> Option<u32> {
+    let bytes = raw.get(at..at + 4)?;
+    Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+fn le_u64(raw: &[u8], at: usize) -> Option<u64> {
+    let bytes = raw.get(at..at + 8)?;
+    Some(u64::from_le_bytes([
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+    ]))
 }
 
 fn file_offset_of(segments: &[Segment], address: u64, len: u64) -> Option<u64> {

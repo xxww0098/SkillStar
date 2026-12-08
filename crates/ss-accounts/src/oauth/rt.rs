@@ -19,6 +19,7 @@ static RUNTIME_INIT_LOCK: Mutex<()> = Mutex::new(());
 /// Shared multi-threaded Tokio runtime with time and IO drivers enabled so
 /// `SHARED_PROBE_CLIENT` keeps pooled TLS/HTTP2 connections alive across calls.
 /// Successful builds are cached once; transient build errors are not cached.
+#[expect(clippy::expect_used, reason = "a poisoned init lock means a builder panicked mid-setup; the runtime it guards is not safe to reuse")]
 pub(crate) fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, std::io::Error> {
     if let Some(rt) = SHARED_RUNTIME.get() {
         return Ok(rt);
@@ -34,10 +35,8 @@ pub(crate) fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, std::
         .thread_name("ss-accounts-net")
         .enable_all()
         .build()?;
-    let _ = SHARED_RUNTIME.set(rt);
-    Ok(SHARED_RUNTIME
-        .get()
-        .expect("shared runtime set right above"))
+    // The init lock keeps a second builder out, so this is the only writer.
+    Ok(SHARED_RUNTIME.get_or_init(|| rt))
 }
 
 /// Drive one future to completion on the shared network runtime.

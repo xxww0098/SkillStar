@@ -139,3 +139,42 @@ test("antigravity mixed rows match the tallest card and show full multi-line err
   await app.waitUntil(() => !app.shows("id:acct-card-ag-ultra"));
   await app.waitUntil(() => card("ag-pro").height < ultraHeight);
 });
+
+test("a step the provider links to a quota failure reaches the card with it, opens the link, and leaves with it", async () => {
+  const app = await open("./accounts.test.host.tsx", { width: 1298, height: 1000 });
+  await app.waitFor("id:acct-card-codex-main");
+  await app.host.send("harness", { action: "quota-fails-without-a-step" });
+  await app.press("rail-antigravity");
+  await app.waitFor("id:acct-card-ag-verify");
+  // 只有原因：没有入口。
+  expect(app.shows("id:acct-quota-ag-verify-action")).toBe(false);
+  const cardHeight = () => app.layout("id:acct-card-ag-verify")!.height;
+  const beforeStep = cardHeight();
+
+  await app.host.send("harness", { action: "quota-step-arrives" });
+  await app.waitFor("id:acct-quota-ag-verify-action");
+  // 入口在原因下面多占一行：这一页只有这张卡，行高跟着它长。
+  await app.waitUntil(() => cardHeight() >= beforeStep + 22);
+
+  // 原因是上游的原话，入口上的字也是上游给的；入口在原因下面。
+  const texts = app.texts();
+  expect(texts).toContain("Verify your account");
+  expect(
+    texts.some((s) => s.includes("VALIDATION_REQUIRED") && s.includes("not eligible for Antigravity")),
+  ).toBe(true);
+  const reason = app.layout("id:acct-card-ag-verify >> id:acct-quota-empty")!;
+  const button = app.layout("id:acct-quota-ag-verify-action")!;
+  expect(button.y).toBeGreaterThanOrEqual(reason.y + reason.height);
+
+  await app.press("acct-quota-ag-verify-action");
+  await app.waitUntil(() => app.openedUrls().length > 0);
+  expect(app.openedUrls()).toEqual([
+    "https://accounts.google.com/v3/signin/continue?plt=REDACTED",
+  ]);
+
+  // 换成没有入口的失败：入口跟着原因走，不在卡上留着；长出来的那一行也收回去。
+  await app.host.send("harness", { action: "quota-step-leaves" });
+  await app.waitUntil(() => !app.shows("id:acct-quota-ag-verify-action"));
+  await app.waitUntil(() => cardHeight() === beforeStep);
+  expect(app.texts()).not.toContain("Verify your account");
+});

@@ -548,7 +548,9 @@ where
         // The remote Release is authoritative once GitHub accepts it. Logout or
         // cancellation may concurrently clear local session state, but must not
         // turn a successful immutable publication into a reported failure.
-        let _ = self.sessions.finish(session_id, generation);
+        if let Err(error) = self.sessions.finish(session_id, generation) {
+            tracing::debug!(target: "shared_channels", "the finished publication's session was already gone: {error}");
+        }
         Ok(ChannelPublishResult { manifest, release })
     }
 

@@ -133,10 +133,12 @@ fn write_cached_github_avatar(clean_owner: &str, bytes: &[u8]) {
         .unwrap_or_default()
         .as_nanos();
     let tmp = dest.with_extension(format!("png.{}-{nanos}.part", std::process::id()));
+    // The cache is optional: a write that fails, or lands nowhere, only costs
+    // the next read a fetch.
     if std::fs::write(&tmp, bytes).is_ok() {
-        let _ = std::fs::rename(&tmp, &dest);
+        std::fs::rename(&tmp, &dest).ok();
     } else {
-        let _ = std::fs::remove_file(&tmp);
+        std::fs::remove_file(&tmp).ok();
     }
 }
 
@@ -217,7 +219,10 @@ pub async fn load_github_avatar_data_uri(owner: &str) -> Option<String> {
 
     store_in_uri_cache(&clean, &uri);
     let write_owner = clean.clone();
-    let _ = blocking(move || write_cached_github_avatar(&write_owner, &bytes)).await;
+    // The cache is optional (see `write_cached_github_avatar`); so is the task that fills it.
+    blocking(move || write_cached_github_avatar(&write_owner, &bytes))
+        .await
+        .ok();
     Some(uri)
 }
 

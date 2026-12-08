@@ -165,6 +165,25 @@ pub(crate) fn clear_agent_tracking(skill_name: &str, agent_id: &str) -> Result<(
     })
 }
 
+/// [`record_deployment`] for a link or copy that is already in place: the
+/// deployment itself succeeded, so a record that cannot be written is reported
+/// and the caller goes on.
+pub(crate) fn note_deployment(
+    skill_name: &str,
+    agent_id: &str,
+    was_copy: bool,
+    shared_suppressed: bool,
+) {
+    if let Err(error) = record_deployment(skill_name, agent_id, was_copy, shared_suppressed) {
+        tracing::warn!(
+            target: "sync",
+            skill = %skill_name,
+            agent = %agent_id,
+            "the deployment was not recorded in library.json: {error:#}"
+        );
+    }
+}
+
 /// Drop all `desired_agents` and `applied` entries for `skill_name`.
 pub(crate) fn clear_skill_tracking(skill_name: &str) -> Result<()> {
     library::mutate(|lib| {
@@ -379,7 +398,7 @@ pub(crate) fn swap_in_deployment_for_agent(
     })?;
     staged.swap()?;
     if was_copy && let Some(old_copy) = staged.backup_path() {
-        let _ = crate::runtime_ignore::carry_runtime_artifacts(old_copy, target);
+        crate::runtime_ignore::carry_runtime_artifacts_best_effort(old_copy, target);
     }
     staged.commit();
     Ok(was_copy)

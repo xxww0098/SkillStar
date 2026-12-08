@@ -47,9 +47,9 @@ fn sha1_digest(input: &[u8]) -> [u8; 20] {
     }
     message.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in message.chunks_exact(64) {
+    for chunk in message.as_chunks::<64>().0 {
         let mut words = [0_u32; 80];
-        for (index, word) in chunk.chunks_exact(4).enumerate() {
+        for (index, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
             words[index] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
         }
         for index in 16..80 {
@@ -191,7 +191,7 @@ pub(crate) fn profile_document(material: &Material<'_>) -> Option<Value> {
         "loginProvider",
         Some(if material.idc { "Enterprise" } else { "BuilderId" }),
     );
-    (!map.is_empty()).then(|| Value::Object(map))
+    (!map.is_empty()).then_some(Value::Object(map))
 }
 
 /// 用量缓存（state.vscdb 的 kiro.kiroAgent）：IDE 用它先画一版，随后自己刷新。

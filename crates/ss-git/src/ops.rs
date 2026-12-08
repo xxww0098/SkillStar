@@ -116,9 +116,9 @@ fn clone_repo_at_ref(
     partial: bool,
     session: &GitOperationSession,
 ) -> Result<()> {
-    let looks_like_sha = git_ref
-        .is_some_and(|value| value.len() == 40 && value.chars().all(|ch| ch.is_ascii_hexdigit()));
-    if !looks_like_sha {
+    // Anything that is not a full hex SHA (no ref included) clones by name.
+    let Some(git_ref) = git_ref.filter(|value| value.len() == 40 && value.chars().all(|ch| ch.is_ascii_hexdigit()))
+    else {
         let mut args = vec!["clone", "--depth", "1"];
         if partial {
             args.extend(["--filter=blob:none", "--no-checkout", "--single-branch"]);
@@ -128,8 +128,7 @@ fn clone_repo_at_ref(
         }
         return run_git_clone_attempt(url, dest, &args, session)
             .with_context(|| format!("Failed to clone '{url}' at ref {git_ref:?}"));
-    }
-    let git_ref = git_ref.expect("SHA ref checked above");
+    };
 
     let mkdir = || std::fs::create_dir_all(dest);
     mkdir().with_context(|| format!("Failed to create clone dir '{}'", dest.display()))?;

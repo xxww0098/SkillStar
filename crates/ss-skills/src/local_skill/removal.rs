@@ -84,7 +84,16 @@ fn restore_staged(aside: &Path, dest: &Path) -> bool {
 
 fn restore_all(staged: &[(PathBuf, PathBuf)]) {
     for (aside, dest) in staged.iter().rev() {
-        let _ = restore_staged(aside, dest);
+        // What stays aside here is the user's own content under a transient
+        // name, so it is reported rather than dropped.
+        if !restore_staged(aside, dest) {
+            tracing::error!(
+                target: "local_skill",
+                aside = %aside.display(),
+                dest = %dest.display(),
+                "a removal could not be rolled back; the entry is left under its transient name"
+            );
+        }
     }
 }
 

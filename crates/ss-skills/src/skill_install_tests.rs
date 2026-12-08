@@ -75,6 +75,7 @@ mod pipeline_local_source_tests {
                 .iter()
                 .map(|(key, _)| (*key, std::env::var_os(key)))
                 .collect();
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 for (key, value) in overrides {
                     std::env::set_var(key, value);
@@ -90,6 +91,7 @@ mod pipeline_local_source_tests {
 
     impl Drop for Sandbox {
         fn drop(&mut self) {
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 for (key, previous) in self.previous.drain(..).rev() {
                     match previous {

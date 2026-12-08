@@ -504,6 +504,7 @@ fn live_identity_prefers_the_provider_account_id() {
 fn the_env_sandbox_keeps_a_real_switch_out_of_the_real_home() {
     let sandbox = Sandbox::new();
     // 开发者若导出了 QODERCN_CONFIG_DIR，也不能把一次测试切换拽出沙箱。
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var(
             "QODERCN_CONFIG_DIR",

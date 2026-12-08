@@ -125,7 +125,8 @@ impl MySkills {
         let handle = blocking(move || {
             let report =
                 GitSkillFacade::from_file_store().update_skills_notifying(&names, &|name| {
-                    let _ = tx.send(name.to_string());
+                    // The pump ends when the page does: a send that fails means nobody is watching.
+                    tx.send(name.to_string()).ok();
                 });
             Ok(update_report_json(&report))
         });

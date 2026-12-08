@@ -61,6 +61,7 @@ mod tests {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let temp = tempfile::TempDir::new().unwrap();
             let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
             }
@@ -75,7 +76,9 @@ mod tests {
     impl Drop for Sandbox {
         fn drop(&mut self) {
             match self.previous.take() {
+                // SAFETY: test code; the test env lock is held, so environment writes are serialised.
                 Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+                // SAFETY: test code; the test env lock is held, so environment writes are serialised.
                 None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
             }
         }

@@ -1,6 +1,6 @@
 // 全局账号额度下拉窗子部件：单 Agent 在役卡片、well 紧凑双列窗口槽、点数行、
-// 失效重授权条、手风琴展开的备选切号行与面板内提示条（分享长截图的结果）。
-// 独立成模块以保持各文件低于 800 行。
+// 失效重授权条、手风琴展开的备选切号行、面板内提示条（分享长截图的结果）与切号后的
+// 「重启客户端」条。独立成模块以保持各文件低于 800 行。
 
 import { Text, View, computed, signal, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
@@ -9,7 +9,7 @@ import { Icon } from "../../chrome/icons";
 import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
-import { t } from "../../services/translation";
+import { t, tf } from "../../services/translation";
 import { openAccountContextMenu } from "./accountContextMenu";
 import { DragGrip } from "./dragGrip";
 import type { QuotaReorderHandle } from "./quotaPopoverDrag";
@@ -466,6 +466,103 @@ export function PopoverNoticeStrip(props: { text: string; tone: "info" | "error"
       >
         {props.text}
       </Text>
+    </View>
+  );
+}
+
+/**
+ * 切号后的「重启客户端」入口（D-131）。主窗里它是切换成功那条 toast 上的按钮；toast 不进
+ * 这扇窗，所以这里另给一条，到点一起走。重启在途时按钮转圈。
+ */
+export function PopoverRestartStrip(props: {
+  client: string;
+  busy: boolean;
+  onRestart: () => void;
+  onClose: () => void;
+}): JSX.Element {
+  return (
+    <View
+      testID="quota-popover-restart"
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        marginHorizontal: 8,
+        marginTop: 6,
+        marginBottom: 2,
+        paddingLeft: 8,
+        paddingRight: 4,
+        paddingVertical: 4,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: paletteToken("accent_soft_edge"),
+        backgroundColor: paletteToken("accent_soft"),
+        flexShrink: 0,
+      }}
+    >
+      <View style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>
+        <Icon name="refresh" size={12} color={paletteToken("accent_fg")} />
+      </View>
+      <Text
+        testID="quota-popover-restart-text"
+        style={{
+          flex: 1,
+          minWidth: 0,
+          fontSize: 10,
+          lineHeight: 15,
+          numberOfLines: 2,
+          textOverflow: "ellipsis",
+          color: paletteToken("accent_fg"),
+        }}
+      >
+        {tf("accountsPage.restartHint", { client: props.client })}
+      </Text>
+      <View
+        testID="quota-popover-restart-button"
+        role="button"
+        accessibilityLabel={t("accountsPage.restartClient")}
+        accessibilityState={{ disabled: props.busy, busy: props.busy }}
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          height: 22,
+          paddingHorizontal: 8,
+          borderRadius: 6,
+          cursor: props.busy ? "default" : "pointer",
+          flexShrink: 0,
+        }}
+        hoverStyle={props.busy ? undefined : glassHover("ghost")}
+        onPress={props.busy ? undefined : props.onRestart}
+      >
+        <If
+          when={props.busy}
+          else={<Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("accent_fg") }}>{t("accountsPage.restartClient")}</Text>}
+        >
+          <IconSpin name="refresh" size={12} color={paletteToken("accent_fg")} spin />
+        </If>
+      </View>
+      <View
+        testID="quota-popover-restart-close"
+        role="button"
+        accessibilityLabel={t("common.close")}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 20,
+          height: 20,
+          borderRadius: 5,
+          cursor: "pointer",
+          flexShrink: 0,
+        }}
+        hoverStyle={glassHover("ghost")}
+        onPress={props.onClose}
+      >
+        <Icon name="x" size={12} color={paletteToken("accent_fg")} />
+      </View>
     </View>
   );
 }

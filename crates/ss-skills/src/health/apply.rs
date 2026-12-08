@@ -247,7 +247,7 @@ fn run(step: &RepairStep, git: &GitSkillFacade, dry_run: bool) -> Result<StepSta
             if step.path.symlink_metadata().is_err() {
                 return Ok(StepStatus::AlreadyDone);
             }
-            commit(dry_run, || crate::legacy_cleanup::rerun())
+            commit(dry_run, crate::legacy_cleanup::rerun)
         }
         RepairAction::RerunLocalMigration => {
             if step.path.symlink_metadata().is_err() {

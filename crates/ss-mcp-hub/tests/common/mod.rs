@@ -1,12 +1,17 @@
 //! Shared by the `ss-mcp-hub` integration tests: a home directory and a data
 //! directory of their own, so nothing a test writes reaches the real ones.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code")]
+
 use ss_mcp_hub::McpServer;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 use tempfile::TempDir;
 
+/// The one environment lock of this crate's test binary. A test holds it for
+/// as long as it changes the process environment, so environment writes never
+/// overlap; tests that only read the environment do not take it.
 static TEST_ENV_LOCK: Mutex<()> = Mutex::new(());
 
 pub struct SandboxEnv {
@@ -22,6 +27,7 @@ impl SandboxEnv {
         let lock = TEST_ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let data_dir = TempDir::new().unwrap();
         let home_dir = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", data_dir.path());
             std::env::set_var("SKILLSTAR_TOOL_SYNC_HOME", home_dir.path());
@@ -41,6 +47,7 @@ impl SandboxEnv {
 
 impl Drop for SandboxEnv {
     fn drop(&mut self) {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
             std::env::remove_var("SKILLSTAR_TOOL_SYNC_HOME");

@@ -33,14 +33,14 @@ pub fn migrate_local_skills() {
     // and the relink would otherwise leave dangling links forever.
     relink_agent_exposures(&old_dir, old_canonical.as_deref(), &new_dir);
     if dir_is_empty(&old_dir) {
-        let _ = fs_ops::remove_dir_all_retry(&old_dir);
+        discard_emptied(&old_dir);
         // The legacy hub root itself may now be empty — drop it too. When
         // pre-D-081 skills/ or repos/ still exist, legacy_cleanup owns them
         // and the hub is not empty, so it stays.
         if let Some(parent) = old_dir.parent()
             && dir_is_empty(parent)
         {
-            let _ = fs_ops::remove_dir_all_retry(parent);
+            discard_emptied(parent);
         }
     }
     if moved > 0 {
@@ -77,7 +77,7 @@ pub(crate) fn migrate_v3_local_skills_in_current_root() {
     let mut rebound: Vec<(PathBuf, PathBuf)> = Vec::new();
 
     if let Ok(entries) = std::fs::read_dir(&old_local) {
-        let _ = std::fs::create_dir_all(&installed);
+        note_missing_dir(&installed);
         for entry in entries.flatten() {
             let src = entry.path();
             if !src.is_dir() {
@@ -101,7 +101,13 @@ pub(crate) fn migrate_v3_local_skills_in_current_root() {
                         || norm.starts_with(old_local.join(&name))
                 })
             {
-                let _ = fs_ops::remove_symlink(&hub_entry);
+                if let Err(error) = fs_ops::remove_symlink(&hub_entry) {
+                    tracing::warn!(
+                        target: "storage_migration",
+                        path = %hub_entry.display(),
+                        "an old hub link was not removed: {error:#}"
+                    );
+                }
             } else if hub_entry.symlink_metadata().is_ok() {
                 // Target name already occupied by an unrelated skill: allocate <name>-local.
                 target_name = allocate_local_migration_name(&installed, &name);
@@ -118,8 +124,20 @@ pub(crate) fn migrate_v3_local_skills_in_current_root() {
                     .is_ok(),
             };
             if moved_ok {
-                let _ = crate::local_identity::ensure_local_identity(&dst);
-                let _ = crate::library::record_local_skill(&target_name);
+                if let Err(error) = crate::local_identity::ensure_local_identity(&dst) {
+                    tracing::warn!(
+                        target: "storage_migration",
+                        path = %dst.display(),
+                        "a migrated local Skill has no identity sidecar: {error:#}"
+                    );
+                }
+                if let Err(error) = crate::library::record_local_skill(&target_name) {
+                    tracing::warn!(
+                        target: "storage_migration",
+                        skill = %target_name,
+                        "a migrated local Skill was not recorded in library.json: {error:#}"
+                    );
+                }
                 rebound.push((old_local.join(&name), dst));
                 moved += 1;
             }
@@ -133,7 +151,7 @@ pub(crate) fn migrate_v3_local_skills_in_current_root() {
     relink_agent_exposures(&old_local, old_canonical.as_deref(), &installed);
 
     if dir_is_empty(&old_local) {
-        let _ = fs_ops::remove_dir_all_retry(&old_local);
+        discard_emptied(&old_local);
     }
     if moved > 0 {
         crate::installed_skill::invalidate_cache();
@@ -183,11 +201,24 @@ pub fn migrate_installed_skills() {
     let lock_moved = move_legacy_lock();
     relink_agent_exposures(&old_dir, old_canonical.as_deref(), &new_dir);
     if dir_is_empty(&old_dir) {
-        let _ = std::fs::remove_dir(&old_dir);
+        if let Err(error) = std::fs::remove_dir(&old_dir) {
+            tracing::debug!(
+                target: "storage_migration",
+                path = %old_dir.display(),
+                error = %error,
+                "an emptied legacy directory was not removed"
+            );
+        }
         if let Some(parent) = old_dir.parent()
             && dir_is_empty(parent)
+            && let Err(error) = std::fs::remove_dir(parent)
         {
-            let _ = std::fs::remove_dir(parent);
+            tracing::debug!(
+                target: "storage_migration",
+                path = %parent.display(),
+                error = %error,
+                "an emptied legacy directory was not removed"
+            );
         }
     }
     if moved > 0 || lock_moved {
@@ -212,7 +243,7 @@ fn move_legacy_lock() -> bool {
             continue;
         }
         if let Some(parent) = new_lock.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            note_missing_dir(parent);
         }
         match std::fs::rename(&old, &new_lock) {
             Ok(()) => return true,
@@ -234,13 +265,39 @@ fn dir_is_empty(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Remove a legacy directory a migration has just emptied. One that will not
+/// go is tried again the next time the migration runs, so its failure is only noted.
+fn discard_emptied(dir: &std::path::Path) {
+    if let Err(error) = fs_ops::remove_dir_all_retry(dir) {
+        tracing::debug!(
+            target: "storage_migration",
+            path = %dir.display(),
+            error = %error,
+            "an emptied legacy directory was not removed"
+        );
+    }
+}
+
+/// Create a directory a migration moves things into. Failing is not an error
+/// here: every move into it reports its own.
+fn note_missing_dir(dir: &std::path::Path) {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        tracing::debug!(
+            target: "storage_migration",
+            path = %dir.display(),
+            error = %error,
+            "a migration destination could not be created; the moves into it will report it"
+        );
+    }
+}
+
 /// Move every entry of old_dir into new_dir; an existing target wins and the
 /// source entry is left untouched. Returns how many entries moved.
 fn move_entries(old_dir: &Path, new_dir: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(old_dir) else {
         return 0;
     };
-    let _ = std::fs::create_dir_all(new_dir);
+    note_missing_dir(new_dir);
     let mut moved = 0usize;
     for entry in entries.flatten() {
         let destination = new_dir.join(entry.file_name());
@@ -363,9 +420,17 @@ fn replace_link(link: &Path, target: &Path) -> anyhow::Result<()> {
     ));
     fs_ops::create_symlink(&link_text(parent, target), &temp)?;
     #[cfg(windows)]
-    let _ = fs_ops::remove_symlink(link);
+    // The link being replaced may not exist yet; the rename below is what has to succeed.
+    fs_ops::remove_symlink(link).ok();
     if let Err(error) = std::fs::rename(&temp, link) {
-        let _ = fs_ops::remove_symlink(&temp);
+        // The new link is taken back; the old one is still in place.
+        if let Err(cleanup) = fs_ops::remove_symlink(&temp) {
+            tracing::warn!(
+                target: "storage_migration",
+                path = %temp.display(),
+                "a replacement link that was not moved into place was left behind: {cleanup:#}"
+            );
+        }
         return Err(error.into());
     }
     Ok(())

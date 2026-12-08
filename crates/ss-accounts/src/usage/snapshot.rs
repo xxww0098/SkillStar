@@ -73,7 +73,10 @@ pub struct Credits {
 pub struct ResetCardKind {
     /// The window these cards reset, spelled like `UsageWindow::key`
     /// (`five_hour`, `week`). Empty for cards the provider does not sort into
-    /// windows, it granting a single kind of card (Codex).
+    /// windows, it granting a single kind of card (Codex). Antigravity names
+    /// what a card refills by every window it covers: one refilling both is
+    /// `five_hour+week`, and one whose buckets cannot be read back to a
+    /// window is `unknown`.
     pub key: String,
     /// Cards of this kind still usable.
     pub count: u64,
@@ -90,6 +93,16 @@ pub struct ResetCardKind {
     pub expires_at_per_card: Vec<i64>,
 }
 
+/// What the card offers to do about [`UsageSnapshot::error`]: the provider's
+/// own name for the step it asked for, and the link that does it. Antigravity's
+/// "Verify your account" is the first case.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageAction {
+    pub label: String,
+    pub url: String,
+}
+
 /// One quota read.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,7 +115,8 @@ pub struct UsageSnapshot {
     pub plan: Option<String>,
     #[serde(default)]
     pub credits: Option<Credits>,
-    /// Why the numbers are stale, when the last read failed transiently.
+    /// Why the numbers are stale: set while the last read failed in a way
+    /// that does not heal by itself (`Unreadable`, `ActionRequired`).
     #[serde(default)]
     pub error: Option<String>,
     /// Antigravity only: the account holds a Google Cloud ToS tier, which is
@@ -112,8 +126,9 @@ pub struct UsageSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gcp_tos: Option<bool>,
     /// Available banked reset cards: Codex's `rate_limit_reset_credits.available_count`,
-    /// ZCode's unexpired `coding-plan/reset/status` opportunities. Absent for every
-    /// other agent, and when the provider's reset endpoint could not be read.
+    /// ZCode's unexpired `coding-plan/reset/status` opportunities, Antigravity's
+    /// unexpired `bankedResets` counts. Absent for every other agent, and when
+    /// the provider's reset endpoint could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credits: Option<u64>,
     /// When the available reset cards expire, unix seconds: the soonest of them,
@@ -127,8 +142,9 @@ pub struct UsageSnapshot {
     /// `reset_credits` and the earliest `expires_at` is
     /// `reset_credits_expires_at`. A provider that banks separate kinds lists
     /// each (ZCode's five-hour and weekly resets); one that grants a single
-    /// kind lists it under an empty key (Codex). Absent when the cards were
-    /// not read, or came only as a bare count.
+    /// kind lists it under an empty key (Codex); one whose cards each refill
+    /// a set of limits keys them by every window they refill (Antigravity).
+    /// Absent when the cards were not read, or came only as a bare count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credit_kinds: Option<Vec<ResetCardKind>>,
     /// When the account's paid plan stops being paid for, unix seconds: the
@@ -139,6 +155,11 @@ pub struct UsageSnapshot {
     /// date its plans.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscription_expires_at: Option<i64>,
+    /// Where the user acts on `error`, when the provider linked to the step it
+    /// asked for first (verify the account). Absent for every other failure,
+    /// and gone as soon as a read no longer ends in that step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<UsageAction>,
 }
 
 #[cfg(test)]
@@ -333,5 +354,36 @@ mod tests {
         assert_eq!(old.subscription_expires_at, None);
         let undated = serde_json::to_string(&UsageSnapshot::default()).expect("json");
         assert!(!undated.contains("subscriptionExpiresAt"), "{undated}");
+    }
+
+    #[test]
+    fn an_action_serialises_as_camel_case_and_stays_out_when_there_is_none() {
+        let action = UsageAction {
+            label: "Verify your account".to_string(),
+            url: "https://accounts.google.com/v3/signin/continue?plt=REDACTED".to_string(),
+        };
+        let known = UsageSnapshot {
+            fetched_at: 1,
+            error: Some("usage unavailable: antigravity: VALIDATION_REQUIRED".to_string()),
+            action: Some(action.clone()),
+            ..UsageSnapshot::default()
+        };
+        let json = serde_json::to_string(&known).expect("json");
+        assert!(
+            json.contains(
+                r#""action":{"label":"Verify your account","url":"https://accounts.google.com/v3/signin/continue?plt=REDACTED"}"#
+            ),
+            "{json}"
+        );
+        let decoded: UsageSnapshot = serde_json::from_str(&json).expect("round trip");
+        assert_eq!(decoded, known);
+
+        // A snapshot stored before the field existed loads without one, and a
+        // failure the provider gave no link for does not carry the key.
+        let old: UsageSnapshot =
+            serde_json::from_str(r#"{"fetchedAt":1,"error":"boom"}"#).expect("an old snapshot");
+        assert_eq!(old.action, None);
+        let unlinked = serde_json::to_string(&UsageSnapshot::default()).expect("json");
+        assert!(!unlinked.contains("action"), "{unlinked}");
     }
 }

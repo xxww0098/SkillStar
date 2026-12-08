@@ -319,6 +319,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -328,6 +329,7 @@ mod tests {
         assert_eq!(config.preset_id.as_deref(), Some("ghproxy_vip"));
         assert_eq!(effective_mirror_url(), None);
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -340,6 +342,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -365,6 +368,7 @@ mod tests {
         assert_eq!(declaration_order_candidates()[0], "https://mirror.example/");
         assert!(candidate_mirror_urls().contains(&"https://mirror.example/".to_string()));
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -376,6 +380,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -406,6 +411,7 @@ mod tests {
         .unwrap();
         assert_eq!(candidate_mirror_urls()[0], first);
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -460,6 +466,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -491,6 +498,7 @@ mod tests {
         assert_eq!(candidates[1], "https://mirror.example/");
         assert_eq!(candidates[2], "https://ghproxy.vip/");
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -502,6 +510,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -523,6 +532,7 @@ mod tests {
         );
         assert_eq!(declaration_order_candidates()[0], "https://gh.llkk.cc/");
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -534,6 +544,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -559,6 +570,7 @@ mod tests {
         assert_eq!(ranked[0], "https://gh-proxy.com/");
         assert!(!ranked.contains(&"https://gh.llkk.cc/".to_string()));
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }

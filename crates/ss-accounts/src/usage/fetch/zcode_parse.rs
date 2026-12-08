@@ -396,6 +396,7 @@ pub(crate) fn snapshot_from(
         reset_credits_expires_at: cards.as_ref().and_then(|cards| cards.expires_at),
         reset_credit_kinds: cards.map(|cards| cards.kinds),
         subscription_expires_at: None,
+        action: None,
     }
 }
 

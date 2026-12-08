@@ -12,7 +12,7 @@ use ss_skills::deployment;
 use ss_skills::git_skill::GitSkillFacade;
 use ss_skills::repo_scanner;
 use ss_skills::skill_bundle;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
 use super::install_preview::{
@@ -70,8 +70,7 @@ pub(super) fn resolve_install_destination(
         println!("Installation scope:");
         println!("  [P] Project — current/specified project directory");
         println!("  [G] Global  — selected Agent user directories");
-        print!("  Scope [P]: ");
-        let _ = io::stdout().flush();
+        super::helpers::print_prompt("  Scope [P]: ");
         let mut input = String::new();
         io::stdin()
             .read_line(&mut input)
@@ -138,8 +137,7 @@ pub(super) fn resolve_install_destination(
             println!("Installation method:");
             println!("  [C] Copy (default) — independent directories for every target");
             println!("  [S] Symlink — one source of truth");
-            print!("  Method [C]: ");
-            let _ = io::stdout().flush();
+            super::helpers::print_prompt("  Method [C]: ");
             let mut input = String::new();
             io::stdin()
                 .read_line(&mut input)
@@ -153,8 +151,7 @@ pub(super) fn resolve_install_destination(
             println!("Installation method:");
             println!("  [S] Symlink (recommended) — one source of truth");
             println!("  [C] Copy — independent directories for every target");
-            print!("  Method [S]: ");
-            let _ = io::stdout().flush();
+            super::helpers::print_prompt("  Method [S]: ");
             let mut input = String::new();
             io::stdin()
                 .read_line(&mut input)
@@ -564,8 +561,7 @@ fn prompt_for_skill_selection(
             }
         );
     }
-    print!("  Skill(s): ");
-    let _ = io::stdout().flush();
+    super::helpers::print_prompt("  Skill(s): ");
     let mut input = String::new();
     io::stdin()
         .read_line(&mut input)

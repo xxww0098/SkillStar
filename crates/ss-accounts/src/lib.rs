@@ -10,6 +10,8 @@
 //! Credentials never leave this crate: the UI only ever sees [AccountView], and
 //! no type here prints a plaintext token through Debug or Serialize.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
+
 mod agents;
 mod checkin;
 mod identity;
@@ -29,7 +31,7 @@ pub use checkin::{CheckInOutcome, CheckInState};
 pub use error::{AccountError, AccountResult};
 pub use oauth::{LoginFlow, LoginStart, StartOptions};
 pub use reconcile::AgentLive;
-pub use switch::SwitchOutcome;
+pub use switch::{RestartOffer, RestartOutcome, SwitchOutcome};
 pub use usage::{Credits, ResetCardKind, UsageSnapshot, UsageUnit, UsageWindow};
 
 /// The agents this crate manages accounts for.
@@ -152,8 +154,10 @@ pub struct AccountView {
 
 /// The result of switching a client to one account.
 ///
-/// Only the stored credential moves; the client process is never touched, so
-/// there is nothing here about restarting it (D-121).
+/// The switch itself only moves the stored credential and never touches the
+/// client process (D-121). `client_restart` only says that a client which
+/// needs a restart to notice the switch is running, so the page can offer one
+/// (D-131); whether it happens is the user's call.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivateOutcome {
@@ -162,6 +166,11 @@ pub struct ActivateOutcome {
     #[serde(default)]
     pub previous: Option<String>,
     pub target: String,
+    /// The agent's desktop client is running the session it loaded at launch:
+    /// it still shows the old account until it is restarted. Left out when the
+    /// agent has no such client or it is not running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_restart: Option<RestartOffer>,
 }
 
 /// Supported stored accounts, oldest first.
@@ -177,6 +186,12 @@ pub fn refresh(id: &str) -> AccountResult<AccountView> {
 /// Make the account's client serve it.
 pub fn activate(id: &str) -> AccountResult<ActivateOutcome> {
     service::activate(id)
+}
+
+/// Restart the account's desktop client so it loads the switched account
+/// (`ss_accounts::switch::restart_client`, D-131).
+pub fn restart_client(id: &str) -> AccountResult<RestartOutcome> {
+    switch::restart_client(id)
 }
 
 /// Forget one account (the client is left as it is).

@@ -244,6 +244,7 @@ fn the_legacy_candidates_follow_the_official_order() {
         "没有 env secret 时只有回退材料"
     );
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("ZCODE_CREDENTIAL_SECRET", "  padded-secret  ") };
     let candidates = legacy_keys(home, "dev");
     assert_eq!(candidates.len(), 3);

@@ -66,12 +66,16 @@ pub(crate) fn append_with_limit(
     if fs::create_dir_all(dir).is_err() {
         return;
     }
-    let _ = rotate_if_full(current, previous, max_bytes);
+    if let Err(error) = rotate_if_full(current, previous, max_bytes) {
+        tracing::debug!(target: "mcp_calls", error = %error, "the call log could not be rolled over");
+    }
     let Ok(mut file) = OpenOptions::new().create(true).append(true).open(current) else {
         return;
     };
-    let _ = file.write_all(line.as_bytes());
-    let _ = file.write_all(b"\n");
+    // One failure for the record and its newline: neither is retried (see `append`).
+    if let Err(error) = file.write_all(line.as_bytes()).and_then(|()| file.write_all(b"\n")) {
+        tracing::debug!(target: "mcp_calls", error = %error, "a call-log line was not written");
+    }
 }
 
 /// Roll `current` over to `previous` once it has reached `max_bytes`.

@@ -5,7 +5,7 @@ fn gh(owner: &str) -> String {
     format!("https://github.com/{owner}.png?size=96")
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "a row builder: each parameter is one column of the featured table the call sites spell out as literals")]
 fn remote(
     id: &str,
     title: &str,
@@ -44,7 +44,7 @@ fn remote(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "a row builder: each parameter is one column of the featured table the call sites spell out as literals")]
 fn local(
     id: &str,
     title: &str,

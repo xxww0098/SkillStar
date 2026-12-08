@@ -120,6 +120,7 @@ async fn check_reports_changed_and_removed_via_clone_fallback() {
     let _guard = crate::lock_test_env_async();
     let sandbox = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", sandbox.path().join("data")) };
 
     let upstream = UpstreamFixture::new();
@@ -143,6 +144,7 @@ async fn check_reports_changed_and_removed_via_clone_fallback() {
     let verdicts = check_upstream(&entries, None, &session()).await;
     assert_eq!(verdicts["foo"], Upstream::Removed);
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         match previous {
             Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
@@ -157,6 +159,7 @@ fn apply_reinstalls_and_updates_lock_hash() {
     let sandbox = tempfile::tempdir().unwrap();
     let previous_data = std::env::var_os("SKILLSTAR_DATA_DIR");
     let previous_hub = std::env::var_os("SKILLSTAR_HUB_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", sandbox.path().join("data"));
         std::env::set_var("SKILLSTAR_HUB_DIR", sandbox.path().join("hub"));
@@ -200,6 +203,7 @@ fn apply_reinstalls_and_updates_lock_hash() {
     let new_hash = skill_lock::load().skills["foo"].skill_folder_hash.clone();
     assert_ne!(old_hash, new_hash);
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         match previous_data {
             Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
@@ -271,6 +275,7 @@ fn apply_reports_removed_upstream() {
     let _guard = crate::lock_test_env();
     let sandbox = tempfile::tempdir().unwrap();
     let previous_data = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", sandbox.path().join("data")) };
 
     let upstream = UpstreamFixture::new();
@@ -285,6 +290,7 @@ fn apply_reports_removed_upstream() {
     let results = apply_updates(&["foo".to_string()], &session());
     assert_eq!(results[0].result, UpdateResult::Removed);
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         match previous_data {
             Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
@@ -366,6 +372,7 @@ async fn auto_update_checks_then_applies_changed_skills() {
     let sandbox = tempfile::tempdir().unwrap();
     let previous_data = std::env::var_os("SKILLSTAR_DATA_DIR");
     let previous_hub = std::env::var_os("SKILLSTAR_HUB_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", sandbox.path().join("data"));
         std::env::set_var("SKILLSTAR_HUB_DIR", sandbox.path().join("hub"));
@@ -416,6 +423,7 @@ async fn auto_update_checks_then_applies_changed_skills() {
         "an applied update is authoritative and clears the badge"
     );
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         match previous_data {
             Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
@@ -889,6 +897,7 @@ async fn check_clone_fallback_reads_trees_at_a_pinned_ref() {
     let _guard = crate::lock_test_env_async();
     let sandbox = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", sandbox.path().join("data")) };
 
     let upstream = UpstreamFixture::new();
@@ -908,6 +917,7 @@ async fn check_clone_fallback_reads_trees_at_a_pinned_ref() {
     let verdicts = check_upstream(&[("foo".to_string(), pinned)], None, &session()).await;
     assert_ne!(verdicts["foo"], Upstream::Hash("deadbeef".into()));
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         match previous {
             Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),

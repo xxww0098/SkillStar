@@ -1,0 +1,18 @@
+# Clippy options for the whole workspace. The lint *levels* live in the root
+# Cargo.toml (`[workspace.lints]`, ratchet rule documented there); this file only
+# carries the options those lints read.
+
+# `.unwrap()` / `.expect()` / `panic!()` are fine in test code: a failed step
+# should abort that test, and `?` would only add noise. Those lints (and
+# `unreachable`) are `deny` in the root `Cargo.toml` and bite only in
+# production code. These options cover `#[cfg(test)]` items and `#[test]`
+# bodies; they do not reach helper functions outside them, `test-support`
+# modules compiled without `cfg(test)`, or integration test crates (which have
+# no `#[cfg(test)]` item to key on). Those carry an `allow` with a reason:
+# `#![cfg_attr(test, allow(..))]` in each crate root, `#![allow(..)]` at the top
+# of each file under `tests/` or `benches/`.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+# `unreachable` has no such option: test builds are covered by the crate-root and
+# file-level allowances named above.
+allow-panic-in-tests = true

@@ -10,14 +10,31 @@ use crate::usage::snapshot::UsageUnit;
 
 const LOAD_ASSIST: &str =
     include_str!("../../../tests/fixtures/antigravity/load_code_assist.json");
-const LOAD_ASSIST_NO_PROJECT: &str =
+pub(super) const LOAD_ASSIST_NO_PROJECT: &str =
     include_str!("../../../tests/fixtures/antigravity/load_code_assist_no_project.json");
-const QUOTA_SUMMARY: &str = include_str!("../../../tests/fixtures/antigravity/quota_summary.json");
+pub(super) const QUOTA_SUMMARY: &str =
+    include_str!("../../../tests/fixtures/antigravity/quota_summary.json");
 /// 真机响应的原样形状（2026-12-06，Ultra 5X）：Gemini 组在前，第三方模型组在后。
-const QUOTA_SUMMARY_TWO_GROUPS: &str =
+pub(super) const QUOTA_SUMMARY_TWO_GROUPS: &str =
     include_str!("../../../tests/fixtures/antigravity/quota_summary_two_groups.json");
-const AVAILABLE_MODELS: &str =
+pub(super) const AVAILABLE_MODELS: &str =
     include_str!("../../../tests/fixtures/antigravity/available_models.json");
+/// 真机响应的原样形状（2026-12-08）。纯免费账号：`paidTier` 就是 `free-tier`
+/// （Antigravity Starter Quota），项目是消费者占位项目 `aicode-consumers`。
+pub(super) const LOAD_ASSIST_STARTER: &str =
+    include_str!("../../../tests/fixtures/antigravity/load_code_assist_starter_quota.json");
+/// 真机响应的原样形状（2026-12-08）。待验证的账号：一档都没有，原因在
+/// `ineligibleTiers` 里（链接里的令牌换成了 `REDACTED`）。
+pub(super) const LOAD_ASSIST_VALIDATION: &str =
+    include_str!("../../../tests/fixtures/antigravity/load_code_assist_validation_required.json");
+pub(super) const QUOTA_SUMMARY_STARTER: &str =
+    include_str!("../../../tests/fixtures/antigravity/quota_summary_starter_quota.json");
+/// 同一个纯免费账号：请求体不带占位项目时上游的回答，也就是卡上那句误导的来源。
+pub(super) const REFUSED_WITHOUT_PROJECT: &str =
+    include_str!("../../../tests/fixtures/antigravity/quota_summary_refused_without_project.json");
+/// 待验证的账号就算带着占位项目去问，拿回来的也只是同一个原因。
+const REFUSED_FOR_VALIDATION: &str =
+    include_str!("../../../tests/fixtures/antigravity/quota_summary_refused_validation_required.json");
 
 fn json_of(body: &str) -> serde_json::Value {
     serde_json::from_str(body).expect("fixture must be JSON")
@@ -59,6 +76,85 @@ fn a_single_credit_type_names_the_credits_row() {
 }
 
 #[test]
+fn the_quota_is_asked_about_the_project_load_code_assist_named() {
+    // 真机 2026-12-08：纯免费账号。占位项目仍然不是账号自己的资源项目……
+    let starter = interpret_load(200, LOAD_ASSIST_STARTER).expect("fixture must parse");
+    assert_eq!(starter.project, None, "nothing to cache, to route by, or to stop onboarding for");
+    assert_eq!(starter.blocked, None, "the account holds a tier");
+    assert_eq!(starter.plan.as_deref(), Some("free-tier"));
+    // ……但额度端点要按它问：不带它，上游回的是「没有 license」（#3501）。
+    assert_eq!(starter.serving_project.as_deref(), Some("aicode-consumers"));
+    let refused = crate::usage::fetch::classify_status(SUMMARY_LABEL, 403, REFUSED_WITHOUT_PROJECT);
+    assert!(matches!(refused, UsageError::Unreadable(_)), "{refused:?}");
+    let shown = refused.to_string();
+    assert!(
+        shown.starts_with("usage unavailable: antigravity retrieveUserQuotaSummary: HTTP 403")
+            && shown.contains("You do not have a valid license of this product")
+            && shown.contains("(#3501)"),
+        "{shown}"
+    );
+
+    // 一个账号自己的项目：两种读法给同一个答案。
+    let own = interpret_load(200, LOAD_ASSIST).expect("fixture must parse");
+    assert_eq!(own.serving_project, own.project);
+    assert_eq!(own.serving_project.as_deref(), Some("projects/antigravity-demo"));
+
+    // 纯免费账号的汇总只有一周一个窗口：上游没给 5h 的，不替它补。
+    let windows = windows_of(QUOTA_SUMMARY_STARTER);
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0].label, "Gemini Models · Weekly");
+    assert_eq!(windows[0].remaining_percent, 100.0);
+    assert_eq!(windows[0].resets_at, Some(1_797_268_454), "2026-12-14T17:14:14Z");
+}
+
+#[test]
+fn an_account_that_holds_no_tier_is_reported_with_the_providers_reason_and_link() {
+    // 真机 2026-12-08：待验证的账号。
+    let load = interpret_load(200, LOAD_ASSIST_VALIDATION).expect("fixture must parse");
+    let blocked = load.blocked.expect("the account is ineligible");
+    assert_eq!(blocked.reason_code, "VALIDATION_REQUIRED");
+    assert_eq!(
+        blocked.message,
+        "Your current account is not eligible for Antigravity. Verify your account to continue.\n\nAlternatively, try signing in with another personal Google account."
+    );
+    let action = blocked.action.as_ref().expect("the provider linked to the step");
+    assert_eq!(action.label, "Verify your account");
+    assert!(
+        action.url.starts_with("https://accounts.google.com/v3/signin/continue?plt=REDACTED&continue="),
+        "{}",
+        action.url
+    );
+    assert_eq!(
+        blocked.refusal().to_string(),
+        "usage unavailable: antigravity: VALIDATION_REQUIRED: Your current account is not eligible for Antigravity. Verify your account to continue.\n\nAlternatively, try signing in with another personal Google account."
+    );
+    // 就算带着占位项目去问额度，拿回来的也只是同一个原因：所以不去问。
+    let again: serde_json::Value = serde_json::from_str(REFUSED_FOR_VALIDATION).expect("fixture");
+    let info = &again["error"]["details"][0];
+    assert_eq!(info["reason"], json!("VALIDATION_REQUIRED"));
+    assert_eq!(info["metadata"]["validation_url_link_text"], json!("Verify your account"));
+    assert!(info["metadata"]["validation_url"].as_str().unwrap().starts_with("https://accounts.google.com/v3/signin/continue?plt=REDACTED&continue="));
+
+    // 手里有档的账号不算：这时的 ineligibleTiers 只是在说别的档为什么用不了。
+    for holding in [
+        json!({ "currentTier": { "id": "g1-pro-tier" }, "ineligibleTiers": [{ "reasonCode": "X", "reasonMessage": "y" }] }),
+        json!({ "paidTier": { "id": "g1-ultra-lite-tier" }, "ineligibleTiers": [{ "reasonCode": "X", "reasonMessage": "y" }] }),
+        json!({ "ineligibleTiers": [] }),
+        json!({ "ineligibleTiers": "not a list" }),
+        json!({ "ineligibleTiers": [{ "tierId": "free-tier" }] }),
+        json!({ "allowedTiers": [{ "id": "standard-tier", "isDefault": true }] }),
+    ] {
+        assert_eq!(parse_ag::blocked_reason(&holding), None, "{holding}");
+    }
+    // 写成 null 的档位等于没有；原因缺句话时退回短的那句，再没有就用原因码。
+    let nulled = json!({ "currentTier": null, "ineligibleTiers": [{ "reasonCode": "R", "validationErrorMessage": "short" }] });
+    assert_eq!(parse_ag::blocked_reason(&nulled).expect("blocked").message, "short");
+    let bare = json!({ "ineligibleTiers": [{ "reasonCode": "R" }] });
+    let bare = parse_ag::blocked_reason(&bare).expect("blocked");
+    assert_eq!((bare.message.as_str(), bare.action.as_ref()), ("R", None));
+}
+
+#[test]
 fn a_gcp_tos_account_without_a_project_onboards_first() {
     let load = interpret_load(200, LOAD_ASSIST_NO_PROJECT).expect("fixture must parse");
     assert_eq!(load.project, None);
@@ -80,19 +176,19 @@ fn project_ids_are_strings_or_named_objects() {
         json!({ "project_id": "projects/alpha" }),
         json!({ "name": "projects/alpha" }),
     ] {
+        let response = json!({ "cloudaicompanionProject": value });
         assert_eq!(
-            parse_ag::project_value(&value).as_deref(),
+            parse_ag::response_project(&response).as_deref(),
             Some("projects/alpha"),
             "{value}"
         );
+        assert_eq!(parse_ag::serving_project(&response).as_deref(), Some("projects/alpha"));
     }
-    assert_eq!(parse_ag::project_value(&json!("  ")), None);
-    assert_eq!(
-        parse_ag::project_value(&json!("aicode-consumers")),
-        None,
-        "the internal project is not the account's project"
-    );
-    assert_eq!(parse_ag::project_value(&json!(7)), None);
+    for blank in [json!("  "), json!(7), json!({})] {
+        let response = json!({ "cloudaicompanionProject": blank });
+        assert_eq!(parse_ag::response_project(&response), None, "{blank}");
+        assert_eq!(parse_ag::serving_project(&response), None, "{blank}");
+    }
 
     // The three response slots, in priority order.
     let response = json!({
@@ -480,9 +576,7 @@ fn quota_read_enriches_missing_identity_without_making_it_required() {
 
     let _sandbox = crate::test_support::Sandbox::new();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("local server");
-    unsafe {
-        std::env::set_var(BASE_URL_ENV, format!("http://{}", listener.local_addr().unwrap()))
-    };
+    let base = Some(format!("http://{}", listener.local_addr().unwrap()));
     let server = std::thread::spawn(move || {
         for _ in 0..6 {
             let (stream, _) = listener.accept().expect("request");
@@ -526,7 +620,7 @@ fn quota_read_enriches_missing_identity_without_making_it_required() {
         needs_identity: true,
         subscription_expires_at: None,
     };
-    let result = fetch_with_identity(&creds, |token| {
+    let result = fetch_from(&creds, base.clone(), |token| {
         assert_eq!(token, "at-test");
         crate::oauth::agents::antigravity::identity_from_userinfo(&json!({
             "name": "Google User", "email": "user@example.com"
@@ -541,12 +635,13 @@ fn quota_read_enriches_missing_identity_without_making_it_required() {
     assert!(!result.snapshot.windows.is_empty());
 
     creds.needs_identity = false;
-    let known = fetch_with_identity(&creds, |_| panic!("identity is already known"))
+    let known = fetch_from(&creds, base.clone(), |_| panic!("identity is already known"))
         .expect("quota without lookup");
     assert!(known.identity.is_none());
 
     creds.needs_identity = true;
-    let unavailable = fetch_with_identity(&creds, |_| None).expect("quota survives failed userinfo");
+    let unavailable =
+        fetch_from(&creds, base, |_| None).expect("quota survives failed userinfo");
     assert!(unavailable.identity.is_none());
     assert!(!unavailable.snapshot.windows.is_empty());
     server.join().expect("server");

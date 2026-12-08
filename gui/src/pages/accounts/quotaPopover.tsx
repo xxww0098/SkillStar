@@ -21,8 +21,10 @@ import {
   popupWindowsBackdrop,
 } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
+import { dismissReplaceKey } from "../../shell/notify";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
+import { RESTART_OFFER_KEY, type RestartOfferState } from "./clientRestartFlow";
 import {
   QUOTA_POPOVER_BODY_MAX_H,
   QUOTA_POPOVER_FOOTER_H,
@@ -35,7 +37,7 @@ import {
   type PopoverAgentGroup,
 } from "./quotaPopoverLogic";
 import { DraggableQuotaGroups } from "./quotaPopoverDrag";
-import { AgentQuotaCard, PopoverNoticeStrip } from "./quotaPopoverParts";
+import { AgentQuotaCard, PopoverNoticeStrip, PopoverRestartStrip } from "./quotaPopoverParts";
 import { qt, qtf } from "./quotaPopoverStrings";
 import { AutoRefreshMenuButton } from "./toolbar";
 import type { AccountsState, BannerState } from "./state";
@@ -144,6 +146,14 @@ export function QuotaPopoverPanel(props: QuotaPopoverPanelProps): JSX.Element {
   const activeError = computed<string | null>(() =>
     isActive() ? props.state.error() : null,
   );
+  let cachedRestart: RestartOfferState | null = null;
+  /** 切号后留下的「重启客户端」入口；收起时不再跟着共享状态走。 */
+  const restart = computed<RestartOfferState | null>(() => {
+    if (!isActive()) return cachedRestart;
+    cachedRestart = props.state.restartOffer();
+    return cachedRestart;
+  });
+
   const feedbackError = computed<{ text: string; retryId?: string } | null>(() => {
     const b = activeBanner();
     if (b !== null) return { text: b.text, retryId: b.retryId };
@@ -365,6 +375,23 @@ export function QuotaPopoverPanel(props: QuotaPopoverPanelProps): JSX.Element {
             retryId={feedbackError()?.retryId}
             onRetry={(id) => props.state.refresh(id)}
             onClose={() => props.state.dismissError()}
+          />
+        </If>
+
+        {/* 切号后的「重启客户端」入口（D-131）：主窗里是 toast 上的按钮，toast 不进这扇窗。
+            关掉它，主窗那条也一起收。截长图不带。 */}
+        <If when={!capturing() && restart() !== null}>
+          <PopoverRestartStrip
+            client={restart()?.client ?? ""}
+            busy={restart()?.busy === true}
+            onRestart={() => {
+              const current = restart();
+              if (current) props.state.restartClient(current.accountId);
+            }}
+            onClose={() => {
+              props.state.dismissRestartOffer();
+              dismissReplaceKey(RESTART_OFFER_KEY);
+            }}
           />
         </If>
 

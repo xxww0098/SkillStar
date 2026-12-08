@@ -32,10 +32,13 @@ pub fn serve() -> i32 {
 
 pub fn serve_with(args: &[String], stderr: &mut dyn Write) -> i32 {
     if !is_stdio_serve(args) {
-        let _ = writeln!(
+        // stderr is the only channel these messages have; one that cannot be
+        // written is lost with it.
+        writeln!(
             stderr,
             "usage: skillstar mcp serve --stdio\nstdout is reserved for JSON-RPC"
-        );
+        )
+        .ok();
         return 2;
     }
     let runtime = match tokio::runtime::Builder::new_current_thread()
@@ -44,7 +47,7 @@ pub fn serve_with(args: &[String], stderr: &mut dyn Write) -> i32 {
     {
         Ok(runtime) => runtime,
         Err(err) => {
-            let _ = writeln!(stderr, "{err}");
+            writeln!(stderr, "{err}").ok();
             return 1;
         }
     };
@@ -55,7 +58,7 @@ pub fn serve_with(args: &[String], stderr: &mut dyn Write) -> i32 {
     }) {
         Ok(()) => 0,
         Err(err) => {
-            let _ = writeln!(stderr, "{err:#}");
+            writeln!(stderr, "{err:#}").ok();
             1
         }
     }

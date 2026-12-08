@@ -191,7 +191,15 @@ impl ChannelSubscriptionRegistry for DiskChannelSubscriptionRegistry {
     }
 }
 
+/// Creating the lock file and waiting for its lock both block, so the whole
+/// sequence runs on the blocking pool.
 async fn acquire_lock_file(path: PathBuf) -> Result<File, SharedChannelError> {
+    tokio::task::spawn_blocking(move || open_and_lock(&path))
+        .await
+        .map_err(|_| storage_error("join mutation lock task"))?
+}
+
+fn open_and_lock(path: &std::path::Path) -> Result<File, SharedChannelError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|_| storage_error("create lock directory"))?;
     }
@@ -205,11 +213,9 @@ async fn acquire_lock_file(path: PathBuf) -> Result<File, SharedChannelError> {
     let file = options
         .open(path)
         .map_err(|_| storage_error("open mutation lock"))?;
-    let file = tokio::task::spawn_blocking(move || file.lock().map(|()| file))
-        .await
-        .map_err(|_| storage_error("join mutation lock task"))?
-        .map_err(|_| storage_error("lock subscription mutation"))?;
-    Ok(file)
+    file.lock()
+        .map(|()| file)
+        .map_err(|_| storage_error("lock subscription mutation"))
 }
 
 fn current_schema_views(

@@ -11,6 +11,8 @@
 //! cargo bench -p ss-skills --bench discovery --profile profiling -- --loops 80
 //! ```
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code")]
+
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

@@ -29,6 +29,7 @@ import {
 } from "./addFlow";
 import type { AccountsBridge } from "./bridge";
 import { createCheckInActions } from "./checkInFlow";
+import { createRestartActions, type RestartOfferState } from "./clientRestartFlow";
 import {
   accountsEqual,
   applyAccountPatches,
@@ -139,6 +140,15 @@ export interface AccountsState {
   autoRefreshEligibleCount(): number;
   autoRefreshStepSeconds(): number | null;
   activate(id: string): void;
+  /**
+   * 切号成功后留下的那一次「重启客户端」入口：要重启才生效的桌面端正开着时才有（D-131）；
+   * null 为没有。
+   */
+  readonly restartOffer: Signal<RestartOfferState | null>;
+  /** 重启这个账号的桌面端，让它读到切好的账号（判读与实现在 clientRestartFlow.ts）。 */
+  restartClient(id: string): void;
+  /** 收掉重启客户端的入口。 */
+  dismissRestartOffer(): void;
   /** 现在问一遍并领今天的签到（判读与实现在 checkInFlow.ts）。 */
   checkIn(id: string): void;
   /** 开或关自动签到；打开时立刻签一次。 */
@@ -338,6 +348,10 @@ export function createAccountsState(
     patchAccount,
     refreshQuota: refreshAccountSilently,
   });
+
+  // 重启客户端只在切号之后由用户点。它同样占着单动作锁：域侧在客户端退净后的空窗里
+  // 按这次切的账号再核对一遍凭据，期间再切别的账号会被盖回去。
+  const restarts = createRestartActions({ bridge, busyId, batchBusy, status, banner, succeed });
 
   function createAccountBatchFlusher(onFlush?: () => void) {
     return createBatchPatchFlusher<AccountView>({
@@ -583,24 +597,28 @@ export function createAccountsState(
     });
   }
 
-  /** 切换成功就地同步 accounts/live 并报一条 toast；当前生效由卡上的「当前」标记表达。 */
+  /**
+   * 切换成功就地同步 accounts/live 并报一条 toast；当前生效由卡上的「当前」标记表达。
+   * 要重启才生效的桌面端正开着时（D-131），那条 toast 换成带「重启客户端」按钮的，
+   * 点不点由用户定。
+   */
   function activate(id: string): void {
     if (isActionLocked()) return;
     const target = accounts().find((row) => row.id === id);
     // 客户端的登录不由 SkillStar 写的 agent 没有切换可做：入口都禁着，这里是最后一道。
     if (target !== undefined && !canSwitch(target)) return;
-    const name = target ? loginLine(target) : id;
+    const shown = maskAccountText(target ? loginLine(target) : id, privacyMode());
     busyId.set(id);
     void bridge
       .activate(id)
       .then(
         (outcome: ActivateOutcome | null | undefined) => {
           applyReturnedAccount(outcome?.account, outcome?.target);
-          succeed(
-            tf("accountsPage.switchedBanner", {
-              name: maskAccountText(name, privacyMode()),
-            }),
-          );
+          if (outcome?.clientRestart != null) {
+            restarts.offerRestart(id, outcome.clientRestart, shown);
+            return;
+          }
+          succeed(tf("accountsPage.switchedBanner", { name: shown }));
         },
         (err) => {
           const msg = `${t("accountsPage.switch")}: ${String(err)}`;
@@ -782,6 +800,9 @@ export function createAccountsState(
     autoRefreshEligibleCount,
     autoRefreshStepSeconds,
     activate,
+    restartOffer: restarts.restartOffer,
+    restartClient: restarts.restartClient,
+    dismissRestartOffer: restarts.dismissRestartOffer,
     ...checkIns,
     requestDelete,
     requestBatchDelete,

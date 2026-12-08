@@ -209,7 +209,8 @@ where
     if flag.cancelled() {
         // Closed while the start request was in flight (github_sign_in.rs
         // :110-113: every close path funnels into cancel).
-        let _ = facade.cancel_device_flow();
+        // The job is being closed either way; the call only says whether a flow was still pending.
+        facade.cancel_device_flow();
         return Ok(obj(vec![("cancelled", JsonValue::Bool(true))]));
     }
     // `Utc::now()` in the GPUI dialog, spelled through the domain's own
@@ -234,7 +235,8 @@ where
         // gateway again (the GPUI Drop → cancel → next poll's
         // NoPendingAuthorization, short-circuited).
         if flag.cancelled() {
-            let _ = facade.cancel_device_flow();
+            // The job is being closed either way; the call only says whether a flow was still pending.
+            facade.cancel_device_flow();
             return Ok(obj(vec![("cancelled", JsonValue::Bool(true))]));
         }
         match facade.poll_device_flow().await {
@@ -310,13 +312,16 @@ mod tests {
 
     type Reply = Result<(u16, String), GitHubAuthError>;
 
+    /// One entry per request seen: its URL and the form fields it carried.
+    type RequestLog = Arc<Mutex<Vec<(String, Vec<(String, String)>)>>>;
+
     struct ScriptedTransport {
         /// One entry per HTTP request, in order (both endpoints share the
         /// queue: the device flow is strictly sequential).
         script: Mutex<Vec<Reply>>,
         /// Every request seen, shared with the fixture's copy: the gateway
         /// holds a clone, both log into the same Arc.
-        requests: Arc<Mutex<Vec<(String, Vec<(String, String)>)>>>,
+        requests: RequestLog,
     }
 
     /// The gateway owns a clone; the script queue clones with it (the
@@ -342,7 +347,7 @@ mod tests {
             self.requests
                 .lock()
                 .unwrap()
-                .push((url.to_owned(), fields.iter().cloned().collect::<Vec<_>>()));
+                .push((url.to_owned(), fields.to_vec()));
         }
 
         fn next_reply(&self) -> Result<GitHubHttpResponse, GitHubAuthError> {
@@ -457,7 +462,7 @@ mod tests {
             FileCredentialStore,
             SystemClock,
         >,
-        requests: Arc<Mutex<Vec<(String, Vec<(String, String)>)>>>,
+        requests: RequestLog,
         events: Mutex<Vec<JsonValue>>,
         delays: Mutex<Vec<u64>>,
     }

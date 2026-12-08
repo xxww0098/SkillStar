@@ -2,6 +2,8 @@
 //! that reaches every profile. These tests pin how the hub writes, finds and takes
 //! over MCP rows across them (D-123).
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code")]
+
 mod common;
 
 use common::{SandboxEnv, assert_preserved_encoding, stdio_server};

@@ -382,7 +382,7 @@ mod tests {
         let sandbox = AgentSandbox::new();
         sandbox.profile("custom_flip", false);
         let flipped = toggle_profile_job("custom_flip");
-        assert_eq!(flipped.unwrap(), true);
+        assert!(flipped.unwrap());
         let profiles = list_profiles_job();
         let row = profiles
             .as_array()
@@ -423,7 +423,7 @@ mod tests {
             Some("paused")
         );
         assert_eq!(
-            str_vec(&report.get("state").unwrap(), "suspended_skill_names"),
+            str_vec(report.get("state").unwrap(), "suspended_skill_names"),
             ["writer"]
         );
         assert!(!target.join("writer").exists());
@@ -438,7 +438,7 @@ mod tests {
             Some("restored")
         );
         assert_eq!(
-            str_vec(&restored.get("state").unwrap(), "active_skill_names"),
+            str_vec(restored.get("state").unwrap(), "active_skill_names"),
             ["writer"]
         );
         assert!(target.join("writer/SKILL.md").is_file());

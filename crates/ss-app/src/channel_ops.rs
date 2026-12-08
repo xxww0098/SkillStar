@@ -269,6 +269,7 @@ mod tests {
         let data_dir = tmp.path().join("data");
         std::fs::create_dir_all(&data_dir).unwrap();
         let prev = std::env::var_os("SKILLSTAR_DATA_DIR");
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", &data_dir) };
 
         assert!(list_local_channels().unwrap().is_empty());
@@ -280,6 +281,7 @@ mod tests {
 
         clear_sessions();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             match prev {
                 Some(v) => std::env::set_var("SKILLSTAR_DATA_DIR", v),

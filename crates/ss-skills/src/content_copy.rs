@@ -56,8 +56,15 @@ impl SkillSnapshot {
             Ok(())
         })();
 
-        if result.is_err() {
-            let _ = fs_ops::remove_dir_all_retry(destination);
+        if result.is_err()
+            && let Err(cleanup) = fs_ops::remove_dir_all_retry(destination)
+        {
+            tracing::warn!(
+                target: "skills",
+                path = %destination.display(),
+                error = %cleanup,
+                "a failed copy left its destination behind"
+            );
         }
         result
     }

@@ -66,7 +66,7 @@ fn amounts(
     };
     let total = lookup(total_keys);
     let available = lookup(available_keys);
-    let used = lookup(used_keys).or_else(|| match (total, available) {
+    let used = lookup(used_keys).or(match (total, available) {
         (Some(total), Some(available)) if available <= total => Some(total - available),
         _ => None,
     })?;
@@ -271,6 +271,7 @@ pub(crate) fn snapshot_from(root: &Value, status: Option<&Value>, now: i64) -> U
         reset_credits_expires_at: None,
         reset_credit_kinds: None,
         subscription_expires_at: None,
+        action: None,
     }
 }
 

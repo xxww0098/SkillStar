@@ -325,9 +325,11 @@ mod tests {
     fn a_stored_account_does_not_unblock_the_reader() {
         let _iso = IsolatedDataDir::new();
         crate::test_support::store_oauth_account("acc-oauth", "zcode");
-        let mut config = ss_core::translation::TranslationConfig::default();
-        config.engine = ss_core::translation::Engine::Llm;
-        config.llm_model = "demo".into();
+        let config = ss_core::translation::TranslationConfig {
+            engine: ss_core::translation::Engine::Llm,
+            llm_model: "demo".into(),
+            ..Default::default()
+        };
         ss_core::translation::save_config(&config).unwrap();
 
         assert!(

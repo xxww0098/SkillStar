@@ -51,6 +51,7 @@ fn derive_key(uid: &str) -> [u8; 32] {
 ///
 /// Caches successful `machine_uid` lookups per process so macOS `ioreg` is not
 /// spawned on every encrypt/decrypt; transient lookup errors stay uncached.
+#[expect(clippy::expect_used, reason = "a poisoned init lock means a lookup panicked mid-setup; the key cache it guards is not safe to reuse")]
 fn encryption_key() -> [u8; 32] {
     if let Some(key) = CACHED_KEY.get() {
         return *key;
@@ -64,7 +65,9 @@ fn encryption_key() -> [u8; 32] {
     match machine_uid::get() {
         Ok(uid) => {
             let key = derive_key(&uid);
-            let _ = CACHED_KEY.set(key);
+            // The lock serialises setters and the re-check above already
+            // returned a cached key, so `set` has nothing to refuse.
+            CACHED_KEY.set(key).ok();
             key
         }
         Err(error) => {
@@ -79,11 +82,15 @@ fn encryption_key() -> [u8; 32] {
 }
 
 /// Encrypt a plaintext secret; an empty input stays empty.
+#[expect(
+    clippy::expect_used,
+    reason = "`Aead::encrypt` is fallible for every AEAD, but AES-256-GCM with a fresh nonce on an exactly sized buffer cannot return an error"
+)]
 pub fn encrypt(plaintext: &str) -> String {
     if plaintext.is_empty() {
         return String::new();
     }
-    let cipher = Aes256Gcm::new_from_slice(&encryption_key()).expect("32-byte key");
+    let cipher = Aes256Gcm::new(&encryption_key().into());
     let mut nonce_bytes = [0u8; 12];
     for byte in &mut nonce_bytes {
         *byte = rand::random::<u8>();

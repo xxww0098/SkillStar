@@ -5,6 +5,9 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use tempfile::TempDir;
 
+/// The one environment lock of this crate's test binary. A test holds it for
+/// as long as it changes the process environment, so environment writes never
+/// overlap; tests that only read the environment do not take it.
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 pub(crate) struct IsolatedDataDir {

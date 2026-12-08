@@ -54,7 +54,7 @@ pub(crate) fn start(login_id: &str, opts: &StartOptions) -> OAuthResult<Started>
             &verifier,
             &channel.cancel,
         );
-        let _ = channel.results.send(outcome);
+        channel.deliver(outcome);
     });
 
     Ok(Started {
@@ -73,6 +73,7 @@ pub(crate) fn start(login_id: &str, opts: &StartOptions) -> OAuthResult<Started>
 
 /// The authorize URL for one login. Pure so a test can check every parameter
 /// without a browser or a network.
+#[expect(clippy::expect_used, reason = "the endpoint is a string constant that `authorize_url_carries_every_required_parameter` parses")]
 pub(crate) fn authorize_url(
     client_id: &str,
     redirect_uri: &str,

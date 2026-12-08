@@ -3,6 +3,12 @@
 //! The facade owns the recoverable create/bind transaction. Presentation
 //! layers never infer repository identity from mutable owner/name routing data.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
+
+// `#[async_trait]` stamps `#[must_use]` on the future it boxes, and a boxed
+// future is `#[must_use]` already; the lint fires inside the macro, not here.
+#![allow(clippy::double_must_use, reason = "every hit comes from `#[async_trait]`, not from this crate's code")]
+
 mod channel_auto_update;
 mod channel_receipt;
 mod channel_removal;

@@ -62,6 +62,28 @@ pub(crate) struct SwitchDispatch {
     pub(crate) identity_without_tokens: fn(&PathRoots) -> Option<Identity>,
 }
 
+/// 只在启动时读凭据的桌面客户端：切号写完它还显示旧账号，要重启才换过来（D-131）。
+///
+/// 登记在这里的意思是「取证过它确实只在启动时读凭据」。再接一家之前先取证，别按猜测登记：
+/// 热加载的客户端不需要重启，给了入口只会白打断用户一次。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DesktopClient {
+    /// 提示里叫它什么。
+    pub(crate) display_name: &'static str,
+    /// macOS 上应用包的名字（`Antigravity.app`）。进程表按它认出从这份包里起来的每一个进程。
+    pub(crate) macos_bundle: &'static str,
+    /// 应用包里主程序的名字（`Contents/MacOS/` 下那一个）。
+    pub(crate) macos_executable: &'static str,
+}
+
+/// Antigravity 的桌面端：2.x 只在启动时读系统凭据里的会话（常驻 sidecar `language_server`
+/// 的内存），运行中还会把旧会话写回去（D-120 的背景里取证）。
+const ANTIGRAVITY_DESKTOP: DesktopClient = DesktopClient {
+    display_name: "Antigravity",
+    macos_bundle: "Antigravity.app",
+    macos_executable: "Antigravity",
+};
+
 /// 单个受管 Agent 的完整能力与子域描述符。
 pub(crate) struct AgentSpec {
     pub(crate) id: &'static str,
@@ -73,6 +95,9 @@ pub(crate) struct AgentSpec {
     pub(crate) provider_account_id: fn(&str, Option<&str>) -> Option<String>,
     /// 每日签到：查今天的状态与领取。没有的 agent 不出签到行。
     pub(crate) check_in: Option<CheckInDispatch>,
+    /// 只在启动时读凭据的桌面客户端：切号后给「重启客户端」的入口（D-131）。没有的
+    /// agent 切号写完就生效，或者根本没有要重启的桌面端。
+    pub(crate) desktop: Option<DesktopClient>,
 }
 
 /// 按 [Agent] 返回唯一的静态描述符（穷尽匹配，新增枚举项时由编译器强制补齐）。
@@ -99,6 +124,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: codex_account_id,
+            desktop: None,
             check_in: None,
         },
         Agent::ClaudeCode => AgentSpec {
@@ -122,6 +148,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: no_account_id,
+            desktop: None,
             check_in: None,
         },
         Agent::Cursor => AgentSpec {
@@ -145,6 +172,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: |access_token, _| identity::jwt_subject_tail(access_token),
+            desktop: None,
             check_in: None,
         },
         Agent::Antigravity => AgentSpec {
@@ -168,6 +196,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: no_account_id,
+            desktop: Some(ANTIGRAVITY_DESKTOP),
             check_in: None,
         },
         Agent::Grok => AgentSpec {
@@ -191,6 +220,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: grok_account_id,
+            desktop: None,
             check_in: None,
         },
         Agent::Kiro => AgentSpec {
@@ -214,6 +244,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: kiro_account_id,
+            desktop: None,
             check_in: None,
         },
         Agent::Zcode => AgentSpec {
@@ -237,6 +268,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: no_account_id,
+            desktop: None,
             check_in: None,
         },
         Agent::DevinDesktop => AgentSpec {
@@ -260,6 +292,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 identity_without_tokens: switch::no_identity_without_tokens,
             },
             provider_account_id: no_account_id,
+            desktop: None,
             check_in: None,
         },
         Agent::Workbuddy => AgentSpec {
@@ -285,6 +318,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 identity_without_tokens: switch::workbuddy::sealed_identity,
             },
             provider_account_id: workbuddy_account_id,
+            desktop: None,
             // 「Buddy 加油站」每天的签到：请求头与额度读取同一份，不带官方的设备令牌。
             check_in: Some(CheckInDispatch {
                 status: checkin::workbuddy::status,
@@ -313,6 +347,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             },
             // 设备令牌（`dt-…`）是不透明的，账号 id 只来自上游的答复。
             provider_account_id: no_account_id,
+            desktop: None,
             check_in: Some(CheckInDispatch {
                 status: checkin::qoder_cn::status,
                 claim: checkin::qoder_cn::claim,
@@ -415,5 +450,21 @@ mod tests {
             .map(|agent| agent.id())
             .collect();
         assert!(unswitchable.is_empty(), "{unswitchable:?}");
+    }
+
+    #[test]
+    fn antigravity_is_the_one_client_that_needs_a_restart_after_a_switch() {
+        // 只有取证过「桌面端只在启动时读凭据」的那一家才登记（D-131）。再接一家之前先取证。
+        let restartable: Vec<&str> = Agent::supported()
+            .iter()
+            .filter(|agent| spec(**agent).desktop.is_some())
+            .map(|agent| agent.id())
+            .collect();
+        assert_eq!(restartable, ["antigravity"]);
+
+        let desktop = spec(Agent::Antigravity).desktop.expect("antigravity");
+        assert_eq!(desktop.display_name, "Antigravity");
+        assert_eq!(desktop.macos_bundle, "Antigravity.app");
+        assert_eq!(desktop.macos_executable, "Antigravity");
     }
 }

@@ -108,8 +108,7 @@ async fn probe_stdio(server: &McpServer) -> McpHubResult<CheckResult> {
         // 3. paginated tools/list
         let mut all_tools = Vec::new();
         let mut cursor: Option<String> = None;
-        let mut req_id = 2u64;
-        for _ in 0..8 {
+        for req_id in 2u64..10 {
             let mut params = serde_json::Map::new();
             if let Some(c) = &cursor {
                 params.insert("cursor".into(), Value::String(c.clone()));
@@ -122,7 +121,6 @@ async fn probe_stdio(server: &McpServer) -> McpHubResult<CheckResult> {
             });
             write_json_line(&mut stdin, &req).await?;
             let resp = read_jsonrpc_response(&mut reader, req_id).await;
-            req_id += 1;
             match resp {
                 Ok(val) => {
                     append_tools_from_result(&val, &mut all_tools);
@@ -153,7 +151,9 @@ async fn probe_stdio(server: &McpServer) -> McpHubResult<CheckResult> {
     let result = tokio::time::timeout(PROBE_TIMEOUT, fut)
         .await
         .map_err(|_| McpHubError::Probe("timed out waiting for MCP server response".to_string()))?;
-    let _ = child.kill().await;
+    // The probe is over either way; a server process that will not stop is
+    // left to the operating system.
+    child.kill().await.ok();
     result
 }
 
@@ -318,7 +318,9 @@ async fn probe_streamable_http(
     for (k, v) in headers {
         nreq = nreq.header(k.as_str(), v.as_str());
     }
-    let _ = nreq.json(&notif_body).send().await;
+    // `initialized` is a notification: nothing answers it, and a server that
+    // drops it still answers `tools/list`, which is what the probe measures.
+    nreq.json(&notif_body).send().await.ok();
 
     let mut all_tools = Vec::new();
     let mut cursor: Option<String> = None;
@@ -511,7 +513,9 @@ async fn probe_legacy_sse(
     for (k, v) in headers {
         nreq = nreq.header(k.as_str(), v.as_str());
     }
-    let _ = nreq.json(&notif).send().await;
+    // `initialized` is a notification: nothing answers it, and a server that
+    // drops it still answers `tools/list`, which is what the probe measures.
+    nreq.json(&notif).send().await.ok();
 
     let mut all_tools = Vec::new();
     let mut cursor: Option<String> = None;

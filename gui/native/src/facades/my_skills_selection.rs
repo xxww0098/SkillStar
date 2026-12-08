@@ -17,6 +17,7 @@
 //! - Uninstall — `MySkills.uninstallSkill` per name via
 //!   `MySkills.uninstallRepoSkills`'s failure-collecting shape, behind the
 //!   shared uninstall confirm.
+//!
 //! This slot is for those two agent-link batch calls and anything else only
 //! the pill runs.
 //!
@@ -118,11 +119,11 @@ fn unlink_job(names: &[String]) -> Result<JsonValue, String> {
 mod tests {
     use crate::test_support::IsolatedDataDir;
 
-    /// The `#[module]` methods wrap their batch bodies in `blocking`
-    /// (`tokio::spawn_blocking`), which needs a runtime the unit-test host
-    /// does not start — the suite drives the plain bodies instead (the
-    /// repo's facade-test precedent: test the seam's body, never spin a
-    /// blocking-pool future).
+    // The `#[module]` methods wrap their batch bodies in `blocking`
+    // (`tokio::spawn_blocking`), which needs a runtime the unit-test host
+    // does not start — the suite drives the plain bodies instead (the
+    // repo's facade-test precedent: test the seam's body, never spin a
+    // blocking-pool future).
 
     /// An unknown agent id fails closed before anything is touched on disk
     /// (deployment/mod.rs `require_enabled_global_profile`).

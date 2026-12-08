@@ -609,7 +609,8 @@ pub async fn get_skill_detail_local(
     let name = normalize_skill_name(name).ok_or_else(|| anyhow!("Invalid skill name"))?;
     let scope =
         skill_detail_scope(&source, &name).ok_or_else(|| anyhow!("Invalid detail scope"))?;
-    let skill_key = build_skill_key(&source, &name).expect("normalized skill detail key");
+    let skill_key =
+        build_skill_key(&source, &name).ok_or_else(|| anyhow!("Invalid skill key"))?;
 
     let local = with_conn(|conn| {
         let data = load_skill_detail_snapshot(conn, &skill_key)?;

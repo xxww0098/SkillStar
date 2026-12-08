@@ -23,6 +23,7 @@ impl RemovalSandbox {
             .iter()
             .map(|(key, _)| (*key, std::env::var_os(key)))
             .collect();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             for (key, value) in overrides {
                 std::env::set_var(key, value);
@@ -41,6 +42,7 @@ impl RemovalSandbox {
 
 impl Drop for RemovalSandbox {
     fn drop(&mut self) {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             for (key, previous) in self.previous.drain(..).rev() {
                 match previous {

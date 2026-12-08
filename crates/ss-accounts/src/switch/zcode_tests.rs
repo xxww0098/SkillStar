@@ -488,6 +488,7 @@ fn an_official_v2_store_is_read_with_the_keychain_key() {
 fn a_switch_into_a_v2_env_store_keeps_speaking_v2() {
     let _sandbox = Sandbox::new();
     let secret = "managed-secret-0123456789abcdef";
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("ZCODE_CREDENTIAL_SECRET", secret) };
     let roots = PathRoots::from_env();
     let path = credential_path(&roots);

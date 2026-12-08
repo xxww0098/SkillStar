@@ -89,6 +89,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let _release_snapshot = ReleaseSnapshot;
         let prev = std::env::var_os("SKILLSTAR_DATA_DIR");
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -96,6 +97,7 @@ mod tests {
         let result = init_marketplace_snapshot();
         let database = ss_core::infra::paths::marketplace_db_path();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             match prev {
                 Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),

@@ -123,10 +123,11 @@ fn an_attempt_alone_is_not_synced_and_stays_stale() {
 // The env lock is a plain mutex shared with the sync tests; this test runs on a
 // current-thread runtime and must hold it across the await to keep
 // `SKILLSTAR_DATA_DIR` stable for the whole sync.
-#[allow(clippy::await_holding_lock)]
+#[allow(clippy::await_holding_lock, reason = "the test holds the env lock across awaits on a current-thread runtime, so the data dir it set stays stable")]
 #[tokio::test]
 async fn failed_remote_fetch_records_last_error() {
     let sandbox = SnapshotSandbox::new();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", sandbox.path());
     }
@@ -389,7 +390,7 @@ fn a_persisted_degraded_marker_is_read_back_and_lets_the_next_refresh_through() 
 /// and search reads that same table. Search has no TTL of its own, but it may
 /// not call those rows `Fresh` — that is the half of the freshness contract
 /// that does apply to it. See `docs/features/marketplace/README.md`.
-#[allow(clippy::await_holding_lock)]
+#[allow(clippy::await_holding_lock, reason = "the test holds the env lock across awaits on a current-thread runtime, so the data dir it set stays stable")]
 #[tokio::test]
 async fn search_reports_stale_while_the_shared_table_is_degraded() {
     let _sandbox = SnapshotSandbox::new();
@@ -561,7 +562,7 @@ fn a_no_change_refresh_adopts_a_rotated_etag_but_keeps_the_fingerprint() {
 /// No network: every branch here is reached with rows already present.
 // The env lock is a plain mutex; this test runs on a current-thread runtime and
 // holds it across awaits to keep `SKILLSTAR_DATA_DIR` stable.
-#[allow(clippy::await_holding_lock)]
+#[allow(clippy::await_holding_lock, reason = "the test holds the env lock across awaits on a current-thread runtime, so the data dir it set stays stable")]
 #[test]
 fn scope_row_count_covers_every_content_addressed_scope() {
     with_temp_data_root(|_| {

@@ -3,12 +3,15 @@ use crate::model::{McpServer, Transport};
 use regex::Regex;
 use std::sync::LazyLock;
 
+#[expect(clippy::expect_used, reason = "regex literal; `tests::every_regex_literal_compiles` below compiles it")]
 static ENV_DOLLAR_BRACE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}").unwrap());
+    LazyLock::new(|| Regex::new(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}").expect("dollar-brace env reference regex"));
+#[expect(clippy::expect_used, reason = "regex literal; `tests::every_regex_literal_compiles` below compiles it")]
 static ENV_BRACE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\$?\{env:([A-Za-z_][A-Za-z0-9_]*)\}").unwrap());
+    LazyLock::new(|| Regex::new(r"\$?\{env:([A-Za-z_][A-Za-z0-9_]*)\}").expect("brace env reference regex"));
+#[expect(clippy::expect_used, reason = "regex literal; `tests::every_regex_literal_compiles` below compiles it")]
 static SAFE_JS_IDENT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").unwrap());
+    LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("JS identifier regex"));
 
 /// Env reference syntax targeted by an agent config format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,4 +190,20 @@ pub fn normalize_server(mut server: McpServer) -> McpServer {
     server.disabled_tools.sort();
     server.disabled_tools.dedup();
     server
+}
+
+#[cfg(test)]
+mod tests {
+    /// The literals above are compiled with `expect`: a broken edit fails
+    /// here, not on the first config SkillStar reads.
+    #[test]
+    fn every_regex_literal_compiles() {
+        for re in [
+            &*super::ENV_DOLLAR_BRACE,
+            &*super::ENV_BRACE,
+            &*super::SAFE_JS_IDENT,
+        ] {
+            assert!(!re.as_str().is_empty());
+        }
+    }
 }

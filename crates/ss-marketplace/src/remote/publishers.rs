@@ -35,6 +35,10 @@ pub async fn get_official_publishers_with_meta(
     Ok((publishers, meta))
 }
 
+/// Parse the official publishers page. Its regex literals are compiled with
+/// `expect`; `tests::every_regex_literal_compiles` in this file is where a
+/// broken one fails, not the first live read.
+#[expect(clippy::expect_used, reason = "regex literals; `every_regex_literal_compiles` below compiles all four")]
 pub(crate) fn parse_official_publishers_html(html: &str) -> Vec<OfficialPublisher> {
     let mut publishers = Vec::new();
     let normalized = html.replace('\n', "");
@@ -241,4 +245,15 @@ fn known_official_publishers() -> Vec<OfficialPublisher> {
             url: format!("https://skills.sh/{}", name),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    /// A page that matches nothing walks all four patterns in turn and ends
+    /// on the known-publisher fallback.
+    #[test]
+    fn every_regex_literal_compiles() {
+        let publishers = super::parse_official_publishers_html("<html></html>");
+        assert!(publishers.iter().any(|publisher| publisher.name == "vercel-labs"));
+    }
 }

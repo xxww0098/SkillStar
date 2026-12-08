@@ -9,6 +9,7 @@ import type {
   CheckInState,
   Credits,
   ResetCardKind,
+  UsageAction,
   UsageSnapshot,
   UsageWindow,
 } from "./types";
@@ -329,7 +330,7 @@ export function canSwitch(account: AccountView): boolean {
   return account.supportsSwitch !== false;
 }
 
-/** 可用重置卡数量（Codex rate_limit_reset_credits.available_count、ZCode 未过期的重置机会）；未知时返回 null。 */
+/** 可用重置卡数量（Codex rate_limit_reset_credits.available_count、ZCode 未过期的重置机会、Antigravity 未过期的 bankedResets 张数）；未知时返回 null。 */
 export function resetCardCount(usage: UsageSnapshot | null | undefined): number | null {
   const raw = usage?.resetCredits;
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) return null;
@@ -626,6 +627,13 @@ function numberListEqual(
   return a.every((value, index) => value === b[index]);
 }
 
+/** 两份处理入口是否相同：桥每次都给新对象，只能比里面的两项。 */
+function usageActionEqual(a: UsageAction | null | undefined, b: UsageAction | null | undefined): boolean {
+  if ((a ?? null) === (b ?? null)) return true;
+  if (!a || !b) return false;
+  return a.label === b.label && a.url === b.url;
+}
+
 function usageEqual(a: UsageSnapshot | null | undefined, b: UsageSnapshot | null | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -633,6 +641,7 @@ function usageEqual(a: UsageSnapshot | null | undefined, b: UsageSnapshot | null
     a.fetchedAt !== b.fetchedAt ||
     a.plan !== b.plan ||
     a.error !== b.error ||
+    !usageActionEqual(a.action, b.action) ||
     (a.resetCredits ?? null) !== (b.resetCredits ?? null) ||
     (a.resetCreditsExpiresAt ?? null) !== (b.resetCreditsExpiresAt ?? null) ||
     (a.subscriptionExpiresAt ?? null) !== (b.subscriptionExpiresAt ?? null) ||

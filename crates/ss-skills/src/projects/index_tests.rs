@@ -25,6 +25,7 @@ impl TestEnv {
         ] {
             fs::create_dir_all(&path).unwrap();
             previous.push((key, std::env::var_os(key)));
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 std::env::set_var(key, path);
             }
@@ -32,6 +33,7 @@ impl TestEnv {
         #[cfg(windows)]
         {
             previous.push(("USERPROFILE", std::env::var_os("USERPROFILE")));
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 std::env::set_var("USERPROFILE", root.path().join("home"));
             }
@@ -60,6 +62,7 @@ impl TestEnv {
 impl Drop for TestEnv {
     fn drop(&mut self) {
         for (key, value) in self.previous.drain(..) {
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 match value {
                     Some(value) => std::env::set_var(key, value),

@@ -3,7 +3,7 @@
 //! `list` / `refresh` / `activate` / `remove` / `reconcile` /
 //! `add_from_token` / `add_from_local` / `start_login` /
 //! `submit_login_callback` / `finish_login` / `cancel_login` /
-//! `check_in` / `set_auto_check_in`. That crate owns
+//! `check_in` / `set_auto_check_in` / `restart_client`. That crate owns
 //! the account record, the encrypted store, the per-agent client switch
 //! writers and the login/quota orchestration (including OAuth and usage);
 //! this file only narrows to JSON.
@@ -13,8 +13,9 @@
 //!
 //! UI-thread courtesy follows the other facades here: the cheap local read
 //! (`list`) runs inline; the network and client-credential work (`refresh`,
-//! `activate`, `delete`, `finish_login`, both imports) rides the blocking
-//! pool — the same work the GPUI page's `spawn_domain` jobs ran.
+//! `activate`, `delete`, `finish_login`, both imports) and the seconds-long
+//! `restart_client` ride the blocking pool — the same work the GPUI page's
+//! `spawn_domain` jobs ran.
 //!
 //! `start_login` and `submit_oauth_callback` are the deliberate exceptions:
 //! both settle their validation branches (unknown agent, unknown pending id)
@@ -217,6 +218,18 @@ impl Accounts {
         })
         .await
         .map_err(|join| format!("activate task failed: {join}"))?
+    }
+
+    /// Restart the account's desktop client so it loads the switched account
+    /// (`ss_accounts::restart_client`, D-131): asks it to quit, waits, opens it
+    /// again. That takes seconds and holds a thread throughout: blocking pool.
+    pub async fn restart_client(id: String) -> Result<JsonValue, String> {
+        blocking(move || {
+            let outcome = ss_accounts::restart_client(&id).map_err(|err| err.to_string())?;
+            serde_json::to_value(&outcome).map_err(|err| err.to_string())
+        })
+        .await
+        .map_err(|join| format!("restart_client task failed: {join}"))?
     }
 
     /// Forget one account, leaving the client as it is (`ss_accounts::remove`).
@@ -506,7 +519,7 @@ mod tests {
             "http://127.0.0.1:1455/auth/callback?code=abc".to_owned(),
         ));
         let settled = first_poll(future.as_mut());
-        let err = settled.err().expect("an unknown pending id cannot resolve");
+        let err = settled.expect_err("an unknown pending id cannot resolve");
         assert!(!err.trim().is_empty(), "the page renders this message");
     }
 }

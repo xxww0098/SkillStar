@@ -513,8 +513,9 @@ pub fn execute_remote_command(
         if session.is_cancelled() {
             terminate_child_tree(&mut child);
             reap_terminated_child(&mut child);
-            let _ = stdout_reader.join();
-            let _ = stderr_reader.join();
+            // Draining a finished attempt: a reader that panicked has nothing left to deliver.
+            stdout_reader.join().ok();
+            stderr_reader.join().ok();
             session.emit(GitOperationPhase::Cancelled, remote);
             return Err(cancelled_error(session));
         }
@@ -524,8 +525,9 @@ pub fn execute_remote_command(
             Err(error) => {
                 terminate_child_tree(&mut child);
                 reap_terminated_child(&mut child);
-                let _ = stdout_reader.join();
-                let _ = stderr_reader.join();
+                // Draining a finished attempt: a reader that panicked has nothing left to deliver.
+                stdout_reader.join().ok();
+                stderr_reader.join().ok();
                 session.emit(GitOperationPhase::Failed, remote);
                 return Err(GitTransportError {
                     code: GitTransportErrorCode::Other,
@@ -717,11 +719,13 @@ fn proxy_url_from_config(config: &proxy::ProxyConfig) -> Option<String> {
         config.port
     );
     let mut proxy_url = Url::parse(&raw).ok()?;
+    // The setters only refuse a URL without an authority. Such an address is
+    // no usable proxy, so none is configured rather than one without its credentials.
     if let Some(username) = config.username.as_deref() {
-        let _ = proxy_url.set_username(username);
+        proxy_url.set_username(username).ok()?;
     }
     if let Some(password) = config.password.as_deref() {
-        let _ = proxy_url.set_password(Some(password));
+        proxy_url.set_password(Some(password)).ok()?;
     }
     Some(proxy_url.to_string())
 }
@@ -816,8 +820,10 @@ fn cancelled_error(session: &GitOperationSession) -> GitTransportError {
 
 fn read_pipe<R: Read>(pipe: Option<R>) -> Vec<u8> {
     let mut bytes = Vec::new();
-    if let Some(mut pipe) = pipe {
-        let _ = pipe.read_to_end(&mut bytes);
+    if let Some(mut pipe) = pipe
+        && let Err(error) = pipe.read_to_end(&mut bytes)
+    {
+        tracing::debug!(target: "git_ops", error = %error, "a Git pipe could not be drained to the end");
     }
     bytes
 }
@@ -831,8 +837,10 @@ fn reap_terminated_child(child: &mut std::process::Child) {
                 std::thread::sleep(Duration::from_millis(25));
             }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                // The child would not exit in time; a kill or reap that fails
+                // here is left to the operating system.
+                child.kill().ok();
+                child.wait().ok();
                 return;
             }
         }
@@ -856,15 +864,18 @@ pub fn terminate_child_tree(child: &mut std::process::Child) {
     // "The operation was canceled". Never pass -1 / -0.
     let pid = child.id();
     if pid > 1 && unix_child_is_group_leader(pid) {
-        let _ = command_with_path("kill")
+        // Best effort: the group may already be gone.
+        command_with_path("kill")
             .args(["-TERM", "--", &format!("-{pid}")])
-            .status();
+            .status()
+            .ok();
     } else if pid > 1 {
-        let _ = command_with_path("kill")
+        command_with_path("kill")
             .args(["-TERM", "--", &pid.to_string()])
-            .status();
+            .status()
+            .ok();
     }
-    let _ = child.kill();
+    child.kill().ok();
 }
 
 #[cfg(unix)]
@@ -888,15 +899,24 @@ fn unix_child_is_group_leader(pid: u32) -> bool {
 #[cfg(windows)]
 pub fn terminate_child_tree(child: &mut std::process::Child) {
     let pid = child.id().to_string();
-    let _ = command_with_path("taskkill")
+    // Best effort: the tree may already be gone.
+    command_with_path("taskkill")
         .args(["/PID", pid.as_str(), "/T", "/F"])
-        .status();
-    let _ = child.kill();
+        .status()
+        .ok();
+    child.kill().ok();
 }
 
 #[cfg(not(any(unix, windows)))]
 pub fn terminate_child_tree(child: &mut std::process::Child) {
-    let _ = child.kill();
+    // Best effort: the child may already be gone.
+    child.kill().ok();
+}
+
+/// Split a URL token from the quotes or parenthesis Git may wrap it in.
+fn split_url_closing(url_text: &str) -> (&str, &str) {
+    let body = url_text.trim_end_matches(['\'', '"', ')']);
+    (body, &url_text[body.len()..])
 }
 
 fn redact_url_userinfo(input: &str) -> String {
@@ -909,13 +929,13 @@ fn redact_url_userinfo(input: &str) -> String {
             .find(char::is_whitespace)
             .unwrap_or(candidate.len());
         let url_text = &candidate[..end];
-        if let Ok(mut url) = Url::parse(url_text.trim_end_matches(['\'', '"', ')'])) {
+        let (url_body, closing) = split_url_closing(url_text);
+        if let Ok(mut url) = Url::parse(url_body) {
             if !url.username().is_empty() || url.password().is_some() {
-                let _ = url.set_username("");
-                let _ = url.set_password(None);
-                output.push_str(url.as_str());
-                let parsed_len = url_text.trim_end_matches(['\'', '"', ')']).len();
-                output.push_str(&url_text[parsed_len..]);
+                let stripped = url.set_username("").and_then(|()| url.set_password(None));
+                // Fail closed: a URL whose credentials cannot be stripped is not echoed.
+                output.push_str(if stripped.is_ok() { url.as_str() } else { "<url with credentials>" });
+                output.push_str(closing);
             } else {
                 output.push_str(url_text);
             }

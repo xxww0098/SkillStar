@@ -195,7 +195,16 @@ impl SnapshotRuntime {
             .get()
             .context("Failed to get marketplace pool connection")?;
         migrate_schema(&conn)?;
-        let _ = std::fs::remove_file(legacy_cache_path(&self.config.data_root));
+        let legacy = legacy_cache_path(&self.config.data_root);
+        if let Err(error) = std::fs::remove_file(&legacy)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!(
+                target: "marketplace_snapshot",
+                error = %error,
+                "the pre-snapshot cache file is still in place"
+            );
+        }
         self.pool = Some(pool.clone());
         Ok(pool)
     }

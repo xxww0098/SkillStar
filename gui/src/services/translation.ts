@@ -635,6 +635,13 @@ const messages: Record<Locale, Record<string, unknown>> = {
     accountsPage: {
       current: "当前",
       switch: "切换",
+      // 切号后的一键重启（D-131）：要重启才生效的桌面端正开着时给的入口。
+      switchedNeedsRestart: "已切换至 {{name}}，{{client}} 要重启后才会读到新账号",
+      restartHint: "{{client}} 要重启后才会读到新账号",
+      restartClient: "重启客户端",
+      restartingClient: "正在重启 {{client}}…",
+      clientRestarted: "{{client}} 已重启",
+      clientRestartedRewritten: "{{client}} 已重启，账号已重新写入",
       // 不可切号的 agent（客户端的登录不由 SkillStar 写，如 WorkBuddy）的切换按钮提示。
       switchUnsupported: "SkillStar 不能替 {{agent}} 切换账号：它的登录由客户端自己保管。要换账号，请在 {{agent}} 里登录",
       quotaFailed: "额度读取失败",
@@ -1483,6 +1490,13 @@ const messages: Record<Locale, Record<string, unknown>> = {
     accountsPage: {
       current: "Active",
       switch: "Switch",
+      // The one-click restart after a switch (D-131), offered while a client that only reads its credential at launch is running.
+      switchedNeedsRestart: "Switched to {{name}}. {{client}} needs a restart to pick up the switch",
+      restartHint: "{{client}} needs a restart to pick up the switch",
+      restartClient: "Restart client",
+      restartingClient: "Restarting {{client}}…",
+      clientRestarted: "{{client}} restarted",
+      clientRestartedRewritten: "{{client}} restarted; the account was written again",
       switchUnsupported:
         "SkillStar can't switch accounts for {{agent}}: the client keeps its own login. To change accounts, sign in inside {{agent}}.",
       quotaFailed: "Quota read failed",

@@ -12,6 +12,38 @@
 - Files: `scripts/release/{macos-dmg.sh,linux-packages.sh}`、`.github/workflows/release.yml`。
 - Self-check: 改完脚本先跑到底再提交。macOS：`scripts/release/macos-dmg.sh <二进制> <版本> arm64 <输出目录>`，再把 `.app` 拷出来、用隔离的 `HOME` 启动一次。Linux：`docker run --platform linux/amd64 … ubuntu:22.04`，装 `dpkg-dev rpm binutils xz-utils` 后跑 `linux-packages.sh`，再到干净的 Debian 和 Fedora 容器里各装一次。Windows 的脚本本机跑不了，走 release workflow 的空跑（`publish` 不勾）。
 
+## 2026-12-08 - clippy 的「测试里可以 unwrap」够不到辅助函数和 test-support 模块：按目标实测，再决定豁免放哪
+
+- Symptom: `clippy.toml` 开了 `allow-unwrap-in-tests` / `allow-expect-in-tests`，以为测试全放行；把 `unwrap_used` 调成 `deny` 后，测试模块里的辅助函数、`#[cfg(any(test, feature = "test-support"))]` 模块、`tests/` 与 `benches/` 下的文件照样报错。反过来按文件名判断「是不是测试」也会数错：`deployment/ownership.rs` 里的测试夹具函数被当成生产代码；ohmyrust audit 则把全部 `*_tests.rs` 当成生产代码，报出几千条。
+- Root cause: 这几个选项只认 `#[test]` 函数体和带 `#[cfg(test)]` 属性的项。集成测试 crate 整体在 `cfg(test)` 下编译，但没有那个属性可认；`--all-targets` 会把 dev-dependencies 的 feature 并进 lib 目标，`test-support` 模块于是在「非测试」构建里也被编出来。`clippy::unreachable` 没有对应的 `allow-*-in-tests` 选项（写了报 unknown field name）。
+- Fix: 生产口径用只编 lib 与 bin 的命令实测，不以文件名为准。豁免放在够得着的位置并带 reason：crate 根 `#![cfg_attr(test, allow(…))]`、`tests/` 与 `benches/` 每个文件顶部 `#![allow(…)]`、`test-support` 模块自己的 `#[allow]`。口径与命令见 [D-132](./decisions.md)。
+- Files: `Cargo.toml`、`clippy.toml`、各 crate 的 `src/lib.rs`、`src/main.rs`、`crates/ss-skills/src/{pack_fixture.rs,test_sandbox.rs,deployment/ownership.rs}`。
+- Self-check: `cargo clippy --workspace --lib --bins --locked -- -W clippy::unwrap_used -W clippy::expect_used -W clippy::panic -W clippy::unreachable -W clippy::undocumented_unsafe_blocks -W clippy::allow_attributes_without_reason` 应当一条不报；`bash scripts/internal/check_clippy_ratchet.sh` 不超过基线。新测试文件直接报 `deny` 时，先看它是不是没带文件顶部那条 `#![allow]`。
+
+## 2026-12-08 - 测试里改环境变量：一个测试二进制只能有一把环境锁
+
+- Symptom: 给 `unsafe { std::env::set_var(..) }` 补 `// SAFETY:` 时逐处核对「此刻到底持没持锁」，发现 ss-core 的测试二进制里有两把环境锁（`config::test_env_lock` 与 `infra::path_env::tests` 自己的 `ENV_LOCK`），ss-marketplace 也有两把（`remote::tests::env_lock` 与 `snapshot::tests::LOCK`）；`crates/ss-skills/tests/repo_favorites.rs` 改 `SKILLSTAR_DATA_DIR` 时没拿任何锁。并行跑测试时，两组测试可以同时改进程环境。
+- Root cause: 锁是模块私有的 `static`，各模块各建一把、互不相认；守卫类型（`XxxSandbox::new()`）有的自己持锁，有的指望调用方先拿，靠约定不靠结构。
+- Fix: 每个 crate 一把锁（ss-core / ss-marketplace / ss-skills / ss-git 的 `test_env_lock`，ss-accounts / ss-app / ss-mcp / gui 的 `ENV_LOCK`），模块里的私锁删掉改成转调；守卫把 `MutexGuard` 存成字段，随守卫一起释放。锁的定义处写明它只保证写不重叠。
+- Files: `crates/ss-core/src/{config/mod.rs,infra/path_env.rs}`、`crates/ss-marketplace/src/{lib.rs,remote/tests.rs,snapshot/tests/mod.rs}`、`crates/ss-skills/tests/repo_favorites.rs`。
+- Self-check: 在一个 crate 的测试代码里搜 `static [A-Z_]*LOCK` 与 `fn \w*env_lock`，出现第二把环境锁就要并掉。新增守卫先存锁字段，不要让调用方记得先拿锁。
+
+## 2026-12-08 - ohmyrust audit 的 SILENT_ERROR_DROP 只认同一行里的少数几个函数名
+
+- Symptom: audit 报 64 处 `let _ =` 并逐个处理完后，用正则再查，测试外还有 163 处 `let _ =` 丢的是 `kill` / `wait` / `join` / `unlock` / `atomic_write` / `.await` 的结果，审计一条没报。另：把豁免写进 `.ohomyrust/project.json` 后 `waived_count` 一直是 0，audit 不报任何错。
+- Root cause: 规则是单行正则，函数名白名单只有 `send` / `write` / `write_all` / `flush` / `remove_file` / `remove_dir_all` / `create_dir_all` / `rename` / `copy` / `set_permissions`，多行调用与 `.await` 也认不出；它的「测试文件」判定同样只认 `tests/` 目录与 `_test.rs` 后缀。目录名是 `.ohmyrust`（技能名前加一个点），当时写成了多一个字母的 `.ohomyrust`，脚本读不到文件就当没有豁免，不报错。
+- Fix: 这条以全量正则 + 人工核对为准，audit 只当入口。处理口径见 [D-132](./decisions.md)：传播、`.ok();` 加理由、或记日志。
+- Self-check: 在非测试代码里搜 `let _ =`，命中即按 D-132 处理。改了 `.ohomyrust/project.json` 后看 audit 输出的 `waived_count` 是不是跟着变；一直是 0 先用字节核对目录名。
+
+## 2026-12-08 - Antigravity 卡片报「You do not have a valid license (#3501)」：同一句话盖着两种情况，卡上写的还不是真原因
+
+- Symptom: 账号页三张 Antigravity 卡是红的，写着同一句 `usage unavailable: antigravity retrieveUserQuotaSummary: HTTP 403 { … "You do not have a valid license of this product…" (#3501) }`，同一屏另一张 Ultra 账号读数正常。看着像「这几个账号没有 Antigravity 权限」，实际是两种情况共用一句回答：其中一个是 SkillStar 自己的请求形状错了（纯免费档账号，上游有额度可读），另外两个才是账号侧的事（Google 要求先验证账号）——而上游早就把原因和验证链接给了，只是没到卡上。
+- Root cause: 三处叠在同一张卡上。① [`antigravity_parse.rs`](../crates/ss-accounts/src/usage/fetch/antigravity_parse.rs) 把消费者账号的占位项目 `aicode-consumers` 一律当成「不是项目」剔掉。拿它判「要不要建项」是对的（它不是资源项目），可额度请求体跟着也成了 `{}`：纯免费档（`paidTier.id = free-tier`，Antigravity Starter Quota）不带项目问 `retrieveUserQuotaSummary`，被按「没有 license」拒（403 `SUBSCRIPTION_REQUIRED`，#3501），带上占位项目就是 200；付费档带不带都 200，所以只有免费账号红。「能不能拿来建项」和「要不要写进请求体」是两个问题，当时当成了一个。② `loadCodeAssist` 回答里的 `ineligibleTiers[]`（带 `reasonCode` / `reasonMessage` / `validationUrl`…）从来没读过。账号一档都没有时（既没有 `currentTier` 也没有 `paidTier`），解析器把 `allowedTiers` 里的默认档当成 plan，照常去 `onboardUser`、再问额度，把那句通用回答抄到卡上——上游其实在第一步就把原因（`VALIDATION_REQUIRED`）和验证链接给了。③ `onboard_attempted` 只在读取成功时随快照落盘：建过项之后那一次读取失败，标记落不了盘，下个刷新周期再建一次、再失败一次。
+- Fix: ① 两件事分开判：`response_project` 只认资源项目（仍剔除占位），`serving_project` 管额度请求体里写谁——`loadCodeAssist` 点名的项目照带，占位项目也是；它没点名才是建出来的那个或 `{}`。端点地址改成 [`antigravity.rs`](../crates/ss-accounts/src/usage/fetch/antigravity.rs) 里 `fetch_from` 的参数（测试不再动进程级环境变量）。② 一档都没有且 `ineligibleTiers` 带原因时不建项、不问额度，以 `UsageError::ActionRequired` 交回（`antigravity: <reasonCode>: <reasonMessage>`；`validationUrlLinkText` 与 `validationUrl` 一起在才带 `action`）。账号层照 `Unreadable` 收场（不置 reauth、记诊断快照），另把入口记进 `UsageSnapshot.action`；卡片在错误原因下面画一枚按钮打开链接。③ 新增 `UsageError::Learned`：建项之后失败时，把学到的 `provider_state` 随失败交回，`refresh_record_with` 与 `verify_usage` 先落盘再按被包的那种失败收场。按变体下结论的地方（转 `AccountError`、取 `action()`、判原因记不记到卡上）一律经 `UsageError::cause()` 看被包的那一种：第一版 `verify_usage` 直接 match 最外层，包着的 403 在粘贴/导入那一刻不记原因，要等下一次刷新才补上。契约见 [Usage](features/usage/README.md) 与 [Accounts](features/accounts/README.md)。
+- Files: `crates/ss-accounts/src/usage/{error.rs,snapshot.rs,fetch/antigravity.rs,fetch/antigravity_parse.rs,fetch/antigravity_tests.rs,fetch/antigravity_flow_tests.rs}`、`crates/ss-accounts/src/{service.rs,service_tests.rs,error.rs}`、`gui/src/pages/accounts/{types.ts,logic.ts,meters.tsx,views.tsx,accountGrid.test.tsx,accounts.test.host.tsx}`、`crates/ss-accounts/tests/fixtures/antigravity/` 下的 `load_code_assist_{starter_quota,validation_required}.json` 与 `quota_summary_{starter_quota,refused_without_project,refused_validation_required}.json`。
+- Self-check: `cargo test -p ss-accounts --locked`。钉住三件事：`antigravity_flow_tests` 的 `a_free_account_is_asked_about_the_placeholder_project_and_reads`（按令牌分账的本地假上游，断言汇总请求体就是 `{"project":"aicode-consumers"}`）、`an_ineligible_account_stops_at_load_and_reports_the_step`（只发了 `loadCodeAssist` 一个请求）、`a_failed_read_hands_back_the_attempt_so_the_record_remembers_it`；`service_tests` 的 `a_paste_of_an_ineligible_account_keeps_the_reason_and_the_step`、`a_read_that_fails_after_trying_to_onboard_is_remembered_with_the_failure`、`a_paste_whose_read_fails_after_trying_to_onboard_keeps_the_reason`、`a_step_leaves_the_card_once_the_read_no_longer_ends_in_it`；`usage::error` 的 `a_step_survives_the_wrapper` 与 `a_failure_that_learned_state_keeps_the_reason_it_wraps`。界面：`nsh test gui/src/pages/accounts/accountGrid.test.tsx` 的 `a step the provider links to a quota failure reaches the card with it, opens the link, and leaves with it`（入口到了卡上才有按钮、按下打开的就是上游那条链接、入口走了按钮跟着走；这一页只留这一张卡，入口来了卡长高 22 以上、走了收回原高）。变异验证（2026-12-08，对着最后的代码）：Rust 九处各拿掉一次，对应用例都红——额度请求体不带 `loadCodeAssist` 点名的项目、拿掉一档都没有的判定、失败不包 `Learned`、刷新不落盘学到的状态、刷新时留着旧入口、导入丢掉入口、导入按最外层判原因记不记到卡上、`action()` 不看穿包装、转 `AccountError` 不拆包装；界面三处——读数比较去掉 `action` 那一列、按钮不画、卡高签名去掉 `action`。第三处第一轮**存活**：行高靠 `onLayout` 量自然高度，行有 `minHeight` 钉着，内容变矮时量不出来，只能靠签名变化让旧量测作废——可原场景里旁边那张正常卡更高，按钮装得下、行高不变，测试只断言了按钮消失；把场景改成这一页只留待验证卡、再断言「长了又收回」才红。真实形状由上面五份 fixture 钉住（2026-12-08 只读探针抓的，`plt` 令牌脱敏）。排查同类问题的顺序：一句通用的「没有 license / 没权限」先别下结论，对着同一个账号把 `loadCodeAssist` 的原回答与额度请求并排看——`ineligibleTiers` 有内容是账号侧要先办的事，请求体换一种写法回答就变了的是请求形状问题。抓 fixture 的探针在进程内解密账号库的令牌，只调 `loadCodeAssist` / `retrieveUserQuotaSummary`，不调 `onboardUser`、不拿 refresh token 换令牌。
+- 没验证的：「纯免费档都要带项目」只有 1 个样本（一个 `free-tier` 账号），别的免费形态没见过；官方客户端在什么条件下建项没核实（只确认它的二进制里没有 `aicode-consumers` 字面量），上面「占位项目照带」依据的是真实回答的 A/B，不是它。一档都没有的账号是不是都带 `ineligibleTiers`：只见过待验证这一种；不带的仍会落成那句通用回答，只是不再反复建项。按钮只在网格卡片上画，紧凑视图、列表视图与托盘额度下拉窗不画。界面没在跑着的应用里看过：从这份工作树构建的实例在后台刷新后，账号库里的读数已经是上面的结果（`free-tier` 那张 `usage.error` 清空，两张待验证的换成 `VALIDATION_REQUIRED` 那一句），卡上的原因与按钮本身只在对着假桥的无头测试里验过。
+
 ## 2026-12-07 - 工具栏来源/排序筛选菜单跑到窗口左上角 `(0, 0)` 盖住红绿灯
 
 - Symptom: 点击「我的技能」工具栏来源筛选（`my-skills-origin-trigger`）或切换作用域后展开菜单，弹层跑偏到窗口左上角 `(0, 0)` 遮挡 macOS 红绿灯，而不是锚定在触发钮下方。
@@ -389,9 +421,9 @@ GUI 包过期时，外层 Cargo 持有构建目录锁并等待 `gui/host/build.r
 
 - Symptom: 用 `kill -TERM` 让 Antigravity 退出（它自己打印 `Got signal terminated, shutting down`，退出是干净的），随后 `open -a /Applications/Antigravity.app` 与 `open -b com.google.antigravity` 都返回 0，但客户端要么完全不出现，要么由 launchd 拉起约 20ms 后 `termination reported by launchd (0, 0, 0)` 结束；`~/Library/Logs/Antigravity/main.log` 没有新的启动横幅（死在打日志之前），无崩溃报告。
 - Root cause: 未定论。候选：launchd 对同一 bundle 短时间反复拉起的节流、或 sidecar 关闭时序留下的启动前状态。已排除：代码签名与公证（`codesign --verify` / `spctl` 均通过）、自动更新（`Up to date (2.32.1)`）、端口占用（62420 已释放）、`SingletonLock` 残留（没有）、`DevToolsActivePort`（删掉后仍不行）。
-- Fix: 这条故障留下的规则是**不要**用 `kill -TERM` / `kill -KILL` 结束 Antigravity；需要重启时由用户用客户端自己的退出（macOS ⌘Q、Windows 关窗口）再打开。切号本身已不再自动重启客户端，重启通路整体删除（[D-121](./decisions.md) 撤销 D-120）。
-- Files: 无（`crates/ss-accounts/src/switch/antigravity_client.rs` 已按 D-121 删除）。
-- 后续：真机上一次「AppleScript 优雅退出 → 拉起 → 连续存活 ≥2 秒」曾验证通过，但该通路已移除。手工排查「客户端起不来」的顺序：`pgrep -x Antigravity` → `tail ~/Library/Logs/Antigravity/main.log` → `log show --predicate 'process == "launchd" OR process == "runningboardd"'` 找 `termination reported by launchd`；受限宿主里 `open -a` 返回 0 却不启动时，`osascript -e 'tell application "Finder" to open POSIX file "<bundle>"'` 可以救回来（同样的道理：别先杀进程）。
+- Fix: 这条故障留下的规则是**不要**用 `kill -TERM` / `kill -KILL` 结束 Antigravity；需要重启时用客户端自己的退出（macOS ⌘Q、Windows 关窗口）再打开。切号本身不自动重启客户端（[D-121](./decisions.md) 撤销 D-120）；自 [D-131](./decisions.md#d-131切号后给一键重启客户端重启是一段独立脚本修订-d-121) 起账号页在切换成功后给一枚「重启客户端」按钮，走的是同一条 AppleScript 优雅退出，同样不强杀。
+- Files: `crates/ss-accounts/src/switch/{client_restart.rs,client_restart_macos.rs}`（D-131 的一键重启；D-120 的 `antigravity_client.rs` 已按 D-121 删除）。
+- 后续：真机上一次「AppleScript 优雅退出 → 拉起 → 连续存活 ≥2 秒」曾验证通过，D-131 的脚本 2026-12-08 又用系统「计算器」当替身实跑过同一串步骤（Antigravity 本身没重跑）。手工排查「客户端起不来」的顺序：`pgrep -x Antigravity` → `tail ~/Library/Logs/Antigravity/main.log` → `log show --predicate 'process == "launchd" OR process == "runningboardd"'` 找 `termination reported by launchd`；受限宿主里 `open -a` 返回 0 却不启动时，`osascript -e 'tell application "Finder" to open POSIX file "<bundle>"'` 可以救回来（同样的道理：别先杀进程）；一键重启没把客户端拉起来时也会走这一级。点「重启客户端」后客户端没退：`ps -axo pid=,comm= | grep Antigravity.app` 看还剩谁；报的是「closed, but some of its processes are still running」则是窗口关了、应用包里还有进程没随它退出（同一条 `ps` 看是哪一个；写回旧会话的 sidecar `language_server` 最可疑）——这时账号没核对、客户端被原样打开，得先弄清那个进程为什么不随窗口退出，一键重启才帮得上忙（这条在 Antigravity 上还没真机见过，只有注入式测试）；退出被系统拒绝时，报错里直接带系统原因（没给「自动化」授权是 `-1743`），放行标记与脚本输出的目录 `~/.skillstar/runtime/client-restart/` 在重启结束时就删了。
 
 ## 2026-11-17 - Antigravity 2.x 不建 state.vscdb，切号被误判成「客户端没登录过」
 
@@ -400,7 +432,7 @@ GUI 包过期时，外层 Cargo 持有构建目录锁并等待 `gui/host/build.r
 - Fix: `switch/antigravity.rs` 把 vscdb 投影改成「文件在场才写」，缺它不再失败；提交校验改成钥匙串回读同一 refresh_token（vscdb 在场时两处都校验）。钥匙串载荷按客户端原载荷合并，保留 `writer_id` / `token.expires_in` 这类客户端自有字段，只覆盖 token 与 `id_token_email`。macOS 非沙箱之外（Windows/Linux、沙箱）仍要求旧版 `state.vscdb`，因为那些平台的系统凭据通路尚未实现。
 - Files: `crates/ss-accounts/src/switch/{antigravity.rs,antigravity_credential.rs,antigravity_tests.rs}`。
 - Self-check: `cargo test -p ss-accounts --locked -- switch::antigravity`（`a_client_without_a_state_database_switches_through_the_keychain` 与 `a_switch_keeps_the_fields_the_client_put_in_the_keychain` 任一改动回退都会失败）。任何「客户端没登录过」类的硬前置，先核对客户端当前版本是否还写那个文件，不要只按旧版布局推断。
-- 后续：客户端只在启动时读凭据（`compositeTokenStorage` 从钥匙串加载一次），运行中改写钥匙串不会热加载，它自己刷新令牌时还会写回旧会话。切号后需要用户手动重启客户端；应用不再代劳重启（[D-121](./decisions.md) 撤销了 D-120 的自动重启）。
+- 后续：客户端只在启动时读凭据（`compositeTokenStorage` 从钥匙串加载一次），运行中改写钥匙串不会热加载，它自己刷新令牌时还会写回旧会话。切号本身不动客户端；要重启才生效，由用户决定何时重启——自 D-131 起账号页在切换成功后给「重启客户端」的一键入口（[D-121](./decisions.md) 撤销了 D-120 的自动重启，[D-131](./decisions.md#d-131切号后给一键重启客户端重启是一段独立脚本修订-d-121) 修订为点了才做）。
 
 ## 2026-11-17 - 账号页自动刷新写成浏览器式存储：`nsh check gui` 13 条类型错，`nsh build` 却是绿的
 

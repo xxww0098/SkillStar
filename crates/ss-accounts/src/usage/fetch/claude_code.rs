@@ -113,6 +113,7 @@ pub(crate) fn parse_usage(body: &str, now: i64, plan: Option<&str>) -> UsageResu
         reset_credits_expires_at: None,
         reset_credit_kinds: None,
         subscription_expires_at: None,
+        action: None,
     })
 }
 

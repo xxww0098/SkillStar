@@ -353,9 +353,8 @@ fn run_step(step: &IntakeStep, dry_run: bool) -> Result<IntakeStatus> {
         }
         IntakeAction::Relink => {
             let target = relink_target(&step.skill)?;
-            match apply::relink(&step.path, &target)? {
-                Some(reason) => return Ok(IntakeStatus::Skipped { reason }),
-                None => {}
+            if let Some(reason) = apply::relink(&step.path, &target)? {
+                return Ok(IntakeStatus::Skipped { reason });
             }
         }
     }

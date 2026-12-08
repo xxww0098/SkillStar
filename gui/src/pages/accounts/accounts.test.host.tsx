@@ -24,6 +24,7 @@ import type {
   AgentLive,
   AgentRow,
   LoginStart,
+  RestartOutcome,
   UsageWindow,
 } from "./types";
 
@@ -328,6 +329,7 @@ const calls: Record<string, number> = {
   cancel: 0,
   importLocal: 0,
   importToken: 0,
+  restart: 0,
 };
 
 /** 重渲染脉冲：假桥每次动作边界 +1，读数 JSX 借它重算（普通计数变量不
@@ -335,6 +337,8 @@ const calls: Record<string, number> = {
 const pulse = signal(0);
 /** 最近一次调用的参数 dump。 */
 const lastCall = signal("none");
+/** 最近一条 toast 的按钮文字（没有按钮为 none）：装置不挂 NoticeBand，按钮本身按不到。 */
+const toastAction = signal("none");
 
 let activateQueued: ((ok: boolean) => void) | null = null;
 let finishQueued: ((ok: boolean) => void) | null = null;
@@ -343,6 +347,11 @@ let lastCallback = "";
 let lastToken = "";
 let lastStartLogin = "";
 let nextRefreshError: string | null = null;
+/** 切号后要不要带「重启客户端」的入口：域侧只在要重启才生效的桌面端正开着时才带（D-131）。 */
+let offerRestart = false;
+let restartQueued: ((result: RestartOutcome | Error) => void) | null = null;
+/** 最近一条带按钮的 toast 的那一下：测试经装置动作替用户按。 */
+let lastToastAction: (() => void) | null = null;
 /** 扣住 start 不放：有的登录（Claude Code）要等几秒才拿得到链接。 */
 let holdStart = false;
 let startQueued: {
@@ -417,6 +426,10 @@ const fakeBridge: AccountsBridge = {
           account: clone(target),
           previous,
           target: agent,
+          // Antigravity 是唯一取证过「桌面端只在启动时读凭据」的那一家。
+          ...(offerRestart && agent === "antigravity"
+            ? { clientRestart: { agent, client: "Antigravity" } }
+            : {}),
         });
       };
     });
@@ -507,13 +520,60 @@ const fakeBridge: AccountsBridge = {
   async setAutoCheckIn() {
     throw new Error("check-in is not part of this fixture");
   },
+  restartClient(id) {
+    calls.restart += 1;
+    bump();
+    lastCall.set(`restart:${id}`);
+    // 重启要好几秒：扣住，等装置放行。
+    return new Promise<RestartOutcome>((resolve, reject) => {
+      restartQueued = (result) => {
+        if (result instanceof Error) reject(result.message);
+        else resolve(result);
+      };
+    });
+  },
 };
 
 // ---- 装置动作（host 事件通道） ---------------------------------------------------
 
+const VERIFY_ERROR =
+  "usage unavailable: antigravity: VALIDATION_REQUIRED: Your current account is not eligible for Antigravity. Verify your account to continue. Alternatively, try signing in with another personal Google account.";
+const VERIFY_ACTION = {
+  label: "Verify your account",
+  url: "https://accounts.google.com/v3/signin/continue?plt=REDACTED",
+};
+
 const harnessActions: Record<string, () => void> = {
   "activate-ok": () => activateQueued?.(true),
   "activate-err": () => activateQueued?.(false),
+  "restart-offer-on": () => {
+    offerRestart = true;
+  },
+  // 同一家再放一个账号，才有号可切。
+  "antigravity-second-account": () => {
+    domain.rows = [
+      ...domain.rows,
+      account({
+        id: "ag-second",
+        agent: "antigravity",
+        displayName: "Second Antigravity",
+        email: "second@example.com",
+        createdAt: 6,
+      }),
+    ];
+    void state.load();
+  },
+  "restart-ok": () => restartQueued?.({ restarted: true, reapplied: false, warning: null }),
+  "restart-ok-rewritten": () => restartQueued?.({ restarted: true, reapplied: true, warning: null }),
+  "restart-did-not-quit": () =>
+    restartQueued?.({
+      restarted: false,
+      reapplied: false,
+      warning:
+        "Antigravity did not quit within 30 seconds (a confirmation may be open in it); the account is switched, so restart it yourself when you are ready",
+    }),
+  "restart-err": () => restartQueued?.(new Error("account not found: ag-second")),
+  "run-toast-action": () => lastToastAction?.(),
   "cursor-logout": () => {
     domain.rows = domain.rows.map((row) =>
       row.agent === "cursor" ? { ...row, isActive: false } : row,
@@ -588,6 +648,62 @@ const harnessActions: Record<string, () => void> = {
                 SPLIT_WEEK_AT + 5 * 86400,
               ],
             },
+          ],
+        },
+      }),
+    ];
+    void state.load();
+  },
+  "antigravity-reset-kinds": () => {
+    // 一个手里有重置卡的 Antigravity 账号：明细照域层的拆法，按每张卡回满的窗口分四类
+    // （真实账号里还没出现过重置卡，形状取自官方客户端内嵌的服务端定义）。原有的那个
+    // Antigravity 账号照真实账号现在的样子：汇总读到了，一张也没有，是 0 张。
+    const agUltra = domain.rows.find((entry) => entry.id === "ag-ultra");
+    if (agUltra?.usage) {
+      agUltra.usage = { ...agUltra.usage, resetCredits: 0, resetCreditKinds: [] };
+    }
+    domain.rows = [
+      ...domain.rows,
+      account({
+        id: "antigravity-banked",
+        agent: "antigravity",
+        displayName: "Banked Resets",
+        email: "banked@example.com",
+        plan: "G1-ULTRA-TIER",
+        createdAt: 11,
+        usage: {
+          fetchedAt: NOW,
+          plan: "G1-ULTRA-TIER",
+          windows: [
+            {
+              key: "gemini-weekly",
+              label: "Gemini Models · Weekly",
+              remainingPercent: 89,
+              unit: "percent",
+              resetsAt: NOW + 6 * 86400 + 18 * 3600,
+            },
+            {
+              key: "gemini-5h",
+              label: "Gemini Models · 5h",
+              remainingPercent: 88,
+              unit: "percent",
+              resetsAt: NOW + 4 * 3600 + 32 * 60,
+            },
+          ],
+          resetCredits: 5,
+          resetCreditsExpiresAt: SPLIT_FIVE_HOUR_AT,
+          resetCreditKinds: [
+            {
+              key: "five_hour",
+              count: 2,
+              expiresAt: SPLIT_FIVE_HOUR_AT,
+              expiresAtPerCard: [SPLIT_FIVE_HOUR_AT, SPLIT_FIVE_HOUR_AT],
+            },
+            { key: "week", count: 1, expiresAt: SPLIT_WEEK_AT, expiresAtPerCard: [SPLIT_WEEK_AT] },
+            // 两个窗口都回满的那张没有自己的叫法，跟归不了类的一样统称「重置卡」。
+            { key: "five_hour+week", count: 1, expiresAt: SPLIT_WEEK_AT, expiresAtPerCard: [SPLIT_WEEK_AT] },
+            // 归不了类、也没给到期时刻的那张：只在张数里。
+            { key: "unknown", count: 1 },
           ],
         },
       }),
@@ -676,6 +792,36 @@ const harnessActions: Record<string, () => void> = {
     ];
     void state.load();
   },
+  // 真机 2026-12-08：待验证的 Antigravity 账号。原因与入口都是上游给的（链接里的令牌换成了 REDACTED）。
+  // 这一页只留它一张：行高由这张卡定，入口来了走了行高怎么变才量得出来。
+  "quota-fails-without-a-step": () => {
+    domain.rows = [
+      ...domain.rows.filter((entry) => entry.agent !== "antigravity"),
+      account({
+        id: "ag-verify",
+        agent: "antigravity",
+        displayName: "Needs Verification",
+        email: "verify@example.com",
+        createdAt: 1,
+        usage: { fetchedAt: NOW, windows: [], error: VERIFY_ERROR },
+      }),
+    ];
+    void state.load();
+  },
+  // 同一张卡、同一次读取，只多了处理入口：读数比较要看得见这一项，卡片才会跟着变。
+  "quota-step-arrives": () => {
+    const row = domain.rows.find((entry) => entry.id === "ag-verify");
+    if (row?.usage) row.usage = { ...row.usage, action: VERIFY_ACTION };
+    void state.load();
+  },
+  "quota-step-leaves": () => {
+    const row = domain.rows.find((entry) => entry.id === "ag-verify");
+    if (row?.usage) {
+      const { action: _gone, ...rest } = row.usage;
+      row.usage = rest;
+    }
+    void state.load();
+  },
   // 托盘跳进账号页（下拉窗顶栏的「N 项需关注」就是这条路）：装置把壳层那一步直接走一遍。
   "jump-devin-reauth": () => {
     focusWorkbenchFromTray("devin-desktop", "devin-reauth", state);
@@ -713,6 +859,10 @@ const harnessActions: Record<string, () => void> = {
     pendingLogin = null;
     activateQueued = null;
     finishQueued = null;
+    offerRestart = false;
+    restartQueued = null;
+    lastToastAction = null;
+    toastAction.set("none");
     holdStart = false;
     startQueued = null;
     lastCall.set("none");
@@ -745,7 +895,11 @@ function Readout(): JSX.Element {
     <Text testID="host-readout" style={{ fontSize: 10 }}>
       {`list:${calls.list} reconcile:${calls.reconcile} activate:${calls.activate} refresh:${calls.refresh} start:${calls.start} finish:${calls.finish} callback:${calls.callback} cancel:${calls.cancel} import:${calls.importLocal} token:${calls.importToken} dialog:${
         state.add.agent() ?? "closed"
-      }:${state.add.step()}:${state.add.busy() ?? "idle"} p:${pulse()}`}
+      }:${state.add.step()}:${state.add.busy() ?? "idle"} p:${pulse()} restart:${
+        calls.restart
+      } offer:${state.restartOffer()?.client ?? "-"}:${
+        state.restartOffer()?.busy === true ? "busy" : "idle"
+      } action:${toastAction()}`}
     </Text>
   );
 }
@@ -755,7 +909,13 @@ function Readout(): JSX.Element {
  * 顶部，会挡住工具栏按钮的命中测试。 */
 function NoticeMirror(): JSX.Element {
   const message = signal("none");
-  effect(() => subscribeNotify((request) => message.set(request.message)));
+  effect(() =>
+    subscribeNotify((request) => {
+      message.set(request.message);
+      toastAction.set(request.action?.label ?? "none");
+      lastToastAction = request.action?.run ?? null;
+    }),
+  );
   return (
     <Text testID="host-notice" style={{ fontSize: 10 }}>
       {message()}

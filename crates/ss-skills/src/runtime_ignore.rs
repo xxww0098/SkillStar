@@ -114,10 +114,18 @@ fn copy_dir_recursive(
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt as _;
-                let _ = std::fs::set_permissions(
+                // The copy already carries the source mode; failing to restate
+                // it is not worth failing the copy.
+                if let Err(error) = std::fs::set_permissions(
                     &target,
                     std::fs::Permissions::from_mode(meta.permissions().mode()),
-                );
+                ) {
+                    tracing::debug!(
+                        target: "skills",
+                        error = %error,
+                        "a copied file could not be given the original's mode"
+                    );
+                }
             }
         }
     }
@@ -166,6 +174,20 @@ pub fn carry_runtime_artifacts(old_dir: &Path, target_dir: &Path) -> anyhow::Res
         carried += 1;
     }
     Ok(carried)
+}
+
+/// [`carry_runtime_artifacts`] for an update that goes on regardless: a runtime
+/// directory that cannot be carried is installed again by the Skill's own
+/// tooling, so the failure is noted and nothing more.
+pub fn carry_runtime_artifacts_best_effort(old_dir: &Path, target_dir: &Path) {
+    if let Err(error) = carry_runtime_artifacts(old_dir, target_dir) {
+        tracing::debug!(
+            target: "skills",
+            from = %old_dir.display(),
+            to = %target_dir.display(),
+            "runtime directories were not carried across the update: {error:#}"
+        );
+    }
 }
 
 #[cfg(test)]

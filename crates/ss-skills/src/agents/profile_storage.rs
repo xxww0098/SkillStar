@@ -203,8 +203,9 @@ impl PrefsStore for TomlPrefsStore {
         let mut prefs: ProfilePrefs = toml::from_str(&content).unwrap_or_default();
         if apply_profile_id_renames(&mut prefs)
             && let Ok(fresh) = toml::to_string_pretty(&prefs)
+            && let Err(error) = ss_core::infra::fs_ops::atomic_write(&path, fresh.as_bytes())
         {
-            let _ = ss_core::infra::fs_ops::atomic_write(&path, fresh.as_bytes());
+            tracing::warn!(target: "skills", "renamed profile ids could not be saved; they are renamed again on the next load: {error}");
         }
         prefs
     }
@@ -221,7 +222,26 @@ impl PrefsStore for TomlPrefsStore {
 
 /// In-memory store for tests — never touches disk or env.
 #[cfg(test)]
+#[derive(Default)]
 pub(crate) struct MemPrefsStore(std::cell::RefCell<ProfilePrefs>);
+
+#[cfg(test)]
+impl MemPrefsStore {
+    pub fn new() -> Self {
+        Self(std::cell::RefCell::new(ProfilePrefs::default()))
+    }
+}
+
+#[cfg(test)]
+impl PrefsStore for MemPrefsStore {
+    fn load(&self) -> ProfilePrefs {
+        self.0.borrow().clone()
+    }
+    fn save(&self, prefs: &ProfilePrefs) -> Result<()> {
+        *self.0.borrow_mut() = prefs.clone();
+        Ok(())
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -252,23 +272,5 @@ mod tests {
         prefs.enabled.insert("claude".to_string(), true);
         assert!(!apply_profile_id_renames(&mut prefs));
         assert_eq!(prefs.enabled.len(), 1);
-    }
-}
-
-#[cfg(test)]
-impl MemPrefsStore {
-    pub fn new() -> Self {
-        Self(std::cell::RefCell::new(ProfilePrefs::default()))
-    }
-}
-
-#[cfg(test)]
-impl PrefsStore for MemPrefsStore {
-    fn load(&self) -> ProfilePrefs {
-        self.0.borrow().clone()
-    }
-    fn save(&self, prefs: &ProfilePrefs) -> Result<()> {
-        *self.0.borrow_mut() = prefs.clone();
-        Ok(())
     }
 }

@@ -261,6 +261,7 @@ fn zcode_paste_prefers_the_linked_bigmodel_token() {
 fn zcode_paste_unwraps_enc_v2_env_with_the_managed_secret() {
     let _sandbox = crate::test_support::Sandbox::new();
     let secret = "managed-secret-0123456789abcdef";
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("ZCODE_CREDENTIAL_SECRET", secret) };
     let key: [u8; 32] = sha2::Sha256::digest(secret.as_bytes()).into();
     let seal = |plain: &str| crate::switch::zcode_store::seal_v2("env", &key, plain).expect("seal");

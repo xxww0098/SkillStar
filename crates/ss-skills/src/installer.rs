@@ -403,7 +403,7 @@ fn install_units_as(
     .context("Failed to record installed skills in the lock")?;
     for (item, replace) in prepared.iter().zip(&staged) {
         if let Some(old_dir) = replace.backup_path() {
-            let _ = crate::runtime_ignore::carry_runtime_artifacts(old_dir, &root.join(&item.name));
+            crate::runtime_ignore::carry_runtime_artifacts_best_effort(old_dir, &root.join(&item.name));
         }
     }
     for replace in staged {
@@ -419,8 +419,14 @@ fn install_units_as(
         tracing::warn!("failed to reset updated description choices: {error}");
     }
     for (name, _, _, replaced_dangling) in &entries {
-        if *replaced_dangling {
-            let _ = crate::library::forget_skill(name);
+        if *replaced_dangling
+            && let Err(error) = crate::library::forget_skill(name)
+        {
+            tracing::warn!(
+                target: "skills",
+                skill = %name,
+                "a dangling hub entry an install replaced is still recorded in library.json: {error:#}"
+            );
         }
     }
     let names: Vec<String> = prepared.into_iter().map(|item| item.name).collect();
@@ -480,7 +486,9 @@ pub fn uninstall_canonical(name: &str) -> Result<()> {
         }
         return Err(error.context("Failed to remove skill from the lock"));
     }
-    let _ = crate::library::forget_skill(name);
+    if let Err(error) = crate::library::forget_skill(name) {
+        tracing::warn!(target: "skills", skill = %name, "an uninstalled Skill is still recorded in library.json: {error:#}");
+    }
     crate::install_baseline::forget(name);
     if moved {
         materialize::remove_entry(&aside)

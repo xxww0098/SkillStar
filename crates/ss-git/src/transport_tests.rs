@@ -29,6 +29,7 @@ impl IsolatedProxyEnv {
             .map(|key| (*key, std::env::var_os(key)))
             .collect();
         let previous_data_dir = std::env::var_os("SKILLSTAR_DATA_DIR");
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             for key in PROXY_ENV_KEYS {
                 std::env::set_var(key, "http://inherited-canary:1/");
@@ -43,6 +44,7 @@ impl IsolatedProxyEnv {
 
 impl Drop for IsolatedProxyEnv {
     fn drop(&mut self) {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             match &self.previous_data_dir {
                 Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
@@ -249,6 +251,7 @@ fn configured_proxy_is_operation_local_and_its_password_is_redacted() {
     let _guard = crate::lock_test_env();
     let _isolated = IsolatedProxyEnv::with_inherited_canary();
     let temp = tempfile::tempdir().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
     }

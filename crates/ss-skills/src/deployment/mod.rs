@@ -278,8 +278,14 @@ pub fn toggle_skill_for_agent(
         let was_copy = match deployed {
             Ok(was_copy) => was_copy,
             Err(err) => {
-                if created_skills_dir {
-                    let _ = std::fs::remove_dir(&profile.global_skills_dir);
+                if created_skills_dir
+                    && let Err(error) = std::fs::remove_dir(&profile.global_skills_dir)
+                {
+                    tracing::debug!(
+                        target: "sync",
+                        path = %profile.global_skills_dir.display(),
+                        "the Skills directory created for a failed deployment was not removed: {error}"
+                    );
                 }
                 return Err(err);
             }
@@ -328,7 +334,13 @@ pub fn toggle_skill_for_agent(
 pub fn remove_skill_from_all_agents(skill_name: &str) -> Result<Vec<String>> {
     crate::content::validate_skill_name(skill_name)?;
     let _transaction = crate::skill_update::acquire_update_transaction_lock()?;
-    let _ = shared_coord::clear_skill_tracking(skill_name);
+    if let Err(error) = shared_coord::clear_skill_tracking(skill_name) {
+        tracing::warn!(
+            target: "sync",
+            skill = %skill_name,
+            "the Skill's agent tracking was not cleared in library.json: {error:#}"
+        );
+    }
     let profiles = cached_profiles();
     let mut removed_from = Vec::with_capacity(profiles.len());
     let mut failures = Vec::new();

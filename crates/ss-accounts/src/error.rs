@@ -42,6 +42,9 @@ impl From<crate::usage::UsageError> for AccountError {
     fn from(error: crate::usage::UsageError) -> Self {
         match error {
             crate::usage::UsageError::AuthRequired(message) => Self::AuthRequired(message),
+            // The state a failed read learned does not change what the failure
+            // means: a rejected credential is still a rejected credential.
+            crate::usage::UsageError::Learned { error, .. } => Self::from(*error),
             other => Self::Domain(other.to_string()),
         }
     }

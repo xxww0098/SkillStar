@@ -296,13 +296,14 @@ impl SettingsStorage {
     /// through the nsh `openUrl` primitive on the TSX side.
     pub fn reveal_path(path: String) -> Result<(), String> {
         #[cfg(target_os = "windows")]
-        let _ = std::process::Command::new("explorer").arg(&path).spawn();
+        std::process::Command::new("explorer").arg(&path).spawn().ok();
         #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("/usr/bin/open")
+        std::process::Command::new("/usr/bin/open")
             .arg(&path)
-            .spawn();
+            .spawn()
+            .ok();
         #[cfg(all(unix, not(target_os = "macos")))]
-        let _ = std::process::Command::new("xdg-open").arg(&path).spawn();
+        std::process::Command::new("xdg-open").arg(&path).spawn().ok();
         #[cfg(not(any(unix, windows)))]
         let _ = &path;
         Ok(())

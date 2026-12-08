@@ -46,18 +46,15 @@ pub fn enable_project_skills_strict(
     skills: &[(String, String)],
 ) -> Result<StrictEnableReport> {
     let _guard = lock_project_write()?;
-    if binding.name.is_none() {
-        anyhow::bail!("project is not registered");
-    }
+    let project_name = binding
+        .name
+        .as_deref()
+        .context("project is not registered")?;
     if agent_id.is_empty() || skills.is_empty() {
         anyhow::bail!("strict enable needs an agent and at least one skill");
     }
     let profiles = agents::list_profile_specs();
-    let skills_list = binding
-        .name
-        .as_deref()
-        .and_then(load_skills_list)
-        .unwrap_or_default();
+    let skills_list = load_skills_list(project_name).unwrap_or_default();
     let _facts = inspect_project_skills(binding);
     let profile = profiles
         .iter()
@@ -113,7 +110,13 @@ pub fn enable_project_skills_strict(
     }
     if let Err(err) = link_new(&binding.root, &directory, &items, &mut created) {
         for path in created.iter().rev() {
-            let _ = fs_ops::remove_symlink(path);
+            if let Err(error) = fs_ops::remove_symlink(path) {
+                tracing::warn!(
+                    target: "sync",
+                    path = %path.display(),
+                    "a link made for a failed project sync was not taken back: {error:#}"
+                );
+            }
         }
         return Err(err);
     }
@@ -125,7 +128,7 @@ pub fn enable_project_skills_strict(
         ProjectDeployMode::Symlink,
     );
     updated.updated_at = chrono::Utc::now().to_rfc3339();
-    save_skills_list(binding.name.as_deref().unwrap(), &updated)?;
+    save_skills_list(project_name, &updated)?;
     Ok(StrictEnableReport {
         committed: true,
         items,
@@ -246,6 +249,7 @@ mod strict_enable_tests {
                 root,
                 _lock,
             };
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 std::env::set_var("HOME", guard.root.join("home"));
                 std::env::set_var("SKILLSTAR_DATA_DIR", guard.root.join("data"));
@@ -258,20 +262,24 @@ mod strict_enable_tests {
 
     impl Drop for EnvGuard {
         fn drop(&mut self) {
-            unsafe {
-                restore("HOME", self.home.take());
-                restore("SKILLSTAR_DATA_DIR", self.data.take());
-                #[cfg(windows)]
-                restore("USERPROFILE", self.userprofile.take());
-            }
+            restore("HOME", self.home.take());
+            restore("SKILLSTAR_DATA_DIR", self.data.take());
+            #[cfg(windows)]
+            restore("USERPROFILE", self.userprofile.take());
             let _ = fs::remove_dir_all(&self.root);
         }
     }
 
-    unsafe fn restore(key: &str, previous: Option<std::ffi::OsString>) {
-        match previous {
-            Some(value) => unsafe { std::env::set_var(key, value) },
-            None => unsafe { std::env::remove_var(key) },
+    /// Puts `key` back to `previous`, removing it when it was unset.
+    ///
+    /// The caller holds the test env lock.
+    fn restore(key: &str, previous: Option<std::ffi::OsString>) {
+        // SAFETY: test helper; every caller holds the test env lock while it runs.
+        unsafe {
+            match previous {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
         }
     }
 

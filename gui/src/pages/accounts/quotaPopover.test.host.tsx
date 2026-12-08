@@ -14,6 +14,7 @@ import type {
   AgentRow,
   Credits,
   LoginStart,
+  RestartOutcome,
   UsageWindow,
 } from "./types";
 
@@ -259,6 +260,9 @@ const actionLog = signal("idle");
 const refreshCount = signal(0);
 let nextActivateErr: string | null = null;
 let nextRefreshErr: string | null = null;
+/** 切号后要不要带「重启客户端」的入口：域侧只在要重启才生效的桌面端正开着时才带（D-131）。 */
+let offerRestart = false;
+let restartQueued: ((result: RestartOutcome | Error) => void) | null = null;
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
@@ -310,7 +314,15 @@ const fakeBridge: AccountsBridge = {
     );
     const updated = rows.find((r) => r.id === id)!;
     actionLog.set(`switched:${id}`);
-    return { account: clone(updated), previous, target: target.agent };
+    return {
+      account: clone(updated),
+      previous,
+      target: target.agent,
+      // Antigravity 是唯一取证过「桌面端只在启动时读凭据」的那一家。
+      ...(offerRestart && target.agent === "antigravity"
+        ? { clientRestart: { agent: target.agent, client: "Antigravity" } }
+        : {}),
+    };
   },
   async remove() {
     return null;
@@ -344,6 +356,16 @@ const fakeBridge: AccountsBridge = {
   },
   async setAutoCheckIn() {
     throw new Error("check-in is not part of this fixture");
+  },
+  restartClient(id) {
+    actionLog.set(`restart:${id}`);
+    // 重启要好几秒：扣住，等装置放行。
+    return new Promise<RestartOutcome>((resolve, reject) => {
+      restartQueued = (result) => {
+        if (result instanceof Error) reject(result.message);
+        else resolve(result);
+      };
+    });
   },
 };
 
@@ -497,6 +519,32 @@ host.on("popover-harness", (payload) => {
     state.reconcileLive();
   } else if (cmd === "refresh-stale") {
     state.refreshStale(60);
+  } else if (cmd === "set-antigravity-pair") {
+    // Antigravity 两个账号，而且桌面端正开着：切号会带上「重启客户端」的入口。
+    const first = tallRows().find((row) => row.id === "ag-tall")!;
+    offerRestart = true;
+    rows = [
+      first,
+      {
+        ...first,
+        id: "ag-second",
+        displayName: "Second Antigravity",
+        email: "second@google.example",
+        createdAt: 24,
+        isActive: false,
+      },
+    ];
+    live = TALL_LIVE.filter((entry) => entry.agent === "antigravity");
+    void state.load();
+    state.reconcileLive();
+  } else if (cmd === "restart-ok") {
+    restartQueued?.({ restarted: true, reapplied: false, warning: null });
+  } else if (cmd === "restart-fail") {
+    restartQueued?.(
+      new Error(
+        "Antigravity refused to quit: Not authorized to send Apple events to Antigravity. (-1743)",
+      ),
+    );
   } else if (cmd === "fail-activate") {
     nextActivateErr = "switch denied by client";
   } else if (cmd === "fail-refresh") {
@@ -506,6 +554,8 @@ host.on("popover-harness", (payload) => {
   } else if (cmd === "reset") {
     nextActivateErr = null;
     nextRefreshErr = null;
+    offerRestart = false;
+    restartQueued = null;
     state.dismissError();
     rows = seedRows();
     live = [

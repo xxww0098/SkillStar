@@ -306,6 +306,7 @@ mod apply_project_skills_tests {
                 root,
                 _lock,
             };
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 std::env::set_var("HOME", guard.root.join("home"));
                 std::env::set_var("SKILLSTAR_DATA_DIR", guard.root.join("data"));
@@ -319,21 +320,25 @@ mod apply_project_skills_tests {
 
     impl Drop for EnvGuard {
         fn drop(&mut self) {
-            unsafe {
-                restore("HOME", self.home.take());
-                restore("SKILLSTAR_DATA_DIR", self.data.take());
-                restore("SKILLSTAR_HUB_DIR", self.hub.take());
-                #[cfg(windows)]
-                restore("USERPROFILE", self.userprofile.take());
-            }
+            restore("HOME", self.home.take());
+            restore("SKILLSTAR_DATA_DIR", self.data.take());
+            restore("SKILLSTAR_HUB_DIR", self.hub.take());
+            #[cfg(windows)]
+            restore("USERPROFILE", self.userprofile.take());
             let _ = fs::remove_dir_all(&self.root);
         }
     }
 
-    unsafe fn restore(key: &str, previous: Option<std::ffi::OsString>) {
-        match previous {
-            Some(value) => unsafe { std::env::set_var(key, value) },
-            None => unsafe { std::env::remove_var(key) },
+    /// Puts `key` back to `previous`, removing it when it was unset.
+    ///
+    /// The caller holds the test env lock.
+    fn restore(key: &str, previous: Option<std::ffi::OsString>) {
+        // SAFETY: test helper; every caller holds the test env lock while it runs.
+        unsafe {
+            match previous {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
         }
     }
 

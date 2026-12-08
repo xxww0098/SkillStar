@@ -11,6 +11,19 @@ use ss_core::types::{Skill, SkillCategory, extract_skill_description};
 use std::path::{Path, PathBuf};
 use tracing::{info, warn};
 
+/// Take back a Skill directory staged for an install that then failed. One
+/// that stays would be met as an existing directory by the next attempt, so
+/// it is reported rather than dropped.
+fn discard_staged(dir: &Path) {
+    if let Err(error) = ss_core::infra::fs_ops::remove_dir_all_retry(dir) {
+        tracing::warn!(
+            target: "local_skill",
+            path = %dir.display(),
+            "a failed install left its Skill directory behind: {error}"
+        );
+    }
+}
+
 mod intake;
 mod removal;
 mod repair;
@@ -305,13 +318,13 @@ fn create_locked(name: &str, content: Option<&str>) -> Result<Skill> {
         .map_err(anyhow::Error::from)
         .with_context(|| format!("Failed to mint local Skill identity for '{name}'"))
     {
-        let _ = ss_core::infra::fs_ops::remove_dir_all_retry(&skill_path);
+        discard_staged(&skill_path);
         return Err(error);
     }
     if let Err(error) = crate::library::record_local_skill(name)
         .with_context(|| format!("Failed to record local skill '{name}' in library.json"))
     {
-        let _ = ss_core::infra::fs_ops::remove_dir_all_retry(&skill_path);
+        discard_staged(&skill_path);
         return Err(error);
     }
 
@@ -332,13 +345,13 @@ fn create_from_snapshot(name: &str, snapshot: &crate::content::SkillSnapshot) ->
         .map_err(anyhow::Error::from)
         .with_context(|| format!("Failed to mint local Skill identity for '{name}'"))
     {
-        let _ = ss_core::infra::fs_ops::remove_dir_all_retry(&skill_path);
+        discard_staged(&skill_path);
         return Err(error);
     }
     if let Err(error) = crate::library::record_local_skill(name)
         .with_context(|| format!("Failed to record local skill '{name}' in library.json"))
     {
-        let _ = ss_core::infra::fs_ops::remove_dir_all_retry(&skill_path);
+        discard_staged(&skill_path);
         return Err(error);
     }
 
@@ -370,7 +383,7 @@ pub fn preserve_installed_copy(name: &str, local_name: &str) -> Result<Skill> {
             .map_err(anyhow::Error::from)
             .with_context(|| format!("Failed to mint local Skill identity for '{local_name}'"))
         {
-            let _ = ss_core::infra::fs_ops::remove_dir_all_retry(&staged);
+            discard_staged(&staged);
             return Err(error);
         }
         let description = extract_skill_description(&staged);
@@ -409,8 +422,9 @@ pub(crate) fn commit_preserved_staging(name: &str) -> Result<bool> {
         .read_dir()
         .map(|mut d| d.next().is_none())
         .unwrap_or(false)
+        && let Err(error) = std::fs::remove_dir(&staging_root)
     {
-        let _ = std::fs::remove_dir(&staging_root);
+        tracing::debug!(target: "local_skill", "an empty staging root was not removed: {error}");
     }
     crate::installed_skill::invalidate_cache();
     Ok(true)
@@ -470,8 +484,9 @@ pub fn delete(name: &str) -> Result<()> {
             .read_dir()
             .map(|mut d| d.next().is_none())
             .unwrap_or(false)
+            && let Err(error) = std::fs::remove_dir(&staging_root)
         {
-            let _ = std::fs::remove_dir(&staging_root);
+            tracing::debug!(target: "local_skill", "an empty staging root was not removed: {error}");
         }
         if channel_managed {
             return Ok(());

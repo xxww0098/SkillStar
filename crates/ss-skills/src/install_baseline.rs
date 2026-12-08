@@ -45,7 +45,9 @@ fn save_legacy(baselines: &Baselines) {
     let Ok(content) = serde_json::to_string_pretty(baselines) else {
         return;
     };
-    let _ = ss_core::infra::fs_ops::atomic_write(&path, content.as_bytes());
+    if let Err(error) = ss_core::infra::fs_ops::atomic_write(&path, content.as_bytes()) {
+        tracing::debug!(target: "skills", "the legacy install-baseline file could not be written: {error}");
+    }
 }
 
 fn current_hash(name: &str) -> Option<String> {
@@ -83,7 +85,9 @@ pub(crate) fn record(names: &[String]) {
 }
 
 pub(crate) fn forget(name: &str) {
-    let _ = crate::library::set_baseline_hashes(&[(name.to_string(), None)]);
+    if let Err(error) = crate::library::set_baseline_hashes(&[(name.to_string(), None)]) {
+        tracing::warn!(target: "skills", "unable to forget the Skill install baseline in library.json: {error:#}");
+    }
     let legacy_path = ss_core::infra::paths::skill_install_baselines_path();
     if legacy_path.exists() {
         let mut baselines = load_legacy();

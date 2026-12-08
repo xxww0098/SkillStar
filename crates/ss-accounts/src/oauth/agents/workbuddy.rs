@@ -275,7 +275,7 @@ pub(crate) fn start(login_id: &str, _opts: &StartOptions) -> OAuthResult<Started
     let (pending, channel) = PendingLogin::pair(None);
     std::thread::spawn(move || {
         let outcome = rt::block_on(sign_in(&session, &channel.cancel)).and_then(|outcome| outcome);
-        let _ = channel.results.send(outcome);
+        channel.deliver(outcome);
     });
 
     Ok(Started {

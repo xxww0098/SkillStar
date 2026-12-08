@@ -47,6 +47,7 @@ fn unknown_schema_is_listed_read_only_but_mutation_is_rejected() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     let mut value = serde_json::to_value(ChannelSubscriptionStore {
         schema_version: CHANNEL_SUBSCRIPTION_STORE_VERSION,
@@ -69,7 +70,9 @@ fn unknown_schema_is_listed_read_only_but_mutation_is_rejected() {
         SharedChannelErrorCode::SubscriptionSchemaUnsupported
     );
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -79,6 +82,7 @@ fn malformed_future_subscription_fails_closed_for_generic_skill_mutation() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     let mut value = serde_json::to_value(ChannelSubscriptionStore {
         schema_version: CHANNEL_SUBSCRIPTION_STORE_VERSION,
@@ -107,7 +111,9 @@ fn malformed_future_subscription_fails_closed_for_generic_skill_mutation() {
         SharedChannelErrorCode::SubscriptionSchemaUnsupported
     );
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -117,6 +123,7 @@ fn empty_selection_still_owns_the_registered_channel_repository_route() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
 
     let mut empty = subscription();
@@ -154,7 +161,9 @@ fn empty_selection_still_owns_the_registered_channel_repository_route() {
     );
 
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -164,6 +173,7 @@ fn unknown_descriptor_is_listed_read_only_but_mutation_is_rejected() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     let mut value = serde_json::to_value(ChannelSubscriptionStore {
         schema_version: CHANNEL_SUBSCRIPTION_STORE_VERSION,
@@ -188,7 +198,9 @@ fn unknown_descriptor_is_listed_read_only_but_mutation_is_rejected() {
     );
 
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -198,6 +210,7 @@ fn version_three_subscriptions_default_to_active_remote_access_and_upgrade_in_me
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     let mut value = serde_json::to_value(ChannelSubscriptionStore {
         schema_version: CHANNEL_SUBSCRIPTION_STORE_VERSION,
@@ -226,7 +239,9 @@ fn version_three_subscriptions_default_to_active_remote_access_and_upgrade_in_me
     );
 
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -236,6 +251,7 @@ fn current_schema_rejects_duplicate_repository_views() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     let duplicate = ChannelSubscriptionStore {
         schema_version: CHANNEL_SUBSCRIPTION_STORE_VERSION,
@@ -256,7 +272,9 @@ fn current_schema_rejects_duplicate_repository_views() {
     );
 
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -289,6 +307,7 @@ fn known_store_round_trips_after_restart() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     let registry = DiskChannelSubscriptionRegistry;
     let store = ChannelSubscriptionStore {
@@ -304,7 +323,9 @@ fn known_store_round_trips_after_restart() {
         vec!["writer"]
     );
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -314,6 +335,7 @@ fn automatic_update_run_lease_is_exclusive_across_registry_handles() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
 
     let first = DiskChannelSubscriptionRegistry;
@@ -337,7 +359,9 @@ fn automatic_update_run_lease_is_exclusive_across_registry_handles() {
     );
 
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -347,6 +371,7 @@ fn partially_upgraded_skill_provenance_round_trips_independently() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     let mut partial = subscription();
     partial.skills[0].provenance.git_ref = "b".repeat(40);
@@ -360,7 +385,9 @@ fn partially_upgraded_skill_provenance_round_trips_independently() {
     assert_eq!(registry.load_mutable().unwrap(), store);
 
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -370,6 +397,7 @@ fn previous_descriptor_is_migrated_without_becoming_read_only() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     let mut value = serde_json::to_value(ChannelSubscriptionStore {
         schema_version: CHANNEL_SUBSCRIPTION_STORE_VERSION,
@@ -415,7 +443,9 @@ fn previous_descriptor_is_migrated_without_becoming_read_only() {
     );
 
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }
@@ -425,6 +455,7 @@ fn previous_descriptor_backfills_structured_update_error_codes() {
     let _guard = crate::lock_test_env();
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     let mut prior = subscription();
     prior.descriptor_version = 2;
@@ -504,7 +535,9 @@ fn previous_descriptor_backfills_structured_update_error_codes() {
     );
 
     match previous {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
     }
 }

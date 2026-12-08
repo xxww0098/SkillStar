@@ -47,7 +47,7 @@ pub fn fetch(creds: &Credentials) -> UsageResult<UsageOutcome> {
     });
     let answer = super::http_post_json(
         LABEL,
-        &format!("{}/{}", base.trim_end_matches('/'), format!("{SEAT_SERVICE}/GetUserStatus")),
+        &format!("{}/{SEAT_SERVICE}/GetUserStatus", base.trim_end_matches('/')),
         &[
             ("Accept", "application/json".to_string()),
             (

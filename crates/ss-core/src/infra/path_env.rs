@@ -149,7 +149,11 @@ pub fn command_with_path(program: &str) -> Command {
 mod tests {
     use super::*;
 
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+        crate::config::test_env_lock()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     struct EnvGuard {
         key: &'static str,
@@ -159,7 +163,7 @@ mod tests {
     impl EnvGuard {
         fn set(key: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
             let previous = std::env::var_os(key);
-            // SAFETY: serialized across all env-mutating tests in this module via `ENV_LOCK`.
+            // SAFETY: test helper; every caller holds the test env lock while it runs.
             unsafe {
                 std::env::set_var(key, value);
             }
@@ -170,7 +174,9 @@ mod tests {
     impl Drop for EnvGuard {
         fn drop(&mut self) {
             match self.previous.take() {
+                // SAFETY: test code; the test env lock is held, so environment writes are serialised.
                 Some(value) => unsafe { std::env::set_var(self.key, value) },
+                // SAFETY: test code; the test env lock is held, so environment writes are serialised.
                 None => unsafe { std::env::remove_var(self.key) },
             }
         }
@@ -178,7 +184,7 @@ mod tests {
 
     #[test]
     fn enriched_path_preserves_existing_entries() {
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = env_lock();
         let _path = EnvGuard::set("PATH", "/tmp/skillstar-custom-bin");
 
         let path = enriched_path();
@@ -187,7 +193,7 @@ mod tests {
 
     #[test]
     fn enriched_path_includes_agent_self_install_bins() {
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = env_lock();
         let path = enriched_path();
         #[cfg(unix)]
         {
@@ -217,7 +223,7 @@ mod tests {
 
     #[test]
     fn command_with_path_strips_host_git_dir_so_fixture_repos_are_not_retargeted() {
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = env_lock();
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path();
         let init = std::process::Command::new("git")

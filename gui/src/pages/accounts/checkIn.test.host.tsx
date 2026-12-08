@@ -208,6 +208,9 @@ const fakeBridge: AccountsBridge = {
     const due = enabled && (current == null || Math.floor(Date.now() / 1000) >= current.askAgainAt);
     return due ? ask(id) : rowOf(id);
   },
+  async restartClient(): Promise<never> {
+    throw new Error("a client restart is not part of this fixture");
+  },
 };
 
 // ---- 装置动作（host 事件通道） ---------------------------------------------------

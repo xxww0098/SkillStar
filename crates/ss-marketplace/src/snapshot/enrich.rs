@@ -57,7 +57,10 @@ pub(crate) async fn backfill_missing_descriptions() {
 /// is looking at fill first.
 // Test builds reach it only through [`spawn_repo_description_backfill`], which
 // never spawns; the reference is `cfg(not(test))`.
-#[cfg_attr(test, allow(dead_code))]
+#[cfg_attr(
+    test,
+    allow(dead_code, reason = "test builds reach it only through `spawn_repo_description_backfill`, which never spawns")
+)]
 pub(crate) async fn backfill_repo_descriptions(source: &str) {
     let candidates = match with_conn(|conn| pending_repo_description_candidates(conn, source)) {
         Ok(candidates) => candidates,
@@ -455,7 +458,6 @@ mod tests {
     /// Real-network smoke test for one backfill round. Never runs in CI
     /// (`#[ignore]`); run it by hand with
     /// `cargo test -p ss-marketplace --lib backfill_round -- --ignored --nocapture`.
-    #[allow(clippy::await_holding_lock)]
     #[tokio::test]
     #[ignore = "hits skills.sh"]
     async fn backfill_round_fills_real_descriptions() {

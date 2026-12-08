@@ -149,7 +149,10 @@ fn probe_health(port: u16) -> bool {
     let Ok(mut stream) = std::net::TcpStream::connect_timeout(&address, HEALTH_TIMEOUT) else {
         return false;
     };
-    let _ = stream.set_read_timeout(Some(HEALTH_TIMEOUT));
+    // Without a read timeout a probe could hang on a port that accepts and never answers.
+    if stream.set_read_timeout(Some(HEALTH_TIMEOUT)).is_err() {
+        return false;
+    }
     if stream
         .write_all(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
         .is_err()
@@ -264,7 +267,11 @@ fn json_response(status: StatusCode, value: &Value) -> Response {
 /// Serve until the process is interrupted (`skillstar mcp route`).
 pub async fn serve(config: RouterConfig) -> anyhow::Result<()> {
     serve_with_shutdown(config, async {
-        let _ = tokio::signal::ctrl_c().await;
+        // Without a Ctrl-C source the router keeps serving until it is killed:
+        // an error here must not read as "interrupted".
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
     })
     .await
 }

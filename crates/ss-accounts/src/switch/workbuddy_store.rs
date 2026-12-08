@@ -395,7 +395,11 @@ impl std::fmt::Debug for FileLock {
 
 impl Drop for FileLock {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir(&self.dir);
+        // A directory left behind holds the client's next write off until it
+        // counts as stale, so it is worth a trace rather than silence.
+        if let Err(error) = std::fs::remove_dir(&self.dir) {
+            tracing::warn!(target: "accounts", path = %self.dir.display(), error = %error, "the WorkBuddy login-file lock directory was not removed");
+        }
     }
 }
 

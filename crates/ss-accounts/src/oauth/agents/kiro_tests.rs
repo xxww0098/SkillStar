@@ -488,17 +488,17 @@ fn the_idc_poll_waits_slows_down_and_stops_on_a_terminal_error() {
         (r#"{"error":"expired_token"}"#, "已过期"),
         (r#"{"error":"access_denied"}"#, "拒绝"),
     ] {
-        let error = interpret_idc_poll(400, body, 5).err().expect("terminal");
+        let error = interpret_idc_poll(400, body, 5).expect_err("terminal");
         assert!(error.to_string().contains(needle), "{body}: got {error}");
     }
     // 403 是拒绝，不是凭据失效。
-    let forbidden = interpret_idc_poll(403, "{}", 5).err().expect("rejected");
+    let forbidden = interpret_idc_poll(403, "{}", 5).expect_err("rejected");
     assert!(
         matches!(forbidden, OAuthError::Rejected(_)),
         "got {forbidden:?}"
     );
     // 5xx 是暂时不可用。
-    let busy = interpret_idc_poll(503, "{}", 5).err().expect("transient");
+    let busy = interpret_idc_poll(503, "{}", 5).expect_err("transient");
     assert!(matches!(busy, OAuthError::Transient(_)), "got {busy:?}");
 }
 

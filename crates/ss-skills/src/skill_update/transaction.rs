@@ -57,7 +57,8 @@ impl Drop for ReentrantFileGuard {
             }
         });
         if let Some(held) = released {
-            let _ = held.file.unlock();
+            // The file is closed right after, which releases the lock even if this does not.
+            held.file.unlock().ok();
         }
     }
 }

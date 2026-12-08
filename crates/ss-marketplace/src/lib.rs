@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
+
 mod db;
 pub mod remote;
 pub mod snapshot;
@@ -10,6 +12,16 @@ pub use snapshot::{LocalFirstResult, SnapshotRuntimeConfig, SnapshotStatus, Sync
 pub use ss_core::types::skill::{
     OfficialPublisher, Skill, SkillCategory, SkillType, extract_github_source_from_url,
 };
+
+/// The one environment lock of this crate's test binary. A test holds it for
+/// as long as it changes the process environment, so environment writes never
+/// overlap; tests that only read the environment do not take it.
+#[cfg(test)]
+pub(crate) fn test_env_lock() -> &'static std::sync::Mutex<()> {
+    use std::sync::{Mutex, OnceLock};
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
 
 #[cfg(test)]
 mod contract_tests {

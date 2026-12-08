@@ -118,7 +118,7 @@ fn unpack_tar_gz(bytes: &[u8], dest: &Path) -> Result<()> {
 fn unpack_zip(bytes: &[u8], dest: &Path) -> Result<()> {
     let eocd = find_eocd(bytes).ok_or_else(|| anyhow::anyhow!("Invalid zip archive"))?;
     let count = u16::from_le_bytes([bytes[eocd + 10], bytes[eocd + 11]]) as usize;
-    let offset = u32::from_le_bytes(bytes[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+    let offset = le_u32(bytes, eocd + 16) as usize;
     if count == 0xffff || offset == 0xffff_ffff {
         bail!("Zip64 archives are not supported");
     }
@@ -134,16 +134,13 @@ fn unpack_zip(bytes: &[u8], dest: &Path) -> Result<()> {
         let made_by = u16::from_le_bytes([bytes[cursor + 4], bytes[cursor + 5]]);
         let flags = u16::from_le_bytes([bytes[cursor + 8], bytes[cursor + 9]]);
         let method = u16::from_le_bytes([bytes[cursor + 10], bytes[cursor + 11]]);
-        let compressed =
-            u32::from_le_bytes(bytes[cursor + 20..cursor + 24].try_into().unwrap()) as usize;
-        let uncompressed =
-            u32::from_le_bytes(bytes[cursor + 24..cursor + 28].try_into().unwrap()) as u64;
+        let compressed = le_u32(bytes, cursor + 20) as usize;
+        let uncompressed = le_u32(bytes, cursor + 24) as u64;
         let name_len = u16::from_le_bytes([bytes[cursor + 28], bytes[cursor + 29]]) as usize;
         let extra_len = u16::from_le_bytes([bytes[cursor + 30], bytes[cursor + 31]]) as usize;
         let comment_len = u16::from_le_bytes([bytes[cursor + 32], bytes[cursor + 33]]) as usize;
-        let external = u32::from_le_bytes(bytes[cursor + 38..cursor + 42].try_into().unwrap());
-        let local_offset =
-            u32::from_le_bytes(bytes[cursor + 42..cursor + 46].try_into().unwrap()) as usize;
+        let external = le_u32(bytes, cursor + 38);
+        let local_offset = le_u32(bytes, cursor + 42) as usize;
         let name_start = cursor + 46;
         let name_end = name_start + name_len;
         if name_end > bytes.len() {
@@ -179,6 +176,12 @@ fn unpack_zip(bytes: &[u8], dest: &Path) -> Result<()> {
         write_file(dest, name, &plain, &mut budget)?;
     }
     Ok(())
+}
+
+/// The little-endian `u32` at `at`. Like the byte indexing around it, this
+/// relies on the caller having checked the range first.
+fn le_u32(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
 fn zip_entry_bytes(bytes: &[u8], local_offset: usize, compressed: usize) -> Result<Vec<u8>> {

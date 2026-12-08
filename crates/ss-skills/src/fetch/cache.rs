@@ -23,9 +23,11 @@ struct Metadata {
 
 /// Cache directory name for one `(repo_url, git_ref)` import. Callers use it
 /// to tell a live checkout from a directory nothing installed still references.
+#[expect(clippy::expect_used, reason = "serializing a URL and an optional ref has no failure mode, and these exact bytes are the cache key existing imports are filed under")]
 pub fn import_cache_key(repo_url: &str, git_ref: Option<&str>) -> String {
     let pinned = git_ref.map(str::to_string);
-    let source = serde_json::to_vec(&(repo_url, &pinned)).expect("url and ref are strings");
+    let source =
+        serde_json::to_vec(&(repo_url, &pinned)).expect("a URL and an optional ref serialize");
     hex_bytes(&Sha256::digest(source))
 }
 

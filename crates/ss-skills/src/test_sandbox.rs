@@ -4,6 +4,8 @@
 //! (or cleared) together and restored on drop, while holding the crate-wide
 //! env lock so env-mutating tests stay serialized.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code")]
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +17,7 @@ pub struct Sandbox {
 
 impl Sandbox {
     /// Data and hub roots re-rooted under a temp dir (the usual dev/test layout).
+    #[expect(clippy::new_without_default, reason = "a sandbox re-roots the process's data directories and environment; it is entered on purpose, never made as a default value")]
     pub fn new() -> Self {
         Self::build(true)
     }
@@ -58,6 +61,7 @@ impl Sandbox {
             .iter()
             .map(|(key, _)| (*key, std::env::var_os(key)))
             .collect();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             for (key, value) in &overrides {
                 match value {
@@ -127,6 +131,7 @@ pub fn backdate(path: &Path) {
 impl Drop for Sandbox {
     fn drop(&mut self) {
         reset_caches();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             for (key, previous) in self.previous.drain(..).rev() {
                 match previous {

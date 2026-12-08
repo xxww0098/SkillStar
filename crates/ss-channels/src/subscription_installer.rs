@@ -256,7 +256,7 @@ fn commit_fetched_install(
             ),
         ));
     }
-    let result = installed_receipt(&request, &newly_installed_skill_ids);
+    let result = installed_receipt(request, &newly_installed_skill_ids);
     let receipt = match result {
         Ok(receipt) => receipt,
         Err(error) => {
@@ -683,10 +683,12 @@ mod tests {
     }
 
     fn set_env<K: AsRef<OsStr>, V: AsRef<OsStr>>(key: K, value: V) {
+        // SAFETY: test helper; every caller holds the test env lock while it runs.
         unsafe { std::env::set_var(key, value) }
     }
 
     fn remove_env<K: AsRef<OsStr>>(key: K) {
+        // SAFETY: test helper; every caller holds the test env lock while it runs.
         unsafe { std::env::remove_var(key) }
     }
 }

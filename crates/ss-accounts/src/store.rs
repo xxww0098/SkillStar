@@ -89,7 +89,8 @@ impl StorageLock {
 
 impl Drop for StorageLock {
     fn drop(&mut self) {
-        let _ = self.file.unlock();
+        // The file is closed right after, which releases the lock even if this does not.
+        self.file.unlock().ok();
     }
 }
 
@@ -132,7 +133,8 @@ impl AgentRefreshLock {
 
 impl Drop for AgentRefreshLock {
     fn drop(&mut self) {
-        let _ = self.file.unlock();
+        // The file is closed right after, which releases the lock even if this does not.
+        self.file.unlock().ok();
     }
 }
 

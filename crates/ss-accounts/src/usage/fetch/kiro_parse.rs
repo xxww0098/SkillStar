@@ -248,6 +248,7 @@ pub(crate) fn snapshot_from(body: &Value, now: i64) -> UsageSnapshot {
         reset_credits_expires_at: None,
         reset_credit_kinds: None,
         subscription_expires_at: None,
+        action: None,
     }
 }
 

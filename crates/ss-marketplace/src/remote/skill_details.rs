@@ -283,6 +283,7 @@ fn extract_text_after_label(html: &str, label: &str) -> Option<String> {
 }
 
 /// Extract security audit results from the page.
+#[expect(clippy::expect_used, reason = "regex literal; `tests::every_regex_literal_compiles` in this file compiles it")]
 fn extract_security_audits(html: &str) -> Vec<SecurityAudit> {
     let mut audits = Vec::new();
 
@@ -350,6 +351,14 @@ mod tests {
         r#"<tbody><tr><td>--all</td><td>Everything</td></tr></tbody></table>"#,
         r#"</div>"#,
     );
+
+    #[test]
+    fn every_regex_literal_compiles() {
+        // The audit-entry literal is compiled with `expect`, and only once the
+        // page carries an audit section: a broken edit fails here, not on the
+        // first live detail read.
+        assert!(extract_security_audits("Security Audits").is_empty());
+    }
 
     #[test]
     fn converts_summary_prose_block_to_markdown() {

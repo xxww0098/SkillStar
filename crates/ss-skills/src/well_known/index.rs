@@ -340,7 +340,9 @@ pub(crate) fn display_url(input: &str) -> String {
     let Ok(mut url) = Url::parse(input) else {
         return input.to_string();
     };
-    let _ = url.set_username("");
-    let _ = url.set_password(None);
+    if url.set_username("").is_err() || url.set_password(None).is_err() {
+        // Fail closed: an address whose credentials cannot be stripped is not shown.
+        return "<url with credentials>".to_string();
+    }
     url.to_string()
 }

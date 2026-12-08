@@ -401,6 +401,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -430,6 +431,7 @@ mod tests {
         assert_eq!(second.bypass, "localhost,10.0.0.0/8");
         assert_ne!(first, second);
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -494,6 +496,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -527,6 +530,7 @@ mod tests {
             "client should rebuild cleanly after invalidation"
         );
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -602,12 +606,14 @@ mod tests {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let prev_http = std::env::var_os("HTTP_PROXY");
             let prev_http_lower = std::env::var_os("http_proxy");
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 std::env::set_var("HTTP_PROXY", &dead_proxy);
                 std::env::set_var("http_proxy", &dead_proxy);
             }
             invalidate_probe_http_client();
             let built = probe_http_client_for_url(&target, Duration::from_secs(3));
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 match prev_http {
                     Some(v) => std::env::set_var("HTTP_PROXY", v),

@@ -218,7 +218,8 @@ pub fn duplicate_group(id: &str) -> Result<SkillGroup> {
         .find(|g| g.id == id)
         .ok_or_else(|| anyhow::anyhow!("Group '{}' not found", id))?;
 
-    let re = regex::Regex::new(r"^(.*?)(?:\s*\(Copy[\s\d]*\))+$").unwrap();
+    let re = regex::Regex::new(r"^(.*?)(?:\s*\(Copy[\s\d]*\))+$")
+        .context("the copy-suffix regex does not compile")?;
     let base_name = if let Some(caps) = re.captures(&source.name) {
         if let Some(m) = caps.get(1) {
             m.as_str().trim_end().to_string()

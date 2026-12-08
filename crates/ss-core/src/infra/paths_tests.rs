@@ -15,6 +15,7 @@ fn only_nonblank_storage_roots_disable_legacy_maintenance() {
     let original = keys.map(std::env::var_os);
     let mut outcomes = Vec::new();
     for (data, hub) in [("", "  "), (" data ", ""), ("", "hub")] {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var(keys[0], data);
             std::env::set_var(keys[1], hub);
@@ -24,6 +25,7 @@ fn only_nonblank_storage_roots_disable_legacy_maintenance() {
     #[cfg(unix)]
     let non_unicode_active = {
         use std::os::unix::ffi::OsStrExt;
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var(keys[0]);
             std::env::set_var(keys[1], std::ffi::OsStr::from_bytes(&[0xff]));
@@ -31,6 +33,7 @@ fn only_nonblank_storage_roots_disable_legacy_maintenance() {
         super::storage_roots_overridden()
     };
     for (key, value) in keys.into_iter().zip(original) {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             match value {
                 Some(value) => std::env::set_var(key, value),
@@ -49,6 +52,7 @@ fn data_root_honors_override() {
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let temp = TempDir::new().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
     }
@@ -62,6 +66,7 @@ fn data_root_honors_override() {
         crate::infra::paths::team_store_path(),
         temp.path().join("state/team.json")
     );
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_DATA_DIR");
     }
@@ -73,11 +78,13 @@ fn hub_root_defaults_under_data_root() {
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let temp = TempDir::new().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_HUB_DIR");
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
     }
     assert_eq!(hub_root(), temp.path().join("hub"));
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_DATA_DIR");
     }
@@ -89,10 +96,12 @@ fn hub_root_honors_override() {
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let temp = TempDir::new().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_HUB_DIR", temp.path());
     }
     assert_eq!(hub_root(), temp.path());
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_HUB_DIR");
     }
@@ -104,6 +113,7 @@ fn v3_layout_categories_resolve_under_data_root() {
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let temp = TempDir::new().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         std::env::remove_var("SKILLSTAR_HUB_DIR");
@@ -215,6 +225,7 @@ fn v3_layout_categories_resolve_under_data_root() {
         mcp_lock_path(),
         temp.path().join("runtime/locks/mcp/library.lock")
     );
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_DATA_DIR");
     }
@@ -226,6 +237,7 @@ fn local_skills_dir_stays_in_hub_sandbox() {
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let temp = TempDir::new().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_HUB_DIR", temp.path());
     }
@@ -233,6 +245,7 @@ fn local_skills_dir_stays_in_hub_sandbox() {
     assert_eq!(local_skills_dir(), temp.path().join("skills"));
     assert_eq!(skills_library_path(), temp.path().join("library.json"));
     assert_eq!(skills_backups_dir(), temp.path().join("backups"));
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_HUB_DIR");
     }

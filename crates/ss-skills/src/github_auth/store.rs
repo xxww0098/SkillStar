@@ -121,7 +121,9 @@ impl CredentialStore for FileCredentialStore {
             // Best-effort upgrade so a leftover plaintext file does not stay
             // readable after the next successful load. Failure here still
             // returns the in-memory credential for this process.
-            let _ = self.persist(&credential);
+            if let Err(error) = self.persist(&credential) {
+                tracing::warn!(target: "skills", "the plaintext GitHub credential could not be saved encrypted; it stays readable on disk: {error:#}");
+            }
         }
         Ok(Some(credential))
     }

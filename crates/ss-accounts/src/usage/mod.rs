@@ -11,7 +11,9 @@ pub mod snapshot;
 
 pub use credentials::{Credentials, UsageOutcome};
 pub use error::{UsageError, UsageResult};
-pub use snapshot::{Credits, ResetCardKind, UsageSnapshot, UsageUnit, UsageWindow};
+pub use snapshot::{
+    Credits, ResetCardKind, UsageAction, UsageSnapshot, UsageUnit, UsageWindow,
+};
 
 /// Read one account's quota.
 pub fn read(agent: &str, creds: &Credentials) -> UsageResult<UsageOutcome> {

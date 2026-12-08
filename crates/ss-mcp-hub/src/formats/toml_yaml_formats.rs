@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-static GOOSE_ENV_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9_]*$").unwrap());
+#[expect(clippy::expect_used, reason = "regex literal; `tests::every_regex_literal_compiles` below compiles it")]
+static GOOSE_ENV_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9_]*$").expect("Goose env-name regex"));
 
 // ── TOML (Codex & Grok) ─────────────────────────────────────────────────────
 
@@ -772,4 +774,14 @@ pub fn remove_yaml_server(
         warning: None,
         applied_tools_off: BTreeSet::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    /// The literal above is compiled with `expect`: a broken edit fails here,
+    /// not on the first Goose config SkillStar reads.
+    #[test]
+    fn every_regex_literal_compiles() {
+        assert!(super::GOOSE_ENV_NAME.is_match("API_KEY"));
+    }
 }

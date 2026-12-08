@@ -5,7 +5,7 @@ mod admin;
 mod subscription;
 
 use std::future::Future;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
@@ -231,8 +231,7 @@ pub(super) fn confirm_or_yes(prompt: &str, yes: bool) {
     if !io::stdin().is_terminal() {
         fail("Refusing to proceed without --yes in non-interactive mode.");
     }
-    print!("{prompt} [y/N]: ");
-    let _ = io::stdout().flush();
+    super::helpers::print_prompt(&format!("{prompt} [y/N]: "));
     let mut input = String::new();
     if io::stdin().read_line(&mut input).is_err() {
         fail("Failed to read confirmation.");

@@ -9,12 +9,18 @@ use super::*;
 use crate::Skill;
 
 // ── Cached Regexes (compiled once, reused forever) ─────────────────
+//
+// Each literal is compiled with `expect`, so a broken edit has to fail in
+// `regex_literals::every_regex_literal_compiles` below, not on the first
+// live scrape.
 
+#[expect(clippy::expect_used, reason = "regex literal; `regex_literals::every_regex_literal_compiles` compiles it")]
 pub(crate) fn re_strip_html() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r#"<[^>]+>"#).expect("strip html regex"))
 }
 
+#[expect(clippy::expect_used, reason = "regex literal; `regex_literals::every_regex_literal_compiles` compiles it")]
 fn re_leaderboard_json_object() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -22,6 +28,7 @@ fn re_leaderboard_json_object() -> &'static Regex {
     })
 }
 
+#[expect(clippy::expect_used, reason = "regex literal; `regex_literals::every_regex_literal_compiles` compiles it")]
 fn re_leaderboard_escaped() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -30,6 +37,7 @@ fn re_leaderboard_escaped() -> &'static Regex {
     })
 }
 
+#[expect(clippy::expect_used, reason = "regex literal; `regex_literals::every_regex_literal_compiles` compiles it")]
 fn re_nextjs_skill_data() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -230,6 +238,7 @@ async fn fetch_all_skills_via_api() -> Result<Vec<Skill>> {
 /// Standard regex with `[^{}]` and unescaped `"` delimiters fails to match
 /// these objects. This function uses a regex targeting escaped quotes and then
 /// unescapes each match before serde parsing.
+#[expect(clippy::expect_used, reason = "regex literal; the escaped-payload test in `remote::tests` compiles it")]
 pub(crate) fn extract_skills_from_escaped_payload(html: &str) -> Vec<Skill> {
     fn re_escaped_skill_object() -> &'static Regex {
         static RE: OnceLock<Regex> = OnceLock::new();
@@ -393,4 +402,21 @@ fn extract_source_from_html(html: &str, skill_name: &str) -> String {
 
 fn extract_description_from_html(_html: &str, skill_name: &str) -> String {
     format!("Skill: {}", skill_name)
+}
+
+#[cfg(test)]
+mod regex_literals {
+    /// The literals above are compiled with `expect`: this is where a broken
+    /// one fails, instead of on the first live scrape.
+    #[test]
+    fn every_regex_literal_compiles() {
+        for re in [
+            super::re_strip_html(),
+            super::re_leaderboard_json_object(),
+            super::re_leaderboard_escaped(),
+            super::re_nextjs_skill_data(),
+        ] {
+            assert!(!re.as_str().is_empty());
+        }
+    }
 }

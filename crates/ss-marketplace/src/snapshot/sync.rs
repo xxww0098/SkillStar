@@ -257,7 +257,11 @@ fn degraded_rejected(scope: &str, fallback_rows: Option<usize>) -> anyhow::Error
         "{scope} came back degraded (upstream parsing failed, {rows}); \
          keeping the existing complete snapshot"
     );
-    let _ = mark_scope_error(scope, &format!("{err:#}"));
+    // The failure itself is on its way to the caller; a marker that cannot be
+    // written only leaves a trace.
+    if let Err(marker) = mark_scope_error(scope, &format!("{err:#}")) {
+        debug!(target: "marketplace_snapshot", scope = %scope, "a scope failure could not be recorded: {marker:#}");
+    }
     err
 }
 
@@ -278,7 +282,11 @@ pub async fn sync_scope_leaderboard(category: &str) -> Result<()> {
         Ok(fetched) => fetched,
         Err(err) => {
             let err = err.context(format!("Failed to fetch remote leaderboard: {category}"));
-            let _ = mark_scope_error(&scope, &format!("{err:#}"));
+            // The failure itself is on its way to the caller; a marker that cannot be
+            // written only leaves a trace.
+            if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+                debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+            }
             return Err(err);
         }
     };
@@ -321,7 +329,11 @@ pub async fn sync_scope_leaderboard(category: &str) -> Result<()> {
     });
 
     if let Err(err) = write_result {
-        let _ = mark_scope_error(&scope, &format!("{err:#}"));
+        // The failure itself is on its way to the caller; a marker that cannot be
+        // written only leaves a trace.
+        if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+            debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+        }
         return Err(err);
     }
 
@@ -414,7 +426,11 @@ pub async fn sync_scope_publishers() -> Result<()> {
         Ok(fetched) => fetched,
         Err(err) => {
             let err = err.context("Failed to fetch remote official publishers");
-            let _ = mark_scope_error(scope, &format!("{err:#}"));
+            // The failure itself is on its way to the caller; a marker that cannot be
+            // written only leaves a trace.
+            if let Err(marker) = mark_scope_error(scope, &format!("{err:#}")) {
+                debug!(target: "marketplace_snapshot", scope = %scope, "a scope failure could not be recorded: {marker:#}");
+            }
             return Err(err);
         }
     };
@@ -466,7 +482,11 @@ pub async fn sync_scope_publishers() -> Result<()> {
     });
 
     if let Err(err) = write_result {
-        let _ = mark_scope_error(scope, &format!("{err:#}"));
+        // The failure itself is on its way to the caller; a marker that cannot be
+        // written only leaves a trace.
+        if let Err(marker) = mark_scope_error(scope, &format!("{err:#}")) {
+            debug!(target: "marketplace_snapshot", scope = %scope, "a scope failure could not be recorded: {marker:#}");
+        }
         return Err(err);
     }
 
@@ -493,7 +513,11 @@ pub async fn sync_scope_publisher_repos(publisher_name: &str) -> Result<()> {
             let err = err.context(format!(
                 "Failed to fetch repos for publisher {publisher_name}"
             ));
-            let _ = mark_scope_error(&scope, &format!("{err:#}"));
+            // The failure itself is on its way to the caller; a marker that cannot be
+            // written only leaves a trace.
+            if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+                debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+            }
             return Err(err);
         }
     };
@@ -562,7 +586,11 @@ pub async fn sync_scope_publisher_repos(publisher_name: &str) -> Result<()> {
     });
 
     if let Err(err) = write_result {
-        let _ = mark_scope_error(&scope, &format!("{err:#}"));
+        // The failure itself is on its way to the caller; a marker that cannot be
+        // written only leaves a trace.
+        if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+            debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+        }
         return Err(err);
     }
 
@@ -646,7 +674,11 @@ pub async fn sync_scope_repo_skills(source: &str) -> Result<()> {
         Ok(fetched) => fetched,
         Err(err) => {
             let err = err.context(format!("Failed to fetch repo skills for {source}"));
-            let _ = mark_scope_error(&scope, &format!("{err:#}"));
+            // The failure itself is on its way to the caller; a marker that cannot be
+            // written only leaves a trace.
+            if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+                debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+            }
             return Err(err);
         }
     };
@@ -705,7 +737,11 @@ pub async fn sync_scope_repo_skills(source: &str) -> Result<()> {
     });
 
     if let Err(err) = write_result {
-        let _ = mark_scope_error(&scope, &format!("{err:#}"));
+        // The failure itself is on its way to the caller; a marker that cannot be
+        // written only leaves a trace.
+        if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+            debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+        }
         return Err(err);
     }
 
@@ -736,7 +772,11 @@ pub async fn sync_scope_skill_detail(source: &str, name: &str) -> Result<()> {
             let err = err.context(format!(
                 "Failed to fetch marketplace detail for {source}/{name}"
             ));
-            let _ = mark_scope_error(&scope, &format!("{err:#}"));
+            // The failure itself is on its way to the caller; a marker that cannot be
+            // written only leaves a trace.
+            if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+                debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+            }
             return Err(err);
         }
     };
@@ -765,7 +805,11 @@ pub async fn sync_scope_skill_detail(source: &str, name: &str) -> Result<()> {
     });
 
     if let Err(err) = write_result {
-        let _ = mark_scope_error(&scope, &format!("{err:#}"));
+        // The failure itself is on its way to the caller; a marker that cannot be
+        // written only leaves a trace.
+        if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+            debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+        }
         return Err(err);
     }
 
@@ -802,7 +846,11 @@ pub(crate) async fn seed_search_results(query: &str, limit: u32) -> Result<()> {
     let (result, meta) = match fetched {
         Ok(fetched) => fetched,
         Err(err) => {
-            let _ = mark_scope_error(&scope, &format!("{err:#}"));
+            // The failure itself is on its way to the caller; a marker that cannot be
+            // written only leaves a trace.
+            if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+                debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+            }
             return Err(err);
         }
     };
@@ -825,7 +873,11 @@ pub(crate) async fn seed_search_results(query: &str, limit: u32) -> Result<()> {
     });
 
     if let Err(err) = write_result {
-        let _ = mark_scope_error(&scope, &format!("{err:#}"));
+        // The failure itself is on its way to the caller; a marker that cannot be
+        // written only leaves a trace.
+        if let Err(marker) = mark_scope_error(&scope, &format!("{err:#}")) {
+            debug!(target: "marketplace_snapshot", scope = %&scope, "a scope failure could not be recorded: {marker:#}");
+        }
         return Err(err);
     }
 

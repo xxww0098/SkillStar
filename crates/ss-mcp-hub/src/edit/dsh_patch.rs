@@ -34,8 +34,9 @@ use std::sync::LazyLock;
 /// server is synced, never withdrawn.
 const OWNERSHIP_MARK: &str = "# skillstar";
 
+#[expect(clippy::expect_used, reason = "regex literal; the bad-name upsert case in `dsh_patch_tests` compiles it")]
 static DSH_NAME_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{1,32}$").unwrap());
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{1,32}$").expect("DSH server-name regex"));
 
 /// Validate server name constraint enforced by DeepSeek Harness (`@deepseek-ai/dsh-mcp-client`).
 pub fn validate_dsh_name(name: &str) -> McpHubResult<()> {

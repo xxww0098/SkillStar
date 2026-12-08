@@ -76,7 +76,7 @@ fn start_with(login_id: &str, opts: &StartOptions, config: ClientConfig) -> OAut
             &config,
             &channel.cancel,
         );
-        let _ = channel.results.send(outcome);
+        channel.deliver(outcome);
     });
 
     Ok(Started {
@@ -94,6 +94,7 @@ fn start_with(login_id: &str, opts: &StartOptions, config: ClientConfig) -> OAut
 }
 
 /// 授权 URL。纯函数，测试据此逐项核对参数（也确认没有 PKCE 参数）。
+#[expect(clippy::expect_used, reason = "the endpoint is a string constant that `authorize_url_carries_every_required_parameter_and_no_pkce` parses")]
 pub(crate) fn authorize_url(client_id: &str, redirect_uri: &str, state: &str) -> String {
     let mut url = Url::parse(AUTH_ENDPOINT).expect("static authorize endpoint parses");
     url.query_pairs_mut()

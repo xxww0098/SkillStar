@@ -79,7 +79,11 @@ impl ChannelSubscriptionUpdater for GitChannelSubscriptionInstaller {
 
     async fn finalize(&self, receipt: &ChannelSkillUpdateReceipt) {
         let receipt = receipt.clone();
-        let _ = tokio::task::spawn_blocking(move || release_retained(&receipt)).await;
+        // Releasing the retained backup is housekeeping after a committed update,
+        // and the removal reports its own failure; only a task that never ran is noted.
+        if let Err(error) = tokio::task::spawn_blocking(move || release_retained(&receipt)).await {
+            tracing::debug!(target: "shared_channels", "the backup kept for a channel update was not released: {error}");
+        }
     }
 }
 

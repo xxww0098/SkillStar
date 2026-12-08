@@ -250,7 +250,7 @@ fn cache_overview_stats(cache_dir: &Path) -> CacheOverviewStats {
 }
 
 pub async fn get_storage_overview() -> Result<StorageOverview, AppError> {
-    Ok(tokio::task::spawn_blocking(|| {
+    tokio::task::spawn_blocking(|| -> Result<StorageOverview, AppError> {
         let data_root = paths::data_root();
         let hub_root = paths::hub_root();
         let is_hub_under_data = hub_root.starts_with(&data_root) && hub_root != data_root;
@@ -262,7 +262,7 @@ pub async fn get_storage_overview() -> Result<StorageOverview, AppError> {
         let cache_dir = paths::skill_import_cache_dir();
 
         let (config_bytes, history_count, backups, hub, cache, (health_issue_count, health_repairable), intake) =
-            std::thread::scope(|scope| {
+            std::thread::scope(|scope| -> Result<_, AppError> {
                 let config_h = scope.spawn(|| {
                     (
                         dir_size_recursive(&config_dir),
@@ -279,16 +279,19 @@ pub async fn get_storage_overview() -> Result<StorageOverview, AppError> {
                 });
                 let intake_h = scope.spawn(agent_intake::intake_rows);
 
-                let (config_bytes, history_count, backups) = config_h.join().unwrap();
-                let hub = hub_h.join().unwrap();
-                let cache = cache_h.join().unwrap();
-                let health = health_h.join().unwrap();
-                let intake = intake_h.join().unwrap();
-                (config_bytes, history_count, backups, hub, cache, health, intake)
-            });
+                // A worker that panicked comes back as an error naming it,
+                // instead of unwinding through the scope.
+                let (config_bytes, history_count, backups) =
+                    config_h.join().map_err(worker_panicked("config"))?;
+                let hub = hub_h.join().map_err(worker_panicked("hub skills"))?;
+                let cache = cache_h.join().map_err(worker_panicked("import cache"))?;
+                let health = health_h.join().map_err(worker_panicked("skill health"))?;
+                let intake = intake_h.join().map_err(worker_panicked("agent intake"))?;
+                Ok((config_bytes, history_count, backups, hub, cache, health, intake))
+            })?;
         let (backups_count, backups_bytes) = backups;
 
-        StorageOverview {
+        Ok(StorageOverview {
             data_root_path: data_root.to_string_lossy().to_string(),
             hub_root_path: hub_root.to_string_lossy().to_string(),
             is_hub_under_data,
@@ -313,9 +316,14 @@ pub async fn get_storage_overview() -> Result<StorageOverview, AppError> {
             history_count,
             backups_count,
             backups_bytes,
-        }
+        })
     })
-    .await?)
+    .await?
+}
+
+/// The error a panicking storage-overview worker turns into.
+fn worker_panicked(worker: &'static str) -> impl FnOnce(Box<dyn std::any::Any + Send>) -> AppError {
+    move |_| AppError::Other(format!("the storage overview worker for {worker} panicked"))
 }
 
 /// Result of a unified cache cleanup.
@@ -334,15 +342,23 @@ pub async fn clear_all_caches() -> Result<CacheCleanResult, AppError> {
         let legacy_repos = paths::legacy_hub_root().join("repos");
         let repos_removed = if legacy_repos.exists() {
             let removed = count_directories(&legacy_repos);
-            let _ = fs_ops::remove_dir_all_retry(&legacy_repos);
-            removed
+            // Counted only once it is really gone.
+            match fs_ops::remove_dir_all_retry(&legacy_repos) {
+                Ok(()) => removed,
+                Err(error) => {
+                    tracing::warn!(target: "storage", path = %legacy_repos.display(), error = %error, "the legacy repo cache was not removed; it is not counted");
+                    0
+                }
+            }
         } else {
             0
         };
         let history_cleared = repo_history::clear_history().unwrap_or(0);
         let trees_cache = paths::github_trees_cache_dir();
-        if trees_cache.is_dir() {
-            let _ = fs_ops::remove_dir_all_retry(&trees_cache);
+        if trees_cache.is_dir()
+            && let Err(error) = fs_ops::remove_dir_all_retry(&trees_cache)
+        {
+            tracing::warn!(target: "storage", path = %trees_cache.display(), error = %error, "the GitHub trees cache was not removed");
         }
 
         Ok(CacheCleanResult {
@@ -496,12 +512,16 @@ pub async fn force_delete_repo_caches() -> Result<usize, AppError> {
         }
 
         let github_trees = paths::github_trees_cache_dir();
-        if github_trees.exists() {
-            let _ = fs_ops::remove_dir_all_retry(&github_trees);
+        if github_trees.exists()
+            && let Err(error) = fs_ops::remove_dir_all_retry(&github_trees)
+        {
+            tracing::warn!(target: "storage", path = %github_trees.display(), error = %error, "the GitHub trees cache was not removed");
         }
         let publish_cache = paths::publish_cache_root();
-        if publish_cache.exists() {
-            let _ = fs_ops::remove_dir_all_retry(&publish_cache);
+        if publish_cache.exists()
+            && let Err(error) = fs_ops::remove_dir_all_retry(&publish_cache)
+        {
+            tracing::warn!(target: "storage", path = %publish_cache.display(), error = %error, "the publish cache was not removed");
         }
 
         Ok(legacy_repos_removed + imports_removed)

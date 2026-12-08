@@ -143,9 +143,10 @@ impl StdioSession {
                             Some(error) => Err(anyhow!("{}", error_message(error))),
                             None => Ok(value.get("result").cloned().unwrap_or(Value::Null)),
                         };
-                        let _ = sender.send(outcome);
-                    }
-                    Ok(None) => break,
+                          // The caller may have timed out already; its answer is then moot.
+                          sender.send(outcome).ok();
+                      }
+                      Ok(None) => break,
                     Err(err) => {
                         tracing::debug!(target: "mcp_router", "a stdio server's stdout failed: {err}");
                         break;
@@ -154,8 +155,9 @@ impl StdioSession {
             }
             closed.store(true, Ordering::SeqCst);
             if let Ok(mut map) = pending.lock() {
+                // A waiter that already gave up has dropped its sender; the rest learn the server is gone.
                 for (_, sender) in map.drain() {
-                    let _ = sender.send(Err(anyhow!("the stdio server closed its output")));
+                    sender.send(Err(anyhow!("the stdio server closed its output"))).ok();
                 }
             }
         });
@@ -256,11 +258,13 @@ impl StdioSession {
         }
         {
             let mut child = self.child.lock().await;
-            let _ = child.start_kill();
+            // A server process that will not stop is left to the operating system.
+            child.start_kill().ok();
         }
         if let Ok(mut map) = self.pending.lock() {
+            // A waiter that already gave up has dropped its sender; the rest learn the session is gone.
             for (_, sender) in map.drain() {
-                let _ = sender.send(Err(anyhow!("the stdio session was closed")));
+                sender.send(Err(anyhow!("the stdio session was closed"))).ok();
             }
         }
     }

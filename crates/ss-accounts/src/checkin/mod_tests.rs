@@ -374,9 +374,8 @@ fn an_agent_without_a_check_in_cannot_check_in() {
     assert!(set_auto_check_in_with(&account.id, true, &settled_provider()).is_err());
     assert!(!store::get(&account.id).expect("row").auto_check_in);
     assert_eq!(READS.get(), 0);
-    assert_eq!(
-        crate::list().expect("list")[0].supports_check_in,
-        false,
+    assert!(
+        !crate::list().expect("list")[0].supports_check_in,
         "no check-in row for an agent that has none"
     );
 }

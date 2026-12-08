@@ -45,31 +45,7 @@ pub fn dispatch(command: McpCliCommand) -> Result<()> {
             .enable_all()
             .build()?
             .block_on(cmd_mcp_store(query.as_deref(), online, limit, json)),
-        McpCliCommand::Add(McpAddArgs {
-            name,
-            transport,
-            command,
-            args,
-            url,
-            envs,
-            headers,
-            agent,
-            replace,
-            route,
-            json,
-        }) => cmd_mcp_add(
-            &name,
-            &transport,
-            command.as_deref(),
-            &args,
-            url.as_deref(),
-            &envs,
-            &headers,
-            &agent,
-            replace,
-            route,
-            json,
-        ),
+        McpCliCommand::Add(args) => cmd_mcp_add(args),
         McpCliCommand::Import(McpImportArgs {
             agent,
             name,
@@ -237,20 +213,22 @@ pub async fn cmd_mcp_store(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn cmd_mcp_add(
-    name: &str,
-    transport: &str,
-    command: Option<&str>,
-    args: &[String],
-    url: Option<&str>,
-    envs: &[String],
-    headers: &[String],
-    agents: &[String],
-    replace: bool,
-    route: bool,
-    json: bool,
-) -> Result<()> {
+/// The flags arrive as one struct rather than positionally: four of them are
+/// string lists and three are flags, so neighbours are too easy to swap.
+pub fn cmd_mcp_add(opts: McpAddArgs) -> Result<()> {
+    let McpAddArgs {
+        name,
+        transport,
+        command,
+        args,
+        url,
+        envs,
+        headers,
+        agent,
+        replace,
+        route,
+        json,
+    } = opts;
     let parsed_transport = match transport.to_lowercase().as_str() {
         "stdio" => Transport::Stdio,
         "http" => Transport::Http,
@@ -275,14 +253,14 @@ pub fn cmd_mcp_add(
         hdr_map.insert(k.trim().to_string(), v.trim().to_string());
     }
 
-    let existing = if replace { get_server(name).ok() } else { None };
+    let existing = if replace { get_server(&name).ok() } else { None };
     let server = McpServer {
         name: name.to_string(),
         transport: parsed_transport,
-        command: command.unwrap_or("").to_string(),
-        args: args.to_vec(),
+        command: command.unwrap_or_default(),
+        args,
         env: env_map,
-        url: url.unwrap_or("").to_string(),
+        url: url.unwrap_or_default(),
         headers: hdr_map,
         disabled_tools: existing
             .as_ref()
@@ -294,7 +272,7 @@ pub fn cmd_mcp_add(
         // field leave routing as the user left it.
         route: route || existing.as_ref().is_some_and(|s| s.route),
         market_id: existing.as_ref().and_then(|s| s.market_id.clone()),
-        agents: agents
+        agents: agent
             .iter()
             .map(|a| canonical_agent_id(a).to_string())
             .collect(),

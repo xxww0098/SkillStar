@@ -25,6 +25,12 @@
 //! | [`repo_favorites`] | Local favorites of skill repository sources |
 //! | library modules | install, bundle, local, repo scan, groups |
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
+
+// `#[async_trait]` stamps `#[must_use]` on the future it boxes, and a boxed
+// future is `#[must_use]` already; the lint fires inside the macro, not here.
+#![allow(clippy::double_must_use, reason = "every hit comes from `#[async_trait]`, not from this crate's code")]
+
 pub mod agents;
 pub mod backup;
 pub mod channel_registry;
@@ -86,6 +92,9 @@ pub mod projects;
 pub use discovery::discover_skills;
 pub use ss_core::types::{Skill, SkillContent};
 
+/// The one environment lock of this crate's test binary. A test holds it for
+/// as long as it changes the process environment, so environment writes never
+/// overlap; tests that only read the environment do not take it.
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_env_lock() -> &'static std::sync::Mutex<()> {
     use std::sync::{Mutex, OnceLock};

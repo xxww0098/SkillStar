@@ -27,4 +27,12 @@
 # 42 redundant `#[must_use]`, 27 unit-value let bindings, 21 redundant
 # closures, 18 collapsible ifs, and one-offs. Debt: burn back down with
 # `cargo clippy --fix` once the vendored gpui-component patch (D-084) lands.
-153
+
+# 2026-12-08: 153 -> 0. The remaining default-lint debt was fixed by hand
+# (collapsible ifs, needless borrows, redundant closures, the rest), and
+# unwrap_used / expect_used / panic / unreachable / allow_attributes_without_reason
+# / undocumented_unsafe_blocks entered `[workspace.lints.clippy]` at `deny`
+# (docs/decisions.md D-132): those are compile errors now, not warnings.
+# The baseline stays at 0 so that any new default-lint diagnostic is the one
+# that gets looked at; raise it only for a toolchain bump, as before.
+0

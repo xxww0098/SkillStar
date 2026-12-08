@@ -21,29 +21,15 @@ pub struct ListedSkillJson {
     pub deploy: String,
 }
 
-pub fn listed_skill_json(
-    name: &str,
-    path: &str,
-    scope: &str,
-    agents: &[String],
-    source: Option<&str>,
-    source_url: Option<&str>,
-    source_type: Option<&str>,
-    deploy: &str,
-) -> ListedSkillJson {
-    let mut agents = agents.to_vec();
-    agents.sort();
-    agents.dedup();
-    ListedSkillJson {
-        name: name.to_string(),
-        path: path.to_string(),
-        scope: scope.to_string(),
-        agents,
-        source: nonempty(source),
-        source_url: nonempty(source_url),
-        source_type: nonempty(source_type),
-        deploy: deploy.to_string(),
-    }
+/// Normalise one row of `list --json`: agents sorted and de-duplicated, and
+/// blank optional columns left out.
+pub fn listed_skill_json(mut row: ListedSkillJson) -> ListedSkillJson {
+    row.agents.sort();
+    row.agents.dedup();
+    row.source = nonempty(row.source.as_deref());
+    row.source_url = nonempty(row.source_url.as_deref());
+    row.source_type = nonempty(row.source_type.as_deref());
+    row
 }
 
 fn nonempty(value: Option<&str>) -> Option<String> {
@@ -55,24 +41,24 @@ fn nonempty(value: Option<&str>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::listed_skill_json;
+    use super::{ListedSkillJson, listed_skill_json};
 
     #[test]
     fn list_json_keeps_upstream_field_names() {
-        let row = listed_skill_json(
-            "demo",
-            "/skills/demo",
-            "global",
-            &[
+        let row = listed_skill_json(ListedSkillJson {
+            name: "demo".into(),
+            path: "/skills/demo".into(),
+            scope: "global".into(),
+            agents: vec![
                 "Codex".to_string(),
                 "Claude Code".to_string(),
                 "Codex".to_string(),
             ],
-            Some("owner/repo"),
-            Some("https://github.com/owner/repo.git"),
-            Some("github"),
-            "dir",
-        );
+            source: Some("owner/repo".into()),
+            source_url: Some("https://github.com/owner/repo.git".into()),
+            source_type: Some("github".into()),
+            deploy: "dir".into(),
+        });
         let json = serde_json::to_value(&row).unwrap();
         assert_eq!(json["name"], "demo");
         assert_eq!(json["sourceUrl"], "https://github.com/owner/repo.git");

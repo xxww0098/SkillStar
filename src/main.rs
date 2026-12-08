@@ -4,6 +4,8 @@
 //! Unknown arguments fall through to the GUI so OS launchers can still
 //! start the app. `gui` opens the product shell (the nsh AppView host).
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
+
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(windows)]
@@ -63,10 +65,9 @@ fn launch_gui() {
 
 fn suppress_windows_error_dialogs() {
     #[cfg(windows)]
+    // SAFETY: `SetErrorMode` takes a documented `SEM_*` bitmask and returns the previous mode;
+    // it dereferences no caller memory. No `AllocConsole`: MCP serve inherits the parent's pipes.
     unsafe {
-        // SAFETY: SetErrorMode takes a documented SEM_* bitmask and returns the
-        // previous mode. It does not dereference caller memory. Do not call
-        // AllocConsole here: MCP serve inherits the parent's redirected pipes.
         SetErrorMode(0x0001 | 0x0002 | 0x8000);
     }
 }

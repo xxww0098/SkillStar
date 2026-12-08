@@ -73,26 +73,30 @@ impl<T: Clone + Send + Sync + 'static, P: AsRef<Path> + Clone + Send + Sync + 's
         }
     }
 
+    /// Take the cache lock. Poisoning is fatal: a thread that panicked
+    /// mid-edit may have left `pending` and `disk` out of step.
+    #[expect(clippy::expect_used, reason = "a poisoned cache lock means a thread panicked mid-edit; serving settings from a half-applied cache is worse than failing")]
+    fn lock(&self) -> std::sync::MutexGuard<'_, Cache<T>> {
+        self.cache.lock().expect("settings cache poisoned")
+    }
+
     pub(super) fn read(&self, path: &Path) -> T {
-        self.cache
-            .lock()
-            .expect("settings cache poisoned")
-            .read(path, self.load)
+        self.lock().read(path, self.load)
     }
 
     pub(super) fn replace(&'static self, path: P, value: T) -> Result<(), String> {
-        let mut cache = self.cache.lock().expect("settings cache poisoned");
+        let mut cache = self.lock();
         self.submit(&mut cache, path, value, !cfg!(test))
     }
 
     #[cfg(test)]
     pub(super) fn enqueue(&'static self, path: P, value: T) -> Result<(), String> {
-        let mut cache = self.cache.lock().expect("settings cache poisoned");
+        let mut cache = self.lock();
         self.submit(&mut cache, path, value, true)
     }
 
     pub(super) fn edit(&'static self, path: P, edit: impl FnOnce(&mut T)) -> Result<(), String> {
-        let mut cache = self.cache.lock().expect("settings cache poisoned");
+        let mut cache = self.lock();
         let mut value = cache.read(path.as_ref(), self.load);
         edit(&mut value);
         self.submit(&mut cache, path, value, !cfg!(test))
@@ -112,7 +116,7 @@ impl<T: Clone + Send + Sync + 'static, P: AsRef<Path> + Clone + Send + Sync + 's
         if background {
             let sender = self.writer.get_or_init(|| {
                 let (sender, receiver) = mpsc::channel();
-                let _ = std::thread::Builder::new()
+                if let Err(error) = std::thread::Builder::new()
                     .name(self.thread.into())
                     .spawn(move || {
                         drain(receiver, |(path, value)| {
@@ -123,12 +127,13 @@ impl<T: Clone + Send + Sync + 'static, P: AsRef<Path> + Clone + Send + Sync + 's
                                     path.as_ref().display()
                                 );
                             }
-                            self.cache
-                                .lock()
-                                .expect("settings cache poisoned")
-                                .finish(path.as_ref(), &value);
+                            self.lock().finish(path.as_ref(), &value);
                         });
-                    });
+                    })
+                {
+                    // Every save then takes the synchronous path below.
+                    eprintln!("{}: could not start its writer thread; saves run inline: {error}", self.thread);
+                }
                 sender
             });
             // Enqueue under the mutation lock so concurrent callers reach disk in edit order.

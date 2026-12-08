@@ -108,23 +108,19 @@ fn install_repo_json(opts: &InstallOpts<'_>, destination: &InstallDestination) {
     let mut rows = Vec::new();
     for name in &installed {
         let entry = lock.skills.get(name);
-        rows.push(result(
-            Some(name.clone()),
-            "installed",
-            Some(opts.url.to_string()),
-            fetched.spec.git_ref.clone(),
-            entry.and_then(|entry| entry.skill_folder_hash.clone()),
-            Some(
+        rows.push(AddJsonResult {
+            source: Some(opts.url.to_string()),
+            git_ref: fetched.spec.git_ref.clone(),
+            hash: entry.and_then(|entry| entry.skill_folder_hash.clone()),
+            path: Some(
                 ss_core::infra::paths::hub_skills_dir()
                     .join(name)
                     .display()
                     .to_string(),
             ),
-            destination,
-            security.get(name).cloned(),
-            None,
-            None,
-        ));
+            security: security.get(name).cloned(),
+            ..result(destination, Some(name.clone()), "installed")
+        });
     }
     if opts.all || (opts.yes && opts.name.is_none() && opts.skill.is_empty()) {
         for skill in &fetched.skills {
@@ -133,22 +129,16 @@ fn install_repo_json(opts: &InstallOpts<'_>, destination: &InstallDestination) {
             {
                 continue;
             }
-            rows.push(result(
-                Some(skill.id.clone()),
-                "skipped",
-                Some(opts.url.to_string()),
-                fetched.spec.git_ref.clone(),
-                None,
-                None,
-                destination,
-                None,
-                Some(if skill.internal {
+            rows.push(AddJsonResult {
+                source: Some(opts.url.to_string()),
+                git_ref: fetched.spec.git_ref.clone(),
+                reason: Some(if skill.internal {
                     "internal".to_string()
                 } else {
                     skill.frontmatter_issues.join(", ")
                 }),
-                None,
-            ));
+                ..result(destination, Some(skill.id.clone()), "skipped")
+            });
         }
     }
     emit(&rows, 0);
@@ -186,38 +176,24 @@ fn install_local_json(path: &Path, opts: &InstallOpts<'_>, destination: &Install
         .adopted
         .into_iter()
         .map(|skill| {
-            result(
-                Some(skill.name.clone()),
-                "installed",
-                Some(path.display().to_string()),
-                None,
-                None,
-                Some(
+            AddJsonResult {
+                source: Some(path.display().to_string()),
+                path: Some(
                     ss_core::infra::paths::local_skills_dir()
                         .join(&skill.name)
                         .display()
                         .to_string(),
                 ),
-                destination,
-                None,
-                None,
-                None,
-            )
+                ..result(destination, Some(skill.name.clone()), "installed")
+            }
         })
         .collect::<Vec<_>>();
     for skipped in adopted.skipped {
-        rows.push(result(
-            Some(skipped.name),
-            "skipped",
-            Some(path.display().to_string()),
-            None,
-            None,
-            None,
-            destination,
-            None,
-            Some(skipped.reason),
-            None,
-        ));
+        rows.push(AddJsonResult {
+            source: Some(path.display().to_string()),
+            reason: Some(skipped.reason),
+            ..result(destination, Some(skipped.name), "skipped")
+        });
     }
     emit(&rows, 0);
 }
@@ -343,25 +319,20 @@ fn looks_like_owner_repo(short: &str) -> bool {
     parts.next().is_none() && !owner.is_empty() && !repo.is_empty() && !short.starts_with("local/")
 }
 
+/// The row for one Skill: the destination columns are filled in and every
+/// column that depends on the outcome starts empty. Callers name what they set.
 fn result(
+    destination: &InstallDestination,
     name: Option<String>,
     status: &'static str,
-    source: Option<String>,
-    git_ref: Option<String>,
-    hash: Option<String>,
-    path: Option<String>,
-    destination: &InstallDestination,
-    security: Option<Value>,
-    reason: Option<String>,
-    error: Option<String>,
 ) -> AddJsonResult {
     AddJsonResult {
         name,
         status,
-        source,
-        git_ref,
-        hash,
-        path,
+        source: None,
+        git_ref: None,
+        hash: None,
+        path: None,
         scope: Some(
             match destination.scope {
                 InstallScope::Global => "global",
@@ -377,9 +348,9 @@ fn result(
             }
             .to_string(),
         ),
-        security,
-        reason,
-        error,
+        security: None,
+        reason: None,
+        error: None,
     }
 }
 
@@ -439,6 +410,6 @@ mod tests {
         assert_eq!(demo["gen"], "low");
         assert_eq!(demo["socket"], "0 alerts");
         assert_eq!(demo["details"], "https://skills.sh/owner/repo");
-        assert!(json.get("other").is_none());
+        assert!(!json.contains_key("other"));
     }
 }

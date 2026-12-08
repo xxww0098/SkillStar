@@ -196,6 +196,7 @@ fn channel_owned_skills_are_refused_by_the_generic_skills_write_paths() {
     let temp = tempfile::tempdir().unwrap();
     let previous_data = std::env::var_os("SKILLSTAR_DATA_DIR");
     let previous_hub = std::env::var_os("SKILLSTAR_HUB_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path().join("data"));
         std::env::set_var("SKILLSTAR_HUB_DIR", temp.path().join("hub"));
@@ -248,6 +249,7 @@ fn channel_owned_skills_are_refused_by_the_generic_skills_write_paths() {
         Ok(())
     })();
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         match previous_data {
             Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),
@@ -269,6 +271,7 @@ fn legacy_local_migration_skips_a_channel_owned_hub_directory() {
     let temp = tempfile::tempdir().unwrap();
     let previous_data = std::env::var_os("SKILLSTAR_DATA_DIR");
     let previous_hub = std::env::var_os("SKILLSTAR_HUB_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path().join("data"));
         std::env::set_var("SKILLSTAR_HUB_DIR", temp.path().join("hub"));
@@ -289,6 +292,7 @@ fn legacy_local_migration_skips_a_channel_owned_hub_directory() {
         Ok(())
     })();
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         match previous_data {
             Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),

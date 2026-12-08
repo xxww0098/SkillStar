@@ -8,10 +8,12 @@ use super::*;
 use crate::lock_test_env;
 
 fn set_env<K: AsRef<OsStr>, V: AsRef<OsStr>>(key: K, value: V) {
+    // SAFETY: test helper; every caller holds the test env lock while it runs.
     unsafe { std::env::set_var(key, value) }
 }
 
 fn remove_env<K: AsRef<OsStr>>(key: K) {
+    // SAFETY: test helper; every caller holds the test env lock while it runs.
     unsafe { std::env::remove_var(key) }
 }
 

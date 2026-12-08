@@ -50,8 +50,10 @@ fn finish_adopt(agent_dir: &Path, name: &str, agent_id: &str, hub: &Path) -> Res
 fn link_agent_after_copy(agent_dir: &Path, name: &str, agent_id: &str, hub: &Path) -> Result<()> {
     record_adoption(name, agent_id)?;
     let recorded = replace_agent_with_link(agent_dir, hub, hub);
-    if recorded.is_err() {
-        let _ = forget_adoption(name);
+    if recorded.is_err()
+        && let Err(cleanup) = forget_adoption(name)
+    {
+        tracing::debug!(target: "local_skill", skill = %name, "the adoption record could not be taken back: {cleanup:#}");
     }
     recorded
 }
@@ -139,7 +141,9 @@ fn forget_adoption(name: &str) -> Result<()> {
             lock.remove(&skill);
         }
     })?;
-    let _ = crate::library::forget_skill(name);
+    if let Err(error) = crate::library::forget_skill(name) {
+        tracing::warn!(target: "local_skill", skill = %name, "an unadopted Skill is still recorded in library.json: {error:#}");
+    }
     Ok(())
 }
 

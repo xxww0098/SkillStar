@@ -132,7 +132,7 @@ impl LoginDir {
             }
         }
         Err(last.unwrap_or_else(|| {
-            io::Error::new(ErrorKind::Other, "no free name for a login directory")
+            io::Error::other("no free name for a login directory")
         }))
     }
 }
@@ -226,8 +226,10 @@ pub(super) fn start_with(login_id: &str, launch: &Launch) -> OAuthResult<Started
     ) {
         Ok(link) => link,
         Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
+            // Taking the CLI back after a failed start; a kill or reap
+            // that fails here is left to the operating system.
+            child.kill().ok();
+            child.wait().ok();
             return Err(error);
         }
     };
@@ -509,8 +511,10 @@ fn hand(stdin: Option<&mut ChildStdin>, paste: Paste) {
 /// End the CLI where the login ends without its answer: killed, waited for,
 /// and given a moment before its directory is taken back.
 fn end_login(child: &mut Child, message: &'static str) -> OAuthError {
-    let _ = child.kill();
-    let _ = child.wait();
+    // The CLI is being taken back either way; a kill or reap that fails here
+    // is left to the operating system.
+    child.kill().ok();
+    child.wait().ok();
     std::thread::sleep(AFTER_KILL);
     OAuthError::Rejected(message.to_string())
 }
@@ -596,7 +600,9 @@ fn ask_status(launch: &Launch, dir: &LoginDir) -> Option<Status> {
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
-        let _ = stdout.read_to_string(&mut text);
+        if let Err(error) = stdout.read_to_string(&mut text) {
+            tracing::debug!(target: "accounts", error = %error, "the CLI's status output could not be read to the end");
+        }
         text
     });
     let deadline = Instant::now() + STATUS_TIMEOUT;
@@ -605,8 +611,10 @@ fn ask_status(launch: &Launch, dir: &LoginDir) -> Option<Status> {
             Ok(Some(_)) => break,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(TICK),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                // The CLI did not answer in time; a kill or reap that fails
+                // here is left to the operating system.
+                child.kill().ok();
+                child.wait().ok();
                 return None;
             }
         }

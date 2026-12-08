@@ -473,6 +473,7 @@ fn stage_copy(source: &Path, target: &Path, name: &str) -> Result<materialize::S
 
 /// Mark a hand-built test fixture as a copy SkillStar deployed.
 #[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::unwrap_used, reason = "a test stops at its first failed step; the floor protects production code")]
 pub fn mark_copy_for_test(dir: &Path, name: &str) {
     let stats = dir_tree_stats(dir).unwrap_or_default();
     let marker = DeployMarker {

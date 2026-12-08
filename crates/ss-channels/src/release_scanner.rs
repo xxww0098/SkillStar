@@ -196,7 +196,9 @@ fn snapshot_published_tree(
     let mut stderr = child.stderr.take().ok_or_else(archive_error)?;
     let stderr_reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = stderr.read_to_end(&mut bytes);
+        if let Err(error) = stderr.read_to_end(&mut bytes) {
+            tracing::debug!(target: "shared_channels", error = %error, "git archive stderr could not be drained to the end");
+        }
         bytes
     });
     let extraction_for_unpack = extraction.clone();
@@ -243,7 +245,9 @@ fn snapshot_published_tree(
             }
             Ok(())
         })();
-        let _ = unpack_sender.send(result);
+        // The receiver is the loop this scope returns into and waits on, so
+        // the channel cannot be closed here.
+        unpack_sender.send(result).ok();
     });
     let mut unpack_result = None;
     let status = loop {
@@ -252,16 +256,12 @@ fn snapshot_published_tree(
                 Ok(Ok(())) => unpack_result = Some(Ok(())),
                 Ok(Err(error)) => {
                     ss_git::transport::terminate_child_tree(&mut child);
-                    let _ = child.wait();
-                    let _ = unpack_reader.join();
-                    let _ = stderr_reader.join();
+                    reap_terminated(&mut child, unpack_reader, stderr_reader);
                     return Err(error);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     ss_git::transport::terminate_child_tree(&mut child);
-                    let _ = child.wait();
-                    let _ = unpack_reader.join();
-                    let _ = stderr_reader.join();
+                    reap_terminated(&mut child, unpack_reader, stderr_reader);
                     return Err(archive_error());
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -269,9 +269,7 @@ fn snapshot_published_tree(
         }
         if session.is_cancelled() {
             ss_git::transport::terminate_child_tree(&mut child);
-            let _ = child.wait();
-            let _ = unpack_reader.join();
-            let _ = stderr_reader.join();
+            reap_terminated(&mut child, unpack_reader, stderr_reader);
             session.emit(ss_git::transport::GitOperationPhase::Cancelled, remote);
             return Err(cancelled_error());
         }
@@ -280,9 +278,7 @@ fn snapshot_published_tree(
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(25)),
             Err(_) => {
                 ss_git::transport::terminate_child_tree(&mut child);
-                let _ = child.wait();
-                let _ = unpack_reader.join();
-                let _ = stderr_reader.join();
+                reap_terminated(&mut child, unpack_reader, stderr_reader);
                 return Err(archive_error());
             }
         }
@@ -292,7 +288,9 @@ fn snapshot_published_tree(
         None => unpack_receiver.recv().map_err(|_| archive_error())?,
     };
     unpack_reader.join().map_err(|_| archive_error())?;
-    let _ = stderr_reader.join();
+    if stderr_reader.join().is_err() {
+        tracing::debug!(target: "shared_channels", "the archive stderr reader thread panicked while it was joined");
+    }
     unpack_result?;
     if !status.success() {
         return Err(scanner_error(session));
@@ -326,6 +324,24 @@ fn snapshot_published_tree(
         commit_sha: commit_sha.to_string(),
         skills,
     })
+}
+
+/// Reap the archive process and its reader threads after it was terminated.
+/// Nothing is left to deliver: a wait or join that fails here is only noted.
+fn reap_terminated(
+    child: &mut std::process::Child,
+    unpack_reader: std::thread::JoinHandle<()>,
+    stderr_reader: std::thread::JoinHandle<Vec<u8>>,
+) {
+    if child.wait().is_err() {
+        tracing::debug!(target: "shared_channels", "the terminated archive process could not be reaped");
+    }
+    if unpack_reader.join().is_err() {
+        tracing::debug!(target: "shared_channels", "the archive reader thread panicked while it was joined");
+    }
+    if stderr_reader.join().is_err() {
+        tracing::debug!(target: "shared_channels", "the archive stderr reader thread panicked while it was joined");
+    }
 }
 
 fn scanner_error(session: &ss_git::transport::GitOperationSession) -> SharedChannelError {

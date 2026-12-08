@@ -177,6 +177,7 @@ fn hold_until(now: i64) -> i64 {
 }
 
 /// The Beijing midnight that `now` falls after.
+#[expect(clippy::expect_used, reason = "`BEIJING_OFFSET_SECONDS` is a constant well inside the ±24 h range `east_opt` accepts, so the `None` arm cannot run")]
 fn beijing_midnight_of(now: i64) -> i64 {
     let offset = chrono::FixedOffset::east_opt(BEIJING_OFFSET_SECONDS)
         .expect("eight hours is a valid offset");

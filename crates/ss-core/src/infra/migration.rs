@@ -86,7 +86,9 @@ fn migrate_paths() {
         &root.join("sessions/index.json"),
         &paths::sessions_index_path(),
     );
-    let _ = remove_dir_if_empty(&root.join("sessions"));
+    if let Err(error) = remove_dir_if_empty(&root.join("sessions")) {
+        tracing::debug!("an emptied legacy directory was not removed: {error}");
+    }
     // State file re-homed one level down; its lock → runtime/.
     migrate_file(&root.join("state/patrol.json"), &paths::patrol_state_path());
     migrate_file(
@@ -155,7 +157,9 @@ fn migrate_v3_to_v4_files(root: &Path) {
         &paths::publish_cache_root(),
         &[],
     );
-    let _ = remove_dir_if_empty(&paths::legacy_hub_root());
+    if let Err(error) = remove_dir_if_empty(&paths::legacy_hub_root()) {
+        tracing::debug!("an emptied legacy directory was not removed: {error}");
+    }
 
     // Remove legacy channel lock files misplaced under config/.
     if let Err(error) = std::fs::remove_file(config_dir.join("shared_channels.lock")) {
@@ -205,7 +209,9 @@ fn migrate_v1_hub(root: &Path) {
             &paths::lockfile_path(),
         );
 
-        let _ = remove_dir_if_empty(&legacy_hub);
+        if let Err(error) = remove_dir_if_empty(&legacy_hub) {
+            tracing::debug!("an emptied legacy directory was not removed: {error}");
+        }
     }
 }
 
@@ -247,7 +253,9 @@ fn migrate_dir_contents(old: &Path, new: &Path, skip: &[&str]) {
             migrate_file(&entry.path(), &destination);
         }
     }
-    let _ = remove_dir_if_empty(old);
+    if let Err(error) = remove_dir_if_empty(old) {
+        tracing::debug!("an emptied legacy directory was not removed: {error}");
+    }
 }
 
 /// Create `dir` (and parents) and tighten it to 0700 on Unix — used for the

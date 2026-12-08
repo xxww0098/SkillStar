@@ -150,7 +150,15 @@ pub fn archive_skill(
         &content_dir,
         &[".skillstar-deploy.json"],
     ) {
-        let _ = fs_ops::remove_dir_all_retry(&backup_dir);
+        // The half-made backup is taken back; one that stays is worth a trace.
+        if let Err(cleanup) = fs_ops::remove_dir_all_retry(&backup_dir) {
+            tracing::warn!(
+                target: "skills",
+                path = %backup_dir.display(),
+                error = %cleanup,
+                "a failed backup left its directory behind"
+            );
+        }
         return Err(error.context(format!("Failed to archive backup for '{name}'")));
     }
 
@@ -206,7 +214,15 @@ pub fn archive_skill(
         serde_json::to_string_pretty(&metadata).context("Failed to serialize backup metadata")?;
     let meta_path = backup_dir.join(BACKUP_METADATA_FILE);
     if let Err(error) = fs_ops::atomic_write(&meta_path, meta_json.as_bytes()) {
-        let _ = fs_ops::remove_dir_all_retry(&backup_dir);
+        // The half-made backup is taken back; one that stays is worth a trace.
+        if let Err(cleanup) = fs_ops::remove_dir_all_retry(&backup_dir) {
+            tracing::warn!(
+                target: "skills",
+                path = %backup_dir.display(),
+                error = %cleanup,
+                "a failed backup left its directory behind"
+            );
+        }
         return Err(error).with_context(|| format!("Failed to write {}", meta_path.display()));
     }
 
@@ -244,7 +260,14 @@ fn prune_old_backups(backups_root: &Path, keep: usize) {
     // IDs start with `{millis:016}-{seq:04}-...`, so reverse lexical sort puts newest first.
     dirs.sort_by(|a, b| b.0.cmp(&a.0));
     for (_, path) in dirs.into_iter().skip(keep) {
-        let _ = fs_ops::remove_dir_all_retry(&path);
+        if let Err(error) = fs_ops::remove_dir_all_retry(&path) {
+            tracing::warn!(
+                target: "skills",
+                path = %path.display(),
+                error = %error,
+                "an old backup could not be removed; it is tried again on the next backup"
+            );
+        }
     }
 }
 

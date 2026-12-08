@@ -464,6 +464,7 @@ mod tests {
     fn sandbox() -> (std::sync::MutexGuard<'static, ()>, tempfile::TempDir) {
         let guard = crate::lock_test_env();
         let temp = tempfile::tempdir().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }

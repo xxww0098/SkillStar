@@ -20,6 +20,9 @@ use crate::oauth::loopback::LoopbackCallback;
 /// The identity of one in-flight login.
 pub type LoginId = String;
 
+/// What a flow that takes pastes as typed makes of one before it is accepted.
+type TextCheck = Arc<dyn Fn(&str) -> OAuthResult<()> + Send + Sync>;
+
 /// How the UI has to drive this login.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -94,6 +97,17 @@ pub(crate) struct LoginChannel {
     pub(crate) cancel: CancelSignal,
 }
 
+impl LoginChannel {
+    /// Hand a finished attempt back to the session. A closed channel only
+    /// means the login was cancelled while the finishing thread ran: the
+    /// result is then moot, so it is noted rather than propagated.
+    pub(crate) fn deliver(&self, outcome: OAuthResult<LoginOutcome>) {
+        if self.results.send(outcome).is_err() {
+            tracing::debug!(target: "accounts", "login ended before its result was delivered");
+        }
+    }
+}
+
 /// The registry's half of one login: the way in for a pasted callback and the
 /// way out for the outcome.
 pub(crate) struct PendingLogin {
@@ -104,7 +118,7 @@ pub(crate) struct PendingLogin {
     texts: Option<mpsc::Sender<String>>,
     /// What a flow taking pastes as typed makes of one before it is accepted.
     /// A refusal goes straight back to the sender and the login stays pending.
-    check_text: Option<Arc<dyn Fn(&str) -> OAuthResult<()> + Send + Sync>>,
+    check_text: Option<TextCheck>,
     results: Mutex<Option<mpsc::Receiver<OAuthResult<LoginOutcome>>>>,
     /// Kept so cancel() can push a cancellation into whoever is waiting.
     result_sender: mpsc::Sender<OAuthResult<LoginOutcome>>,
@@ -134,7 +148,7 @@ impl PendingLogin {
     fn build(
         callbacks: Option<mpsc::Sender<LoopbackCallback>>,
         texts: Option<mpsc::Sender<String>>,
-        check_text: Option<Arc<dyn Fn(&str) -> OAuthResult<()> + Send + Sync>>,
+        check_text: Option<TextCheck>,
     ) -> (Self, LoginChannel) {
         let (result_sender, results) = mpsc::channel();
         let cancel = CancelSignal::default();
@@ -299,10 +313,15 @@ impl Registry {
         // send below unblocks one that is parked in complete().
         drop(entry.pending.callbacks);
         drop(entry.pending.texts);
-        let _ = entry
+        // A send that finds no waiter means nobody is parked in complete().
+        if entry
             .pending
             .result_sender
-            .send(Err(OAuthError::Rejected("登录已取消".to_string())));
+            .send(Err(OAuthError::Rejected("登录已取消".to_string())))
+            .is_err()
+        {
+            tracing::debug!(target: "accounts", login = %login_id, "a cancelled login had no waiter to tell");
+        }
         true
     }
 

@@ -429,7 +429,7 @@ fn absorb_agent_dir_into_hub(
     })?;
     staged.swap()?;
     if let Some(old_canon) = staged.backup_path() {
-        let _ = crate::runtime_ignore::carry_runtime_artifacts(old_canon, &canon);
+        crate::runtime_ignore::carry_runtime_artifacts_best_effort(old_canon, &canon);
     }
     staged.commit();
 
@@ -446,7 +446,13 @@ fn absorb_agent_dir_into_hub(
     )?;
 
     // Refresh any other owned agent deployments without re-acquiring the transaction lock.
-    let _ = batch::resync_existing_links_locked(skill_name);
+    if let Err(error) = batch::resync_existing_links_locked(skill_name) {
+        tracing::warn!(
+            target: "sync",
+            skill = %skill_name,
+            "other agents' deployments were not refreshed after the update: {error:#}"
+        );
+    }
     crate::installed_skill::invalidate_cache();
     Ok(())
 }
@@ -589,7 +595,7 @@ pub fn reconcile_deployments_for_mode_change(
                             &profile.id,
                         ) {
                             Ok(was_copy) => {
-                                let _ = shared_coord::record_deployment(
+                                shared_coord::note_deployment(
                                     &name,
                                     &profile.id,
                                     was_copy,
@@ -612,7 +618,7 @@ pub fn reconcile_deployments_for_mode_change(
                             &profile.id,
                         ) {
                             Ok(was_copy) => {
-                                let _ = shared_coord::record_deployment(
+                                shared_coord::note_deployment(
                                     &name,
                                     &profile.id,
                                     was_copy,

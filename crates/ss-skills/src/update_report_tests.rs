@@ -226,7 +226,7 @@ fn single_update_returns_project_failures_and_successes_after_unlocked_refetch()
         "no refetch was exercised"
     );
     assert_eq!(result.skill.name, "foo");
-    assert_eq!(result.projects_updated, [good.name.clone()]);
+    assert_eq!(result.projects_updated, [good.name.as_str()]);
     assert_eq!(result.project_failures.len(), 2, "{result:?}");
     assert!(
         result
@@ -276,7 +276,7 @@ fn batch_project_failure_does_not_block_other_projects_or_source_workers() {
         ["foo", "bar"]
     );
     assert!(report.failed.is_empty(), "{report:?}");
-    assert_eq!(report.projects_updated, [good.name.clone()]);
+    assert_eq!(report.projects_updated, [good.name.as_str()]);
     assert_eq!(report.project_failures.len(), 1, "{report:?}");
     assert!(report.project_failures[0].contains(&missing.name));
     for result in &report.updated {
@@ -313,7 +313,7 @@ fn auto_update_preserves_project_outcomes_without_failing_successful_skills() {
     );
     assert_eq!(report.checked, 1);
     assert_eq!(report.updated, ["foo"]);
-    assert_eq!(report.projects_updated, [good.name.clone()]);
+    assert_eq!(report.projects_updated, [good.name.as_str()]);
     assert_eq!(report.project_failures.len(), 1, "{report:?}");
     assert!(report.project_failures[0].contains(&missing.name));
     assert!(report.failed.is_empty(), "{report:?}");

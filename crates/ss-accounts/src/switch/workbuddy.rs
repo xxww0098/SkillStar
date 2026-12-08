@@ -416,6 +416,11 @@ pub(crate) fn profile_is_usable(state: &WorkbuddyState, uid: Option<&str>) -> bo
 
 /// `auth` 那一块：令牌、类型、域名、本次刷新时刻；知道到期时刻才写 `expiresAt`。
 fn auth_object(tokens: &TokenSet, state: &WorkbuddyState, now_ms: i64) -> Value {
+    Value::Object(auth_map(tokens, state, now_ms))
+}
+
+/// [`auth_object`] 的字段本身，给要往现成的对象里合并的调用方。
+fn auth_map(tokens: &TokenSet, state: &WorkbuddyState, now_ms: i64) -> Map<String, Value> {
     let mut auth = Map::new();
     auth.insert(
         "accessToken".to_string(),
@@ -441,7 +446,7 @@ fn auth_object(tokens: &TokenSet, state: &WorkbuddyState, now_ms: i64) -> Value 
     if let Some(secs) = tokens.expires_at {
         auth.insert("expiresAt".to_string(), json!(secs * 1000));
     }
-    Value::Object(auth)
+    auth
 }
 
 /// 往一份已有的文档里换令牌：原来是信封的字段还写信封，原来是明文（或读不到主密钥）
@@ -452,12 +457,21 @@ fn put_tokens(
     tokens: &TokenSet,
     now_ms: i64,
 ) -> AccountResult<()> {
+    // 下标赋值只对对象成立：登录文件的根或 `auth` 块坏了就报写不进去，不 panic。
+    if !document.is_object() {
+        return Err(AccountError::Client(
+            "the login file root is not a JSON object".to_string(),
+        ));
+    }
     if !document.get("auth").is_some_and(Value::is_object) {
         document["auth"] = json!({});
     }
-    let fresh = auth_object(tokens, &WorkbuddyState::default(), now_ms);
-    let fresh = fresh.as_object().expect("auth is an object");
-    let auth = document["auth"].as_object_mut().expect("auth is an object");
+    let fresh = auth_map(tokens, &WorkbuddyState::default(), now_ms);
+    let Some(Value::Object(auth)) = document.get_mut("auth") else {
+        return Err(AccountError::Client(
+            "the login file `auth` block is not a JSON object".to_string(),
+        ));
+    };
     for field in ["accessToken", "refreshToken", "lastRefreshTime", "expiresAt"] {
         let Some(value) = fresh.get(field) else {
             continue;

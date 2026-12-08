@@ -17,7 +17,9 @@ struct DataDirGuard {
 impl Drop for DataDirGuard {
     fn drop(&mut self) {
         match self.previous.take() {
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             Some(value) => unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", value) },
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             None => unsafe { std::env::remove_var("SKILLSTAR_DATA_DIR") },
         }
     }
@@ -26,6 +28,7 @@ impl Drop for DataDirGuard {
 fn sandbox_data_dir() -> DataDirGuard {
     let temp = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("SKILLSTAR_DATA_DIR");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_DATA_DIR", temp.path()) };
     DataDirGuard {
         previous,

@@ -66,7 +66,7 @@ pub(crate) fn start(login_id: &str, _opts: &StartOptions) -> OAuthResult<Started
     let verifier = pkce.verifier;
     std::thread::spawn(move || {
         let outcome = poll_for_tokens(&nonce, &verifier, &channel.cancel);
-        let _ = channel.results.send(outcome);
+        channel.deliver(outcome);
     });
 
     Ok(Started {
@@ -84,6 +84,7 @@ pub(crate) fn start(login_id: &str, _opts: &StartOptions) -> OAuthResult<Started
 }
 
 /// The link the user opens. Pure so a test can check the parameters.
+#[expect(clippy::expect_used, reason = "the endpoint is two string constants that the `authorize_url` tests in `qoder_cn_tests.rs` parse")]
 pub(crate) fn authorize_url(challenge: &str, nonce: &str, machine_id: &str) -> String {
     let mut url = Url::parse(&format!("{WEBSITE_URL}{AUTHORIZE_PATH}"))
         .expect("static authorize endpoint parses");
@@ -97,6 +98,7 @@ pub(crate) fn authorize_url(challenge: &str, nonce: &str, machine_id: &str) -> S
 }
 
 /// The poll URL. The provider wants the verifier in plaintext here.
+#[expect(clippy::expect_used, reason = "the endpoint is two string constants that the `poll_url` tests in `qoder_cn_tests.rs` parse")]
 pub(crate) fn poll_url(nonce: &str, verifier: &str) -> String {
     let mut url =
         Url::parse(&format!("{OPENAPI_BASE_URL}{POLL_PATH}")).expect("static poll endpoint parses");

@@ -804,3 +804,57 @@ test("popup glass layout keeps max height, scrolling, theme switching, and captu
   expect(await panelHeight(app, "glass-capture")).toBeGreaterThan(QUOTA_POPOVER_MAX_H);
   expect(app.spanStyle("id:quota-group-codex >> text:xie***ei")?.color).toBe("#0a0a0cff");
 });
+
+test("a switch to a client that only reads its credential at launch leaves a restart strip in the popover", async () => {
+  const app = await open(HOST, { width: 420, height: 640 });
+  await app.waitUntil(() => app.shows("id:quota-group-codex"));
+  // 平常没有这条：入口只在切号之后、而且那家桌面端正开着时才有。
+  expect(app.shows("id:quota-popover-restart")).toBe(false);
+
+  // 从下拉窗切号：成功 toast（和它上面的按钮）不进这扇窗，入口留成一条带按钮的提示条。
+  await app.host.send("popover-harness", { cmd: "set-antigravity-pair" });
+  await app.waitFor("id:quota-group-head-antigravity");
+  await app.press("id:quota-group-head-antigravity");
+  await app.waitFor("id:quota-alternates-antigravity");
+  await app.press("id:quota-switch-ag-second");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("switched:ag-second")));
+  await app.waitFor("id:quota-popover-restart");
+  expect(app.texts()).toContain(tf("accountsPage.restartHint", { client: "Antigravity" }));
+  expect(app.texts()).toContain(t("accountsPage.restartClient"));
+  // 提示条不占满高度：列表高的面板照样停在视口上限内。
+  expect(await panelHeight(app, "with-restart")).toBeLessThanOrEqual(QUOTA_POPOVER_MAX_H);
+
+  // 按「重启客户端」：域侧还在重启时按钮转圈，提示条留着；收场后入口收掉。
+  await app.press("id:quota-popover-restart-button");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("restart:ag-second")));
+  expect(app.shows("id:quota-popover-restart")).toBe(true);
+  expect(app.texts()).not.toContain(t("accountsPage.restartClient"));
+  await app.host.send("popover-harness", { cmd: "restart-ok" });
+  await app.waitUntil(() => !app.shows("id:quota-popover-restart"));
+
+  // 重启失败：原因进错误条（可关），入口不再留。
+  await app.press("id:quota-switch-ag-tall");
+  await app.waitFor("id:quota-popover-restart");
+  await app.press("id:quota-popover-restart-button");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("restart:ag-tall")));
+  await app.host.send("popover-harness", { cmd: "restart-fail" });
+  await app.waitFor("id:quota-popover-error");
+  await app.waitUntil(() => !app.shows("id:quota-popover-restart"));
+  expect(
+    app.texts().some((s) =>
+      s.includes(`${t("accountsPage.restartClient")}: Antigravity refused to quit: Not authorized`),
+    ),
+  ).toBe(true);
+  await app.press("id:quota-popover-error-close");
+  await app.waitUntil(() => !app.shows("id:quota-popover-error"));
+
+  // 再切一次，用关闭钮收掉；截长图也不带它。
+  await app.press("id:quota-switch-ag-second");
+  await app.waitFor("id:quota-popover-restart");
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: true });
+  await app.waitUntil(() => !app.shows("id:quota-popover-restart"));
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: false });
+  await app.waitFor("id:quota-popover-restart");
+  await app.press("id:quota-popover-restart-close");
+  await app.waitUntil(() => !app.shows("id:quota-popover-restart"));
+});

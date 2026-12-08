@@ -140,13 +140,24 @@ which = "8.0.2"
 #
 # Ratchet rule: a lint only enters this table at `deny` when its violation count
 # across the workspace is measured to be 0 on the day it lands, so adding it
-# never turns CI red. Lints with real existing volume (`clippy::unwrap_used` at
-# 2744 sites, `clippy::expect_used` at 689) stay out entirely — a table of
-# ignored warnings dilutes the signal from the entries that mean something.
+# never turns CI red. A table of ignored warnings dilutes the signal from the
+# entries that mean something.
 [workspace.lints.clippy]
 todo = "deny"           # measured 0 occurrences workspace-wide, 2026-08-14
 unimplemented = "deny"  # measured 0 occurrences workspace-wide, 2026-08-14
 dbg_macro = "deny"      # measured 0 occurrences workspace-wide, 2026-08-14
+# The no-panic floor (docs/decisions.md, D-132), measured 2026-12-08 after the
+# last production sites were removed (2744 `unwrap` and 689 `expect` before):
+# `unwrap_used` and `expect_used` count 0 in every lib and bin target. Test
+# builds are exempt by `clippy.toml` (`allow-*-in-tests`) and, where that option
+# does not reach (helper functions, `test-support` modules, integration test
+# crates), by an `allow` with a reason at the top of the file.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"        # `panic!` / `unreachable!`: same measurement, same exemptions
+unreachable = "deny"
+allow_attributes_without_reason = "deny"   # measured 0 workspace-wide, tests included, 2026-12-08
+undocumented_unsafe_blocks = "deny"        # measured 0 workspace-wide, tests included, 2026-12-08
 
 [profile.release]
 # `thin` rather than `fat`: measured on this workspace (2026-08-14, cold build,

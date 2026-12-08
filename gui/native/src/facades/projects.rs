@@ -124,19 +124,16 @@ fn skills_list_json(list: &ss_skills::projects::SkillsList) -> JsonValue {
     obj(vec![("agents", agents), ("deployModes", modes)])
 }
 
+/// The `agents` map and the `deployModes` map of a `skills-list.json` payload.
+type SkillsListMaps = (HashMap<String, Vec<String>>, HashMap<String, ProjectDeployMode>);
+
 /// Parse the `agents` + `deployModes` payload `save_and_sync` expects. The
 /// mode map is keyed by `project_skills_rel` exactly like the manifest
 /// (`skills-list.json`), so the page just echoes the rows it loaded.
 fn parse_skills_list(
     agents: &JsonValue,
     deploy_modes: &JsonValue,
-) -> Result<
-    (
-        HashMap<String, Vec<String>>,
-        HashMap<String, ProjectDeployMode>,
-    ),
-    String,
-> {
+) -> Result<SkillsListMaps, String> {
     let Some(agent_map) = agents.as_object() else {
         return Err("agents must be an object".to_owned());
     };

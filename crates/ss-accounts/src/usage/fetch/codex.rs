@@ -112,7 +112,9 @@ fn fetch_subscription_end(headers: &[(&str, String)]) -> Option<i64> {
         .iter()
         .find(|(name, _)| *name == "ChatGPT-Account-Id")
         .map(|(_, value)| value)?;
-    let mut url = url::Url::parse(SUBSCRIPTIONS_URL).expect("a static endpoint parses");
+    let Ok(mut url) = url::Url::parse(SUBSCRIPTIONS_URL) else {
+        return None;
+    };
     url.query_pairs_mut().append_pair("account_id", account_id);
     let answer = super::http_get(SUBSCRIPTION_LABEL, url.as_str(), headers).ok()?;
     if !(200..300).contains(&answer.status) {
@@ -168,6 +170,7 @@ pub(crate) fn parse_usage(body: &str, now: i64, credits_label: &str) -> UsageRes
         reset_credits_expires_at: None,
         reset_credit_kinds: None,
         subscription_expires_at: None,
+        action: None,
     })
 }
 

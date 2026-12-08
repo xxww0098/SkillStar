@@ -169,8 +169,8 @@ fn start_device_login(login_id: &str, session: DeviceAuthorization) -> Started {
     let (pending, channel) = PendingLogin::pair(None);
     std::thread::spawn(move || {
         let outcome = poll_device_tokens(&session, &channel.cancel)
-            .and_then(|tokens| outcome_from_tokens(tokens));
-        let _ = channel.results.send(outcome);
+            .and_then(outcome_from_tokens);
+        channel.deliver(outcome);
     });
     Started { start, pending }
 }
@@ -267,7 +267,7 @@ fn start_loopback_login(login_id: &str, opts: &StartOptions) -> OAuthResult<Star
             &verifier,
             &channel.cancel,
         );
-        let _ = channel.results.send(outcome);
+        channel.deliver(outcome);
     });
     Ok(Started {
         start: LoginStart {
@@ -284,6 +284,7 @@ fn start_loopback_login(login_id: &str, opts: &StartOptions) -> OAuthResult<Star
 }
 
 /// 授权 URL（兜底腿）。纯函数，测试据此核对参数。
+#[expect(clippy::expect_used, reason = "the endpoint is a string constant that `the_fallback_authorize_url_carries_pkce_and_the_cli_scopes` parses")]
 pub(crate) fn authorize_url(redirect_uri: &str, code_challenge: &str, state: &str) -> String {
     let mut url = Url::parse(AUTHORIZE_URL).expect("static authorize endpoint parses");
     url.query_pairs_mut()
@@ -489,8 +490,7 @@ mod tests {
             DeviceBegin::Ready(_)
         ));
         let error = classify_device_http(400, r#"{"error":"invalid_client"}"#)
-            .err()
-            .expect("a rejected client is an error");
+            .expect_err("a rejected client is an error");
         assert!(matches!(error, OAuthError::Rejected(_)), "got {error:?}");
     }
 
@@ -509,7 +509,7 @@ mod tests {
             (r#"{"error":"access_denied"}"#, "被拒绝"),
             (r#"{"error":"invalid_grant"}"#, "重新发起登录"),
         ] {
-            let error = interpret_device_poll(400, body, 5).err().expect("terminal");
+            let error = interpret_device_poll(400, body, 5).expect_err("terminal");
             assert!(error.to_string().contains(needle), "{body}: got {error}");
         }
 

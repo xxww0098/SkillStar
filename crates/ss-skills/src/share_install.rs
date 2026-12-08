@@ -423,20 +423,16 @@ fn extract_share_code(text: &str) -> &str {
 ///
 /// Skills with no remote source belong in a bundle, not a code; the caller
 /// decides what goes into `s`.
+#[expect(clippy::expect_used, reason = "`ShareCodePayload` is plain data, so serializing it has no failure mode, and the function hands back a `String`")]
 pub fn encode_share_code(kind: ShareCodeKind, payload: &ShareCodePayload) -> String {
-    use std::io::Write;
-
     use base64::Engine as _;
 
     let json = serde_json::to_vec(payload).expect("share payload always serializes");
-    let mut encoder =
-        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-    let _ = encoder.write_all(&json);
-    let deflated = encoder.finish().unwrap_or_default();
-    let (body, compressed) = if deflated.len() < json.len() {
-        (deflated, 1u8)
-    } else {
-        (json, 0u8)
+    // Deflate only saves space. A compressor error, or a result that is not
+    // smaller, falls back to the raw JSON — never to a truncated body.
+    let (body, compressed) = match deflate(&json) {
+        Some(deflated) if deflated.len() < json.len() => (deflated, 1_u8),
+        _ => (json, 0_u8),
     };
 
     let mut bytes = Vec::with_capacity(body.len() + 10);
@@ -454,6 +450,16 @@ pub fn encode_share_code(kind: ShareCodeKind, payload: &ShareCodePayload) -> Str
         "{prefix}{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     )
+}
+
+/// `data` deflated, or `None` when the compressor reports any error.
+fn deflate(data: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write;
+
+    let mut encoder =
+        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(data).ok()?;
+    encoder.finish().ok()
 }
 
 #[cfg(test)]

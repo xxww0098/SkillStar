@@ -39,7 +39,8 @@
 │   ├── skills/github_api_cooldown.json # GitHub API 限流截止时间
 │   └── app/release_check.json       # 应用版本检查最后结果（D-103）
 ├── runtime/                         # 跨进程互斥与临时协作文件；不参与备份
-│   └── locks/                       # 统一锁目录（skills/、projects/、channels/、accounts/、skill-imports/、mcp/）
+│   ├── locks/                       # 统一锁目录（skills/、projects/、channels/、accounts/、skill-imports/、mcp/）
+│   └── client-restart/              # 一键重启客户端的放行标记与脚本输出，一次重启一个子目录、结束即删（D-131）
 └── logs/                            # 日志，按大小/时间轮转
 ```
 
@@ -71,6 +72,8 @@
 界面偏好（语言、背景风格、后台运行等）在 `config/gui_prefs.json`，由 `Settings` facade（`gui/native/src/facades/settings.rs`）读写：`background_style` 决定 `current` 深色 / `paper` 浅色，`background_run` 控制关闭主窗口时是否隐藏到后台继续运行（默认 `false`），`accounts_auto_refresh_ms` 是账号页的自动刷新周期（缺键即关闭），`accounts_agent_order` 是侧栏与额度下拉窗共用的 Agent 顺序（缺键则用注册表顺序）。设置页与账号页都写这份文件，两边都是「先读整张表、只替换自己的键」。
 
 导入 Git 缓存位于 `cache/skill-imports/`（`paths::skill_import_cache_dir`），进程锁位于 `runtime/locks/skill-imports/`（`paths::skill_import_locks_dir`）。清理 checkout 不删除锁文件。缓存可含私有仓库内容，Unix 目录权限为 0700。
+
+切号后一键重启客户端（[D-131](./decisions.md#d-131切号后给一键重启客户端重启是一段独立脚本修订-d-121)）是一次性的两个进程之间的握手：SkillStar 与它拉起的重启脚本用 `runtime/client-restart/<一次重启>/` 里的放行标记与脚本输出互相知会（`paths::client_restart_runtime_dir`），不进锁目录。一次重启结束就删掉自己的子目录；整个目录可以随时删，留下的子目录只说明有一次重启没走到头。
 
 技能事务锁是 `runtime/locks/skills/update.lock`，安装锁与统一管理清单写锁是 `runtime/locks/skills/skill-lock.lock`，共享频道锁统一收口至 `runtime/locks/channels/`。规范副本旁边的 `.skillstar-*` 暂存与 `.preserve-staging/` 不进入用户列表，退出清理规则见 [Skills 生命周期](./features/skills/README.md#生命周期)。
 

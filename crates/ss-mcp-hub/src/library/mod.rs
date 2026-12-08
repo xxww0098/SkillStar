@@ -103,8 +103,11 @@ fn canonicalize_library_agents(lib: &mut LibraryFile) -> bool {
         .cloned()
         .collect();
     for old in old_ids {
+        // The key was collected from this very map a moment ago.
+        let Some(legacy) = lib.applied.remove(&old) else {
+            continue;
+        };
         changed = true;
-        let legacy = lib.applied.remove(&old).expect("collected ledger key");
         let id = canonical_agent_id(&old);
         if is_supported_agent(id) {
             let entry = lib.applied.entry(id.to_owned()).or_default();

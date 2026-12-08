@@ -128,11 +128,20 @@ pub fn batch_link_skills_to_agent_with_report(
                         continue;
                     }
                     Ownership::Link { .. } | Ownership::Copy => {
-                        let _ = ownership::remove_owned(&target, name);
+                        // The replacement is written in right after; an owned entry that will
+                        // not go is reported and left for that step to fail on.
+                        if let Err(error) = ownership::remove_owned(&target, name) {
+                            tracing::warn!(
+                                target: "sync",
+                                path = %target.display(),
+                                skill = %name,
+                                "an owned deployment was not removed before its replacement: {error:#}"
+                            );
+                        }
                     }
                     Ownership::Missing => {}
                 }
-                let _ = shared_coord::record_deployment(name, &profile.id, false, true);
+                shared_coord::note_deployment(name, &profile.id, false, true);
                 linked += 1;
                 continue;
             }
@@ -143,7 +152,7 @@ pub fn batch_link_skills_to_agent_with_report(
                 if mode == AgentDeployMode::Symlink
                     && link_already_has_hub_payload(&target, &skill_path) =>
             {
-                let _ = shared_coord::record_deployment(name, &profile.id, false, false);
+                shared_coord::note_deployment(name, &profile.id, false, false);
                 tracing::debug!(target: "sync", skill = %name, target = %target.display(), "· already linked — skipping");
                 continue;
             }
@@ -155,7 +164,7 @@ pub fn batch_link_skills_to_agent_with_report(
                     &profile.id,
                 ) {
                     Ok(was_copy) => {
-                        let _ = shared_coord::record_deployment(name, &profile.id, was_copy, false);
+                        shared_coord::note_deployment(name, &profile.id, was_copy, false);
                         if is_shared_root {
                             let _ =
                                 shared_coord::suppress_secondary_agents_if_shared(name, &profiles);
@@ -209,9 +218,16 @@ pub fn batch_link_skills_to_agent_with_report(
                     target = %target.display(),
                     "✓ skill linked"
                 );
-                let _ = shared_coord::record_deployment(name, &profile.id, was_copy, false);
-                if is_shared_root {
-                    let _ = shared_coord::suppress_secondary_agents_if_shared(name, &profiles);
+                shared_coord::note_deployment(name, &profile.id, was_copy, false);
+                if is_shared_root
+                    && let Err(error) =
+                        shared_coord::suppress_secondary_agents_if_shared(name, &profiles)
+                {
+                    tracing::warn!(
+                        target: "sync",
+                        skill = %name,
+                        "a shared Skill's duplicate was not removed from the secondary agents: {error:#}"
+                    );
                 }
                 linked += 1;
             }
@@ -237,8 +253,15 @@ pub fn batch_link_skills_to_agent_with_report(
     crate::installed_skill::invalidate_cache();
 
     if !failures.is_empty() {
-        if linked == 0 && created_target_dir {
-            let _ = std::fs::remove_dir(target_dir);
+        if linked == 0
+            && created_target_dir
+            && let Err(error) = std::fs::remove_dir(target_dir)
+        {
+            tracing::debug!(
+                target: "sync",
+                path = %target_dir.display(),
+                "the agent directory created for a failed deployment was not removed: {error}"
+            );
         }
         // Links created before a failure stay in place — re-running is
         // idempotent (already-linked skills are skipped above).
@@ -348,15 +371,22 @@ pub fn batch_deploy_skills_to_agents(
                 if shared_coord::shared_agents_entry_is_active(skill_name, &lib, &profiles) {
                     match ownership::owned_deployment(&target, skill_name) {
                         Ownership::Copy | Ownership::Link { .. } => {
-                            let _ = ownership::remove_owned(&target, skill_name);
-                            let _ =
-                                shared_coord::record_deployment(skill_name, &agent_id, false, true);
+                            // The replacement is written in right after; an owned entry that will
+                            // not go is reported and left for that step to fail on.
+                            if let Err(error) = ownership::remove_owned(&target, skill_name) {
+                                tracing::warn!(
+                                    target: "sync",
+                                    path = %target.display(),
+                                    skill = %skill_name,
+                                    "an owned deployment was not removed before its replacement: {error:#}"
+                                );
+                            }
+                            shared_coord::note_deployment(skill_name, &agent_id, false, true);
                             deployed += 1;
                             continue;
                         }
                         Ownership::Missing => {
-                            let _ =
-                                shared_coord::record_deployment(skill_name, &agent_id, false, true);
+                            shared_coord::note_deployment(skill_name, &agent_id, false, true);
                             deployed += 1;
                             continue;
                         }
@@ -369,7 +399,7 @@ pub fn batch_deploy_skills_to_agents(
                     if mode == crate::projects::ProjectDeployMode::Symlink
                         && link_already_has_hub_payload(&target, &source) =>
                 {
-                    let _ = shared_coord::record_deployment(skill_name, &agent_id, false, false);
+                    shared_coord::note_deployment(skill_name, &agent_id, false, false);
                     continue;
                 }
                 // Stale: points at another harness copy or the old hub path.
@@ -412,7 +442,7 @@ pub fn batch_deploy_skills_to_agents(
                     })?;
                     staged.swap()?;
                     if let Some(old_copy) = staged.backup_path() {
-                        let _ = crate::runtime_ignore::carry_runtime_artifacts(old_copy, &target);
+                        crate::runtime_ignore::carry_runtime_artifacts_best_effort(old_copy, &target);
                     }
                     staged.commit();
                     Ok(true)
@@ -427,7 +457,7 @@ pub fn batch_deploy_skills_to_agents(
             };
             match result {
                 Ok(was_copy) => {
-                    let _ = shared_coord::record_deployment(skill_name, &agent_id, was_copy, false);
+                    shared_coord::note_deployment(skill_name, &agent_id, was_copy, false);
                     deployed += 1;
                 }
                 Err(err) => failures.push(format!(

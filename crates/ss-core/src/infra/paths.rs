@@ -408,6 +408,13 @@ pub fn usage_refresh_locks_dir() -> PathBuf {
     runtime_locks_dir().join("accounts")
 }
 
+/// `runtime/client-restart/` — the release marker and the script's output of a
+/// desktop client restart (D-131). One subdirectory per restart in flight,
+/// removed when it ends; a leftover means SkillStar died mid-restart.
+pub fn client_restart_runtime_dir() -> PathBuf {
+    runtime_dir().join("client-restart")
+}
+
 /// `cache/sessions/index.json` — Agent session parsing checkpoint index.
 pub fn sessions_index_path() -> PathBuf {
     cache_dir().join("sessions").join("index.json")

@@ -23,6 +23,7 @@ fn serve_stdio_discover_emits_only_jsonrpc() {
     let previous_data = std::env::var_os("SKILLSTAR_DATA_DIR");
     let previous_home = std::env::var_os("HOME");
     let previous_log = std::env::var_os("RUST_LOG");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path().join("data"));
         std::env::set_var("HOME", temp.path().join("home"));
@@ -57,11 +58,9 @@ fn serve_stdio_discover_emits_only_jsonrpc() {
             Ok::<_, anyhow::Error>(frames)
         });
 
-    unsafe {
-        restore_env("SKILLSTAR_DATA_DIR", previous_data);
-        restore_env("HOME", previous_home);
-        restore_env("RUST_LOG", previous_log);
-    }
+    restore_env("SKILLSTAR_DATA_DIR", previous_data);
+    restore_env("HOME", previous_home);
+    restore_env("RUST_LOG", previous_log);
 
     let frames = result.expect("stdio session");
     assert!(frames.len() >= 2, "{frames:?}");
@@ -106,6 +105,7 @@ fn initialize_is_rejected() {
     let temp = tempfile::tempdir().expect("tempdir");
     let previous_data = std::env::var_os("SKILLSTAR_DATA_DIR");
     let previous_home = std::env::var_os("HOME");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path().join("data"));
         std::env::set_var("HOME", temp.path().join("home"));
@@ -127,10 +127,8 @@ fn initialize_is_rejected() {
             let _ = server_task.await;
             Ok::<_, anyhow::Error>(frame)
         });
-    unsafe {
-        restore_env("SKILLSTAR_DATA_DIR", previous_data);
-        restore_env("HOME", previous_home);
-    }
+    restore_env("SKILLSTAR_DATA_DIR", previous_data);
+    restore_env("HOME", previous_home);
     let frame: serde_json::Value = serde_json::from_str(&result.expect("frame")).unwrap();
     assert_eq!(frame["id"], 1);
     assert_eq!(frame["error"]["code"], -32022);
@@ -144,6 +142,7 @@ fn initialize_is_rejected() {
 fn askpass_env_does_not_swallow_mcp() {
     let _guard = futures::executor::block_on(ENV_LOCK.lock());
     let previous = std::env::var_os("SKILLSTAR_GIT_ASKPASS_MODE");
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("SKILLSTAR_GIT_ASKPASS_MODE", "1") };
 
     let serve_args = vec![
@@ -166,16 +165,22 @@ fn askpass_env_does_not_swallow_mcp() {
         }
     };
 
-    unsafe { restore_env("SKILLSTAR_GIT_ASKPASS_MODE", previous) };
+    restore_env("SKILLSTAR_GIT_ASKPASS_MODE", previous);
     assert!(is_mcp_serve(&serve_args));
     assert!(!is_mcp_serve(&approve_args));
     assert!(!swallowed(&serve_args));
     assert!(!swallowed(&approve_args));
 }
 
-unsafe fn restore_env(key: &str, previous: Option<std::ffi::OsString>) {
-    match previous {
-        Some(value) => unsafe { std::env::set_var(key, value) },
-        None => unsafe { std::env::remove_var(key) },
+/// Puts `key` back to `previous`, removing it when it was unset.
+///
+/// The caller holds the test env lock.
+fn restore_env(key: &str, previous: Option<std::ffi::OsString>) {
+    // SAFETY: test helper; every caller holds the test env lock while it runs.
+    unsafe {
+        match previous {
+            Some(value) => std::env::set_var(key, value),
+            None => std::env::remove_var(key),
+        }
     }
 }

@@ -348,8 +348,13 @@ fn preserve_executable(from: &Path, to: &Path) {
     if let Ok(metadata) = std::fs::metadata(from)
         && let mode = metadata.permissions().mode()
         && mode & 0o111 != 0
+        && let Err(error) = std::fs::set_permissions(to, std::fs::Permissions::from_mode(mode))
     {
-        let _ = std::fs::set_permissions(to, std::fs::Permissions::from_mode(mode));
+        tracing::debug!(
+            target: "skills",
+            error = %error,
+            "a copied Skill could not be given the original's executable bit"
+        );
     }
 }
 
@@ -408,6 +413,41 @@ fn sibling(dest: &Path, kind: &str) -> Result<PathBuf> {
     )))
 }
 
+/// Remove an entry a failed operation is taking back. Whatever went wrong is
+/// already on its way to the caller; this only leaves a trace of what stayed.
+fn discard_rolled_back(entry: &Path) -> bool {
+    match remove_entry(entry) {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(
+                target: "skills",
+                path = %entry.display(),
+                error = %error,
+                "an entry being taken back was left behind"
+            );
+            false
+        }
+    }
+}
+
+/// Put the original entry back after a failed replacement. The caller still
+/// reports the failure; this adds where the original can be found.
+fn put_back(aside: &Path, dest: &Path) -> bool {
+    match rename_retry(aside, dest) {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::error!(
+                target: "skills",
+                aside = %aside.display(),
+                dest = %dest.display(),
+                error = %error,
+                "the original entry was not put back; it stays under its transient name"
+            );
+            false
+        }
+    }
+}
+
 /// Copy the directory at `dest` beside it and keep the copy until the caller
 /// restores it with [`restore_retained`] or deletes it with [`remove_entry`].
 /// Unlike [`StagedReplace`], the copy outlives the call, so a later
@@ -415,7 +455,7 @@ fn sibling(dest: &Path, kind: &str) -> Result<PathBuf> {
 pub fn retain_copy(dest: &Path) -> Result<PathBuf> {
     let copy = sibling(dest, "retain")?;
     if let Err(error) = copy_confined(dest, &copy, dest, &[]) {
-        let _ = remove_entry(&copy);
+        discard_rolled_back(&copy);
         forget_transient_born(&copy);
         return Err(error).with_context(|| format!("Failed to back up {}", dest.display()));
     }
@@ -440,7 +480,7 @@ pub fn restore_retained(dest: &Path, copy: &Path) -> Result<()> {
     if let Err(error) = rename_retry(copy, dest) {
         if let Some(aside) = &aside {
             forget_transient_born(aside);
-            let _ = rename_retry(aside, dest);
+            put_back(aside, dest);
         }
         return Err(error).with_context(|| format!("Failed to restore {}", dest.display()));
     }
@@ -507,7 +547,7 @@ impl StagedReplace {
         if let Err(error) = rename_retry(&staging, &self.dest) {
             if let Some(backup) = self.backup.take() {
                 forget_transient_born(&backup);
-                let _ = rename_retry(&backup, &self.dest);
+                put_back(&backup, &self.dest);
             }
             return Err(error).with_context(|| {
                 format!("Failed to move staged {} into place", self.dest.display())
@@ -548,16 +588,16 @@ impl StagedReplace {
 
     fn rollback(&mut self) {
         if let Some(staging) = self.staging.take() {
-            let _ = remove_entry(&staging);
+            discard_rolled_back(&staging);
             forget_transient_born(&staging);
         }
         if self.swapped {
-            let _ = remove_entry(&self.dest);
+            discard_rolled_back(&self.dest);
             self.swapped = false;
         }
         if let Some(backup) = self.backup.take() {
             forget_transient_born(&backup);
-            let _ = rename_retry(&backup, &self.dest);
+            put_back(&backup, &self.dest);
         }
     }
 }
@@ -681,9 +721,16 @@ fn sweep_transient_dir(dir: &Path, max_age: Duration, now: SystemTime) -> usize 
         let Some(transient_name) = name.strip_prefix(BORN_PREFIX) else {
             continue;
         };
-        if dir.join(transient_name).symlink_metadata().is_err() {
-            let _ = std::fs::remove_file(entry.path());
-        }
+          if dir.join(transient_name).symlink_metadata().is_err() {
+              // The file this stamp described is gone; a stamp that will not go is noted.
+              if let Err(error) = std::fs::remove_file(entry.path()) {
+                  tracing::debug!(
+                      target: "skills",
+                      error = %error,
+                      "a transient file's birth stamp was left behind"
+                  );
+              }
+          }
     }
     removed
 }
@@ -803,7 +850,14 @@ pub(crate) fn write_transient_born_at(path: &Path, when: SystemTime) {
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0);
-    let _ = std::fs::write(stamp, secs.to_string());
+    // Without the stamp the file is not recognised as transient residue later.
+    if let Err(error) = std::fs::write(&stamp, secs.to_string()) {
+        tracing::debug!(
+            target: "skills",
+            error = %error,
+            "a transient file's birth stamp was not written"
+        );
+    }
 }
 
 fn transient_born(path: &Path) -> Option<SystemTime> {
@@ -818,8 +872,14 @@ fn born_stamp_path(path: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn forget_transient_born(path: &Path) {
-    if let Some(stamp) = born_stamp_path(path) {
-        let _ = std::fs::remove_file(stamp);
+    if let Some(stamp) = born_stamp_path(path)
+        && let Err(error) = std::fs::remove_file(&stamp)
+    {
+        tracing::debug!(
+            target: "skills",
+            error = %error,
+            "a transient file's birth stamp was left behind"
+        );
     }
 }
 

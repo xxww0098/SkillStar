@@ -149,14 +149,20 @@ mod macos {
             ) {
                 let tx = self.ivars().lock().ok().and_then(|mut slot| slot.take());
                 if let Some(tx) = tx {
-                    let _ = tx.send(service.is_some());
+                    // The taker may have timed out; the answer is then moot.
+                    tx.send(service.is_some()).ok();
                 }
                 LIVE.with(|slot| *slot.borrow_mut() = None);
             }
         }
 
+        // SAFETY: `ShareDone` subclasses `NSObject` through `define_class!`, which gives
+        // it the reference counting and `isEqual:`/`hash`/`description` behaviour the
+        // protocol requires.
         unsafe impl NSObjectProtocol for ShareDone {}
 
+        // SAFETY: the one method it declares for this protocol, `did_choose`, has the
+        // signature of the protocol's optional `sharingServicePicker:didChooseSharingService:`.
         unsafe impl NSSharingServicePickerDelegate for ShareDone {}
     );
 

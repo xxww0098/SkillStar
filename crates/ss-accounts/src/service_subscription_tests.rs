@@ -76,6 +76,7 @@ fn snapshot(subscription_expires_at: Option<i64>) -> UsageSnapshot {
         reset_credits_expires_at: None,
         reset_credit_kinds: None,
         subscription_expires_at,
+        action: None,
     }
 }
 

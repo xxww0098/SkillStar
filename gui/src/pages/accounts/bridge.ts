@@ -5,7 +5,7 @@
 // 方法切面与 ss-accounts 的 facade 一一对应：
 //   list / reconcile / refresh / activate / remove / agents /
 //   start_login / submit_oauth_callback / finish_login / cancel_login /
-//   add_from_token / add_from_local / check_in / set_auto_check_in。
+//   add_from_token / add_from_local / check_in / set_auto_check_in / restart_client。
 // 同步方法（纯表 / 无 IO 的取消）保持同步；其余返回 Promise。
 
 import { Accounts } from "skillstar-gui/native";
@@ -16,6 +16,7 @@ import type {
   AgentRow,
   LoginStart,
   OAuthModeOption,
+  RestartOutcome,
   StartLoginOptions,
 } from "./types";
 
@@ -69,6 +70,10 @@ function asActivateOutcome(value: unknown): ActivateOutcome {
   return value as ActivateOutcome;
 }
 
+function asRestartOutcome(value: unknown): RestartOutcome {
+  return value as RestartOutcome;
+}
+
 function asLive(value: unknown): AgentLive[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
@@ -110,6 +115,8 @@ export interface AccountsBridge {
   checkIn(id: string): Promise<AccountView>;
   /** ss_accounts::set_auto_check_in：开关自动签到；打开时立刻签一次，返回新视图。 */
   setAutoCheckIn(id: string, enabled: boolean): Promise<AccountView>;
+  /** ss_accounts::restart_client：重启这个账号的桌面端，让它读到切好的账号（D-131）。 */
+  restartClient(id: string): Promise<RestartOutcome>;
 }
 
 /** 真桥：native facade 直调（页面默认使用）。 */
@@ -157,5 +164,8 @@ export const realAccountsBridge: AccountsBridge = {
   },
   async setAutoCheckIn(id, enabled) {
     return asAccount(await Accounts.setAutoCheckIn(id, enabled));
+  },
+  async restartClient(id) {
+    return asRestartOutcome(await Accounts.restartClient(id));
   },
 };

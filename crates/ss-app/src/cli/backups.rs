@@ -1,6 +1,6 @@
 //! `skillstar backups`: inspect, restore, and prune skill backups under `data/skills/backups/`.
 
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 
 use clap::Subcommand;
 use ss_skills::backup::BackupReason;
@@ -105,8 +105,9 @@ fn cmd_clear(yes: bool) {
             eprintln!("✗ Refusing to clear backups without --yes in non-interactive mode.");
             std::process::exit(2);
         }
-        print!("Clear all {count} backup(s) ({bytes} bytes)? [y/N]: ");
-        let _ = io::stdout().flush();
+        super::helpers::print_prompt(&format!(
+            "Clear all {count} backup(s) ({bytes} bytes)? [y/N]: "
+        ));
         let mut input = String::new();
         if io::stdin().read_line(&mut input).is_err() {
             eprintln!("✗ Failed to read confirmation.");

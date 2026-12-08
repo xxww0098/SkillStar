@@ -304,7 +304,9 @@ fn store_cached_response(url: &str, etag: &str, body: &str) {
         return;
     };
     let path = cache_path_for_url(url);
-    let _ = ss_core::infra::fs_ops::atomic_write(&path, &bytes);
+    if let Err(error) = ss_core::infra::fs_ops::atomic_write(&path, &bytes) {
+        tracing::debug!(target: "skills", "a cached API response could not be written: {error}");
+    }
 }
 
 async fn api_get(

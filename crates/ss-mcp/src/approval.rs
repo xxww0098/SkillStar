@@ -106,6 +106,7 @@ mod approval_record_tests {
             fs::create_dir_all(root.join("data")).unwrap();
             let home = std::env::var_os("HOME");
             let data = std::env::var_os("SKILLSTAR_DATA_DIR");
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 std::env::set_var("HOME", root.join("home"));
                 std::env::set_var("SKILLSTAR_DATA_DIR", root.join("data"));
@@ -121,6 +122,7 @@ mod approval_record_tests {
 
     impl Drop for EnvGuard {
         fn drop(&mut self) {
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 match self.home.take() {
                     Some(value) => std::env::set_var("HOME", value),

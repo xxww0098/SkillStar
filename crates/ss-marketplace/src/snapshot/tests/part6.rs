@@ -116,7 +116,7 @@ fn a_full_rewrite_takes_its_etag_from_the_payload_it_wrote() {
 /// default one.
 // The env lock is a plain mutex; this test runs on a current-thread runtime and
 // holds it across awaits to keep the data dir stable.
-#[allow(clippy::await_holding_lock)]
+#[allow(clippy::await_holding_lock, reason = "the test holds the env lock across awaits on a current-thread runtime, so the data dir it set stays stable")]
 #[tokio::test]
 async fn search_reports_stale_while_any_leaderboard_scope_is_degraded() {
     let _sandbox = SnapshotSandbox::new();

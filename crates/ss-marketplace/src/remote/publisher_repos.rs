@@ -83,6 +83,7 @@ fn parse_repo_skills_html(html: &str, publisher: &str, repo: &str) -> Vec<Publis
 
     // Strategy 1: Parse from SSR JSON — look for skillId entries
     static RE_REPO_SKILL_JSON: OnceLock<Regex> = OnceLock::new();
+    #[expect(clippy::expect_used, reason = "regex literal; `regex_literals::every_regex_literal_compiles` compiles it")]
     let re_json = RE_REPO_SKILL_JSON.get_or_init(|| {
         Regex::new(r#"\{[^{}]*"skillId"\s*:\s*"[^"]+?"[^{}]*"installs"\s*:\s*\d+[^{}]*\}"#)
             .expect("repo skill json regex")
@@ -143,6 +144,7 @@ fn parse_repo_skills_html(html: &str, publisher: &str, repo: &str) -> Vec<Publis
 
     // Look for install counts near the skill links
     static RE_INSTALL_NUM: OnceLock<Regex> = OnceLock::new();
+    #[expect(clippy::expect_used, reason = "regex literal; `regex_literals::every_regex_literal_compiles` compiles it")]
     let re_installs = RE_INSTALL_NUM.get_or_init(|| {
         Regex::new(r#"(\d[\d,.]*)\s*([KMkm])?\s*(?:install|$)"#).expect("install num regex")
     });
@@ -159,7 +161,7 @@ fn parse_repo_skills_html(html: &str, publisher: &str, repo: &str) -> Vec<Publis
         }
 
         // Look for install count near this link
-        let match_start = href_cap.get(0).unwrap().start();
+        let match_start = href_cap.get(0).map(|m| m.start()).unwrap_or(0);
         let context_start = match_start.saturating_sub(50);
         let context_end = (match_start + 500).min(normalized.len());
         let context = &normalized[context_start..context_end];
@@ -400,12 +402,14 @@ fn parse_publisher_repos_html(html: &str, publisher_name: &str) -> Vec<Publisher
 
     // For skill count: "N<!-- -->...skills" or just "N skills"
     static RE_SKILL_COUNT: OnceLock<Regex> = OnceLock::new();
+    #[expect(clippy::expect_used, reason = "regex literal; `regex_literals::every_regex_literal_compiles` compiles it")]
     let re_skill_count = RE_SKILL_COUNT.get_or_init(|| {
         Regex::new(r#"(\d+)(?:\s*(?:<!--[^>]*-->)?\s*)*skill"#).expect("skill count regex")
     });
 
     // For installs: font-mono text-sm text-foreground">VALUE</span>
     static RE_INSTALLS: OnceLock<Regex> = OnceLock::new();
+    #[expect(clippy::expect_used, reason = "regex literal; `regex_literals::every_regex_literal_compiles` compiles it")]
     let re_installs = RE_INSTALLS.get_or_init(|| {
         Regex::new(r#"font-mono text-sm text-foreground">([^<]+)</span>"#).expect("installs regex")
     });
@@ -423,7 +427,7 @@ fn parse_publisher_repos_html(html: &str, publisher_name: &str) -> Vec<Publisher
         }
 
         // Find the surrounding context for this repo link
-        let match_start = href_cap.get(0).unwrap().start();
+        let match_start = href_cap.get(0).map(|m| m.start()).unwrap_or(0);
         let context_end = (match_start + 1000).min(normalized.len());
         let context = &normalized[match_start..context_end];
 
@@ -479,5 +483,17 @@ fn parse_installs_label(label: &str) -> u32 {
             .unwrap_or(0)
     } else {
         trimmed.replace(',', "").parse::<u32>().unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod regex_literals {
+    /// The statics above are compiled with `expect`: this is where a broken
+    /// one fails, instead of on the first live scrape. Both parsers reach all
+    /// of theirs while walking a page that lists a single link.
+    #[test]
+    fn every_regex_literal_compiles() {
+        super::parse_repo_skills_html(r#"<a href="/pub/repo/skill">"#, "pub", "repo");
+        super::parse_publisher_repos_html(r#"<a href="/pub/repo">"#, "pub");
     }
 }

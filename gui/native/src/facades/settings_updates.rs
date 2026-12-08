@@ -66,7 +66,7 @@ impl SettingsUpdates {
         }
         ss_core::translation::save_config(&parsed).map_err(|err| format!("{err:#}"))?;
         Ok(
-            serde_json::to_value(&ss_core::translation::load_config().unwrap_or_default())
+            serde_json::to_value(ss_core::translation::load_config().unwrap_or_default())
                 .unwrap_or(JsonValue::Null),
         )
     }
@@ -219,16 +219,20 @@ mod tests {
         let _iso = IsolatedDataDir::new();
         // Seed the disk the way the drawer / reader would: a per-skill choice
         // plus a non-default reader style.
-        let mut seeded = ss_core::translation::TranslationConfig::default();
-        seeded.reader_theme = "wavy".into();
+        let mut seeded = ss_core::translation::TranslationConfig {
+            reader_theme: "wavy".into(),
+            ..Default::default()
+        };
         seeded.description_choices.insert("demo".to_owned(), true);
         ss_core::translation::save_config(&seeded).unwrap();
 
         // The page's in-memory copy knows nothing about either field.
-        let mut from_page = ss_core::translation::TranslationConfig::default();
-        from_page.engine = ss_core::translation::Engine::Llm;
-        from_page.translate_descriptions = true;
-        from_page.target_lang = "ja".into();
+        let from_page = ss_core::translation::TranslationConfig {
+            engine: ss_core::translation::Engine::Llm,
+            translate_descriptions: true,
+            target_lang: "ja".into(),
+            ..Default::default()
+        };
         let input = serde_json::to_value(&from_page).unwrap();
         let saved = SettingsUpdates::save_translation(input).unwrap();
 
@@ -306,8 +310,10 @@ mod tests {
     fn a_stored_account_is_not_a_translation_key() {
         let _iso = IsolatedDataDir::new();
         crate::test_support::store_oauth_account("acc-oauth", "zcode");
-        let mut config = ss_core::translation::TranslationConfig::default();
-        config.llm_base_url = "https://example.test/v1".into();
+        let config = ss_core::translation::TranslationConfig {
+            llm_base_url: "https://example.test/v1".into(),
+            ..Default::default()
+        };
         ss_core::translation::save_config(&config).unwrap();
 
         let waker = std::task::Waker::noop();

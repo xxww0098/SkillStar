@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code")]
+
 use std::{env, fs, path::Path, process::Command};
 
 fn compile(source: &Path, binary: &Path) {

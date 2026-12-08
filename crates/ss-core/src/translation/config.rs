@@ -6,7 +6,7 @@
 //! Settings (machine engine, Simplified Chinese).
 //! The API key is a credential and lives under `secrets/`, not next to them.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::themes::{self, DEFAULT_READER};
@@ -197,7 +197,7 @@ fn config_writer_tx() -> &'static std::sync::mpsc::Sender<(std::path::PathBuf, V
         std::sync::OnceLock::new();
     TX.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<(std::path::PathBuf, Vec<u8>)>();
-        let _ = std::thread::Builder::new()
+        if let Err(error) = std::thread::Builder::new()
             .name("ss-translation-config-writer".to_string())
             .spawn(move || {
                 while let Ok((mut path, mut bytes)) = rx.recv() {
@@ -216,7 +216,9 @@ fn config_writer_tx() -> &'static std::sync::mpsc::Sender<(std::path::PathBuf, V
                         tracing::warn!("failed to write translation config: {err}");
                     }
                 }
-            });
+            }) {
+            tracing::warn!("could not start the translation config writer thread: {error}");
+        }
         tx
     })
 }
@@ -356,7 +358,11 @@ pub fn save_api_key(key: &str) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        // The key is a secret. A file this process could not make owner-only is
+        // reported rather than left for the next reader to find.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).context(
+            "the translation key was saved but could not be made owner-only",
+        )?;
     }
     let root = crate::infra::paths::data_root();
     let mut guard = API_KEY_CACHE
@@ -379,6 +385,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -438,6 +445,7 @@ mod tests {
             load_config().unwrap().description_choices,
             loaded.description_choices
         );
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -456,6 +464,7 @@ mod tests {
             "an unchanged choice must stay, and an empty name must not be stored"
         );
         assert!(!loaded.description_choices.contains_key(""));
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -504,6 +513,7 @@ mod tests {
         assert_eq!(config.reader_theme, "quote");
         assert_eq!(config.target_lang, "zh-CN");
         assert!(load_api_key().is_empty());
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -534,6 +544,7 @@ mod tests {
             loaded.scope("zh-CN"),
             "llm|https://example.test/v1|demo|zh-CN"
         );
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }

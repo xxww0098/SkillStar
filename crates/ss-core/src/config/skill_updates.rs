@@ -98,6 +98,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -105,6 +106,7 @@ mod tests {
         let config = load_config().unwrap();
         assert!(!config.auto_update, "manual updates are the default");
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -117,6 +119,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -139,6 +142,7 @@ mod tests {
         assert!(!saved.auto_update);
         assert_eq!(saved.interval_minutes, super::DEFAULT_INTERVAL_MINUTES);
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -151,6 +155,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -160,6 +165,7 @@ mod tests {
         std::fs::write(&path, "{not json").unwrap();
         assert!(!load_config().unwrap().auto_update);
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -172,6 +178,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -183,6 +190,7 @@ mod tests {
         assert!(config.auto_update);
         assert_eq!(config.interval_minutes, super::DEFAULT_INTERVAL_MINUTES);
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -195,6 +203,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -207,6 +216,7 @@ mod tests {
             super::DEFAULT_INTERVAL_MINUTES
         );
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }

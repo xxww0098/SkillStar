@@ -95,7 +95,15 @@ pub fn write_marketplace(
             Ok(written)
         }
         Err(error) => {
-            let _ = fs::remove_dir_all(&staging);
+            // The build already failed; a staging tree that will not go is
+            // worth a log line, not a second error.
+            if let Err(cleanup) = fs::remove_dir_all(&staging) {
+                tracing::debug!(
+                    target: "shared_channels",
+                    error = %cleanup,
+                    "a failed channel build left its staging directory behind"
+                );
+            }
             Err(error)
         }
     }

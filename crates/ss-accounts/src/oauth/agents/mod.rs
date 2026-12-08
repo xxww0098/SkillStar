@@ -42,7 +42,7 @@ pub(crate) struct Started {
 )]
 pub(crate) fn immediate_auth_required(login_id: &str, error: OAuthError) -> OAuthResult<Started> {
     let (pending, channel) = PendingLogin::pair(None);
-    let _ = channel.results.send(Err(error));
+    channel.deliver(Err(error));
     Ok(Started {
         start: LoginStart {
             login_id: login_id.to_string(),

@@ -21,7 +21,6 @@ fn print_warnings(warnings: &[ss_mcp_hub::model::SyncWarning]) {
 }
 
 /// Search and install an MCP server from the built-in store.
-#[allow(clippy::too_many_arguments)]
 pub async fn cmd_mcp_store_install(
     item_id_or_query: &str,
     name: Option<&str>,
@@ -363,6 +362,7 @@ mod tests {
             let prev_tool_home = std::env::var_os("SKILLSTAR_TOOL_SYNC_HOME");
             let data_dir = TempDir::new().unwrap();
             let home_dir = TempDir::new().unwrap();
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 std::env::set_var("SKILLSTAR_DATA_DIR", data_dir.path());
                 std::env::set_var("SKILLSTAR_TOOL_SYNC_HOME", home_dir.path());
@@ -379,6 +379,7 @@ mod tests {
 
     impl Drop for CliSandbox {
         fn drop(&mut self) {
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 match self.prev_data_dir.take() {
                     Some(v) => std::env::set_var("SKILLSTAR_DATA_DIR", v),
@@ -429,19 +430,19 @@ mod tests {
         };
         save_server(original, None, ConflictStrategy::Replace).unwrap();
 
-        super::super::cmd_mcp_add(
-            "alpha",
-            "stdio",
-            Some("uvx"),
-            &["new-pkg".to_string()],
-            None,
-            &["FOO=bar".to_string()],
-            &[],
-            &["claude".to_string()],
-            true,
-            false,
-            true,
-        )
+        super::super::cmd_mcp_add(super::super::McpAddArgs {
+            name: "alpha".into(),
+            transport: "stdio".into(),
+            command: Some("uvx".into()),
+            args: vec!["new-pkg".into()],
+            url: None,
+            envs: vec!["FOO=bar".into()],
+            headers: vec![],
+            agent: vec!["claude".into()],
+            replace: true,
+            route: false,
+            json: true,
+        })
         .unwrap();
 
         let updated = get_server("alpha").unwrap();

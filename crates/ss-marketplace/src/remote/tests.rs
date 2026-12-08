@@ -1,12 +1,11 @@
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 use super::parse_official_publishers_html;
 
 /// Serializes tests that mutate the process-global `SKILLSTAR_DATA_DIR`
 /// (GitHub accelerator config reads it through the shared config path).
 fn env_lock() -> &'static Mutex<()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
+    crate::test_env_lock()
 }
 
 #[test]
@@ -46,6 +45,7 @@ fn marketplace_hosts_without_github_acceleration_is_only_the_primary() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let temp = tempfile::TempDir::new().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
     }
@@ -65,6 +65,7 @@ fn marketplace_hosts_without_github_acceleration_is_only_the_primary() {
     let hosts = super::marketplace_hosts();
     assert_eq!(hosts, vec!["https://skills.sh/".to_string()]);
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_DATA_DIR");
     }
@@ -153,6 +154,7 @@ fn failover_targets_over_the_live_host_list_hit_the_primary_first() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let temp = tempfile::TempDir::new().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
     }
@@ -161,6 +163,7 @@ fn failover_targets_over_the_live_host_list_hit_the_primary_first() {
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].1, "https://skills.sh/hot");
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_DATA_DIR");
     }
@@ -172,6 +175,7 @@ fn every_marketplace_host_joins_paths_correctly() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let temp = tempfile::TempDir::new().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
     }
@@ -205,6 +209,7 @@ fn every_marketplace_host_joins_paths_correctly() {
         }
     }
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_DATA_DIR");
     }
@@ -216,6 +221,7 @@ fn enabled_github_mirrors_wrap_skills_sh_after_the_primary() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let temp = tempfile::TempDir::new().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
     }
@@ -247,6 +253,7 @@ fn enabled_github_mirrors_wrap_skills_sh_after_the_primary() {
         );
     }
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::remove_var("SKILLSTAR_DATA_DIR");
     }

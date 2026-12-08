@@ -128,9 +128,14 @@ fn is_multi_hardlink(_path: &Path) -> bool {
     false
 }
 
+/// What [`read_lossless`] hands back: the bytes as they are on disk, their text
+/// with LF line endings, the encoding that reproduces the bytes, and the file
+/// they came from.
+pub type LosslessRead = (Vec<u8>, String, TextPreservation, PathBuf);
+
 /// Read an existing config file losslessly without creating any parent directories.
 /// Returns `Ok(None)` when the target does not exist yet.
-pub fn read_lossless(path: &Path) -> McpHubResult<Option<(Vec<u8>, String, TextPreservation, PathBuf)>> {
+pub fn read_lossless(path: &Path) -> McpHubResult<Option<LosslessRead>> {
     let target = resolve_symlink_target(path);
     match fs::read(&target) {
         Ok(raw) => {
@@ -179,14 +184,22 @@ fn create_rolling_backup_inner(target: &Path, raw: &[u8], existed: bool) -> McpH
             created_at: now.to_rfc3339(),
             existed,
         };
-        if let Ok(encoded) = serde_json::to_vec(&meta) {
-            let _ = fs::write(meta_dir.join(format!("{file_name}.json")), encoded);
-        }
-    }
+          if let Ok(encoded) = serde_json::to_vec(&meta) {
+              // The backup itself is already on disk; without its sidecar it
+              // only lists less precisely, so this is reported, not propagated.
+              if let Err(error) = fs::write(meta_dir.join(format!("{file_name}.json")), encoded) {
+                  tracing::warn!(
+                      target: "mcp_backups",
+                      error = %error,
+                      "a backup was written without its metadata"
+                  );
+              }
+          }
+      }
 
-    prune_old_backups(&backup_root, MAX_BACKUPS);
-    Ok(())
-}
+      prune_old_backups(&backup_root, MAX_BACKUPS);
+      Ok(())
+  }
 
 fn prune_old_backups(backup_root: &Path, keep: usize) {
     let Ok(entries) = fs::read_dir(backup_root) else {
@@ -211,8 +224,9 @@ fn prune_old_backups(backup_root: &Path, keep: usize) {
     let drop_count = files.len().saturating_sub(keep);
     let meta_dir = backup_root.join(".meta");
     for (name, path) in files.into_iter().take(drop_count) {
-        let _ = fs::remove_file(path);
-        let _ = fs::remove_file(meta_dir.join(format!("{name}.json")));
+        // Pruning is best effort: a backup that will not delete simply stays.
+        fs::remove_file(path).ok();
+        fs::remove_file(meta_dir.join(format!("{name}.json"))).ok();
     }
 }
 
@@ -413,7 +427,12 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> McpHubResult<()> {
         f.sync_all()?;
     }
     if let Some(perms) = existing_perms {
-        let _ = fs::set_permissions(&tmp_path, perms);
+        // A fresh temp file is 0644: shipping it without the target's mode
+        // would silently widen a 0600 config, and these hold secret headers.
+        if let Err(error) = fs::set_permissions(&tmp_path, perms) {
+            fs::remove_file(&tmp_path).ok();
+            return Err(error.into());
+        }
     }
     fs::rename(&tmp_path, target)?;
     Ok(())

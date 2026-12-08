@@ -307,7 +307,9 @@ pub(super) async fn run(command: ChannelAdminCommand) -> Result<(), SharedChanne
             if let Some(expected) = commit.as_deref()
                 && !preview.commit_sha.eq_ignore_ascii_case(expected.trim())
             {
-                let _ = facade.cancel(&preview.session_id);
+                // `cancel` only reports whether the session was still known;
+                // the preview is abandoned either way.
+                facade.cancel(&preview.session_id);
                 fail(&format!(
                     "Default branch moved from {} to {}; run `skillstar channel publish-preview {}` again.",
                     expected.trim(),

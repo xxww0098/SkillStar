@@ -212,6 +212,7 @@ mod tests {
         github_health::record_failure("https://mirror.example/");
         assert!(!github_health::load().mirrors.is_empty());
         let second = tempfile::tempdir().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", second.path());
         }
@@ -236,8 +237,7 @@ mod tests {
     #[test]
     fn mirror_save_rejects_a_wrong_shape_payload() {
         SettingsNetwork::save_mirror_config(JsonValue::Bool(true))
-            .err()
-            .expect("bool is not a GitHubMirrorConfig");
+            .expect_err("bool is not a GitHubMirrorConfig");
     }
 
     /// The preset wire: four builtin hosts, https with a trailing slash,

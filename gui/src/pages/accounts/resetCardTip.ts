@@ -44,7 +44,9 @@ export function resetCardTip(
 /**
  * 重置卡行悬停提示里这一类卡的叫法：已知窗口 key 用「范围 + 重置卡」。不分窗口的卡
  * （key 为空：上游只发一种）跟周的那类同一个叫法——Codex 的就是周额度的重置卡，两家的
- * 提示读起来才一致；认不得的类别退回「重置卡」。
+ * 提示读起来才一致；认不得的类别退回「重置卡」。Antigravity 的一张卡可以回满两个窗口，
+ * 也可以认不出回满的是哪些限额（域层记 `five_hour+week` / `unknown`）：这两种没有
+ * 自己的叫法，也退回「重置卡」。
  */
 function resetCardKindLabel(key: string): string {
   if (key === "five_hour") return t("accountsPage.resetCardKindFiveHour");

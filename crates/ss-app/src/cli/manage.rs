@@ -7,7 +7,7 @@ use ss_skills::local_skill;
 use ss_skills::skill_install;
 use ss_skills::skill_lock;
 use std::collections::BTreeSet;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 
 fn is_user_hub_entry(name: &str) -> bool {
     !name.starts_with('.')
@@ -82,12 +82,11 @@ pub fn cmd_remove(opts: RemoveOpts<'_>) {
     }
 
     if !opts.yes {
-        print!(
+        super::helpers::print_prompt(&format!(
             "About to remove {} skill(s): {}. Continue? [y/N] ",
             targets.len(),
             targets.join(", ")
-        );
-        let _ = io::stdout().flush();
+        ));
         if io::stdin().is_terminal() {
             let mut input = String::new();
             if io::stdin().read_line(&mut input).is_err() {

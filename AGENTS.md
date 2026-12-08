@@ -51,6 +51,7 @@ SkillStar 的界面在 `gui`（基于 **`nsh`** 应用框架），域逻辑在 R
 - 测试不写真实 `$HOME`。tool-sync 测试把 `SKILLSTAR_TOOL_SYNC_HOME` 设到临时目录。
 - 数据目录经 `ss-core` 解析。`SKILLSTAR_DATA_DIR`、`SKILLSTAR_HUB_DIR` 等覆盖继续生效。
 - `target/` 和 `.codegraph/` 不是项目结构，也不进提交。
+- **生产代码不 panic、不静默丢弃失败**：`.unwrap()` / `.expect()` / `panic!()` / `unreachable!()` 不出现在测试之外，`let _ = <可失败调用>` 同样；可丢的失败写 `.ok();` 加理由或记日志。每个 `unsafe` 块上方写 `// SAFETY:`，每个 `#[allow]` 带 `reason`。由根 `Cargo.toml` 的 `[workspace.lints.clippy]` 强制（[D-132](./docs/decisions.md)）；测试的放行写在放行它的位置（`clippy.toml`、crate 根、`tests/` 文件顶部）。
 
 ## 常用验证
 

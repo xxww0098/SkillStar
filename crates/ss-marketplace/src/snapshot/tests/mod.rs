@@ -2,7 +2,7 @@ use crate::snapshot::{InstalledSkillsFuture, SnapshotRuntimeConfig, configure_ru
 use rusqlite::Connection;
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::MutexGuard;
 
 mod part1;
 mod part2;
@@ -21,8 +21,9 @@ pub(super) struct SnapshotSandbox {
 
 impl SnapshotSandbox {
     pub(super) fn new() -> Self {
-        static LOCK: Mutex<()> = Mutex::new(());
-        let lock = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let lock = crate::test_env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let temp = tempfile::tempdir().expect("create temp dir");
         configure_runtime(SnapshotRuntimeConfig::new(
             temp.path().join("marketplace.db"),
@@ -48,6 +49,7 @@ impl Drop for SnapshotSandbox {
         configure_runtime(Default::default());
         // The proxy test temporarily points the process configuration at this fixture.
         if std::env::var_os("SKILLSTAR_DATA_DIR") != self.previous_data_dir {
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe {
                 match &self.previous_data_dir {
                     Some(value) => std::env::set_var("SKILLSTAR_DATA_DIR", value),

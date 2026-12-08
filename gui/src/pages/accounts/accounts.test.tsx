@@ -639,6 +639,8 @@ test("switching activates, toasts the switch, and adds no banner", async () => {
   // 切换成功后状态就地更新，不再冗余重拉 list；正文不插横幅，仅发 toast。
   expect(app.texts().some((s) => s.includes("list:1"))).toBe(true);
   expect(app.texts()).toContain(tf("accountsPage.switchedBanner", { name: "cursor-1" }));
+  // 这家的客户端随时读凭据：toast 不带「重启客户端」的按钮（D-131）。
+  expect(app.texts().some((s) => s.includes("action:none"))).toBe(true);
   expect(app.shows("id:acct-banner")).toBe(false);
 
   await app.host.send("harness", { action: "cursor-logout" });
@@ -1525,6 +1527,34 @@ test("the reset card tip splits by the window the cards reset", async () => {
     ),
   ).toEqual([line(t("accountsPage.resetCardKindAny"), weekAt, "16d 3h")]);
 
+  // Antigravity 的卡按它回满的窗口叫。两个窗口都回满的（`five_hour+week`）与归不了类的
+  // （`unknown`）没有自己的叫法：跟认不得的类别一样统称「重置卡」，不另造类名。
+  const any = t("accountsPage.resetCardKindAny");
+  expect(
+    resetCardTip(
+      {
+        ...split,
+        resetCreditKinds: [
+          {
+            key: "five_hour",
+            count: 2,
+            expiresAt: fiveHourAt,
+            expiresAtPerCard: [fiveHourAt, fiveHourAt],
+          },
+          { key: "week", count: 1, expiresAt: weekAt, expiresAtPerCard: [weekAt] },
+          { key: "five_hour+week", count: 1, expiresAt: weekAt, expiresAtPerCard: [weekAt] },
+          { key: "unknown", count: 1, expiresAt: laterWeekAt, expiresAtPerCard: [laterWeekAt] },
+        ],
+      },
+      now,
+    ),
+  ).toEqual([
+    sharedLine(fiveHour, 2, fiveHourAt, "1h 43m"),
+    line(week, weekAt, "16d 3h"),
+    line(any, weekAt, "16d 3h"),
+    line(any, laterWeekAt, "21d 3h"),
+  ]);
+
   // 明细变了也要换卡（否则提示停在旧的类）。
   const prev = [account({ id: "c1", usage: split })];
   const same = [
@@ -1609,6 +1639,38 @@ test("the reset card tip splits by the window the cards reset", async () => {
     expect(gap).toBeLessThanOrEqual(3);
     expect(rows[index]!.x).toBe(rows[index - 1]!.x);
   }
+});
+
+test("antigravity reset cards count what the cards refill, and a read with none says zero", async () => {
+  const app = await open(HOST, { width: 1280, height: 900, platform: "macos" });
+  await app.host.send("harness", { action: "antigravity-reset-kinds" });
+  await app.waitFor("id:rail-antigravity");
+  await app.press("rail-antigravity");
+  await app.waitFor("id:acct-card-antigravity-banked");
+  await app.waitFor("id:acct-card-ag-ultra");
+
+  // 汇总读到了、一张也没有的账号：那一行还在，写的是 0 张（与 Codex 的 0 张同一处理）。
+  expect(app.shows("id:acct-reset-cards")).toBe(true);
+  expect(app.texts()).toContain(tf("accountsPage.resetCardsCount", { count: 0 }));
+  expect(app.texts()).toContain(tf("accountsPage.resetCardsCount", { count: 5 }));
+
+  // 手里有的卡一行都不藏：5 小时的两张并成一行、行尾注明张数，周的、两个窗口都回满的
+  // 各一行；后一种没有自己的叫法，跟归不了类的一样统称「重置卡」。归不了类的那张没有
+  // 到期时刻，只在张数里。装置的时刻是固定的，剩余时长不钉，只钉类名与次序。
+  await app.hover("id:acct-card-antigravity-banked >> id:acct-reset-cards");
+  const order = [
+    t("accountsPage.resetCardKindFiveHour"),
+    t("accountsPage.resetCardKindWeek"),
+    t("accountsPage.resetCardKindAny"),
+  ];
+  const prefixes = order.map((kind) => tipLinePrefix(kind));
+  const tips = () =>
+    app.texts().filter((text) => prefixes.some((prefix) => text.startsWith(prefix)));
+  await app.waitUntil(() => tips().length >= 3);
+  expect(tips().map((text) => prefixes.findIndex((prefix) => text.startsWith(prefix)))).toEqual([
+    0, 1, 2,
+  ]);
+  expect(tips()[0]!.endsWith("x2")).toBe(true);
 });
 
 test("a reset card kind's tip line leaves on the minute clock once its card lapses", async () => {
@@ -1726,4 +1788,90 @@ test("manual card refresh marks reauth on AuthRequired 401 and keeps 403 non-rea
   await app.press("acct-refresh-codex-main");
   await app.waitFor("id:acct-reauth-codex-main");
   expect(app.shows("id:acct-reauth-codex-main")).toBe(true);
+});
+
+// ---- 切号后的「重启客户端」（D-131） --------------------------------------------
+
+/** 切到 Antigravity 的另一个账号，而它的桌面端正开着：切换成功就留下「重启客户端」的入口。 */
+async function openWithRestartOffer(): Promise<Awaited<ReturnType<typeof openHost>>> {
+  const app = await openHost();
+  await app.host.send("harness", { action: "restart-offer-on" });
+  await app.host.send("harness", { action: "antigravity-second-account" });
+  await app.waitFor("id:rail-antigravity");
+  await app.press("rail-antigravity");
+  await app.waitFor("id:acct-switch-ag-second");
+  await app.press("acct-switch-ag-second");
+  await app.host.send("harness", { action: "activate-ok" });
+  await app.waitUntil(() =>
+    app.texts().some((s) => s.includes(`action:${t("accountsPage.restartClient")}`)),
+  );
+  return app;
+}
+
+test("a switch to a client that only reads its credential at launch offers a restart, and nothing restarts by itself", async () => {
+  const app = await openWithRestartOffer();
+  // 切换成功的 toast 多说半句、带上按钮；正文照样不插横幅，客户端也没被碰。
+  expect(app.texts()).toContain(
+    tf("accountsPage.switchedNeedsRestart", {
+      name: "second@example.com",
+      client: "Antigravity",
+    }),
+  );
+  expect(app.shows("id:acct-banner")).toBe(false);
+  expect(app.texts().some((s) => s.includes("restart:0 offer:Antigravity:idle"))).toBe(true);
+});
+
+test("the toast button restarts the client, holds the action lock meanwhile, and reports it back", async () => {
+  const app = await openWithRestartOffer();
+  await app.host.send("harness", { action: "run-toast-action" });
+  await app.waitUntil(() => app.texts().some((s) => s.includes("restart:1 ")));
+  // 重启在途：一条留着的进度 toast，入口转成在途。
+  expect(app.texts()).toContain(tf("accountsPage.restartingClient", { client: "Antigravity" }));
+  expect(app.texts().some((s) => s.includes("offer:Antigravity:busy"))).toBe(true);
+  // 在途时别的切换不放行：空窗里那一遍核对会按这次切的账号重写凭据。
+  await app.press("acct-switch-ag-ultra");
+  expect(app.texts().some((s) => s.includes("activate:1 "))).toBe(true);
+
+  await app.host.send("harness", { action: "restart-ok" });
+  await app.waitUntil(() => app.texts().some((s) => s.includes("offer:-:idle")));
+  expect(app.texts()).toContain(tf("accountsPage.clientRestarted", { client: "Antigravity" }));
+  expect(app.shows("id:acct-banner")).toBe(false);
+});
+
+test("a restart that had to write the account again says so", async () => {
+  const app = await openWithRestartOffer();
+  await app.host.send("harness", { action: "run-toast-action" });
+  await app.waitUntil(() => app.texts().some((s) => s.includes("restart:1 ")));
+  await app.host.send("harness", { action: "restart-ok-rewritten" });
+  await app.waitUntil(() => app.texts().some((s) => s.includes("offer:-:idle")));
+  expect(app.texts()).toContain(
+    tf("accountsPage.clientRestartedRewritten", { client: "Antigravity" }),
+  );
+});
+
+test("a client that did not quit is reported in the banner, the switch stands, and the offer is dropped", async () => {
+  const app = await openWithRestartOffer();
+  await app.host.send("harness", { action: "run-toast-action" });
+  await app.waitUntil(() => app.texts().some((s) => s.includes("restart:1 ")));
+  await app.host.send("harness", { action: "restart-did-not-quit" });
+  await app.waitFor("id:acct-banner");
+  expect(app.texts()).toContain(
+    `${t("accountsPage.restartClient")}: Antigravity did not quit within 30 seconds (a confirmation may be open in it); the account is switched, so restart it yourself when you are ready`,
+  );
+  expect(app.texts().some((s) => s.includes("offer:-:idle"))).toBe(true);
+  // 账号还是切过去的那一个：重启不成不回滚切号。
+  expect(app.shows("id:acct-current-ag-second")).toBe(true);
+  await app.press("acct-banner-close");
+  await app.waitUntil(() => !app.shows("id:acct-banner"));
+});
+
+test("a restart the domain refuses is reported in the banner", async () => {
+  const app = await openWithRestartOffer();
+  await app.host.send("harness", { action: "run-toast-action" });
+  await app.waitUntil(() => app.texts().some((s) => s.includes("restart:1 ")));
+  await app.host.send("harness", { action: "restart-err" });
+  await app.waitFor("id:acct-banner");
+  expect(app.texts()).toContain(
+    `${t("accountsPage.restartClient")}: account not found: ag-second`,
+  );
 });

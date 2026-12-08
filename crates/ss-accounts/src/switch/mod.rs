@@ -11,6 +11,7 @@ pub mod antigravity;
 pub(crate) mod antigravity_credential;
 pub(crate) mod antigravity_protobuf;
 pub(crate) mod antigravity_wincred;
+pub(crate) mod client_restart;
 pub mod claude_code;
 pub(crate) mod claude_code_store;
 pub mod codex;
@@ -34,6 +35,7 @@ use crate::oauth::{Identity, TokenSet};
 
 use crate::error::{AccountError, AccountResult};
 
+pub use client_restart::{RestartOffer, RestartOutcome};
 pub use paths::{DesktopOs, PathRoots};
 
 /// A credential usable for quota can still be an incomplete desktop session.
@@ -252,6 +254,22 @@ pub fn check_switchable(agent: &str, display_name: &str) -> AccountResult<()> {
     }
 }
 
+/// The agent's desktop client is running the session it loaded at launch, so a
+/// switch just made shows up there only after a restart (D-131). `None` when the
+/// agent has no such client on this system or it is not running. A read of the
+/// process table, nothing more: the switch itself never touches the client.
+pub fn restart_offer(agent: &str) -> Option<RestartOffer> {
+    client_restart::offer(agent)
+}
+
+/// Restart the account's desktop client so it loads the switched account
+/// (D-131): the client is asked to quit, the account is checked once nothing of
+/// it is running, and it is opened again. Never forced; a client that will not
+/// quit is reported and left as it is.
+pub fn restart_client(id: &str) -> AccountResult<RestartOutcome> {
+    client_restart::restart(id)
+}
+
 /// Read who the client for the agent is serving right now.
 pub fn live(agent: &str) -> AccountResult<LiveCredential> {
     live_with(&PathRoots::from_env(), agent)
@@ -316,7 +334,7 @@ pub fn live_with(roots: &PathRoots, agent: &str) -> AccountResult<LiveCredential
             .tokens
             .refresh_token
             .as_deref()
-            .and_then(|refresh| token(refresh)),
+            .and_then(token),
         source: local.source,
     })
 }

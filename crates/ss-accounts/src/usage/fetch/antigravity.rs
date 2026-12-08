@@ -1,12 +1,14 @@
 //! Antigravity 额度：Google Cloud Code Assist。
 //!
-//! 一次读取的次序：`loadCodeAssist`（套餐、ToS、积分、项目 id）→ 还没有项目、
-//! 且之前没试过时才 `onboardUser` 并轮询 operation → `retrieveUserQuotaSummary`
-//! （组/桶的 5h、weekly 窗口）→ 汇总为空或端点不支持时退回
-//! `fetchAvailableModels`（per-model 剩余份额）。建项失败记在 provider_state，
-//! 之后的额度刷新不再调用 `onboardUser`。
+//! 一次读取的次序：`loadCodeAssist`（套餐、ToS、积分、项目 id）→ 账号一档都用不了时
+//! 带着上游给的原因（和处理入口）直接返回 → 还没有项目、且之前没试过时才
+//! `onboardUser` 并轮询 operation → `retrieveUserQuotaSummary`（组/桶的 5h、weekly
+//! 窗口，与账号存着的重置卡）→ 汇总为空或端点不支持时退回 `fetchAvailableModels`
+//! （per-model 剩余份额，没有重置卡）。
+//! 建项失败记在 provider_state，之后的额度刷新不再调用 `onboardUser`；读取接着
+//! 失败时这份状态跟着失败一起交回去，不然标记落不了盘、每次刷新都会再建一次。
 //!
-//! 三个跟别家不同的约束：
+//! 四个跟别家不同的约束：
 //!
 //! * 这里**不兑换 refresh token**。同一个 Google grant 的 refresh 会让 IDE 手上
 //!   的那份登录态失效，刷新只走 accounts 的显式 refresh 路径；额度读取只用
@@ -15,6 +17,10 @@
 //!   拒绝时清掉缓存重试一次。
 //! * 请求以官方 CLI 构建自报（见 `user_agent`）：服务端把认作旧客户端的请求
 //!   降级成只剩第三方模型那一组的汇总。
+//! * 额度端点按 `loadCodeAssist` 点名的项目问，消费者账号的占位项目
+//!   `aicode-consumers` 也照带：不带它，纯免费账号的汇总会被按「没有 license」
+//!   拒（403 `SUBSCRIPTION_REQUIRED`，#3501）。占位项目仍然不是账号的资源项目：
+//!   不缓存、不拿它选端点，也不因为它在场就不建项。
 
 use std::time::Duration;
 
@@ -74,6 +80,16 @@ fn fetch_with_identity(
     creds: &Credentials,
     read_identity: impl FnOnce(&str) -> Option<crate::oauth::Identity>,
 ) -> UsageResult<UsageOutcome> {
+    fetch_from(creds, base_url_override(), read_identity)
+}
+
+/// `override_url` 取代那个环境变量：正式路径读环境变量，演练直接给出地址，
+/// 不去动进程级的变量（别的测试的沙箱随时会把它清掉）。
+fn fetch_from(
+    creds: &Credentials,
+    override_url: Option<String>,
+    read_identity: impl FnOnce(&str) -> Option<crate::oauth::Identity>,
+) -> UsageResult<UsageOutcome> {
     let now = super::unix_now();
     let access_token = creds.tokens.access_token.trim();
     if access_token.is_empty() {
@@ -92,7 +108,7 @@ fn fetch_with_identity(
     let state = creds.provider_state.clone().unwrap_or(Value::Null);
     let mut project = cached_project(&state);
     let cached_tos = cached_gcp_tos(&state);
-    let mut base = select_base_url(base_url_override().as_deref(), cached_tos.unwrap_or(false), project.as_deref());
+    let mut base = select_base_url(override_url.as_deref(), cached_tos.unwrap_or(false), project.as_deref());
 
     let (load, cleared) = match load_code_assist(access_token, &base, project.as_deref()) {
         Ok(load) => (load, false),
@@ -113,7 +129,12 @@ fn fetch_with_identity(
         project = Some(found);
     }
     // 端点跟着项目走：清掉缓存后重新选一次。
-    base = select_base_url(base_url_override().as_deref(), load.gcp_tos.or(cached_tos).unwrap_or(false), project.as_deref());
+    base = select_base_url(override_url.as_deref(), load.gcp_tos.or(cached_tos).unwrap_or(false), project.as_deref());
+    let gcp_tos = load.gcp_tos.or(cached_tos);
+    // 这个账号一档都用不了：没有可建的项目，额度端点也只会把同一句原因再说一遍。
+    if let Some(blocked) = load.blocked.as_ref() {
+        return Err(blocked.refusal());
+    }
     let mut onboard_attempted = cached_onboard_attempted(&state) && !cleared;
     if should_onboard(
         project.as_deref(),
@@ -134,28 +155,42 @@ fn fetch_with_identity(
             }
         }
     }
-    let buckets = quota_buckets(access_token, &base, project.as_deref())?;
-    let gcp_tos = load.gcp_tos.or(cached_tos);
+    let learned = provider_state(
+        project.as_deref(),
+        gcp_tos,
+        project.is_none() && onboard_attempted,
+    );
+    // 额度端点按 loadCodeAssist 点名的项目问；它没点名时才是建出来的那个。
+    let serving = load.serving_project.clone().or_else(|| project.clone());
+    let tried_something = project.is_some() || onboard_attempted;
+    let read = quota_read(access_token, &base, serving.as_deref(), now).map_err(|error| {
+        // 建过项就要让记录记住，哪怕这一次没读到额度：否则标记落不了盘。
+        if tried_something && creds.provider_state.as_ref() != Some(&learned) {
+            UsageError::Learned {
+                error: Box::new(error),
+                provider_state: learned.clone(),
+            }
+        } else {
+            error
+        }
+    })?;
     // 这次响应没给档位时，套餐留空，由服务层沿用账号上一次确认的档位。
     Ok(UsageOutcome {
         snapshot: UsageSnapshot {
             fetched_at: now,
-            windows: parse_ag::usage_windows(&buckets),
+            windows: parse_ag::usage_windows(&read.windows),
             plan: load.plan,
             credits: load.credits,
             error: None,
             gcp_tos,
-            reset_credits: None,
-            reset_credits_expires_at: None,
-            reset_credit_kinds: None,
+            reset_credits: read.banked_resets.as_ref().map(|cards| cards.count),
+            reset_credits_expires_at: read.banked_resets.as_ref().and_then(|cards| cards.expires_at),
+            reset_credit_kinds: read.banked_resets.map(|cards| cards.kinds),
             subscription_expires_at: None,
+            action: None,
         },
         tokens: creds.tokens.clone(),
-        provider_state: Some(provider_state(
-            project.as_deref(),
-            gcp_tos,
-            project.is_none() && onboard_attempted,
-        )),
+        provider_state: Some(learned),
         identity: if creds.needs_identity {
             read_identity(access_token)
         } else {
@@ -372,14 +407,21 @@ pub(crate) fn onboard_step(value: &Value) -> UsageResult<OnboardStep> {
 // 组/桶与模型明细
 // ---------------------------------------------------------------------------
 
+/// 额度端点读回的东西：窗口，以及只有汇总才带的重置卡（退回模型明细时没有）。
+struct QuotaRead {
+    windows: Vec<BucketWindow>,
+    banked_resets: Option<parse_ag::BankedResets>,
+}
+
 /// 先读组/桶窗口；汇总为空或端点不支持时退回模型明细。
-fn quota_buckets(
+fn quota_read(
     access_token: &str,
     base: &str,
     project: Option<&str>,
-) -> UsageResult<Vec<BucketWindow>> {
-    match quota_summary(access_token, base, project) {
-        Ok(buckets) if !buckets.is_empty() => Ok(buckets),
+    now: i64,
+) -> UsageResult<QuotaRead> {
+    match quota_summary(access_token, base, project, now) {
+        Ok(read) if !read.windows.is_empty() => Ok(read),
         Ok(_) => available_models(access_token, base, project),
         Err(error) if is_endpoint_missing(&error) => available_models(access_token, base, project),
         Err(error) => Err(error),
@@ -390,7 +432,8 @@ fn quota_summary(
     access_token: &str,
     base: &str,
     project: Option<&str>,
-) -> UsageResult<Vec<BucketWindow>> {
+    now: i64,
+) -> UsageResult<QuotaRead> {
     let answer = super::http_post_json(
         SUMMARY_LABEL,
         &format!("{base}/{QUOTA_SUMMARY_PATH}"),
@@ -400,14 +443,18 @@ fn quota_summary(
     if !(200..300).contains(&answer.status) {
         return Err(super::classify_status(SUMMARY_LABEL, answer.status, &answer.body));
     }
-    Ok(parse_ag::summary_windows(&parse_body(SUMMARY_LABEL, &answer.body)?))
+    let summary = parse_body(SUMMARY_LABEL, &answer.body)?;
+    Ok(QuotaRead {
+        windows: parse_ag::summary_windows(&summary),
+        banked_resets: Some(parse_ag::banked_resets(&summary, now)),
+    })
 }
 
 fn available_models(
     access_token: &str,
     base: &str,
     project: Option<&str>,
-) -> UsageResult<Vec<BucketWindow>> {
+) -> UsageResult<QuotaRead> {
     let answer = super::http_post_json(
         MODELS_LABEL,
         &format!("{base}/{AVAILABLE_MODELS_PATH}"),
@@ -417,7 +464,10 @@ fn available_models(
     if !(200..300).contains(&answer.status) {
         return Err(super::classify_status(MODELS_LABEL, answer.status, &answer.body));
     }
-    Ok(parse_ag::model_windows(&parse_body(MODELS_LABEL, &answer.body)?))
+    Ok(QuotaRead {
+        windows: parse_ag::model_windows(&parse_body(MODELS_LABEL, &answer.body)?),
+        banked_resets: None,
+    })
 }
 
 fn project_body(project: Option<&str>) -> Value {
@@ -521,3 +571,9 @@ fn is_endpoint_missing(error: &UsageError) -> bool {
 #[cfg(test)]
 #[path = "antigravity_tests.rs"]
 mod antigravity_tests;
+#[cfg(test)]
+#[path = "antigravity_flow_tests.rs"]
+mod antigravity_flow_tests;
+#[cfg(test)]
+#[path = "antigravity_reset_tests.rs"]
+mod antigravity_reset_tests;

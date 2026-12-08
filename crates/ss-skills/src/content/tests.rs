@@ -9,6 +9,7 @@ impl TestHub {
     fn new() -> Self {
         let previous = std::env::var_os("SKILLSTAR_HUB_DIR");
         let temp = tempfile::tempdir().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_HUB_DIR", temp.path());
         }
@@ -22,6 +23,7 @@ impl TestHub {
 
 impl Drop for TestHub {
     fn drop(&mut self) {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             match self.previous.take() {
                 Some(value) => std::env::set_var("SKILLSTAR_HUB_DIR", value),
@@ -36,6 +38,7 @@ fn content_facade_reads_lists_and_updates_a_skill() {
     let _guard = crate::lock_test_env();
     let previous_hub = std::env::var_os("SKILLSTAR_HUB_DIR");
     let temp = tempfile::tempdir().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_HUB_DIR", temp.path());
     }
@@ -61,6 +64,7 @@ fn content_facade_reads_lists_and_updates_a_skill() {
     assert_eq!(parsed.description.as_deref(), Some("new"));
     assert!(parsed.content.ends_with("Updated"));
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         match previous_hub {
             Some(value) => std::env::set_var("SKILLSTAR_HUB_DIR", value),
@@ -74,6 +78,7 @@ fn content_facade_preserves_typed_not_found_error() {
     let _guard = crate::lock_test_env();
     let previous_hub = std::env::var_os("SKILLSTAR_HUB_DIR");
     let temp = tempfile::tempdir().unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         std::env::set_var("SKILLSTAR_HUB_DIR", temp.path());
     }
@@ -83,6 +88,7 @@ fn content_facade_preserves_typed_not_found_error() {
         Err(AppError::SkillNotFound { name }) if name == "missing"
     ));
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe {
         match previous_hub {
             Some(value) => std::env::set_var("SKILLSTAR_HUB_DIR", value),

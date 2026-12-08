@@ -59,8 +59,12 @@ fn cleanup_legacy_builtin_mirrors(agent_id: &str, home: &Path) {
                 if matches!(
                     ownership::owned_deployment(&path, &name),
                     Ownership::Link { .. }
-                ) {
-                    let _ = materialize::remove_entry(&path);
+                ) && let Err(error) = materialize::remove_entry(&path) {
+                    tracing::warn!(
+                        target: "sync",
+                        path = %path.display(),
+                        "an owned link was not removed from the legacy directory: {error:#}"
+                    );
                 }
             }
         }

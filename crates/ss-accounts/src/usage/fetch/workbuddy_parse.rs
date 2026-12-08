@@ -365,6 +365,7 @@ pub(crate) fn snapshot_from(summary: &Value, packs: &[Pack], now: i64) -> UsageS
         reset_credits_expires_at: None,
         reset_credit_kinds: None,
         subscription_expires_at: subscription_expires_at(summary, packs),
+        action: None,
     }
 }
 
@@ -381,6 +382,7 @@ fn beijing(unix_seconds: i64) -> chrono::DateTime<chrono::FixedOffset> {
         .with_timezone(&beijing_offset())
 }
 
+#[expect(clippy::expect_used, reason = "`BEIJING_OFFSET_SECONDS` is a constant well inside the ±24 h range `east_opt` accepts, so the `None` arm cannot run")]
 fn beijing_offset() -> chrono::FixedOffset {
     chrono::FixedOffset::east_opt(BEIJING_OFFSET_SECONDS).expect("eight hours is a valid offset")
 }

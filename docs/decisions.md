@@ -379,12 +379,12 @@
 - 决策：切号校验通过后按平台「请客户端自己退出」再拉起——macOS 用 `osascript` 发 Quit Apple Event（首次要一次性「自动化」授权），Windows 用 `taskkill /PID <pid> /T`（WM_CLOSE，不加 `/F`）；拉起位置先从正在运行的进程问出来（`ps -o comm=` / `Get-Process`），再退到常见路径与 App Paths。退出被拒或客户端不肯退就放弃重启，只把原因作为 `ActivateOutcome.clientRestart.warning` 交给 UI。Linux 没有受支持的桌面端，不处理；测试沙箱不动进程。
 - 后果：切换后用户不必自己退出/打开客户端；代价是客户端里正在跑的 agent 任务会中断，且失败时只剩一条提示。Windows 的切号写回本身还没实现（D-114 只覆盖 macOS），重启通路先按平台写好并测过。
 - 真机验证（macOS）：`osascript` 退出旧进程 + 拉起新进程成功，`ClientRestart { restarted: true, warning: None }`，新进程稳定存活；受限宿主里 `open -a` 会被拦掉，靠最后一级 Finder 代劳拉起（因此该级保留）。Windows 只有注入式测试。
-- 证据：`crates/ss-accounts/src/switch/antigravity_client.rs`（含 8 条注入式测试）、`crates/ss-accounts/src/service.rs`（`restart_client_after_switch`）、[Accounts 文档](./features/accounts/README.md)。该通路已按 [D-121](#d-121切号不再自动重启客户端) 删除。
+- 证据：`crates/ss-accounts/src/switch/antigravity_client.rs`（含 8 条注入式测试）、`crates/ss-accounts/src/service.rs`（`restart_client_after_switch`）、[Accounts 文档](./features/accounts/README.md)。该通路已按 [D-121](#d-121切号不再自动重启客户端) 删除；用户点了才做的一键重启自 [D-131](#d-131切号后给一键重启客户端重启是一段独立脚本修订-d-121) 起另有通路。
 
 ## D-121：切号不再自动重启客户端（撤销 D-120）
 
 - 日期：2026-11-18
-- 状态：accepted（撤销 [D-120](#d-120antigravity-切号后优雅重启客户端macos--windows不强杀)）
+- 状态：accepted（撤销 [D-120](#d-120antigravity-切号后优雅重启客户端macos--windows不强杀)；其中「不探测、不退出、不拉起」一条自 [D-131](#d-131切号后给一键重启客户端重启是一段独立脚本修订-d-121) 起改为「用户点了才做」，自动重启仍然不做）
 - 决策：切号只写凭据，不再探测、退出或拉起任何客户端进程。`ActivateOutcome` 去掉 `clientRestart`，账号页 toast 只报「已切换至 <账号名>」。D-120 的整条重启通路连同 `switch/antigravity_client.rs` 与它的 8 条注入式测试一起删除，不保留开关。
 - 原因：代管用户桌面进程的代价高于收益——优雅退出会打断客户端里正在跑的任务，macOS 首次切号还要一次性「自动化」授权，受限宿主里 `open -a` 起不来时只剩 Finder 兜底；而重启失败本来就只能退化成一句提示。
 - 后果：Antigravity 切号后客户端里仍显示旧账号，直到用户自己重启它；由 [Accounts 文档](./features/accounts/README.md) 明写。切号结论继续由磁盘回读决定，与客户端进程无关。
@@ -539,11 +539,49 @@
   5. WorkBuddy 能切号：注册表的 `SwitchDispatch.supported` 记回 `true`。这一位与它派生出的界面入口留作机制（域里一律拒绝的动作，界面上不留可点的入口），现在没有记 `false` 的 agent。
 - 后果：macOS arm64 上 WorkBuddy 与其余几家一样能切、能导入、能对账；本机真实的登录文件（开着凭据保护）已用从本机程序读出的主密钥只读解开核对过（2026-12-07）。代价与没验证的部分：
   - 读不读得到主密钥取决于客户端程序的样子。它换平台、换架构或换了混淆方式，这一家就退回去：信封解不开（导入报错、对账只剩 uid），切号只写明文——客户端认明文并自己封好，所以切号仍成立，只是 SkillStar 这边读不回它的令牌与指纹。Windows 与 Intel Mac 的客户端程序是另一种指令形状，没有做识别，也**未验证**。
-  - 客户端开着时点切换，它会不会把外部写入的登录应用到当前会话，是读源码得出的，**没有在运行中的客户端上验证**；没应用的话要重启客户端才换账号（与 D-121 一致：SkillStar 不动客户端进程）。
+  - 客户端开着时点切换，它会不会把外部写入的登录应用到当前会话，是读源码得出的，**没有在运行中的客户端上验证**；没应用的话要重启客户端才换账号（切号本身不动客户端进程，D-121；WorkBuddy 的桌面端还没有登记 [D-131](#d-131切号后给一键重启客户端重启是一段独立脚本修订-d-121) 的一键重启，要先取证它是不是只在启动时读凭据）。
   - 两边共用一套会话时，客户端正在刷新的同一刻 SkillStar 也去刷新，后到的那个会被拒。SkillStar 这一侧下一次读会拿客户端文件里的新令牌顶上并自行恢复，但那一次的读会失败，记录短暂标成需要重新授权。
   - 从客户端导入、或切换之后，两边共用一套会话是常态；交还失败时客户端要重新登录。这条链路的每一步都有测试，但没有在真实的一对客户端与 SkillStar 上跑过。
   - 客户端升级后若读不出主密钥，报错里带上「认不出这一版 WorkBuddy 的凭据保护」与程序路径；真机只读探针 `cargo test -p ss-accounts --locked --lib the_real_login_file_opens -- --ignored --nocapture` 一次验掉读密钥与开信封两段。
 - 证据：`crates/ss-accounts/src/switch/{workbuddy.rs,workbuddy_tests.rs,workbuddy_build.rs,workbuddy_build_tests.rs,workbuddy_store.rs,workbuddy_store_tests.rs,paths.rs}`、`crates/ss-accounts/src/{agents.rs,service.rs,service_sessions.rs,service_tests.rs,token_import.rs}`、`crates/ss-accounts/src/oauth/agents/workbuddy.rs`、`crates/ss-accounts/src/usage/fetch/{workbuddy.rs,workbuddy_tests.rs}` 与 `tests/fixtures/workbuddy/accounts.json`（真实回答脱敏原样落盘）、[Accounts](./features/accounts/README.md)、[Usage](./features/usage/README.md)、[errors.md](./errors.md)。
+
+## D-131：切号后给一键重启客户端，重启是一段独立脚本（修订 D-121）
+
+- 日期：2026-12-08
+- 状态：accepted（修订 [D-121](#d-121切号不再自动重启客户端)：切号本身仍不碰客户端进程；「不探测、不退出、不拉起」改为「用户点了才做」）
+- 背景：D-121 撤销了 D-120 的「每次切换后自动优雅重启」，代价是 Antigravity 这类只在启动时读凭据的桌面端切号后仍显示旧账号，要用户自己去退出再打开。负责人 2026-12-08 要应用在切号后帮着把客户端关掉再重启，并且这一步是「原子的」（提出时设想用 Lua 脚本）。查证：仓库与本机都没有 Lua，参照的 magpie 也没有——它用的是系统自带的 `osascript`；要的「原子」不来自语言，来自脚本在 SkillStar 之外独立跑完。
+- 决策：
+  1. **切号不自动重启**（D-121 的这一半不变）。切换成功后，若这一家登记了只在启动时读凭据的桌面客户端、且它此刻在运行，结果里带 `ActivateOutcome.clientRestart`（一次只读的进程表探测）；账号页把入口挂在切换成功的反馈上——主窗口是那条 toast 带一枚「重启客户端」按钮（留 15 秒，悬停时计时暂停），托盘下拉窗里不显示 toast，另给一条带按钮的提示条（同样 15 秒后自己走，可关）。用户不点，什么都不会发生。
+  2. **重启是一段独立脚本**，不在 SkillStar 的调用栈里分步做。macOS 上是一次 `osascript`（AppleScript，系统自带，不加依赖）：请客户端按 ⌘Q 的方式退出（至多等它答复 15 秒，没答复不算拒绝）→ 等应用包里一个进程都不剩（主进程、helper、sidecar 都算，至多 30 秒）→ 等 SkillStar 放行 → 拉起。脚本自成进程组、不随 SkillStar 走：SkillStar 中途退出，脚本等不到放行也会把客户端开回来——客户端退净后 20 秒内，但不早于脚本启动后 37 秒（SkillStar 放弃等待之后）。两边对「退了没」的判断不一样：脚本只看窗口在不在，SkillStar 要等应用包里的进程全部退净（写回旧会话的正是 sidecar）；兜底若抢在前面把客户端开起来，凭据核对就会做在一个正在启动的客户端底下。
+  3. **凭据只在空窗里动**。SkillStar 看到客户端的应用包里一个进程都不剩，才在这家的 `AgentRefreshLock` 里读回客户端凭据；等到轮次后再看一眼进程表，客户端已经回来了（脚本的兜底、用户自己打开）就不核对，如实报「没核对过」。核对是：不是刚切的账号（客户端退出前把内存里的旧会话写了回去）就按切号自己的那几步再写一遍并读回；写不进去或没生效，就把客户端原先那份放回去（与切号同一个回滚），原因留给结果，客户端照常拉起。然后写下放行标记，脚本才拉起客户端；10 秒内没起来由 SkillStar 自己开一次，再没起来请 Finder 代开（D-120 留下的最后手段）。新进程稳定存活 2 秒才算回来了。
+  4. **不强杀、不勉强**。客户端不肯退（有确认框、卡住，30 秒内窗口没关）、窗口关了但有进程迟迟不退，或系统拒绝替它发退出，都作罢并如实报是哪一种：凭据保持切号写完的样子，能退的照退、不勉强任何进程。被强杀过的 Antigravity 拉不起来（[errors.md](./errors.md)），D-120 留下的这条禁令不变。
+  5. **首批只有 macOS 上的 Antigravity**，登记在 `AgentSpec.desktop`。别的 agent、别的平台要接，先取证它的桌面端确实只在启动时读凭据，再登记；Windows 与 Linux 这一版没有重启通路（不给按钮）。
+- 后果：切 Antigravity 后点一下就换好账号，不必自己去退出再打开；什么时候打断客户端里在跑的任务由用户决定。代价与没验证的部分：
+  - macOS 上替用户发「退出」要过系统的「自动化」授权，第一次点时可能弹。发布产物是未签名的安装包（macOS 是 ad hoc 签名的 `.app`，见 D-133），弹不弹、记在谁名下由系统按应用身份决定；被拒时按原因报错并指向系统设置。
+  - 重启在途时占着账号页的单动作锁（切换、删除、签到都等它）：空窗里那一遍核对按「这次切的账号」写凭据，期间再切别的账号会被它盖回去。
+  - 认客户端靠进程表里可执行文件的全路径（`ps -axo pid=,comm=`），只在 macOS 27.2.1 上看过是这个样子；别的版本上若只给文件名，认不出运行中的客户端，结果是**不给入口**，不会误伤。
+  - 脚本的机制 2026-12-08 在本机（macOS 27.2.1）用系统「计算器」当替身、经真实代码路径（进程表、脚本、编排）实跑过两条 `#[ignore]` 探针：放行后重启全程约 3 秒；等不到放行时脚本过了普通宽限还在等，37 秒才自己把计算器拉了回来。**Antigravity 本身没有跑过**（当时没开着），用户在真实账号上的首次点击才是端到端验证；它退出要多久、会不会弹确认框、sidecar 会不会随窗口一起退，也没量过——后者是这条通路在真机上最可能出岔子的地方（出了岔子会报「窗口关了但有进程没退」，不核对凭据、客户端原样打开，不会写坏任何东西）。
+  - 客户端退出时会不会把旧会话写回钥匙串，此前一直是「仍未确认」；第 3 条让这件事不再取决于运气，但真遇上并被重新写入的那一帧还没见过（只有注入式测试）。
+- 证据：`crates/ss-accounts/src/switch/{client_restart.rs,client_restart_macos.rs,client_restart_tests.rs}`、`crates/ss-accounts/src/{agents.rs,lib.rs,service.rs,service_tests.rs}`、`crates/ss-core/src/infra/paths.rs`、`gui/native/src/facades/accounts.rs`、`gui/src/pages/accounts/{clientRestartFlow.ts,state.ts,bridge.ts,types.ts,quotaPopover.tsx,quotaPopoverParts.tsx,accounts.test.tsx,accounts.test.host.tsx,quotaPopover.test.tsx,quotaPopover.test.host.tsx}`、`gui/src/services/translation.ts`、[Accounts](./features/accounts/README.md)。
+
+## D-132：生产代码不 unwrap、不 expect、不 panic，失败不静默丢弃；unsafe 与豁免都写明理由
+
+- 日期：2026-12-08
+- 状态：accepted
+- 背景：棘轮规则只让「全仓库实测为 0」的 lint 进 `[workspace.lints.clippy]`，`clippy::unwrap_used`（2744 处）和 `clippy::expect_used`（689 处）一直因此留在表外（表里的旧注释记的就是这两个数）。结果是生产代码里的 panic 点、`let _ =` 吞掉的失败、没写理由的 `#[allow]` 和没写 `// SAFETY:` 的 `unsafe` 都只能靠人看。ohmyrust 的 audit 也帮不上：它按文件名猜「是不是测试」，`*_tests.rs` 全算成生产代码，报出三千多条没法用的 error。
+- 决策：
+  1. **生产代码里 `.unwrap()` / `.expect()` / `panic!()` / `unreachable!()` 一律是编译错误**：`unwrap_used`、`expect_used`、`panic`、`unreachable` 进 `[workspace.lints.clippy]` 的 `deny`（2026-12-08 实测 lib 与 bin 目标为 0）。确实证明了的不变量（编译期常量能解析的正则、不会失败的序列化）写 `#[expect(clippy::…, reason = "…")]`：过期即报 unfulfilled，不会积灰。锁被污染时不做恢复而是 `expect`，每处的 reason 写明为什么带着半截状态继续跑比中止更糟。
+  2. **可失败调用的结果不静默丢弃**。要给上层就 `?`；确实可以丢的，写 `<expr>.ok();` 并用一句话说明为什么可以丢，或者记日志。日志分两档：自己会好的（缓存没写上、空目录没删掉）记 `debug`，丢了用户会有感觉的（回滚没做成、明文凭据没存回去）记 `warn` / `error`。测试之外不再出现 `let _ = <可失败调用>`。
+  3. **每个 `unsafe` 块上方有 `// SAFETY:`，每个 `#[allow]` 带 `reason`**：`undocumented_unsafe_blocks`、`allow_attributes_without_reason` 进 `deny`（2026-12-08 实测全目标为 0，测试也算在内）。
+  4. **测试怎么放行**。`clippy.toml` 的 `allow-unwrap-in-tests` / `allow-expect-in-tests` / `allow-panic-in-tests` 管 `#[test]` 函数体和带 `#[cfg(test)]` 的项；它们够不到的地方由带 reason 的 `allow` 放行：crate 根的 `#![cfg_attr(test, allow(…))]`（测试模块里的辅助函数）、`tests/` 与 `benches/` 每个文件顶部的 `#![allow(…)]`、`test-support` 模块自己的 `#[allow]`（它在 lib 构建里也会被编出来）。
+  5. **测试里改环境变量，一个测试二进制一把环境锁**，改的期间一直持着；守卫类型把 `MutexGuard` 存成字段，不靠调用方记得先拿锁。锁的定义处写明它保证什么（写不重叠）、不保证什么。
+- 后果：
+  - 新增的生产 `unwrap` / `expect` / `panic!` / 无理由 `allow` / 无注释 `unsafe` 在 `cargo clippy --workspace --all-targets` 直接报错，CI 与 pre-push 的棘轮都会拦；默认 clippy 诊断降到 0，`scripts/internal/clippy_baseline.txt` 同步下调。
+  - 清理时顺带修了三处行为，不是风格问题：URL 脱敏失败时不再原样回显带凭据的地址（fail closed）；MCP 路由的健康探针设不上读超时就按不健康处理；`ctrl_c` 监听出错时路由不再退出。
+  - 环境锁只保证「写不重叠」。只读环境、不拿锁的测试仍可能在另一个测试改到一半时读到旧值（glibc 上这是数据竞争；macOS libc 与 Windows 的环境读写自带锁）。要堵上得把整套测试串行化，没有做。
+  - ss-core 与 ss-marketplace 的测试二进制原本各有两把互不相干的环境锁，`repo_favorites` 集成测试改 `SKILLSTAR_DATA_DIR` 时没拿锁，这次已并掉 / 补上（[errors.md](./errors.md)）。
+  - ohmyrust audit 的豁免写在 `.ohomyrust/project.json`，只豁免它的扫描器看不见的地方（`*_tests.rs` 当成生产、path 依赖名里带 `-git`、`nsh` 生成的 `gui/.nsh/`、只读块上方两行找 `SAFETY:`），真正的约束由 clippy 执行。三类判断型 warn 没豁免、也还没做：`RAW_BOOL_PARAM`（104 个布尔参数，改成枚举是一次全仓库的 API 改名）、`CLONE_DENSITY`、`TOKIO_FULL_IN_LIB`。
+- 证据：`Cargo.toml` 的 `[workspace.lints.clippy]`、`clippy.toml`、`scripts/internal/{check_clippy_ratchet.sh,clippy_baseline.txt}`、`.ohmyrust/project.json`；生产口径的实测命令 `cargo clippy --workspace --lib --bins --locked -- -W clippy::unwrap_used -W clippy::expect_used -W clippy::panic -W clippy::unreachable -W clippy::allow_attributes_without_reason -W clippy::undocumented_unsafe_blocks`（0 条）。
 
 ## D-133：Release 只发三平台安装包，不发裸二进制
 

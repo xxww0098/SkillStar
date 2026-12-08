@@ -224,7 +224,9 @@ struct DialogProgressSink {
 impl GitProgressSink for DialogProgressSink {
     fn emit(&self, progress: GitOperationProgress) {
         if let Some(tx) = self.tx.upgrade() {
-            let _ = tx.send(progress);
+            // The dialog may have closed since the upgrade: progress nobody
+            // shows is dropped.
+            tx.send(progress).ok();
         }
     }
 }
@@ -384,7 +386,7 @@ pub(super) fn scan_with_command(
         .scan_repo_with_refresh(&parsed.source, full_depth, refresh)
         .map_err(|err| format!("{err:#}"))?;
     // History writes never fail the scan itself (import_modal.rs:230-233).
-    let _ = repo_history::upsert_entry(&scan.spec.short, &scan.spec.repo_url);
+    repo_history::upsert_entry(&scan.spec.short, &scan.spec.repo_url).ok();
     let preselected = resolve_preselected_skills(&parsed, &scan.skills);
     Ok((scan, preselected))
 }

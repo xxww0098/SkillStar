@@ -23,6 +23,7 @@ struct FailAfterCopy;
 
 impl FailAfterCopy {
     fn arm() -> Self {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe { std::env::set_var("SKILLSTAR_INTAKE_FAIL", "copy") };
         Self
     }
@@ -30,6 +31,7 @@ impl FailAfterCopy {
 
 impl Drop for FailAfterCopy {
     fn drop(&mut self) {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe { std::env::remove_var("SKILLSTAR_INTAKE_FAIL") };
     }
 }
@@ -154,7 +156,7 @@ fn production_layout_adopts_links_and_leaves_conflicts_git_and_canonical_agents(
     assert!(twin_link.is_relative(), "{twin_link:?}");
     assert_eq!(
         std::fs::canonicalize(&twin).unwrap(),
-        std::fs::canonicalize(&canonical.join("twin")).unwrap()
+        std::fs::canonicalize(canonical.join("twin")).unwrap()
     );
     assert!(
         std::fs::read_to_string(canonical.join("twin/SKILL.md"))

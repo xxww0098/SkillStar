@@ -5,6 +5,7 @@
 
 use std::{env, fs, path::PathBuf};
 
+#[expect(clippy::expect_used, reason = "cargo always sets `CARGO_MANIFEST_DIR` for a build script; without it the only sane outcome is a failed build")]
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let root = manifest_dir.join("../../Cargo.toml");

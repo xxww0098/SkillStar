@@ -153,6 +153,9 @@ const fakeBridge: AccountsBridge = {
   async setAutoCheckIn(): Promise<never> {
     throw new Error("check-in is not part of this fixture");
   },
+  async restartClient(): Promise<never> {
+    throw new Error("a client restart is not part of this fixture");
+  },
 };
 
 // ---- 装置动作（host 事件通道） ---------------------------------------------------

@@ -263,10 +263,12 @@ where
     F: Fn() -> std::io::Result<()>,
 {
     let delays_ms: &[u64] = &[0, 200, 400, 800, 1600];
-    let mut last_err = None;
-    for (attempt, &delay) in delays_ms.iter().enumerate() {
-        if delay > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(delay));
+    let mut attempt = 0;
+    // The last attempt's error leaves the loop here, so nothing after it has to
+    // dig a stored error back out.
+    let last_err = loop {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delays_ms[attempt]));
         }
         match op() {
             Ok(()) => {
@@ -288,16 +290,19 @@ where
                     kind = ?e.kind(),
                     "IO operation failed, will retry"
                 );
-                last_err = Some(e);
+                if attempt + 1 == delays_ms.len() {
+                    break e;
+                }
+                attempt += 1;
             }
         }
-    }
+    };
     tracing::error!(
         target: "paths",
-        error = %last_err.as_ref().expect("last error exists after retries"),
+        error = %last_err,
         "IO operation failed after all retries"
     );
-    Err(last_err.expect("last error exists after retries"))
+    Err(last_err)
 }
 
 /// Atomically replace `path` with `content`.
@@ -344,12 +349,16 @@ pub fn atomic_write(path: &Path, content: &[u8]) -> std::io::Result<()> {
             std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
         }
         std::fs::rename(&tmp, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
-}
+      })();
+      if result.is_err() {
+          // The write already failed; a temp file that will not go is worth a
+          // log line, not a second error.
+          if let Err(cleanup) = std::fs::remove_file(&tmp) {
+              tracing::debug!(target: "paths", error = %cleanup, "a failed write left its temp file behind");
+          }
+      }
+      result
+  }
 
 /// Create a rolling backup of a file before rewriting it (keep last 5).
 ///
@@ -416,13 +425,14 @@ pub fn cleanup_old_backups(path: &Path, keep: usize) -> anyhow::Result<()> {
     // Sort by timestamp descending (newest first)
     backups.sort_by_key(|b| std::cmp::Reverse(b.0));
 
-    // Remove backups beyond the keep limit
-    for (_ts, backup_path) in backups.iter().skip(keep) {
-        let _ = std::fs::remove_file(backup_path);
-    }
+      // Remove backups beyond the keep limit
+      for (_ts, backup_path) in backups.iter().skip(keep) {
+          // Pruning is best effort: a backup that will not delete simply stays.
+          drop(std::fs::remove_file(backup_path));
+      }
 
-    Ok(())
-}
+      Ok(())
+  }
 
 /// Reveal or open a directory in the operating system's default file manager.
 pub fn open_in_file_manager(path: &Path) -> anyhow::Result<()> {

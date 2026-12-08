@@ -221,7 +221,9 @@ function accountHeightSignature(acct: AccountView): string {
   const credits = available && usage?.credits ? 1 : 0;
   const resets = available && resetCardCount(usage) !== null ? 1 : 0;
   const error = available ? "" : (usage?.error ?? "").trim().replace(/\s+/g, " ");
-  return `${acct.id}|${acct.requiresReauth ? 1 : 0}|${acct.supportsCheckIn ? 1 : 0}|${windows}|${credits}|${resets}|${error}`;
+  // 有处理入口时原因下面多一颗按钮，卡也跟着高一行。
+  const action = usage?.action ? 1 : 0;
+  return `${acct.id}|${acct.requiresReauth ? 1 : 0}|${acct.supportsCheckIn ? 1 : 0}|${windows}|${credits}|${resets}|${action}|${error}`;
 }
 
 /** 网格与紧凑视图共用的虚拟化多列行列表。 */

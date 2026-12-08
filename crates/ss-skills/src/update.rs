@@ -163,6 +163,7 @@ pub(crate) fn apply_updates_admitting(
 /// [`MAX_CONCURRENT_UPDATE_SOURCES`] groups at a time. Groups are
 /// independent sources, so the network waits overlap; a group's failure is
 /// reported for its names only.
+#[expect(clippy::expect_used, reason = "these locks guard plain queues; a poisoned one means a worker panicked mid-update, and finishing that run on half-written state is worse than failing")]
 fn apply_source_groups(
     groups: skill_lock::SourceGroups,
     session: &GitOperationSession,

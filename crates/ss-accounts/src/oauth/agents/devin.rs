@@ -60,7 +60,7 @@ pub(crate) fn start(login_id: &str, _opts: &StartOptions) -> OAuthResult<Started
             &verifier,
             &channel.cancel,
         );
-        let _ = channel.results.send(outcome);
+        channel.deliver(outcome);
     });
 
     Ok(Started {
@@ -79,6 +79,7 @@ pub(crate) fn start(login_id: &str, _opts: &StartOptions) -> OAuthResult<Started
 
 /// The authorize URL for one login. Pure so a test can check every parameter
 /// without a browser.
+#[expect(clippy::expect_used, reason = "the endpoint is a string constant that `the_login_is_devins_cli_pkce_and_can_be_cancelled` parses")]
 pub(crate) fn authorize_url(redirect_uri: &str, challenge: &str, state: &str) -> String {
     let mut url = Url::parse(AUTHORIZE).expect("static Devin authorize endpoint parses");
     url.query_pairs_mut()

@@ -29,11 +29,12 @@ fn with_store<T>(body: impl FnOnce(&mut Store) -> T) -> T {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let root = crate::infra::paths::data_root();
-    let stale = guard.as_ref().is_none_or(|store| store.root != root);
-    if stale {
-        *guard = Some(Store::load(root));
-    }
-    body(guard.as_mut().expect("store"))
+    // A store for another data root is replaced the same way a missing one is.
+    let store = match guard.as_mut() {
+        Some(store) if store.root == root => store,
+        _ => guard.insert(Store::load(root)),
+    };
+    body(store)
 }
 
 #[cfg(not(test))]
@@ -42,7 +43,7 @@ fn cache_writer_tx() -> &'static std::sync::mpsc::Sender<(PathBuf, HashMap<Strin
         std::sync::OnceLock::new();
     TX.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, HashMap<String, String>)>();
-        let _ = std::thread::Builder::new()
+        if let Err(error) = std::thread::Builder::new()
             .name("ss-translation-cache-writer".to_string())
             .spawn(move || {
                 while let Ok((mut path, mut entries)) = rx.recv() {
@@ -57,7 +58,9 @@ fn cache_writer_tx() -> &'static std::sync::mpsc::Sender<(PathBuf, HashMap<Strin
                     }
                     write_cache_file(&path, entries);
                 }
-            });
+            }) {
+            tracing::warn!("could not start the translation cache writer thread: {error}");
+        }
         tx
     })
 }
@@ -154,6 +157,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -175,6 +179,7 @@ mod tests {
         }
         assert_eq!(lookup("Hello", "zh-CN").as_deref(), Some("你好"));
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -186,6 +191,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -206,6 +212,7 @@ mod tests {
         assert_eq!(lookup("One", "zh-CN").as_deref(), Some("一"));
         assert_eq!(lookup("Two", "zh-CN").as_deref(), Some("二"));
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }

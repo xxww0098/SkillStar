@@ -73,7 +73,9 @@ pub fn reset() {
 }
 
 pub(super) fn reset_at(path: &std::path::Path) {
-    let _ = save_at(path, &MirrorHealthStore::default());
+    if let Err(error) = save_at(path, &MirrorHealthStore::default()) {
+        tracing::debug!(target: "github_mirror_health", "the mirror health store was not reset: {error:#}");
+    }
 }
 
 fn is_open(entry: Option<&MirrorHealth>, now: u64) -> bool {
@@ -95,7 +97,9 @@ pub fn record_success(mirror: &str, latency_ms: Option<u64>) {
     if let Some(latency) = latency_ms {
         entry.last_latency_ms = Some(latency);
     }
-    let _ = save_at(&health_path(), &store);
+    if let Err(error) = save_at(&health_path(), &store) {
+        tracing::debug!(target: "github_mirror_health", "a mirror outcome was not recorded; the circuit state starts over: {error:#}");
+    }
 }
 
 /// Record a failed probe or git fetch through `mirror`.
@@ -111,7 +115,9 @@ pub fn record_failure(mirror: &str) {
     if entry.consecutive_failures >= FAILURE_THRESHOLD {
         entry.opened_until_unix = Some(now.saturating_add(OPEN_FOR_SECS));
     }
-    let _ = save_at(&health_path(), &store);
+    if let Err(error) = save_at(&health_path(), &store) {
+        tracing::debug!(target: "github_mirror_health", "a mirror outcome was not recorded; the circuit state starts over: {error:#}");
+    }
 }
 
 /// Filter `candidates` (already normalized, most preferred first) so hosts
@@ -151,6 +157,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -158,6 +165,7 @@ mod tests {
     }
 
     fn restore() {
+        // SAFETY: test helper; every caller holds the test env lock while it runs.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }

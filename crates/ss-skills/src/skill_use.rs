@@ -106,16 +106,16 @@ pub fn build_use_prompt(
 
 /// Read one skill and build its prompt. Does not install.
 pub fn prepare_use(input: &str, skill: Option<&str>, full_depth: bool) -> Result<PreparedUse> {
-    if crate::well_known::is_candidate(input) {
-        if let Some(acquired) = crate::well_known::acquire(input)? {
-            let selector = resolve_selector(acquired.spec.skill_filter.as_deref(), skill)?;
-            let (_, _, root, skills) = crate::skill_install::scan_parsed_checkout(
-                &acquired.spec,
-                acquired.dir().to_path_buf(),
-                full_depth,
-            );
-            return prepare_from_root(&root, &skills, selector.as_deref(), true);
-        }
+    if crate::well_known::is_candidate(input)
+        && let Some(acquired) = crate::well_known::acquire(input)?
+    {
+        let selector = resolve_selector(acquired.spec.skill_filter.as_deref(), skill)?;
+        let (_, _, root, skills) = crate::skill_install::scan_parsed_checkout(
+            &acquired.spec,
+            acquired.dir().to_path_buf(),
+            full_depth,
+        );
+        return prepare_from_root(&root, &skills, selector.as_deref(), true);
     }
     let parsed = Source::parse(input).context("Invalid source")?;
     let selector = resolve_selector(parsed.skill_filter.as_deref(), skill)?;
@@ -201,7 +201,15 @@ fn copy_skill_for_use(skill_dir: &Path, name: &str) -> Result<PathBuf> {
     match copy_tree(skill_dir, &destination) {
         Ok(()) => Ok(destination),
         Err(error) => {
-            let _ = std::fs::remove_dir_all(&temp_root);
+            // The copy already failed; a temp tree that will not go is worth a
+            // log line, not a second error.
+            if let Err(cleanup) = std::fs::remove_dir_all(&temp_root) {
+                tracing::debug!(
+                    target: "skills",
+                    error = %cleanup,
+                    "a failed `use` copy left its temp directory behind"
+                );
+            }
             Err(error)
         }
     }

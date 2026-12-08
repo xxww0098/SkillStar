@@ -227,17 +227,20 @@ fn print_list_json(rows: &[ListRow], lock: &ss_skills::skill_lock::SkillLock) {
             RowKind::Local => local_skills_dir().join(&row.name),
         };
         json_rows.push(super::list_json::listed_skill_json(
-            &row.name,
-            &path.display().to_string(),
-            match row.kind {
-                RowKind::Hub => "global",
-                RowKind::Local => "local",
+            super::list_json::ListedSkillJson {
+                name: row.name.clone(),
+                path: path.display().to_string(),
+                scope: match row.kind {
+                    RowKind::Hub => "global",
+                    RowKind::Local => "local",
+                }
+                .to_string(),
+                agents: agents.get(&row.name).cloned().unwrap_or_default(),
+                source: entry.map(|entry| entry.source.clone()),
+                source_url: entry.map(|entry| entry.source_url.clone()),
+                source_type: entry.map(|entry| entry.source_type.as_str().to_string()),
+                deploy: row.deploy.label().to_string(),
             },
-            agents.get(&row.name).map(Vec::as_slice).unwrap_or(&[]),
-            entry.map(|entry| entry.source.as_str()),
-            entry.map(|entry| entry.source_url.as_str()),
-            entry.map(|entry| entry.source_type.as_str()),
-            row.deploy.label(),
         ));
     }
     match serde_json::to_string_pretty(&json_rows) {

@@ -127,8 +127,22 @@ pub fn run_once() {
     }
     match run_cleanup() {
         Ok(()) => {
-            let _ = std::fs::create_dir_all(paths::state_dir());
-            let _ = std::fs::write(marker_path(), chrono::Utc::now().to_rfc3339());
+            // A marker that does not get written only costs a second cleanup
+            // on the next start.
+            if let Err(error) = std::fs::create_dir_all(paths::state_dir()) {
+                tracing::debug!(
+                    target: "legacy_cleanup",
+                    error = %error,
+                    "the cleanup marker directory is missing; the cleanup will run again"
+                );
+            }
+            if let Err(error) = std::fs::write(marker_path(), chrono::Utc::now().to_rfc3339()) {
+                tracing::debug!(
+                    target: "legacy_cleanup",
+                    error = %error,
+                    "the cleanup marker was not written; the cleanup will run again"
+                );
+            }
         }
         Err(error) => tracing::warn!(
             target: "legacy_cleanup",

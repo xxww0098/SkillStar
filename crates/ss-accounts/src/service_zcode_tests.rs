@@ -64,6 +64,7 @@ fn outcome(creds: &Credentials, windows: usize, error: Option<&str>) -> UsageOut
             reset_credits_expires_at: None,
             reset_credit_kinds: None,
             subscription_expires_at: None,
+            action: None,
         },
         tokens: creds.tokens.clone(),
         provider_state: None,

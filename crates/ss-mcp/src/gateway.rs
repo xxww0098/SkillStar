@@ -192,6 +192,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let previous_home = std::env::var_os("HOME");
         let previous_data = std::env::var_os("SKILLSTAR_DATA_DIR");
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("HOME", temp.path().join("home"));
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path().join("data"));
@@ -242,16 +243,20 @@ mod tests {
             assert_eq!(tools.len(), 3);
             gateway.abort();
         });
-        unsafe {
-            restore("HOME", previous_home);
-            restore("SKILLSTAR_DATA_DIR", previous_data);
-        }
+        restore("HOME", previous_home);
+        restore("SKILLSTAR_DATA_DIR", previous_data);
     }
 
-    unsafe fn restore(key: &str, previous: Option<std::ffi::OsString>) {
-        match previous {
-            Some(value) => unsafe { std::env::set_var(key, value) },
-            None => unsafe { std::env::remove_var(key) },
+    /// Puts `key` back to `previous`, removing it when it was unset.
+    ///
+    /// The caller holds the test env lock.
+    fn restore(key: &str, previous: Option<std::ffi::OsString>) {
+        // SAFETY: test helper; every caller holds the test env lock while it runs.
+        unsafe {
+            match previous {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
         }
     }
 
@@ -284,6 +289,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let previous_home = std::env::var_os("HOME");
         let previous_data = std::env::var_os("SKILLSTAR_DATA_DIR");
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("HOME", temp.path().join("home"));
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path().join("data"));
@@ -355,9 +361,7 @@ mod tests {
             assert_eq!(tools_resp["result"]["tools"].as_array().unwrap().len(), 3);
             gateway.abort();
         });
-        unsafe {
-            restore("HOME", previous_home);
-            restore("SKILLSTAR_DATA_DIR", previous_data);
-        }
+        restore("HOME", previous_home);
+        restore("SKILLSTAR_DATA_DIR", previous_data);
     }
 }

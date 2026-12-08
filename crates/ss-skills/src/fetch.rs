@@ -291,7 +291,9 @@ fn note_remote_git_lock_depth() {
     #[cfg(any(test, feature = "test-support"))]
     if let Ok(probe) = std::env::var(REMOTE_GIT_LOCK_PROBE) {
         let depth = crate::skill_update::transaction::transaction_depth_for_test();
-        let _ = std::fs::write(probe, depth.to_string());
+        // A probe that cannot be written reads as no probe: the test then
+        // fails on the missing depth instead of on this line.
+        std::fs::write(probe, depth.to_string()).ok();
     }
 }
 
@@ -309,6 +311,7 @@ impl RemoteGitLockProbe {
     pub fn arm(path: impl Into<std::path::PathBuf>) -> Self {
         let path = path.into();
         let previous = std::env::var_os(REMOTE_GIT_LOCK_PROBE);
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var(REMOTE_GIT_LOCK_PROBE, &path);
         }
@@ -323,6 +326,7 @@ impl RemoteGitLockProbe {
 #[cfg(any(test, feature = "test-support"))]
 impl Drop for RemoteGitLockProbe {
     fn drop(&mut self) {
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             match self.previous.take() {
                 Some(value) => std::env::set_var(REMOTE_GIT_LOCK_PROBE, value),

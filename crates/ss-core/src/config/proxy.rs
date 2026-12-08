@@ -126,6 +126,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -136,6 +137,7 @@ mod tests {
         assert_eq!(config.port, 7897);
         assert_eq!(config.bypass.as_deref(), Some(super::DEFAULT_BYPASS));
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -148,6 +150,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -173,6 +176,7 @@ mod tests {
         assert_eq!(loaded.password.as_deref(), Some("secret"));
         assert_eq!(loaded.bypass.as_deref(), Some("localhost,127.0.0.1"));
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }
@@ -185,6 +189,7 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
         }
@@ -205,6 +210,7 @@ mod tests {
         assert_eq!(loaded.proxy_type.as_transport_scheme(), "socks5h");
         assert_eq!(ProxyType::Socks5.as_transport_scheme(), "socks5h");
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::remove_var("SKILLSTAR_DATA_DIR");
         }

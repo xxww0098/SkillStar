@@ -13,14 +13,18 @@ const GITHUB_RAW_BASE_URL: &str = "https://raw.githubusercontent.com";
 const PYPI_BASE_URL: &str = "https://pypi.org/pypi";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 
+#[expect(clippy::expect_used, reason = "regex literal; `tests::every_regex_literal_compiles` below compiles it")]
 static GITHUB_REPO_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(?:https?://)?github\.com/([^/]+)/([^/#?]+)").unwrap());
+    LazyLock::new(|| Regex::new(r"^(?:https?://)?github\.com/([^/]+)/([^/#?]+)").expect("GitHub repo regex"));
+#[expect(clippy::expect_used, reason = "regex literal; `tests::every_regex_literal_compiles` below compiles it")]
 static OWNER_REPO_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([A-Za-z0-9][A-Za-z0-9._-]*)/([^/#?\s]+)$").unwrap());
+    LazyLock::new(|| Regex::new(r"^([A-Za-z0-9][A-Za-z0-9._-]*)/([^/#?\s]+)$").expect("owner/repo regex"));
+#[expect(clippy::expect_used, reason = "regex literal; `tests::every_regex_literal_compiles` below compiles it")]
 static PYPROJECT_NAME_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?m)^\s*name\s*=\s*["']([^"']+)["']"#).unwrap());
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*name\s*=\s*["']([^"']+)["']"#).expect("pyproject name regex"));
+#[expect(clippy::expect_used, reason = "regex literal; `tests::every_regex_literal_compiles` below compiles it")]
 static PYPROJECT_SCRIPT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?ms)\[project\.scripts\](.*?)(?:\n\[|\z)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?ms)\[project\.scripts\](.*?)(?:\n\[|\z)").expect("pyproject scripts regex"));
 
 /// Result of querying the live MCP Registry and fallback address probes.
 #[derive(Debug, Default)]
@@ -562,5 +566,19 @@ mod tests {
         assert!(custom_res.online_error.is_some());
         assert_eq!(custom_res.items.len(), 1);
         assert_eq!(custom_res.items[0].source, "custom_at");
+    }
+
+    /// The literals above are compiled with `expect`: a broken edit fails
+    /// here, not on the first online search.
+    #[test]
+    fn every_regex_literal_compiles() {
+        for re in [
+            &*GITHUB_REPO_RE,
+            &*OWNER_REPO_RE,
+            &*PYPROJECT_NAME_RE,
+            &*PYPROJECT_SCRIPT_RE,
+        ] {
+            assert!(!re.as_str().is_empty());
+        }
     }
 }

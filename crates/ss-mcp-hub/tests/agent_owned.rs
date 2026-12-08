@@ -2,7 +2,9 @@
 //! them. For that agent SkillStar neither discovers, writes, withdraws nor
 //! routes one, and lets go of what an earlier version had adopted.
 
-#[allow(dead_code)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code")]
+
+#[allow(dead_code, reason = "each test file uses a different part of the shared fixtures")]
 mod common;
 
 use common::SandboxEnv;
@@ -177,6 +179,7 @@ fn codex_home_moves_the_bundle_with_the_config() {
     let codex_dir = sb.home().join("codex-elsewhere");
     fs::create_dir_all(&codex_dir).unwrap();
     fs::write(codex_dir.join("config.toml"), codex_entry(&codex_dir)).unwrap();
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::set_var("CODEX_HOME", &codex_dir) };
 
     let roots = McpPathRoots::from_env();
@@ -191,6 +194,7 @@ fn codex_home_moves_the_bundle_with_the_config() {
         .map(|found| found.server.name)
         .collect();
 
+    // SAFETY: test code; the test env lock is held, so environment writes are serialised.
     unsafe { std::env::remove_var("CODEX_HOME") };
     assert_eq!(spec.primary_path, codex_dir.join("config.toml"));
     assert!(found.is_empty(), "{found:?}");

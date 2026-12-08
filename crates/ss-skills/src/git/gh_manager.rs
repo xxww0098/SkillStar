@@ -29,6 +29,19 @@ use crate::github_auth::{
 
 use super::gh_rest::{GhRestClient, GhRestErrorCode};
 
+/// Remove a publish cache a failed step left behind. The step's own error is
+/// on its way up; a cache that will not go is worth a log line, not a second one.
+fn discard_cache(cache: &Path) {
+    if let Err(error) = std::fs::remove_dir_all(cache) {
+        tracing::debug!(
+            target: "gh_manager",
+            path = %cache.display(),
+            error = %error,
+            "a failed publish left its cache behind"
+        );
+    }
+}
+
 /// Committer identity for publish commits.
 ///
 /// A machine with no global Git identity would otherwise fail the commit, and
@@ -410,7 +423,9 @@ pub fn publish_skill(
             // copy can move the remote forward.
             let mut args = COMMITTER_ARGS.to_vec();
             args.extend_from_slice(&["pull", "--rebase"]);
-            let _ = run_remote_git(&cache, &args, url, &session);
+            if let Err(error) = run_remote_git(&cache, &args, url, &session) {
+                tracing::debug!(target: "gh_manager", "the publish cache could not be brought up to date; the push below decides: {error:#}");
+            }
         } else {
             // Clone fresh
             let parent = cache.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -421,7 +436,7 @@ pub fn publish_skill(
             {
                 // A half-written clone would look like a usable cache to the
                 // next attempt, which would then publish into it.
-                let _ = std::fs::remove_dir_all(&cache);
+                discard_cache(&cache);
                 return Err(error);
             }
         }
@@ -448,7 +463,7 @@ pub fn publish_skill(
         let created = match client.create_repository(repo_name, description, !is_public) {
             Ok(created) => created,
             Err(error) => {
-                let _ = std::fs::remove_dir_all(&cache);
+                discard_cache(&cache);
                 return Err(error.into());
             }
         };
@@ -456,7 +471,7 @@ pub fn publish_skill(
         // The remote is attached locally; the push that fills it happens in the
         // shared tail below, together with the Skill commit.
         if let Err(error) = run_git_in(&cache, &["remote", "add", "origin", &created.clone_url]) {
-            let _ = std::fs::remove_dir_all(&cache);
+            discard_cache(&cache);
             return Err(error);
         }
 
@@ -495,7 +510,7 @@ pub fn publish_skill(
         // and leaving its cache behind would make the retry try to create the
         // same repository again.
         if created_new {
-            let _ = std::fs::remove_dir_all(&cache_dir);
+            discard_cache(&cache_dir);
         }
         return Err(error);
     }
@@ -556,7 +571,8 @@ fn run_remote_git(
     #[cfg(test)]
     if let Ok(probe) = std::env::var("SKILLSTAR_TEST_PUBLISH_LOCK_PROBE") {
         let depth = crate::skill_update::transaction::transaction_depth_for_test();
-        let _ = std::fs::write(probe, depth.to_string());
+        // Test seam: a probe file that cannot be written is simply not there.
+        std::fs::write(probe, depth.to_string()).ok();
     }
     let mut command = command_with_path("git");
     run_remote_git_command(&mut command, cwd, args, remote, session)
@@ -714,6 +730,7 @@ mod tests {
         let sandbox = crate::test_sandbox::Sandbox::new();
         let probe = sandbox.root().join("publish-lock-probe");
         let previous = std::env::var_os("SKILLSTAR_TEST_PUBLISH_LOCK_PROBE");
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             std::env::set_var("SKILLSTAR_TEST_PUBLISH_LOCK_PROBE", &probe);
         }
@@ -737,6 +754,7 @@ mod tests {
             &lockfile,
         );
 
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
             match previous {
                 Some(value) => std::env::set_var("SKILLSTAR_TEST_PUBLISH_LOCK_PROBE", value),

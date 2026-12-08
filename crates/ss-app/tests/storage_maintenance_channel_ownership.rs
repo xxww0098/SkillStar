@@ -6,6 +6,8 @@
 //! the destructive resets prune what they delete, and routine housekeeping
 //! does not touch channel-owned Skills at all.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code")]
+
 use ss_core::infra::paths;
 use ss_channels::{
     CHANNEL_SUBSCRIPTION_DESCRIPTOR_VERSION, CHANNEL_SUBSCRIPTION_STORE_VERSION,
@@ -52,12 +54,14 @@ impl Sandbox {
             .map(|(key, value)| {
                 let previous = std::env::var_os(key);
                 std::fs::create_dir_all(value).unwrap();
+                // SAFETY: test code; the test env lock is held, so environment writes are serialised.
                 unsafe { std::env::set_var(key, value) };
                 (*key, previous)
             })
             .collect();
         let home = temp.path().join("home");
         let previous_sync = std::env::var_os("SKILLSTAR_TOOL_SYNC_HOME");
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe { std::env::set_var("SKILLSTAR_TOOL_SYNC_HOME", &home) };
         previous.push(("SKILLSTAR_TOOL_SYNC_HOME", previous_sync));
         for variable in [
@@ -71,6 +75,7 @@ impl Sandbox {
             "XDG_STATE_HOME",
         ] {
             previous.push((variable, std::env::var_os(variable)));
+            // SAFETY: test code; the test env lock is held, so environment writes are serialised.
             unsafe { std::env::remove_var(variable) };
         }
         std::fs::create_dir_all(paths::hub_skills_dir()).unwrap();
@@ -87,7 +92,9 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         for (key, previous) in self.previous.drain(..) {
             match previous {
+                // SAFETY: test code; the test env lock is held, so environment writes are serialised.
                 Some(value) => unsafe { std::env::set_var(key, value) },
+                // SAFETY: test code; the test env lock is held, so environment writes are serialised.
                 None => unsafe { std::env::remove_var(key) },
             }
         }

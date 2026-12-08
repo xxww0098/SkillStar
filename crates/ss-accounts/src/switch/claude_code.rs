@@ -137,9 +137,7 @@ pub(crate) fn credential_in(root: &Value, source: &str) -> Option<LocalCredentia
             .filter(|value| !value.is_empty())
             .map(str::to_string)
     };
-    let Some(access_token) = text(ACCESS_TOKEN_FIELD) else {
-        return None;
-    };
+    let access_token = text(ACCESS_TOKEN_FIELD)?;
     let email = text(EMAIL_FIELD).or_else(|| crate::identity::jwt_email(&access_token));
     let plan = text("subscriptionType").or_else(|| text("rateLimitTier"));
     let provider_state = plan

@@ -28,12 +28,11 @@ pub fn parse_pasted_config(raw: &str) -> McpHubResult<ParsedPasteResult> {
         ));
     }
 
-    if trimmed.starts_with('{') {
-        if let Ok(val) = parse_jsonc(trimmed)
-            && let Some(obj) = val.as_object()
-        {
-            return parse_json_paste_object(obj);
-        }
+    if trimmed.starts_with('{')
+        && let Ok(val) = parse_jsonc(trimmed)
+        && let Some(obj) = val.as_object()
+    {
+        return parse_json_paste_object(obj);
     }
 
     // Try URL alone.
@@ -98,18 +97,18 @@ fn parse_json_paste_object(obj: &Map<String, Value>) -> McpHubResult<ParsedPaste
     }
 
     // Single unnamed server object: `{ "command": ... }` or `{ "url": ... }`.
-    if obj.contains_key("command") || obj.contains_key("url") || obj.contains_key("serverUrl") {
-        if let Some(mut srv) = decode_json_entry(McpFormat::Claude, "", obj) {
-            srv.name = if srv.transport == Transport::Stdio {
-                derive_name_from_cmd(&srv.command, &srv.args)
-            } else {
-                derive_name_from_url(&srv.url)
-            };
-            return Ok(ParsedPasteResult {
-                servers: vec![srv],
-                detected_kind: "json:single".to_string(),
-            });
-        }
+    if (obj.contains_key("command") || obj.contains_key("url") || obj.contains_key("serverUrl"))
+        && let Some(mut srv) = decode_json_entry(McpFormat::Claude, "", obj)
+    {
+        srv.name = if srv.transport == Transport::Stdio {
+            derive_name_from_cmd(&srv.command, &srv.args)
+        } else {
+            derive_name_from_url(&srv.url)
+        };
+        return Ok(ParsedPasteResult {
+            servers: vec![srv],
+            detected_kind: "json:single".to_string(),
+        });
     }
 
     // Map of `{ "server-a": { ... }, "server-b": { ... } }`.

@@ -1,6 +1,8 @@
 //! MCP client selection, configuration formats and upgrades from the previous roster.
 
-#[allow(dead_code)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code")]
+
+#[allow(dead_code, reason = "each test file uses a different part of the shared fixtures")]
 mod common;
 
 use common::{SandboxEnv, stdio_server};

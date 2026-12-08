@@ -201,7 +201,9 @@ pub(crate) fn upsert_skill_identity_in_tx(
         None => return Ok(None),
     };
     let (publisher_name, repo_name) = split_source(&source);
-    let skill_key = build_skill_key(&source, &name).expect("normalized key");
+    let Some(skill_key) = build_skill_key(&source, &name) else {
+        return Ok(None);
+    };
     let git_url = format!("https://github.com/{source}");
 
     tx.execute(

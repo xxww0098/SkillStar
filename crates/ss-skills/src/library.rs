@@ -240,7 +240,13 @@ pub fn mutate<T>(f: impl FnOnce(&mut SkillLibrary) -> T) -> Result<T> {
                     %error,
                     "corrupt library.json; rebuilding from lock and disk"
                 );
-                let _ = fs_ops::create_rolling_backup(&path);
+                if let Err(error) = fs_ops::create_rolling_backup(&path) {
+                    tracing::warn!(
+                        target: "skills",
+                        path = %path.display(),
+                        "the corrupt library.json could not be set aside before the rebuild: {error:#}"
+                    );
+                }
                 seed_from_legacy()
             }
         },
@@ -267,7 +273,6 @@ pub fn is_local_origin(name: &str) -> bool {
 }
 
 /// Record or update a remote/bundle/well-known install in `library.json`.
-#[allow(clippy::too_many_arguments)]
 pub fn record_remote_install(
     name: &str,
     lock_entry: &SkillLockEntry,

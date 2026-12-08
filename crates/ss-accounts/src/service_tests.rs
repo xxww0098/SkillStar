@@ -40,6 +40,7 @@ fn snapshot(remaining_percent: f32) -> UsageSnapshot {
         reset_credits_expires_at: None,
         reset_credit_kinds: None,
         subscription_expires_at: None,
+        action: None,
     }
 }
 
@@ -364,7 +365,7 @@ fn activate_writes_the_client_and_moves_last_used_at() {
 }
 
 #[test]
-fn a_switch_reports_no_client_restart() {
+fn the_switch_itself_reports_no_client_restart() {
     let _sandbox = Sandbox::new();
     let stored = store_account(
         "codex",
@@ -373,7 +374,8 @@ fn a_switch_reports_no_client_restart() {
     );
 
     let outcome = activate_with(&stored.id, oauth_rotates, usage_ok).expect("activate");
-    // 切号只写凭据，客户端进程不动：结果里没有 clientRestart 之类的字段（D-121）。
+    // 切号事务只写凭据、不探测进程（D-121）：结果里没有 clientRestart。那一栏只由
+    // `activate` 在切号成功后按进程表补上（D-131），这条注入式的路径永远不带。
     let json = serde_json::to_value(&outcome).expect("json");
     let mut keys: Vec<&str> = json
         .as_object()
@@ -383,6 +385,7 @@ fn a_switch_reports_no_client_restart() {
         .collect();
     keys.sort_unstable();
     assert_eq!(keys, ["account", "previous", "target"]);
+    assert!(outcome.client_restart.is_none());
 }
 
 #[test]
@@ -778,6 +781,7 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
             reset_credits_expires_at: None,
             reset_credit_kinds: None,
             subscription_expires_at: None,
+            action: None,
         });
         Ok(())
     })
@@ -810,6 +814,7 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
             reset_credits_expires_at: None,
             reset_credit_kinds: None,
             subscription_expires_at: None,
+            action: None,
         });
         Ok(())
     })
@@ -1171,6 +1176,148 @@ fn a_paste_with_an_unreadable_quota_records_the_diagnostic_reason() {
         "unexpected error: {:?}",
         usage.error
     );
+}
+
+#[test]
+fn a_paste_of_an_ineligible_account_keeps_the_reason_and_the_step() {
+    let _sandbox = Sandbox::new();
+    fn usage_refused(
+        _agent: &str,
+        _creds: &Credentials,
+    ) -> Result<UsageOutcome, crate::usage::UsageError> {
+        Err(crate::usage::UsageError::ActionRequired {
+            message: "antigravity: VALIDATION_REQUIRED: Verify your account to continue.".to_string(),
+            action: Some(crate::usage::UsageAction {
+                label: "Verify your account".to_string(),
+                url: "https://accounts.example/verify".to_string(),
+            }),
+        })
+    }
+
+    let view = add_from_token_with("antigravity", "ya29.consumer", usage_refused)
+        .expect("stored with the reason");
+    assert!(!view.requires_reauth, "the credential is fine; the account has a step to take");
+    let usage = view.usage.expect("the reason is recorded");
+    assert!(usage.windows.is_empty());
+    assert!(
+        usage.error.as_deref().is_some_and(|msg| msg.contains("VALIDATION_REQUIRED")),
+        "{:?}",
+        usage.error
+    );
+    assert_eq!(
+        usage.action.map(|action| action.url),
+        Some("https://accounts.example/verify".to_string())
+    );
+}
+
+#[test]
+fn a_read_that_fails_after_trying_to_onboard_is_remembered_with_the_failure() {
+    let _sandbox = Sandbox::new();
+    let stored = store_account(
+        "antigravity",
+        email_identity("dev@example.com"),
+        token_set("at-a", Some("rt-a"), None),
+    );
+    fn usage_learned_then_failed(
+        _agent: &str,
+        _creds: &Credentials,
+    ) -> Result<UsageOutcome, crate::usage::UsageError> {
+        Err(crate::usage::UsageError::Learned {
+            error: Box::new(crate::usage::UsageError::Unreadable(
+                "antigravity retrieveUserQuotaSummary: HTTP 403".to_string(),
+            )),
+            provider_state: json!({ "onboard_attempted": true }),
+        })
+    }
+
+    let view = refresh_with(&stored.id, oauth_rotates, usage_learned_then_failed)
+        .expect("still a view");
+    assert!(!view.requires_reauth);
+    let usage = view.usage.expect("an error-only snapshot");
+    assert!(
+        usage.error.as_deref().is_some_and(|msg| msg.contains("HTTP 403")),
+        "the card reads the reason, not the wrapper"
+    );
+    assert_eq!(usage.action, None, "a failure with no step offers none");
+    assert_eq!(
+        store::get(&stored.id)
+            .expect("row")
+            .provider_state()
+            .expect("state"),
+        Some(json!({ "onboard_attempted": true })),
+        "the attempt outlives the failed read, so the next one does not onboard again"
+    );
+}
+
+#[test]
+fn a_paste_whose_read_fails_after_trying_to_onboard_keeps_the_reason() {
+    let _sandbox = Sandbox::new();
+    fn usage_learned_then_failed(
+        _agent: &str,
+        _creds: &Credentials,
+    ) -> Result<UsageOutcome, crate::usage::UsageError> {
+        Err(crate::usage::UsageError::Learned {
+            error: Box::new(crate::usage::UsageError::Unreadable(
+                "antigravity retrieveUserQuotaSummary: HTTP 403".to_string(),
+            )),
+            provider_state: json!({ "onboard_attempted": true }),
+        })
+    }
+
+    let view = add_from_token_with("antigravity", "ya29.consumer", usage_learned_then_failed)
+        .expect("stored with the reason");
+    assert!(!view.requires_reauth);
+    let usage = view.usage.expect(
+        "the reason is recorded when the credential is checked, not only by the refresh after it",
+    );
+    assert!(
+        usage.error.as_deref().is_some_and(|msg| msg.contains("HTTP 403")),
+        "{:?}",
+        usage.error
+    );
+    assert_eq!(usage.action, None, "a failure with no step offers none");
+    assert_eq!(
+        store::get(&view.id)
+            .expect("row")
+            .provider_state()
+            .expect("state"),
+        Some(json!({ "onboard_attempted": true })),
+        "the attempt is remembered from the very first read"
+    );
+}
+
+#[test]
+fn a_step_leaves_the_card_once_the_read_no_longer_ends_in_it() {
+    let _sandbox = Sandbox::new();
+    let stored = store_account(
+        "antigravity",
+        email_identity("dev@example.com"),
+        token_set("at-a", Some("rt-a"), None),
+    );
+    store::update(&stored.id, |row| {
+        row.usage = Some(UsageSnapshot {
+            error: Some("usage unavailable: antigravity: VALIDATION_REQUIRED".to_string()),
+            action: Some(crate::usage::UsageAction {
+                label: "Verify your account".to_string(),
+                url: "https://accounts.example/verify".to_string(),
+            }),
+            ..UsageSnapshot::default()
+        });
+        Ok(())
+    })
+    .expect("seed a step");
+
+    // 另一种失败：旧的处理入口不能留着。
+    let view = refresh_with(&stored.id, oauth_rotates, usage_transient).expect("still a view");
+    let usage = view.usage.expect("the snapshot");
+    assert!(usage.error.as_deref().is_some_and(|msg| msg.contains("temporarily unavailable")));
+    assert_eq!(usage.action, None);
+
+    // 读取成功：原因与入口一起清掉。
+    let view = refresh_with(&stored.id, oauth_rotates, usage_ok).expect("a view");
+    let usage = view.usage.expect("the snapshot");
+    assert_eq!(usage.error, None);
+    assert_eq!(usage.action, None);
 }
 
 #[test]

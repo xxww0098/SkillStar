@@ -171,7 +171,7 @@ impl Marketplace {
         // When the snapshot runtime cannot be set up, or nothing installed
         // answers for the row, fall back to the row's name: nothing is
         // installed under it, so removing only prunes stale entries.
-        let _ = ensure_runtime().await;
+        ensure_runtime().await.ok();
         let folder = market_snapshot::installed_folder_for(&source, &name)
             .await
             .unwrap_or(name);

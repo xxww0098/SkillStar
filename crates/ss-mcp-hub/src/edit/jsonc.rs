@@ -392,10 +392,9 @@ pub fn patch_json_path(
         let (entries, _) = scan_object_entries(bytes, obj_start, obj_end)?;
         if let Some(found) = entries.into_iter().find(|e| e.key == *seg) {
             if bytes.get(found.val_start) != Some(&b'{') {
-                if new_val.is_none() {
+                let Some(val) = new_val else {
                     return Ok(src.to_string());
-                }
-                let val = new_val.unwrap();
+                };
                 let wrapped = wrap_nested_value(&path[depth + 1..], entry_key, val);
                 let base_indent = line_indent_at(src, found.key_start);
                 let rendered = format_value_with_indent(&wrapped, &indent_unit, &base_indent)?;
@@ -559,14 +558,16 @@ fn delete_object_entry(
     }
 
     let mut out = String::with_capacity(src.len());
-    if is_last && !trailing_comma && idx > 0 {
-        if let Some(prev_comma) = entries[idx - 1].comma_pos {
-            // Strip previous trailing comma so strict JSON stays valid when removing the last item.
-            out.push_str(&src[..prev_comma]);
-            out.push_str(&src[prev_comma + 1..cut_start]);
-            out.push_str(&src[cut_end..]);
-            return Ok(out);
-        }
+    if is_last
+        && !trailing_comma
+        && idx > 0
+        && let Some(prev_comma) = entries[idx - 1].comma_pos
+    {
+        // Strip previous trailing comma so strict JSON stays valid when removing the last item.
+        out.push_str(&src[..prev_comma]);
+        out.push_str(&src[prev_comma + 1..cut_start]);
+        out.push_str(&src[cut_end..]);
+        return Ok(out);
     }
 
     out.push_str(&src[..cut_start]);
