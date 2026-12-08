@@ -57,6 +57,13 @@ name: Windows CI
 #    to the drop commit oid (not `origin/HEAD`), assert the cache lost
 #    `skills/alpha`, and leave a dangling hub link — do not skip
 #    SourceMissing, and do not treat a leftover real hub directory as gone.
+#
+# 10. A macOS path that is joined is a Windows path here. On 2026-12-08 two
+#     `client_restart` tests failed only on this runner: `known_bundle` built
+#     `/Applications/<name>` with `Path::join`, which here comes out as
+#     `/Applications\<name>`, while the tests that script a desktop client
+#     run on every system and expect the text. A path of another system is a
+#     string: spell it, do not join it.
 on:
   push:
     branches: [main]

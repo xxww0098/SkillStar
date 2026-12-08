@@ -524,12 +524,14 @@ fn desktop(agent: &str) -> AccountResult<DesktopClient> {
 }
 
 /// Where a client that is not running is opened from: the user's own
-/// `Applications`, then the system's.
+/// `Applications`, then the system's. The system's is spelled as text, not
+/// joined: a joined path comes out with the host's separators, and the tests
+/// that script a client run on every system.
 fn known_bundle(client: &DesktopClient) -> PathBuf {
     let own = ss_core::infra::paths::home_dir()
         .join("Applications")
         .join(client.macos_bundle);
-    let system = Path::new("/Applications").join(client.macos_bundle);
+    let system = PathBuf::from(format!("/Applications/{}", client.macos_bundle));
     if own.is_dir() { own } else { system }
 }
 
