@@ -40,10 +40,10 @@ runs:
     # that exists is never rewritten. Set after the cache, this would change
     # nothing: every job would keep restoring the snapshot saved before the
     # bridge moved and never save one that has it. Set before, the key changes
-    # once, and the job saves a cache that carries the dependencies. What
-    # that first run restores is whatever matches the key's prefix: on main
-    # the branch's own earlier snapshot, on another ref possibly nothing. One
-    # cold run either way; exact hits from then on.
+    # once, and the job saves a cache that carries the dependencies. That
+    # first run is cold everywhere: the restore key carries the environment
+    # hash too, so nothing saved earlier matches (measured 2026-12-08: no
+    # cache found in any job, on main as on a branch). Exact hits from then on.
     - name: Keep the nsh bridge build in the cached target directory
       shell: bash
       run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
