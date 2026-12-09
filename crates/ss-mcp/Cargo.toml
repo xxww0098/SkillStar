@@ -19,6 +19,9 @@ workspace = true
 anyhow = { workspace = true }
 chrono = { workspace = true }
 rmcp = { workspace = true, features = ["server", "macros", "schemars", "transport-io", "elicitation", "transport-async-rw"] }
+# Not named in this crate's code: the direct dependency pins the macro crate to
+# rmcp's version for builds that resolve without the lock (why: the workspace entry).
+rmcp-macros = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

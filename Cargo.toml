@@ -113,6 +113,13 @@ regex = "1.12"
 # `server_capabilities_omit_roots` is the smallest repro, 2026-10-12). Retest
 # the protocol_tests suite before lifting this pin. See docs/errors.md.
 rmcp = { version = "=3.4.0", default-features = false }
+# rmcp-macros names the version rmcp is pinned to, and ss-mcp depends on it
+# directly: rmcp 3.4.0 itself only asks for `^3.4.0`, and the bridge build nsh
+# runs (gui/.nsh/rust/hack) resolves without this lock, so a requirement that
+# is only transitive lets that build take the newest 3.x. 3.13.0 (2026-12-09)
+# does not compile against rmcp 3.4.0 (E0425 `reject_cursor`). Move the two
+# together. See docs/errors.md.
+rmcp-macros = "=3.4.0"
 schemars = "1.2.1"
 # system-proxy: honor HTTP(S)_PROXY env vars and the macOS/Windows system proxy
 # when the in-app proxy is not configured; without it api.github.com is a dead

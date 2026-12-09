@@ -5162,6 +5162,7 @@ dependencies = [
  "futures",
  "junction",
  "rmcp",
+ "rmcp-macros",
  "schemars",
  "serde",
  "serde_json",

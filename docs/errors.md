@@ -4,6 +4,14 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。
 
+## 2026-12-10 - nsh 编桥的那一遍不读仓库的锁文件：rmcp-macros 浮到 3.13.0，三个系统同时编不过
+
+- Symptom: 只改了版本号的提交推上 main，`ci.yml`、`windows-ci.yml` 和 Release 空跑的红在同一步（`Check, test, and build nsh GUI` / `Build nsh GUI bundle`）：`crates/ss-mcp/src/protocol.rs` 里 `#[tool_handler(router = self.tool_router)]` 报 `error[E0425]: cannot find function `reject_cursor` in module `rmcp::handler::server::common``。它前面是一句 `Locking 754 packages to highest Rust … compatible versions`，编的是 `rmcp v3.4.0` 配 `rmcp-macros v3.13.0`。
+- Root cause: `nsh check` / `nsh build` 编 Rust 桥分两遍：先按仓库的 `Cargo.lock` `cargo check` 桥（这一遍是绿的），再为统一 feature 生成 `gui/.nsh/rust/hack`（`nsh-app-ss-gui-bridge-hack`）编一遍。第二遍是一次独立的依赖解析（754 个包，仓库锁文件里是 688 个），每个包都取当下最新，与 `Cargo.lock` 无关。根清单把 `rmcp` 钉在 `=3.4.0`，但 rmcp 3.4.0 自己的清单对 `rmcp-macros` 的要求是 `version = "3.4.0"`（即 `^3.4.0`），宏包于是跟着上游走。`rmcp-macros 3.13.0` 在 2026-12-09 22:53（北京时间）发布，它生成的代码调用了 rmcp 3.4.0 里没有的函数。上游发布之后 main 上照样有绿的推送：缓存命中、清单没变的那一轮不重新解析这一遍；第一个动了清单或锁文件的提交才把它翻出来。
+- Fix: 根 `Cargo.toml` 的 `[workspace.dependencies]` 加 `rmcp-macros = "=3.4.0"`，开启 rmcp `macros` 特性的 `ss-mcp` 直接依赖它（`workspace = true`）。多出这条要求，不带锁的解析也只能选 3.4.0。仓库锁文件里 `rmcp-macros` 本来就是 3.4.0，带 `--locked` 的构建一个包都没变。
+- Files: `Cargo.toml`、`crates/ss-mcp/Cargo.toml`、`Cargo.lock`。
+- Self-check: 经 `nsh` 编的桥，依赖版本不受 `Cargo.lock` 约束，钉版本要钉成**直接依赖**，别指望传递依赖的要求或锁文件。动 `rmcp` 或 `rmcp-macros` 的版本时两个一起动。想在本地看那一遍会解析出什么：拷一份不带 `Cargo.lock` 的树，跑 `cargo generate-lockfile --offline`，再 `grep -A1 '^name = "rmcp'`；离线只能看到本机缓存里已有的版本，CI 联网取到的可能更新。红了的日志里认这一句 `Locking … packages`：有它，说明红的是这一遍的解析，不是仓库锁着的依赖。
+
 ## 2026-12-08 - 平台门后面的代码，本机 clippy 看不见：零基线第一次在 Linux 上才遇上它们
 
 - Symptom: 推上去的提交本地门禁全绿，Linux CI 红在 clippy 棘轮：`crates/ss-accounts/src/switch/client_restart.rs` 的 `#[cfg_attr(not(target_os = "macos"), allow(dead_code))]` 报 `allow` attribute without specifying a reason。clippy 在第一个出错的 crate 就停了，照着这一处修完再推，Linux 上还会接着红三次：`gui/native/src/quota_shot.rs` 有三处同样的放行；`workbuddy_build_tests.rs` 顶部有一个只有 macOS-only 测试在用的 `use std::path::Path`，在 Linux 上是 unused import；`gui/host/src/lib.rs` 里桌面宿主专用的八个常量与函数，在 Linux 上全是 dead code（那个平台只剩替身 `run`）。
