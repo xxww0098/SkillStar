@@ -97,6 +97,12 @@
 # brings r-efi 7.2.0 for UEFI; the wit/wasm toolchain crates 0.8.1 pulled in
 # are gone. No advisory, ban, license or source finding moved (cargo-deny
 # 0.20.2).
+# p521 0.14.0 -> 0.14.1 and ecdsa 0.17.0 -> 0.17.1 (2026-12-10) clear
+# RUSTSEC-2026-0662, published the next day: a P-521 key can leak through
+# digest/prehash signing. Both come with nsh 0.9.0's JS engine, which asks for
+# `p521 0.14.0-rc.15` and `ecdsa 0.17`; the lock holds the patched releases.
+# Name both versions with `--precise`: a bare `cargo update -p p521` picks
+# 0.14.0-rc.15, which is still affected.
 
 [advisories]
 version = 2
