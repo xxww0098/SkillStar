@@ -102,6 +102,7 @@ test("url scan pick install done walks the whole chain", async () => {
   expect(app.texts()).toContain("demo-skill");
   expect(app.texts()).toContain("内部");
   expect(app.texts()).toContain("元数据问题");
+  expect(app.texts().join("\n")).toContain("mapping values are not allowed in this context at line 3 column 22");
   expect(app.texts().some((text) => text.includes("已选 1"))).toBe(true);
 
   await app.press("id:import-install");
@@ -137,8 +138,9 @@ test("closing mid-scan cancels the job and a late settle never lands", async () 
   await app.type("id:import-url", "owner/repo");
   await app.press("id:import-scan");
   await app.waitFor("id:import-loading");
-  // 遮罩关闭 = on_close → cancel_active。
-  await app.press("id:import-modal-veil");
+  // 遮罩关闭 = on_close → cancel_active。卡片盖在遮罩正中并吞掉按压，点它
+  // 左上角卡片之外的那块（nsh 0.9 起按到卡片上报 ERR_NSH_TEST_COVERED）。
+  await app.press("id:import-modal-veil", { position: { x: 8, y: 8 } });
   await app.host.send("harness", { action: "cancelled" });
   expect(app.texts().some((text) => text.includes("cancelled:true"))).toBe(true);
   // 迟到的成功结算（对话框已关）：不产生任何完成态残留。

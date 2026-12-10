@@ -22,6 +22,7 @@ use nsh_core::prelude::*;
 use ss_core::types::skill::{Skill, UpstreamChange};
 use ss_skills::git_skill::GitSkillFacade;
 use ss_skills::skill_update::SkillUpdateReport;
+use ss_skills::update::SettledUpdate;
 
 use super::bridge_task::PROGRESS_TICK_MS;
 
@@ -113,20 +114,20 @@ impl MySkills {
     /// Update skills by name (updates.rs `run_batch_update` /
     /// `update_skill`: both funnel into `update_skills`). Runs on the
     /// blocking pool like the GPUI `spawn_domain` job. Each name is posted
-    /// on `on_settled` as `{name}` when that skill's install result is
-    /// known, while other names may still be fetching. Resolves with the
-    /// report JSON (`updated/failed/skipped/identityChanged/…`) the page's
-    /// one-toast summary reads; Err rejects with the domain chain.
+    /// on `on_settled` as `{name, outcome, upstreamName?}` when that skill's
+    /// install result is known, while other names may still be fetching.
+    /// Resolves with the report JSON (`updated/failed/skipped/identityChanged/…`)
+    /// the page's one-toast summary reads; Err rejects with the domain chain.
     pub async fn update_skills(
         names: Vec<String>,
         #[args(event)] on_settled: Callback<JsonValue>,
     ) -> Result<JsonValue, String> {
-        let (tx, rx) = mpsc::channel::<String>();
+        let (tx, rx) = mpsc::channel::<(String, SettledUpdate)>();
         let handle = blocking(move || {
             let report =
-                GitSkillFacade::from_file_store().update_skills_notifying(&names, &|name| {
+                GitSkillFacade::from_file_store().update_skills_notifying(&names, &|name, outcome| {
                     // The pump ends when the page does: a send that fails means nobody is watching.
-                    tx.send(name.to_string()).ok();
+                    tx.send((name.to_string(), outcome)).ok();
                 });
             Ok(update_report_json(&report))
         });
@@ -456,15 +457,31 @@ fn skill_json_with_config(
     JsonValue::Object(map)
 }
 
-/// Post every settled skill name. Unlike import progress, a later name must
-/// not replace an earlier one: each card stops on its own event.
-async fn pump_settled(rx: mpsc::Receiver<String>, on_settled: Callback<JsonValue>) {
+fn settled_event_json(name: &str, outcome: &SettledUpdate) -> JsonValue {
+    match outcome {
+        SettledUpdate::Updated => obj(vec![("name", str(name)), ("outcome", str("updated"))]),
+        SettledUpdate::Removed => obj(vec![("name", str(name)), ("outcome", str("removed"))]),
+        SettledUpdate::IdentityChanged { upstream_name } => obj(vec![
+            ("name", str(name)),
+            ("outcome", str("identity_changed")),
+            ("upstreamName", str(upstream_name)),
+        ]),
+        SettledUpdate::Unchanged => obj(vec![("name", str(name)), ("outcome", str("unchanged"))]),
+    }
+}
+
+/// Post every settled skill name and immediate outcome. Unlike import progress,
+/// a later name must not replace an earlier one: each card settles on its own event.
+async fn pump_settled(
+    rx: mpsc::Receiver<(String, SettledUpdate)>,
+    on_settled: Callback<JsonValue>,
+) {
     loop {
         timer(Duration::from_millis(PROGRESS_TICK_MS)).await;
         let mut disconnected = false;
         loop {
             match rx.try_recv() {
-                Ok(name) => on_settled.post(obj(vec![("name", str(&name))])),
+                Ok((name, outcome)) => on_settled.post(settled_event_json(&name, &outcome)),
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     disconnected = true;
@@ -690,6 +707,34 @@ mod tests {
             Some("renamed")
         );
         assert_eq!(json["projectsUpdated"][0].as_str(), Some("proj-a"));
+    }
+
+    #[test]
+    fn settled_event_json_encodes_every_outcome() {
+        use ss_skills::update::SettledUpdate;
+
+        let updated = super::settled_event_json("alpha", &SettledUpdate::Updated);
+        assert_eq!(updated["name"].as_str(), Some("alpha"));
+        assert_eq!(updated["outcome"].as_str(), Some("updated"));
+        assert!(updated.get("upstreamName").is_none());
+
+        let removed = super::settled_event_json("beta", &SettledUpdate::Removed);
+        assert_eq!(removed["name"].as_str(), Some("beta"));
+        assert_eq!(removed["outcome"].as_str(), Some("removed"));
+
+        let renamed = super::settled_event_json(
+            "gamma",
+            &SettledUpdate::IdentityChanged {
+                upstream_name: "gamma-v2".to_owned(),
+            },
+        );
+        assert_eq!(renamed["name"].as_str(), Some("gamma"));
+        assert_eq!(renamed["outcome"].as_str(), Some("identity_changed"));
+        assert_eq!(renamed["upstreamName"].as_str(), Some("gamma-v2"));
+
+        let unchanged = super::settled_event_json("delta", &SettledUpdate::Unchanged);
+        assert_eq!(unchanged["name"].as_str(), Some("delta"));
+        assert_eq!(unchanged["outcome"].as_str(), Some("unchanged"));
     }
 
     #[test]

@@ -52,6 +52,7 @@ SkillStar 将桌面 GUI（`nsh` 原生 AppView 宿主）与 CLI 收敛在同一�
 - **切换后一键重启客户端**（目前 macOS 上的 Antigravity）：客户端只在启动时读凭据，切号后要重启才生效。Antigravity 正在运行时切换，成功通知上带「重启客户端」按钮（托盘下拉窗里是一条提示条）：点一下由应用请它优雅退出、确认新账号已就位后再打开；不点就不动，客户端不肯退出（如有未保存的确认框）时如实提示。macOS 第一次可能询问是否允许控制 Antigravity，拒绝则如实报原因。
 - **配额窗口与重置倒计时**：卡片聚焦展示剩余额度、重置倒计时与套餐信息，清晰区分鉴权失效与临时网络异常。
 - **每日签到**（目前 Qoder CN 与 Workbuddy CN）：账号卡上多一行「今日已签到 +100 / 今日未签到」，按一下「签到」立刻领；打开卡上的「自动签到」后应用运行期间替你领，错过时间醒来后一分钟内补签。按账号单独开启，默认关闭；只调用官方的签到接口。
+- **用掉重置卡**（目前 Codex 与 ZCode）：账号卡上重置卡那一行的「N 张」可以直接点，确认后替你用掉一张，把额度回满（用掉不退，所以先弹警告确认；ZCode 手里有 5 小时与周两种卡时，先选用哪一种）。托盘额度窗里也能点，确认框出现在主窗口。只调用官方客户端自己的接口，不会自动或定时花卡；Antigravity 的重置卡只展示，不能在这里用。
 
 ---
 
@@ -208,7 +209,7 @@ skillstar team used <skill-name>
 ### 环境要求
 
 - **Rust** 使用 rustup 读取仓库的工具链与组件配置。在仓库目录运行 `rustup show active-toolchain` 可核对当前版本。[rust-toolchain.toml](./rust-toolchain.toml)
-- **nsh CLI** 安装与 `workspace.dependencies.nsh-core` 精确版本相同的 CLI，用 `nsh --version` 核对。[根 Cargo.toml](./Cargo.toml)
+- **nsh CLI** 安装与 `workspace.dependencies.nsh-core` 精确版本相同的 CLI，用 `nsh --version` 核对；版本落后时 `nsh check` / `nsh test` 会报 `this app requires nsh >=x.y.z`。nsh 自身用 `nsh upgrade` 升级（0.8.x 上是最后一次 `nsh update`；0.9 起 `nsh update` 只更新应用自己的 nshm）。[根 Cargo.toml](./Cargo.toml)
 
 ### 启动开发环境
 

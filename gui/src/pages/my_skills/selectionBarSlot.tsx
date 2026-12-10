@@ -44,7 +44,7 @@ import {
   selectedBatch,
   skills,
 } from "./state";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 批量选择胶囊 — my_skills/selection_bar.rs 对位。勾选多张技能卡后浮在
 // 卡槽底部中央（SELECTION_BAR_INSET=12，定位层无背景、不占布局行——卡
 // 片在胶囊旁边和下面继续绘制；view.rs
@@ -650,7 +650,7 @@ function LinkMenuPanel(): JSX.Element {
           testID="selection-link-agents"
           style={{ height: LINK_AGENTS_VIEW_H, width: "100%", minWidth: 0, flexShrink: 0 }}
         >
-          <Scroll testID="selection-link-agents-scroll" smoothWheel style={{ width: "100%", height: "100%" }}>
+          <Scroll testID="selection-link-agents-scroll" smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ width: "100%", height: "100%" }}>
             <LinkAgentRows agents={agents} />
           </Scroll>
         </View>

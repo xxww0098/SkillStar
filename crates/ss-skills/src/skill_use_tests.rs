@@ -16,6 +16,7 @@ fn skill(id: &str, installable: bool, internal: bool) -> DiscoveredSkill {
         } else {
             vec!["missing_description".to_string()]
         },
+        yaml_error: None,
         internal,
     }
 }

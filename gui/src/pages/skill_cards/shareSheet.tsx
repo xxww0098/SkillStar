@@ -5,6 +5,7 @@ import { SkillCardsShare } from "skillstar-gui/native";
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
 import { glassDividerColor, glassSurface } from "../../chrome/liquidGlass";
+import { Tip } from "../../chrome/tooltip";
 import {
   createModalMotion,
   createVeilMotion,
@@ -14,7 +15,7 @@ import {
 import { isLight, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { toast } from "../../shell/events";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // DeckShareSheet — skill_cards/share_sheet.rs parity. The share button on a
 // deck opens this centered dialog with two ways out:
 //
@@ -94,7 +95,7 @@ export function openShareSheet(deck: ShareDeck, options?: { exportOutDir?: strin
   generateCode(deck, epoch);
 }
 
-/** Dismiss the sheet (a press on the veil). */
+/** Dismiss the sheet (the header's close button, or a press on the veil). */
 export function closeShareSheet(): void {
   epoch += 1;
   open.set(null);
@@ -243,7 +244,8 @@ function DeckShareSheet(): JSX.Element {
   );
 }
 
-/** `px-6 pt-4 pb-3` + border-b, same header chrome as the deck editor. */
+/** `px-6 pt-4 pb-3` + border-b, same header chrome as the deck editor; the
+ *  close button sits at the row's right end (the mcp modals' ModalHeader). */
 function Header(props: { deckName: string }): JSX.Element {
   return (
     <View
@@ -282,6 +284,26 @@ function Header(props: { deckName: string }): JSX.Element {
       >
         {props.deckName}
       </Text>
+      <View
+        testID="share-close"
+        role="button"
+        accessibilityLabel={t("common.close")}
+        tooltip={<Tip text={t("common.close")} />}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 26,
+          height: 26,
+          borderRadius: 7,
+          cursor: "pointer",
+          flexShrink: 0,
+        }}
+        hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
+        onPress={() => closeShareSheet()}
+      >
+        <Icon name="x" size={15} color={paletteToken("fg_muted")} />
+      </View>
     </View>
   );
 }
@@ -337,6 +359,7 @@ function CodeSection(): JSX.Element {
       >
         <Scroll
           smoothWheel
+          wheelLineHeight={WHEEL_LINE_HEIGHT}
           style={{ width: "100%", height: 96, padding: 8 }}
           contentStyle={{ display: "flex", flexDirection: "column" }}
         >

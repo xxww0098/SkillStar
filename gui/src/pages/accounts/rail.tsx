@@ -8,12 +8,12 @@
 
 import { Text, View, batch, computed, createAnimatedValue, signal, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
+import { DRAG_SPRING, DragGrip, dragLiftStyle } from "../../chrome/dragGrip";
+import { moveItem, neighborShift, slotTravel, targetIndexByStride } from "../../chrome/dragOrder";
 import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { crossfadeTransition, motionEnabled, navBoxTransition, settleTransition } from "../../chrome/motion";
 import { hexAlpha, paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
-import { moveItem, neighborShift, slotTravel, targetIndexByStride } from "./agentOrder";
-import { DRAG_SPRING, DragGrip, dragLiftStyle } from "./dragGrip";
 import { noopAgentOrderPrefs, type AgentOrderPrefs } from "./prefs";
 import type { AgentRow } from "./types";
 

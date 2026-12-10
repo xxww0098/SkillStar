@@ -39,7 +39,7 @@ export {
   type TranslationLanguageRow,
   type TranslationState,
 } from "./translationState";
-
+import { WHEEL_LINE_HEIGHT } from "../../../chrome/wheel";
 const pageState = createTranslationState(realTranslationBridge);
 
 export function TranslationSection(): JSX.Element {
@@ -714,6 +714,7 @@ function ModelMenu(props: { state: TranslationState }): JSX.Element {
                     keyExtractor={(model: string) => model}
                     estimatedItemSize={MODEL_ITEM_H}
                     smoothWheel
+                    wheelLineHeight={WHEEL_LINE_HEIGHT}
                     scrollEventThrottle={32}
                     style={{ width: "100%", height: "100%" }}
                     contentStyle={{ padding: 4 }}

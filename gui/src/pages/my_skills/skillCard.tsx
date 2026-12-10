@@ -27,7 +27,11 @@ import { SKILL_CARD_W } from "../../layout";
 import { type SkillRecord } from "./filters";
 import { etf } from "./extrasStrings";
 import { cardTranslatedText, ensureCardDescriptionTranslation } from "./cardTranslate";
-import { skillUpdateInFlight } from "./updates";
+import {
+  effectiveUpstreamProblem,
+  showSkillUpdateAction,
+  skillUpdateInFlight,
+} from "./updates";
 import { openPublishSkill } from "./publishModal";
 import { pt } from "./publishStrings";
 import {
@@ -37,6 +41,7 @@ import {
   openSkillFolder,
   selectedBatch,
   selectedSkill,
+  settledUpdates,
   targetableProfiles,
   toggleBatchMember,
   updateSkill,
@@ -593,12 +598,6 @@ function LocalBadge(props: {
   );
 }
 
-function upstreamProblemKind(skill: SkillRecord): "removed" | "identity_changed" | null {
-  if (skill.skillType === "local") return null;
-  const kind = skill.upstreamChange?.kind;
-  return kind === "removed" || kind === "identity_changed" ? kind : null;
-}
-
 function overwritesLocalChanges(skill: SkillRecord): boolean {
   return skill.upstreamChange?.kind === "local_changes";
 }
@@ -607,24 +606,21 @@ function StatusPill(props: {
   skill: () => SkillRecord;
   skillName: Accessor<string>;
 }): JSX.Element {
-  const problem = computed(() => upstreamProblemKind(props.skill()));
+  const problem = computed(() => effectiveUpstreamProblem(props.skill(), settledUpdates()));
+  const showUpdate = computed(() => showSkillUpdateAction(props.skill(), settledUpdates()));
   const updating = computed(() =>
     skillUpdateInFlight(props.skill(), busy(), updatingBatch()),
   );
+  const locked = computed(() => updating() || busy() !== null);
   return (
     <If
       when={problem() !== null}
       else={
-        <If
-          when={
-            props.skill().skillType !== "local" &&
-            problem() === null &&
-            props.skill().updateAvailable
-          }
-        >
+        <If when={showUpdate()}>
           <View
             testID={`skill-card-update-${props.skillName()}`}
             role="button"
+            disabled={locked()}
             accessibilityState={{ busy: updating() }}
             style={{
               display: "flex",
@@ -638,15 +634,16 @@ function StatusPill(props: {
               backgroundColor: paletteToken("warn_bg"),
               borderWidth: 1,
               borderColor: paletteToken("warn_border"),
-              cursor: updating() ? "default" : "pointer",
+              opacity: !updating() && locked() ? 0.55 : 1,
+              cursor: locked() ? "default" : "pointer",
             }}
             hoverStyle={
-              updating()
+              locked()
                 ? undefined
                 : { backgroundColor: paletteToken("warn_hover") }
             }
             activeStyle={
-              updating()
+              locked()
                 ? undefined
                 : { backgroundColor: paletteToken("warn_hover"), ...pressScaleStyle(0.97) }
             }
@@ -656,7 +653,7 @@ function StatusPill(props: {
               outlineOffset: 1,
             }}
             onPress={() => {
-              if (!updating()) cardHandle.onUpdate(props.skillName());
+              if (!locked()) cardHandle.onUpdate(props.skillName());
             }}
           >
             <If

@@ -41,32 +41,54 @@ test("local and source-less skills show a clickable local path indicator that op
   await app.waitUntil(() => app.texts().includes("selected:orca-cli"));
 });
 
-test("updating cards spin together and each stops when that skill settles", async () => {
+test("updating cards spin together and each settles immediately without bouncing back to 更新", async () => {
   const app = await open(HOST, { width: 900, height: 760, reducedMotion: true });
   await app.waitUntil(() => app.shows("id:skill-card-update-fast-skill"));
+  await app.waitUntil(() => app.shows("id:skill-card-update-fail-skill"));
+  await app.waitUntil(() => app.shows("id:skill-card-update-removed-skill"));
   await app.waitUntil(() => app.shows("id:skill-card-update-slow-skill"));
   expect(app.shows("id:skill-card-update-spin")).toBe(false);
 
-  // 一次调用带上两个名字，两张卡同时转。
+  // 一次调用带上四个名字，四张卡同时转。
   await app.press("id:host-update-pair");
   await app.waitUntil(
     () =>
       app.shows("id:skill-card-update-fast-skill >> id:skill-card-update-spin") &&
+      app.shows("id:skill-card-update-fail-skill >> id:skill-card-update-spin") &&
+      app.shows("id:skill-card-update-removed-skill >> id:skill-card-update-spin") &&
       app.shows("id:skill-card-update-slow-skill >> id:skill-card-update-spin"),
   );
-  expect(app.texts()).toContain("calls:fast-skill+slow-skill");
+  expect(app.texts()).toContain("calls:fast-skill+fail-skill+removed-skill+slow-skill");
 
-  // 快的先有结果：只停这一张，慢的继续转。
+  // 1. fast-skill 更新成功：立即收起更新钮，不弹回「更新」，slow-skill 继续转。
   await app.host.send("harness", { action: "settle-fast" });
-  await app.waitUntil(
-    () =>
-      !app.shows("id:skill-card-update-fast-skill >> id:skill-card-update-spin") &&
-      app.shows("id:skill-card-update-slow-skill >> id:skill-card-update-spin"),
-  );
+  await app.waitFor("id:skill-card-update-fast-skill", { state: "gone" });
+  expect(app.shows("id:skill-card-fast-skill")).toBe(true);
+  expect(app.shows("id:skill-card-update-slow-skill >> id:skill-card-update-spin")).toBe(true);
   expect(app.texts()).toContain("更新中");
 
+  // 2. fail-skill 更新失败：停转并回到「更新」，但整批结束前保持禁用。
+  await app.host.send("harness", { action: "settle-fail" });
+  await app.waitFor("id:skill-card-update-fail-skill >> id:skill-card-update-spin", {
+    state: "gone",
+  });
+  expect(app.shows("id:skill-card-update-fail-skill")).toBe(true);
+  expect(app.enabled("id:skill-card-update-fail-skill")).toBe(false);
+  expect(app.shows("id:skill-card-update-slow-skill >> id:skill-card-update-spin")).toBe(true);
+
+  // 3. removed-skill 上游已移除：立即切到上游移除提示牌。
+  await app.host.send("harness", { action: "settle-removed" });
+  await app.waitFor("id:skill-card-update-removed-skill", { state: "gone" });
+  await app.waitFor("id:skill-card-upstream-removed-skill");
+  expect(app.shows("id:skill-card-update-slow-skill >> id:skill-card-update-spin")).toBe(true);
+
+  // 4. slow-skill 更新成功且整批刷新落定：更新钮收起，fail-skill 恢复可点。
   await app.host.send("harness", { action: "settle-slow" });
-  await app.waitUntil(() => !app.shows("id:skill-card-update-spin"));
+  await app.waitFor("id:skill-card-update-slow-skill", { state: "gone" });
+  await app.waitUntil(() => app.enabled("id:skill-card-update-fail-skill"));
+  expect(app.shows("id:skill-card-update-fast-skill")).toBe(false);
+  expect(app.shows("id:skill-card-upstream-removed-skill")).toBe(true);
+  expect(app.shows("id:skill-card-update-spin")).toBe(false);
   expect(app.texts()).not.toContain("更新中");
 });
 

@@ -1,6 +1,7 @@
 // 额度区 —— 卡片中段的 well 软底内框：窗口读数单列竖排（WindowMeter，见 usageMeter.tsx），
 // 底部依次是 Credits 行与重置卡行。数据行不挂 Tooltip（气泡会盖住上面的读数），
-// 只有「N 张」那颗胶囊挂过期时刻提示（每张卡一行，见 resetCardTip.ts）。
+// 只有「N 张」那颗胶囊挂过期时刻提示（每张卡一行，见 resetCardTip.ts）。这家能花卡时，
+// 那颗胶囊同时是花卡的入口（resetCard.tsx / resetCardFlow.ts）。
 // 读不到读数时在槽内写原因；上游为这次失败给了处理入口（usage.action）就在原因下面
 // 给一颗按钮，点了在浏览器打开它。
 
@@ -8,10 +9,10 @@ import { Text, View, computed, openUrl, type Accessor, type JSX } from "nsh";
 import { Icon } from "../../chrome/icons";
 import { pressScaleStyle } from "../../chrome/motion";
 import { glassSurface } from "../../chrome/liquidGlass";
-import { TipLines } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
-import { t, tf } from "../../services/translation";
+import { t } from "../../services/translation";
 import { formatCreditValue, hasQuota, resetCardCount, windowOrder } from "./logic";
+import { ResetCardCount } from "./resetCard";
 import { useResetCardTip } from "./resetCardTip";
 import { WindowMeter } from "./usageMeter";
 import type { Credits, UsageAction, UsageSnapshot } from "./types";
@@ -20,6 +21,10 @@ import type { Credits, UsageAction, UsageSnapshot } from "./types";
 export function QuotaArea(props: {
   usage: UsageSnapshot | null | undefined;
   testID?: string;
+  /** 花掉一张重置卡；给了，「N 张」那枚才是入口（这家不能花卡的卡片不给）。 */
+  onUseResetCard?: () => void;
+  /** 这张卡正被别的单动作占着，或额度正在刷新：入口留着，但按不动。 */
+  busy?: () => boolean;
 }): JSX.Element {
   const available = computed(() => hasQuota(props.usage));
   const windows = computed(() => (available() ? windowOrder(props.usage?.windows ?? []) : []));
@@ -88,6 +93,8 @@ export function QuotaArea(props: {
               count={() => resetCards()!}
               tip={resetTip}
               hasAbove={() => windows().length > 0 || credits() !== null}
+              onUse={props.onUseResetCard}
+              busy={props.busy}
             />
           </If>
         </>
@@ -192,13 +199,17 @@ function CreditsRow(props: { credits: () => Credits; hasWindows: () => boolean }
   );
 }
 
-/** 重置卡数量：置于内框底部（credits 之下），非进度条窗口；过期时刻按类分行挂在「N 张」胶囊上。 */
+/**
+ * 重置卡数量：置于内框底部（credits 之下），非进度条窗口；过期时刻按类分行挂在「N 张」胶囊上。
+ * 能花卡的账号，那颗胶囊点了先过确认卡（入口与实现在 resetCard.tsx / resetCardFlow.ts）。
+ */
 function ResetCardsRow(props: {
   count: () => number;
   tip: Accessor<string[] | null>;
   hasAbove: () => boolean;
+  onUse?: () => void;
+  busy?: () => boolean;
 }): JSX.Element {
-  const positive = () => props.count() > 0;
   return (
     <View
       style={{
@@ -238,33 +249,14 @@ function ResetCardsRow(props: {
           {`${t("accountsPage.resetCards")}:`}
         </Text>
       </View>
-      <View
+      <ResetCardCount
+        look="pill"
         testID="acct-reset-cards"
-        tooltip={props.tip() === null ? undefined : <TipLines lines={props.tip()!} />}
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          paddingHorizontal: 7,
-          height: 18,
-          borderRadius: 999,
-          borderWidth: 1,
-          borderColor: positive() ? paletteToken("ok_border") : paletteToken("border"),
-          backgroundColor: positive() ? paletteToken("ok_bg") : paletteToken("card"),
-          flexShrink: 0,
-        }}
-      >
-        <Text
-          style={{
-            fontSize: 10,
-            fontWeight: "700",
-            fontVariant: "tabular-nums",
-            color: positive() ? paletteToken("ok") : paletteToken("fg_muted"),
-          }}
-        >
-          {tf("accountsPage.resetCardsCount", { count: props.count() })}
-        </Text>
-      </View>
+        count={props.count}
+        tip={props.tip}
+        onUse={props.onUse}
+        busy={props.busy}
+      />
     </View>
   );
 }

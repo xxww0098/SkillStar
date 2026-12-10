@@ -174,7 +174,6 @@ test("drawer and create-group emoji picker never emit U+FFFD replacement glyphs"
   await app.press("id:pack-icon");
   await app.waitUntil(() => app.shows("id:pack-emoji-0"));
   expect(app.texts().some((text) => text.includes("\uFFFD"))).toBe(false);
-  await app.press("id:pack-cancel");
 });
 
 test("searching filters the grid by the query predicate", async () => {

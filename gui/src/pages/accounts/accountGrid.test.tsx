@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { CARD_GAP, QUOTA_CARD_W, SKILL_CARD_W } from "../../layout";
+import { t } from "../../services/translation";
 
 test("full quota cards fit two per row and compact cards fit three", async () => {
   const app = await open("./accounts.test.host.tsx", { width: 1298, height: 800 });
@@ -177,4 +178,76 @@ test("a step the provider links to a quota failure reaches the card with it, ope
   await app.waitUntil(() => !app.shows("id:acct-quota-ag-verify-action"));
   await app.waitUntil(() => cardHeight() === beforeStep);
   expect(app.texts()).not.toContain("Verify your account");
+});
+
+test("dragging account cards reorders across grid 2D, compact 3-col, and list 1D views while keeping checkbox interactive", async () => {
+  const app = await open("./accounts.test.host.tsx", {
+    width: 1298,
+    height: 900,
+    platform: "macos",
+  });
+  await app.waitFor("id:acct-card-codex-main");
+  await app.host.send("harness", { action: "many-devin-accounts" });
+  await app.press("rail-devin-desktop");
+  await app.waitFor("id:acct-card-devin-30");
+  await app.waitFor("id:acct-card-devin-29");
+  await app.waitFor("id:acct-card-devin-28");
+  await app.waitFor("id:acct-card-devin-27");
+
+  const card = (n: number) => app.layout(`id:acct-card-devin-${n}`)!;
+  await app.waitUntil(() => card(29).height === card(30).height);
+
+  // 六点手柄平时透明，悬停卡片后才显示。
+  expect(app.viewStyle("id:acct-grip-devin-30")?.opacity).toBe(0);
+  await app.hover("id:acct-card-devin-30");
+  expect(app.viewStyle("id:acct-grip-devin-30")?.opacity).toBe(1);
+
+  // 网格视图横向向右拖动第 1 张卡（devin-30 -> 第 2 格），并与第 2 张卡（devin-29）互换。
+  await app.drag("id:acct-card-head-devin-30", { x: QUOTA_CARD_W + CARD_GAP });
+  await app.waitUntil(() => card(29).x < card(30).x);
+  expect(app.texts()).toContain(t("accountsPage.sortCustom"));
+  expect(
+    app.texts().some((line) => line.includes("order:devin-desktop=devin-29,devin-30,")),
+  ).toBe(true);
+
+  // 网格视图对角线向右下拖动首张卡（devin-29 -> 第 2 行第 2 列），完成跨行折返。
+  const rowStride = card(29).height + CARD_GAP;
+  await app.drag("id:acct-card-head-devin-29", {
+    x: QUOTA_CARD_W + CARD_GAP,
+    y: rowStride,
+  });
+  await app.waitUntil(() => card(29).y > card(30).y && card(29).x > card(30).x);
+  expect(
+    app.texts().some((line) => line.includes("order:devin-desktop=devin-30,devin-28,devin-27,devin-29")),
+  ).toBe(true);
+
+  // 头部内多选框仍可正常点击。
+  await app.press("id:acct-select-devin-30");
+  expect(app.accessibility("id:acct-select-devin-30")?.checked).toBe("true");
+  await app.press("id:acct-select-devin-30");
+
+  // 切到紧凑视图：保留刚刚拖出的自定义顺序，并可在 3 列中继续横向换位。
+  await app.press("acct-view-compact");
+  await app.waitFor("id:acct-compact-view");
+  await app.waitFor("id:acct-card-devin-30");
+  expect(card(30).x).toBeLessThan(card(28).x);
+  expect(card(28).x).toBeLessThan(card(27).x);
+
+  await app.drag("id:acct-card-head-devin-30", { x: SKILL_CARD_W + CARD_GAP });
+  await app.waitUntil(() => card(28).x < card(30).x);
+  expect(
+    app.texts().some((line) => line.includes("order:devin-desktop=devin-28,devin-30,devin-27,devin-29")),
+  ).toBe(true);
+
+  // 切到列表视图：保留自定义顺序，行悬停显示六点手柄，且可纵向拖动重排。
+  await app.press("acct-view-list");
+  await app.waitFor("id:acct-list-view");
+  await app.waitFor("id:acct-card-devin-28");
+  expect(card(28).y).toBeLessThan(card(30).y);
+  expect(app.viewStyle("id:acct-grip-devin-28")?.opacity).toBe(0);
+  await app.hover("id:acct-card-devin-28");
+  expect(app.viewStyle("id:acct-grip-devin-28")?.opacity).toBe(1);
+
+  await app.drag("id:acct-card-devin-28", { y: 120 });
+  await app.waitUntil(() => card(30).y < card(28).y);
 });

@@ -40,7 +40,7 @@ import {
 import { ms } from "./mcpStrings";
 import type { McpState } from "./state";
 import type { McpPeriod, McpServerRecord } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 const MAX_QUICK_ROUTE_CHIPS = 6;
 
 /**
@@ -73,6 +73,7 @@ export function McpCallsView(props: { state: McpState }): JSX.Element {
     >
       <Scroll
         smoothWheel
+        wheelLineHeight={WHEEL_LINE_HEIGHT}
         style={{ flex: 1, minHeight: 0, width: "100%" }}
         contentStyle={{ ...COL, padding: PAGE_PAD, paddingTop: 12, gap: 12 }}
       >

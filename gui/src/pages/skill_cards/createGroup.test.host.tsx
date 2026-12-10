@@ -1,4 +1,4 @@
-import { Text, View, mount, signal } from "nsh";
+import { Text, View, host, mount, signal } from "nsh";
 import { Button } from "nsh/base";
 import { groupsChanged } from "../../shell/events";
 import {
@@ -81,6 +81,18 @@ function openWith(next: Mode, options: { seed?: string; initialMembers?: string[
   openCreateGroup({ ...options, onCreated: () => createdCalls.set(createdCalls() + 1), bridge });
 }
 
+function releaseCommit() {
+  holdCommit.set(false);
+  releaseHeld?.();
+  releaseHeld = null;
+}
+
+// 对话框开着时装置按钮被模态盖住、按不到（nsh 0.9 起按上去报
+// ERR_NSH_TEST_COVERED）；放行挂起的提交是后台结算，经 host 通道送进来。
+host.on("harness", (data) => {
+  if ((data as { action?: string } | null)?.action === "release-commit") releaseCommit();
+});
+
 function App() {
   return (
     <View
@@ -130,16 +142,6 @@ function App() {
         }}
       >
         <Text>hold-commit</Text>
-      </Button>
-      <Button
-        testID="host-release-commit"
-        onPress={() => {
-          holdCommit.set(false);
-          releaseHeld?.();
-          releaseHeld = null;
-        }}
-      >
-        <Text>release-commit</Text>
       </Button>
       <Text testID="host-commits">{commits().join(" ; ")}</Text>
       <Text testID="host-created">created:{createdCalls()}</Text>

@@ -24,6 +24,7 @@ import {
 } from "../../chrome/toolbar";
 import { isLight, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
+import { hasActiveAccountOrder } from "./accountOrder";
 import {
   planKind,
   planOf,
@@ -114,7 +115,11 @@ export function AccountsToolbar(props: {
           totalCount={props.totalCount}
           allAgentRows={props.allAgentRows}
         />
-        <SortMenuButton state={state} />
+        <SortMenuButton
+          state={state}
+          agentId={props.agentId}
+          allAgentRows={props.allAgentRows}
+        />
         <SortDirButton state={state} />
       </View>
 
@@ -410,9 +415,23 @@ function FilterMenuButton(props: {
   );
 }
 
-function SortMenuButton(props: { state: AccountsState }): JSX.Element {
+function SortMenuButton(props: {
+  state: AccountsState;
+  agentId: string;
+  allAgentRows: AccountView[];
+}): JSX.Element {
   const menuOpen = signal(false);
   const triggerRef = signal<ViewRef | null>(null);
+  const triggerLabel = (): string => {
+    const current = props.state.sortBy();
+    if (
+      current === "default" &&
+      hasActiveAccountOrder(props.allAgentRows, props.state.accountOrder()[props.agentId])
+    ) {
+      return t("accountsPage.sortCustom");
+    }
+    return sortLabel(current);
+  };
   return (
     <View style={{ position: "relative", flexShrink: 0, display: "flex" }}>
       <View
@@ -423,7 +442,7 @@ function SortMenuButton(props: { state: AccountsState }): JSX.Element {
         <BarMenuTrigger
           testID="acct-sort-trigger"
           glyph="arrowUpDown"
-          label={() => sortLabel(props.state.sortBy())}
+          label={triggerLabel}
           active={() => props.state.sortBy() !== "default"}
           onPress={() => menuOpen.update((open) => !open)}
         />

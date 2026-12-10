@@ -110,7 +110,9 @@ test("dropping all active cancellable jobs closes the quit confirm dialog", asyn
   await app.press("id:host-quit");
   await app.waitUntil(() => app.shows("id:dialog-confirm-card"), { timeout: 2000 });
 
-  await app.press("id:host-drop-job");
+  // The dialog covers the host's own buttons, so the job goes away over the
+  // host channel instead of a press through the modal.
+  await app.host.send("harness", { action: "drop-job" });
   await app.waitUntil(() => !app.shows("id:dialog-confirm-card"), { timeout: 2000 });
   expect(app.texts()).toContain("cancel-count:0");
 });

@@ -76,7 +76,7 @@ pub fn fetch(creds: &Credentials) -> UsageResult<UsageOutcome> {
     })
 }
 
-fn request_headers(
+pub(crate) fn request_headers(
     creds: &Credentials,
     tokens: &crate::oauth::TokenSet,
     provider_state: Option<&Value>,

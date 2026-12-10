@@ -212,7 +212,11 @@ fn invalid_frontmatter_fails_whole_batch_closed() {
     make_skill(&checkout.path().join("skills/good"), "good", "fine");
     let bad = checkout.path().join("skills/bad");
     std::fs::create_dir_all(&bad).unwrap();
-    std::fs::write(bad.join("SKILL.md"), "---\nname: bad\n---\n").unwrap();
+    std::fs::write(
+        bad.join("SKILL.md"),
+        "\u{feff}---\r\nname: bad\r\ndescription: GPU GUIs: anomalyco/rune\r\n---\r\n",
+    )
+    .unwrap();
 
     let error = install_units(
         checkout.path(),
@@ -222,6 +226,11 @@ fn invalid_frontmatter_fails_whole_batch_closed() {
     .unwrap_err()
     .to_string();
     assert!(error.contains("bad"), "{error}");
+    assert!(
+        error.contains("mapping values are not allowed in this context"),
+        "{error}"
+    );
+    assert!(error.contains("line 3"), "{error}");
     assert!(
         !paths::agents_skill_dir("good").exists(),
         "fail-closed batch must not install anything"

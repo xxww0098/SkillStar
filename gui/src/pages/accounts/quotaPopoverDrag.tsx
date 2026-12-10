@@ -3,17 +3,17 @@
 // 正文仍把竖向拖动让给外层 Scroll。
 
 import { View, batch, createAnimatedValue, signal, type AnimatedValue, type JSX } from "nsh";
-import { motionEnabled, motionTransition } from "../../chrome/motion";
-import { hexAlpha, paletteToken } from "../../services/themeMode";
+import { DRAG_SPRING, dragLiftStyle } from "../../chrome/dragGrip";
 import {
-  applyVisibleMove,
   neighborShift,
   slotTravel,
   targetIndexByCenters,
   targetIndexByStride,
   type DragSlot,
-} from "./agentOrder";
-import { DRAG_SPRING, dragLiftStyle } from "./dragGrip";
+} from "../../chrome/dragOrder";
+import { motionEnabled, motionTransition } from "../../chrome/motion";
+import { hexAlpha, paletteToken } from "../../services/themeMode";
+import { applyVisibleMove } from "./agentOrder";
 import type { PopoverAgentGroup } from "./quotaPopoverLogic";
 import { commitAgentOrder, railAgents } from "./rail";
 

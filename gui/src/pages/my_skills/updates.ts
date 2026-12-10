@@ -138,6 +138,53 @@ export function skillUpdateInFlight(
   return false;
 }
 
+export type SettledUpdateOutcome = "updated" | "removed" | "identity_changed" | "unchanged";
+export type UpstreamProblemKind = "removed" | "identity_changed";
+
+/** 解析 updateSkills 回调的单项结果；缺省或未知结果保守按 unchanged 处理。 */
+export function parseSettledUpdateEvent(
+  event: unknown
+): { name: string; outcome: SettledUpdateOutcome } | null {
+  const record = (event ?? null) as { name?: unknown; outcome?: unknown } | null;
+  if (!record || typeof record.name !== "string" || record.name.length === 0) {
+    return null;
+  }
+  const outcome: SettledUpdateOutcome =
+    record.outcome === "updated" ||
+    record.outcome === "removed" ||
+    record.outcome === "identity_changed" ||
+    record.outcome === "unchanged"
+      ? record.outcome
+      : "unchanged";
+  return { name: record.name, outcome };
+}
+
+/** 结合本批已落定的即时结果与快照里的上游状态，计算卡面/抽屉的阻塞问题牌。 */
+export function effectiveUpstreamProblem(
+  skill: SkillRecord,
+  settledUpdates?: Readonly<Record<string, SettledUpdateOutcome>>
+): UpstreamProblemKind | null {
+  if (skill.skillType === "local") return null;
+  const settled = settledUpdates?.[skill.name];
+  if (settled === "removed" || settled === "identity_changed") {
+    return settled;
+  }
+  const kind = skill.upstreamChange?.kind;
+  return kind === "removed" || kind === "identity_changed" ? kind : null;
+}
+
+/** 是否展示单卡/抽屉的更新按钮：本批已更新成功或已转为上游移除/改名时立即收起，
+ * 不弹回可点的初始「更新」按钮。 */
+export function showSkillUpdateAction(
+  skill: SkillRecord,
+  settledUpdates?: Readonly<Record<string, SettledUpdateOutcome>>
+): boolean {
+  if (skill.skillType === "local") return false;
+  if (effectiveUpstreamProblem(skill, settledUpdates) !== null) return false;
+  if (settledUpdates?.[skill.name] === "updated") return false;
+  return skill.updateAvailable;
+}
+
 /** updates.rs arm_batch_update 的准入判定：空名单或已有变更在跑时不再
  * 起第二批（一次只跑一个变更）。 */
 export function canArmBatch(names: string[], busy: string | null): boolean {

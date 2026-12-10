@@ -27,7 +27,7 @@ import {
   fieldStyle,
 } from "./storeInstallModal";
 import type { McpServerRecord, McpTransport } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 const MODAL_SCROLL_MAX_H = 440;
 
 export function McpModalHost(props: { state: McpState }): JSX.Element {
@@ -331,6 +331,7 @@ function EditorModalBody(props: { state: McpState }): JSX.Element {
           <>
             <Scroll
               smoothWheel
+              wheelLineHeight={WHEEL_LINE_HEIGHT}
               style={{ maxHeight: MODAL_SCROLL_MAX_H }}
               contentStyle={{ display: "flex", flexDirection: "column", padding: 18, gap: 12 }}
             >

@@ -103,6 +103,9 @@ pub struct FrontmatterReport {
     pub name: Option<String>,
     pub description: Option<String>,
     pub issues: Vec<FrontmatterIssue>,
+    /// YAML diagnostic with line numbers relative to SKILL.md.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaml_error: Option<String>,
     /// metadata.internal was the boolean true. Advisory only: the skill stays
     /// installable, but wildcard and non-interactive bulk install skip it
     /// unless the caller names it.
@@ -116,14 +119,13 @@ impl FrontmatterReport {
         !self.issues.iter().any(|issue| issue.is_blocking())
     }
 
-    /// The first blocking issue, if any (stable order: description issues are
-    /// the actionable ones, so they surface first).
+    /// The first blocking issue, with YAML syntax errors taking priority.
     pub fn first_blocking(&self) -> Option<FrontmatterIssue> {
         [
+            FrontmatterIssue::MalformedFrontmatter,
             FrontmatterIssue::MissingDescription,
             FrontmatterIssue::DescriptionNotString,
             FrontmatterIssue::NameTooLong,
-            FrontmatterIssue::MalformedFrontmatter,
             FrontmatterIssue::UnreadableManifest,
         ]
         .into_iter()
@@ -155,7 +157,8 @@ pub(crate) fn parse_frontmatter(content: &str) -> ParsedFrontmatter {
     let yaml = match skill_frontmatter(content) {
         SkillFrontmatter::Missing => return ParsedFrontmatter::default(),
         SkillFrontmatter::Unterminated => return unterminated_frontmatter(),
-        SkillFrontmatter::Yaml(range) => &content[range],
+        // Include the opening fence's newline so diagnostics use file line numbers.
+        SkillFrontmatter::Yaml(range) => &content[range.start - 1..range.end],
     };
 
     if yaml.trim().is_empty() {
@@ -173,7 +176,7 @@ fn unterminated_frontmatter() -> ParsedFrontmatter {
         name: None,
         description: None,
         description_not_string: false,
-        yaml_error: Some("unterminated frontmatter block".to_string()),
+        yaml_error: Some("missing closing `---` for frontmatter opened at line 1".to_string()),
         has_frontmatter: true,
         internal: false,
     }
@@ -295,14 +298,18 @@ fn parse_yaml_frontmatter(yaml: &str) -> ParsedFrontmatter {
                 internal: fm.metadata.as_ref().is_some_and(metadata_internal_flag),
             }
         }
-        Err(error) => ParsedFrontmatter {
-            name: None,
-            description: None,
-            description_not_string: false,
-            yaml_error: Some(error.to_string()),
-            has_frontmatter: true,
-            internal: false,
-        },
+        Err(error) => {
+            let diagnostic = if error.location().is_some() {
+                error.to_string()
+            } else {
+                format!("{error} (frontmatter starts at line 2)")
+            };
+            ParsedFrontmatter {
+                yaml_error: Some(diagnostic),
+                has_frontmatter: true,
+                ..Default::default()
+            }
+        }
     }
 }
 
@@ -327,6 +334,7 @@ pub fn inspect_skill_frontmatter(skill_dir: &Path) -> FrontmatterReport {
             name: None,
             description: None,
             issues: vec![FrontmatterIssue::UnreadableManifest],
+            yaml_error: None,
             internal: false,
         };
     };
@@ -335,6 +343,7 @@ pub fn inspect_skill_frontmatter(skill_dir: &Path) -> FrontmatterReport {
             name: None,
             description: None,
             issues: vec![FrontmatterIssue::UnreadableManifest],
+            yaml_error: None,
             internal: false,
         };
     }
@@ -343,6 +352,7 @@ pub fn inspect_skill_frontmatter(skill_dir: &Path) -> FrontmatterReport {
             name: None,
             description: None,
             issues: vec![FrontmatterIssue::UnreadableManifest],
+            yaml_error: None,
             internal: false,
         };
     };
@@ -355,12 +365,20 @@ pub fn inspect_skill_frontmatter(skill_dir: &Path) -> FrontmatterReport {
 /// not been checked out yet.
 pub fn inspect_skill_frontmatter_content(content: &str) -> FrontmatterReport {
     let parsed = parse_frontmatter(content);
-    let mut issues = Vec::new();
+    if let Some(error) = parsed.yaml_error {
+        let issue = FrontmatterIssue::MalformedFrontmatter;
+        return FrontmatterReport {
+            name: None,
+            description: None,
+            issues: vec![issue],
+            yaml_error: Some(format!("{}: {error}", issue.describe())),
+            internal: false,
+        };
+    }
 
+    let mut issues = Vec::new();
     if !parsed.has_frontmatter {
         issues.push(FrontmatterIssue::MissingFrontmatter);
-    } else if parsed.yaml_error.is_some() {
-        issues.push(FrontmatterIssue::MalformedFrontmatter);
     }
 
     match &parsed.name {
@@ -393,6 +411,7 @@ pub fn inspect_skill_frontmatter_content(content: &str) -> FrontmatterReport {
         name: parsed.name,
         description: parsed.description,
         issues,
+        yaml_error: None,
         internal: parsed.internal,
     }
 }
@@ -560,11 +579,10 @@ mod tests {
         assert_eq!(report.description.as_deref(), Some("before---after"));
         for invalid in [header.to_owned(), format!("{header}---suffix\n")] {
             let report = inspect_skill_frontmatter_content(&invalid);
-            assert!(
-                report
-                    .issues
-                    .contains(&FrontmatterIssue::MalformedFrontmatter)
-            );
+            assert_eq!(report.issues, [FrontmatterIssue::MalformedFrontmatter]);
+            let error = report.yaml_error.unwrap();
+            assert!(error.contains("missing closing `---`"), "{error}");
+            assert!(error.contains("line 1"), "{error}");
         }
         let missing = inspect_skill_frontmatter_content("---not-a-fence\nname: demo\n---\n");
         assert!(

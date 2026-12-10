@@ -13,7 +13,7 @@ import { ms } from "./mcpStrings";
 import { McpServerRow } from "./serverRow";
 import type { McpState, StatusFilter } from "./state";
 import type { McpServerRecord, SyncWarning } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 const SKELETON_ROWS = [0, 1, 2, 3, 4] as const;
 
 /**
@@ -90,6 +90,7 @@ export function McpLibraryPane(props: { state: McpState }): JSX.Element {
             keyExtractor={(item: McpServerRecord) => item.name}
             estimatedItemSize={78}
             smoothWheel
+            wheelLineHeight={WHEEL_LINE_HEIGHT}
             scrollEventThrottle={32}
             style={{ width: "100%", height: "100%" }}
             contentStyle={{

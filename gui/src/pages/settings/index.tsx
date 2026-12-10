@@ -28,7 +28,7 @@ import { TranslationSection } from "./sections/translation";
 import { AgentConnectionsSection } from "./sections/agentConnections";
 import { StorageSection } from "./sections/storage";
 import { AboutSection } from "./sections/about";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 const pageState = createSettingsState(realSettingsBridge, undefined, { deferLoad: true });
 
 export function SettingsDialog(props: {
@@ -349,6 +349,7 @@ function SettingsColumn(props: {
   return (
     <Scroll
       smoothWheel
+      wheelLineHeight={WHEEL_LINE_HEIGHT}
       scrollEventThrottle={32}
       style={{ width: "100%", height: "100%" }}
       contentStyle={{

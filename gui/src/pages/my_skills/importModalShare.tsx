@@ -12,7 +12,7 @@ import {
   shareRemoteLabel,
 } from "./importModalState";
 import { CountPill, GhostButton } from "./importModalPhases";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 分享码预览相 — import_modal/share.rs 对位：deck 头 + 警示横幅（内嵌/私有/
 // 已安装）+ 只读技能列表 + 返回/安装条。data===null 时渲染错误块（解析失败
 // 的落点；密码重试分支无 Rust 解码支持，不可达——照实不移植）。
@@ -181,6 +181,7 @@ export function SharePreviewPane(): JSX.Element {
               keyExtractor={(row) => `${row.index}:${row.skill.n}`}
               estimatedItemSize={40}
               smoothWheel
+              wheelLineHeight={WHEEL_LINE_HEIGHT}
               style={{ width: "100%", height: "100%" }}
             >
               {(row) => <ShareSkillRow item={row} existingSet={existingSet} />}

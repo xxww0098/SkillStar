@@ -8,7 +8,7 @@ import { t } from "../../services/translation";
 import { ms } from "./mcpStrings";
 import type { McpState } from "./state";
 import type { BackupEntry, McpServerRecord } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 function summarizeServer(s: McpServerRecord | undefined): string {
   if (!s) return "";
   if (s.transport === "stdio") {
@@ -139,6 +139,7 @@ export function BackupsModalBody(props: { state: McpState }): JSX.Element {
 
       <Scroll
         smoothWheel
+        wheelLineHeight={WHEEL_LINE_HEIGHT}
         style={{ maxHeight: 380 }}
         contentStyle={{
           display: "flex",

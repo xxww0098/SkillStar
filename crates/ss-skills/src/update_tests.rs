@@ -936,16 +936,19 @@ fn each_rejected_name_settles_on_its_own() {
         &["gone".into(), "also".into()],
         &session(),
         OverwriteAdmission::Overwrite,
-        &|name| {
+        &|name, outcome| {
             settled
                 .lock()
                 .expect("settled names")
-                .push(name.to_string())
+                .push((name.to_string(), outcome))
         },
     );
     assert_eq!(
         settled.lock().expect("settled names").as_slice(),
-        ["gone", "also"]
+        [
+            ("gone".to_string(), SettledUpdate::Unchanged),
+            ("also".to_string(), SettledUpdate::Unchanged),
+        ]
     );
     assert!(
         applied
@@ -953,4 +956,93 @@ fn each_rejected_name_settles_on_its_own() {
             .all(|row| matches!(row.result, UpdateResult::Failed(_))),
         "{applied:?}"
     );
+}
+
+/// A mixed batch emits per-skill settled outcomes so cards can clear, switch
+/// to upstream problem pills, or stay unchanged independently.
+#[test]
+fn mixed_batch_reports_per_skill_settled_outcomes() {
+    let _sandbox = crate::test_sandbox::Sandbox::new();
+    let alpha = UpstreamFixture::new();
+    let beta = UpstreamFixture::new();
+    UpstreamFixture::commit(
+        beta.dir.path(),
+        "skills/bar",
+        "---\nname: bar\ndescription: v1\n---\n",
+    );
+    UpstreamFixture::commit(
+        beta.dir.path(),
+        "skills/moved",
+        "---\nname: moved\ndescription: v1\n---\n",
+    );
+    install_foo(&alpha);
+    let beta_spec = Source::parse(&beta.url).unwrap();
+    {
+        let checkout = fetch::fetch_source(&beta_spec, &session()).unwrap();
+        installer::install_units(
+            checkout.dir(),
+            &beta_spec,
+            &[
+                InstallUnit {
+                    id: "bar".into(),
+                    folder_path: "skills/bar".into(),
+                },
+                InstallUnit {
+                    id: "moved".into(),
+                    folder_path: "skills/moved".into(),
+                },
+            ],
+        )
+        .unwrap();
+    }
+    skill_lock::mutate(|lock| {
+        for key in ["bar", "moved"] {
+            if let Some(entry) = lock.skills.get_mut(key) {
+                entry.source_type = SourceType::Github;
+            }
+        }
+    })
+    .unwrap();
+
+    alpha.bump();
+    let drop_bar = ss_core::infra::path_env::command_with_path("git")
+        .args(["rm", "-rq", "skills/bar"])
+        .current_dir(beta.dir.path())
+        .status()
+        .unwrap();
+    assert!(drop_bar.success());
+    UpstreamFixture::commit(
+        beta.dir.path(),
+        "skills/moved",
+        "---\nname: moved-on\ndescription: v2\n---\n",
+    );
+
+    let settled = std::sync::Mutex::new(BTreeMap::new());
+    let applied = apply_updates_admitting(
+        &[
+            "foo".to_string(),
+            "bar".to_string(),
+            "moved".to_string(),
+            "missing".to_string(),
+        ],
+        &session(),
+        OverwriteAdmission::Overwrite,
+        &|name, outcome| {
+            settled
+                .lock()
+                .expect("settled outcomes")
+                .insert(name.to_string(), outcome);
+        },
+    );
+    assert_eq!(applied.len(), 4);
+    let outcomes = settled.lock().expect("settled outcomes");
+    assert_eq!(outcomes.get("foo"), Some(&SettledUpdate::Updated));
+    assert_eq!(outcomes.get("bar"), Some(&SettledUpdate::Removed));
+    assert_eq!(
+        outcomes.get("moved"),
+        Some(&SettledUpdate::IdentityChanged {
+            upstream_name: "moved-on".to_string()
+        })
+    );
+    assert_eq!(outcomes.get("missing"), Some(&SettledUpdate::Unchanged));
 }

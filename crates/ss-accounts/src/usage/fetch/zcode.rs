@@ -19,8 +19,8 @@
 //! 又被拒——卡上没数字就是没读成，照样报错。
 //!
 //! 没搬的：MCP 用量窗口（/api/v1/mcp/usage），只影响一条附加窗口。
-//! 重置卡只读地搬了：读 `coding-plan/reset/status` 的数量与过期时刻（5 小时与周两类
-//! 分开记，另给合计），不花掉它（用掉一张是官方客户端的 POST，不属于账号域的五个动作）。
+//! 重置卡读 `coding-plan/reset/status` 的数量与过期时刻（5 小时与周两类分开记，另给合计）；
+//! 花掉一张在 [`crate::reset_card::zcode`]，只有用户点的时候才发生。
 //! 订阅到期时刻另读一次 `GET {root}/api/biz/subscription/list`（生效订阅的
 //! `nextRenewTime`，本期付到何时），同样是加分项；上一次读到的日期还没过就沿用，
 //! 不再多打一次（`Credentials::subscription_expires_at`）。
@@ -48,8 +48,9 @@ const PROFILE_LABEL: &str = "zcode profile";
 const IDENTITY_LABEL: &str = "zcode identity";
 const BILLING_LABEL: &str = "zcode billing";
 const LIMITS_LABEL: &str = "zcode quota limit";
-const RESET_STATUS: &str = "https://zcode.z.ai/api/v1/coding-plan/reset/status";
-const RESET_LABEL: &str = "zcode coding-plan reset";
+/// 重置卡状态表（这里读）；花掉一张打同一前缀下的 `reset/use`（[`crate::reset_card::zcode`]）。
+pub(crate) const RESET_STATUS_URL: &str = "https://zcode.z.ai/api/v1/coding-plan/reset/status";
+pub(crate) const RESET_LABEL: &str = "zcode coding-plan reset";
 const ZAI_SUBSCRIPTIONS: &str = "https://api.z.ai/api/biz/subscription/list";
 const BIGMODEL_SUBSCRIPTIONS: &str = "https://open.bigmodel.cn/api/biz/subscription/list";
 const SUBSCRIPTION_LABEL: &str = "zcode subscription list";
@@ -327,16 +328,10 @@ fn fetch_limits(provider: &str, access_token: &str) -> UsageResult<Value> {
 ///
 /// 官方客户端认两把钥匙：zcode 的 JWT 放 `Authorization`，上游业务令牌放
 /// `X-Bigmodel-Authorization`，另带 `Bigmodel-Target-Type`（个人订阅）。读这张表不动
-/// 任何状态（用掉一张是另一个 POST），所以当加分项读。
+/// 任何状态；花掉一张是同一套请求头打 `…/reset/use`（[`crate::reset_card::zcode`]）。
 fn fetch_reset_status(jwt: &str, access_token: &str) -> UsageResult<Value> {
-    let headers = [
-        ("Authorization", format!("Bearer {jwt}")),
-        ("X-Bigmodel-Authorization", access_token.to_string()),
-        ("Bigmodel-Target-Type", "PERSONAL".to_string()),
-        ("Accept", "application/json".to_string()),
-        ("User-Agent", format!("ZCode/{APP_VERSION}")),
-    ];
-    let answer = super::http_get(RESET_LABEL, RESET_STATUS, &headers)?;
+    let headers = reset_headers(jwt, access_token);
+    let answer = super::http_get(RESET_LABEL, RESET_STATUS_URL, &headers)?;
     if !(200..300).contains(&answer.status) {
         return Err(super::classify_status(
             RESET_LABEL,
@@ -345,6 +340,17 @@ fn fetch_reset_status(jwt: &str, access_token: &str) -> UsageResult<Value> {
         ));
     }
     parse_body(RESET_LABEL, &answer.body)
+}
+
+/// 重置卡那一族接口认的请求头：状态表与花卡共用（个人订阅）。
+pub(crate) fn reset_headers(jwt: &str, access_token: &str) -> [(&'static str, String); 5] {
+    [
+        ("Authorization", format!("Bearer {jwt}")),
+        ("X-Bigmodel-Authorization", access_token.to_string()),
+        ("Bigmodel-Target-Type", "PERSONAL".to_string()),
+        ("Accept", "application/json".to_string()),
+        ("User-Agent", format!("ZCode/{APP_VERSION}")),
+    ]
 }
 
 /// 本期付到何时：`GET {root}/api/biz/subscription/list`，业务令牌鉴权（与
@@ -380,7 +386,7 @@ fn parse_body(label: &str, body: &str) -> UsageResult<Value> {
     Ok(value)
 }
 
-fn check_envelope(label: &str, value: &Value) -> UsageResult<()> {
+pub(crate) fn check_envelope(label: &str, value: &Value) -> UsageResult<()> {
     let code = value.get("code");
     let is_auth = code.is_some_and(|c| c.as_i64() == Some(401) || c.as_str() == Some("401"));
     let code_ok = match code {

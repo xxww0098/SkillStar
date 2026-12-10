@@ -105,6 +105,7 @@
 - 发现与去重与 skills CLI 一致：仓库根有合法 `SKILL.md` 时普通模式只返回根技能；否则按优先目录顺序（`skills/` 及其 curated/experimental/system 子目录、各 Agent 容器目录、plugin manifest 声明目录）最多 3 层扫描，含 SKILL.md 的目录遮蔽其下内容；同名去重是**优先顺序先见者胜**（`skills/foo` 压过 `.claude/skills/foo`），不再有选副本排名表。全深度扫描为全递归（跳过构建产物/依赖/测试夹具目录），`--full-depth` 请求时根技能不再遮蔽嵌套内容。
 - 导入框提示支持技能子目录。来源步在地址框下方放「扫描」（普通深度）和「全深度扫描」；「选择 .ags / .agd 文件」与「从本地文件夹收编」同一行。最近的仓库超过四条时，在列表里用滚轮翻阅。扫描或安装结束后进度监听必须结束并显示结果；取消仍中止对应 Git 会话。全深度重扫保留上次输入的 ref、subpath 和技能筛选，不退回仓库默认分支或扩大到子目录外。
 - CLI `install/add --refresh` 在扫描前增量更新来源缓存，兼容 `--list` 和 `--preview`；未指定时复用缓存。预览和列举可以写入导入缓存，但不改安装内容或锁。
+- `SKILL.md` 的 YAML 解析失败时，更新、安装和扫描预览直接显示解析原因及 `SKILL.md` 中的行号。解析失败的清单只报告 YAML 错误，字段校验等 YAML 解析成功后再执行。
 - 安装与扫描必须走同一 frontmatter 质量判定（`ss-skills::validation`，与 skills CLI 一致：`name` 与 `description` 必须是字符串）：缺失或非字符串、`name` 超 64 字符、frontmatter 缺失或 YAML 损坏 → 不可安装，扫描预览逐项显示原因、禁止选择阻塞项；`description` 超 1024 字符为咨询级警告仍可安装。开头的 UTF-8 BOM 会先去掉，不因此判缺 frontmatter。`metadata.internal: true`（仅布尔值，字符串 `"true"` 不算）记在 `DiscoveredSkill.internal`，技能仍可安装。`DiscoveredSkill.frontmatter_issues` 把稳定 issue code 传给界面，`installable` 投影同一判定；界面不得重建阻塞规则。通配、`--all`、未点名的 `-y`、导入预选和全选会跳过 internal；显式 `--skill <name>` 或点选该行仍安装。CLI 可用 `INSTALL_INTERNAL_SKILLS=1` 或 `true` 让通配包含它们，界面不读这个环境变量。
 - 技能 id 使用 frontmatter `name`；目录名仅作展示回退（无 `name` 的技能不可安装）。落盘名、同批重名拒绝，以及门禁、去重、「已安装」判定、部署和锁共用这个名字，见[生命周期](#生命周期)。
 - 安装仍是同名覆盖，但写入只走[生命周期](#生命周期)里的暂存交换。更新检测、身份变化、本地修改和自动跳过也以那一节为准。上游已移除的出口是卸载或转为本地副本，没有自动删除。
@@ -367,7 +368,7 @@ flowchart TD
 - `.agd` 导入成功后由 `skill_bundle::import_bundle_and_deck` 创建同名卡组：组名取文件 stem 并剥去导出附加的 `-bundle-<时间戳>` 后缀（`deck_name_from_bundle_path`），stem 为空时用调用方给的后备名；描述仍是界面上的「N 个技能」。重名不是错误，结果是卡组未创建，已安装成员保留。没有成员名则不建组。导入弹窗的「选择 .ags / .agd 文件」（`gui/src/pages/my_skills/importModalPhases.tsx`）与卡组工具栏的文件导入入口（`gui/src/pages/skill_cards/deckImport.tsx`）都走这一函数。卡组分享的打包侧用 `export_deck_bundle`：按同一 `<deck>-bundle-<时间戳>.agd` 约定落在下载目录，成员取自 hub（缺失成员跳过），lock 里带可更新 git 上游的成员只记链接（`remote_source_url`，经 `share_remote` 校验），文件名里的非法字符折成 `-`。
 - 卡组导入弹窗（`gui/src/pages/skill_cards/deckImport.tsx`）按「分享码 → 远程仓库来源 → 本地 `.ags`/`.agd` 文件」顺序分流：命中分享码格式（`looksLikeShareCode` 且非 `.ags`/`.agd` 后缀）但解码失败（如过期或损坏）时直接展示分享码错误，不再回退为打开本地文件；识别为 GitHub/Git 仓库链接、简写或 CLI 安装命令（`source_resolver::looks_like_remote_source`，经 `SkillCardsImport::looks_like_repo_source` 暴露）时关闭卡组导入弹窗并经 `selectPage` 与 `requestImportSource` 转入「我的技能」导入弹窗自动扫描，供选择技能后「快速打包」为卡组。
 - Share code 安装由后端 `install_from_share_code` 统一执行“已安装 / git / embedded / skip”决策，导入对话框不复制循环。卡组分享码再经 `install_share_and_deck` 建组，和 `.agd` 共用同一个结果：有卡组名才建组，空名不建组，重名不把这次导入变成失败，已安装成员不回滚。卡组存储写入失败才把错误交给界面，成员仍然留着。生成侧是同一 wire 格式的写端 `encode_share_code`（`ags-`/`agd-` + base64(版本字节、压缩标志、LE f64 毫秒时间戳、deflate 或 JSON，取更小者)，7 天有效期由读端校验）；卡组分享码只携带可远程获取的成员——`skill_sources` 优先、hub 的 git remote 兜底，本地成员不进码。
-- 卡组分享对话框（`gui/src/pages/skill_cards/shareSheet.tsx`）没有单独的复制按钮：点分享码写入剪贴板，成功是短通知。
+- 卡组分享对话框（`gui/src/pages/skill_cards/shareSheet.tsx`）没有单独的复制按钮：点分享码写入剪贴板，成功是短通知。标题行右端是关闭按钮（可访问名称「关闭」，悬停提示同文）；点它或点遮罩都收起对话框。
 - 本地目录采用由 `adopt_local_folder` 和标准 discovery pipeline 处理，采用时复制完整技能目录，不只有 manifest。落盘名、受限复制和暂存交换见[生命周期](#生命周期)。采用前经过 frontmatter 质量门禁，无效技能按项跳过并报告原因。CLI 本地目录安装复用同一 facade，不复制采用循环。
 - 存储健康、修复计划，以及 `doctor --fix` 与设置里「修复」的范围，见[生命周期](#生命周期)。设置存储页显示问题数和可修复数；预览列出将执行的步骤和留下不动的原因。
 - 本机 Agent 已装技能的纳管，以及 `doctor --adopt` 与 `--fix` 的差别，见[生命周期](#生命周期)。

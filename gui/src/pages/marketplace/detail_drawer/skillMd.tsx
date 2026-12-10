@@ -6,7 +6,7 @@ import { promptVeil } from "../../../chrome/dialog";
 import { glassDividerColor, glassHover, glassSurface } from "../../../chrome/liquidGlass";
 import { createModalMotion, createVeilMotion } from "../../../chrome/motion";
 import { mt } from "../marketStrings";
-
+import { WHEEL_LINE_HEIGHT } from "../../../chrome/wheel";
 // 「查看 SKILL.md…」悬浮窗 — my_skills/skill_reader 的市场侧最小对位
 // （column.rs skill_md_button 打开的那个窗口）。
 //
@@ -110,7 +110,7 @@ export function SkillMdOverlay(props: { title: string; markdown: string; onClose
             <Icon name="x" size={14} color={paletteToken("fg_muted")} />
           </View>
         </View>
-        <Scroll smoothWheel style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 16 }}>
+        <Scroll smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 16 }}>
           <MdLines markdown={props.markdown} />
         </Scroll>
       </View>

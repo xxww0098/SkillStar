@@ -24,6 +24,7 @@
 - 配置写入 `~/.skillstar/config/github_mirror.json`，preset、校验、GitHub 族 URL rewrite、raw 文件连通性探测和 circuit breaker 由 core config module 拥有。健康状态写入 `~/.skillstar/state/github_mirror_health.json`（可重建，不是用户配置）。
 - 匿名公开流量改写 GitHub 族 origin：`github.com`、`raw.githubusercontent.com`、`codeload.github.com`、`objects.githubusercontent.com`、`gist.github.com`。通过每条 Git 子进程的 `-c url.*.insteadOf` 注入；永不修改用户全局 `.gitconfig`。`api.github.com` 只在**无 Authorization** 的 HTTP 路径上经加速源包装。
 - 加速源候选链按用户在 Settings 里排的顺序回退（`config.order`，首位为选中源）；连续两次传输失败打开 20 分钟熔断，熔断只把开路源从链中跳过，不改变其余源的相对顺序；全部开路则 fail-open。保存新配置重置 circuit；test 命令 GET 一个公开 raw 文件，而不是 HEAD 加速源根。
+- Settings 的加速源列表按拖动排序，手感即[界面的拖动排序约定](../frontend/README.md#拖动排序)；松手按落点写入 `order` 并保存，点一行仍是把它选到首位。清单以 [`builtin_presets()`](../../../crates/ss-core/src/config/github_mirror.rs) 为准。内置源下架后，旧配置里的这个 id 在读取时丢弃，其余保持相对顺序；它原来排首位时，用户顺序里的下一位接任首选。
 - SOCKS5 出网使用 `socks5h`（远端 DNS）。新建代理配置带国内 LLM 默认 bypass，已有 `proxy.json` 不自动改写。
 - Settings 网络诊断探测代理、直连 GitHub、各加速源和 skills.sh。
 - 没有应用内更新器：版本检查只提示不下载，也不再生成 `latest.json`。加速源不得用来下载安装包。见 [Updater 与发布](#updater-与发布)。

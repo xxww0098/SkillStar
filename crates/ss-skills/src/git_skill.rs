@@ -285,17 +285,18 @@ impl GitSkillFacade {
     }
 
     pub fn update_skills(&self, names: &[String]) -> SkillUpdateReport {
-        self.update_skills_notifying(names, &|_| {})
+        self.update_skills_notifying(names, &|_, _| {})
     }
 
     /// Same overwrite path as [`Self::update_skills`]. `on_settled` runs once
-    /// per name when that name's install result is known, including names
-    /// rejected before any fetch. It may run on a worker thread while other
-    /// names are still updating, and must be `Sync`.
+    /// per name with its [`crate::update::SettledUpdate`] outcome when that
+    /// name's install result is known, including names rejected before any
+    /// fetch. It may run on a worker thread while other names are still
+    /// updating, and must be `Sync`.
     pub fn update_skills_notifying(
         &self,
         names: &[String],
-        on_settled: &(dyn Fn(&str) + Sync),
+        on_settled: &(dyn Fn(&str, crate::update::SettledUpdate) + Sync),
     ) -> SkillUpdateReport {
         self.update_skills_admitting(
             names,
@@ -310,7 +311,7 @@ impl GitSkillFacade {
         &self,
         names: &[String],
         admission: crate::update::OverwriteAdmission,
-        on_settled: &(dyn Fn(&str) + Sync),
+        on_settled: &(dyn Fn(&str, crate::update::SettledUpdate) + Sync),
     ) -> SkillUpdateReport {
         let policy = crate::skill_mutation::policy();
         let mut report = SkillUpdateReport::default();
@@ -322,7 +323,7 @@ impl GitSkillFacade {
                         name: name.clone(),
                         repository_id,
                     });
-                    on_settled(name);
+                    on_settled(name, crate::update::SettledUpdate::Unchanged);
                 }
                 Ok(None) => generic.push(name.clone()),
                 Err(error) => {
@@ -330,7 +331,7 @@ impl GitSkillFacade {
                         name: name.clone(),
                         error: format!("{error:#}"),
                     });
-                    on_settled(name);
+                    on_settled(name, crate::update::SettledUpdate::Unchanged);
                 }
             }
         }

@@ -9,6 +9,7 @@ fn discovered(id: &str) -> DiscoveredSkill {
         already_installed: false,
         installable: true,
         frontmatter_issues: Vec::new(),
+        yaml_error: None,
         internal: false,
     }
 }

@@ -38,7 +38,7 @@ import {
   toggleFavoriteRepo,
   uninstallRepoSource,
 } from "./state";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 来源/仓库菜单 — my_skills/toolbar/origin_menu.rs 对位。紧凑触发器
 // （Layers + 计数 + 下箭头；激活时 accent_soft 底）打开弹层：
 // - 来源分段 All/Hub/Local（source_segment；选 Local 时收起仓库区并清
@@ -209,7 +209,7 @@ function OriginPanel(props: { onClose: () => void }): JSX.Element {
                 flexShrink: 0,
               }}
             >
-              <Scroll testID="origin-repo-scroll-list" smoothWheel style={{ width: "100%", height: "100%" }}>
+              <Scroll testID="origin-repo-scroll-list" smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ width: "100%", height: "100%" }}>
                 <RepoList ordered={ordered} onClose={props.onClose} />
               </Scroll>
             </View>

@@ -51,9 +51,9 @@ pub fn find_target_skill<'a>(
             "Skill '{}' cannot be installed: {}",
             found.id,
             found
-                .frontmatter_issues
-                .first()
-                .map(|code| code.as_str())
+                .yaml_error
+                .as_deref()
+                .or_else(|| found.frontmatter_issues.first().map(String::as_str))
                 .unwrap_or("invalid frontmatter")
         ));
     }
@@ -150,6 +150,12 @@ pub fn install_skills_batch_in_session(
         units
     };
     if units.is_empty() {
+        if let Some(error) = skills.iter().find_map(|skill| skill.yaml_error.as_deref()) {
+            return Err(format!(
+                "No installable Skill found in '{}': {error}",
+                spec.short
+            ));
+        }
         return Err(format!("No installable Skill found in '{}'", spec.short));
     }
 

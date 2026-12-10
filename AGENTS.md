@@ -42,6 +42,7 @@ SkillStar 的界面在 `gui`（基于 **`nsh`** 应用框架），域逻辑在 R
 - 新逻辑放进该 crate 已有的私有 module，不堆进杂项公共出口。
 - 页面私有组件默认留在页面目录。第二个页面要复用、且能独立命名时，才抽到 `src/chrome/`。目录以 boundaries 的「GUI 壳（nsh）」为准。
 - **额度（usage）展示只复用统一进度条**。一个额度窗口由三要素组成：递减进度条（填充 = 剩余率，在最底层，不论匀速线落在哪都不断开）、匀速进度线（叠在条上的一条 `fg` 竖线，上下各探出条 2px，不切条；位置 = 剩余时间 ÷ 窗口时长，随时间左移，重置后回到右端重新走、不钉在左端）、倒计时牌（条内的小圆角矩形，叠在匀速线之上；重置类窗口读倒计时，到期类窗口读上游给的到期日）。三件都是 [`gui/src/chrome/meter.tsx`](./gui/src/chrome/meter.tsx) 里互相独立的层（`Meter` / `MeterLine` / `MeterBadge`），互不认识，层级按挂载先后 条 → 线 → 牌；账号页经 [`usageMeter.tsx`](./gui/src/pages/accounts/usageMeter.tsx) 的 `WindowMeter` 组合，卡片、列表与托盘额度下拉窗共用这一枚。不在页面里另画进度条，不加落法变体。紧凑读数（紧凑视图卡片、下拉窗备选行的圆点胶囊）是文字读数、不是进度条，不换成整条。
+- **拖动调序全应用只有一种**：凡是能拖着调序的地方都是账号页那一套抓握拖动（抓握光标、六点手柄贴左缘悬浮且不占位、悬停淡入、被拖的行浮起跟手、越过的行让位、弹簧落位），不另配上移 / 下移按钮，不做另一种手感。手柄、浮起、弹簧与几何只取 `gui/src/chrome/` 的 [`dragGrip.tsx`](./gui/src/chrome/dragGrip.tsx) 与 [`dragOrder.ts`](./gui/src/chrome/dragOrder.ts)，一维列表直接用 [`listDrag.ts`](./gui/src/chrome/listDrag.ts) 的 `createListDrag`。约定见[界面](./docs/features/frontend/README.md#拖动排序)。
 - **新 agent 的额度只补域层解析**（`ss-accounts` 的 `usage::fetch`）：窗口要带 `resets_at`，上游给了起点就带 `starts_at`，匀速线与倒计时才画得出来；没带 `resets_at` 的窗口只有一条光杆进度条。解析器按真实返回写并用 fixture 钉住，不靠猜字段路径；fixture 由真实返回脱敏原样落盘，不手抄。**额度的时间只认接口返回**：到期作废、不会重来的额度窗口标 `expiring`（哪家标由它的解析器按上游语义定，如 Kiro 奖励额度与试用期），到期时刻照抄上游字段，不按兑换时刻加固定天数推算；界面上它的牌是到期日（时钟图标），到期后写「已过期」、匀速线不重新走。契约见 [Usage](./docs/features/usage/README.md)，画法见[界面](./docs/features/frontend/README.md)。
 
 ## 安全与实现约束

@@ -20,7 +20,7 @@ import { MarketCard } from "../card";
 import { mt, mtf } from "../marketStrings";
 import { formatInstalls, type MarketSkill } from "../types";
 import type { PublisherRepoRow, PublisherSide } from "./readSide";
-
+import { WHEEL_LINE_HEIGHT } from "../../../chrome/wheel";
 // 发布者详情板面 — marketplace/publisher/board.rs 对位。
 //
 // 仓库列表（76px 行卡）与仓库内技能网格（160px MarketCard）均走 nsh `<List>`
@@ -281,6 +281,7 @@ function RepoList(props: {
           keyExtractor={(_row, index) => String(index)}
           estimatedItemSize={rowStride}
           smoothWheel
+          wheelLineHeight={WHEEL_LINE_HEIGHT}
           style={{ width: "100%", height: "100%" }}
           contentStyle={{
             paddingBottom: SKILL_SCROLL_PB,
@@ -430,6 +431,7 @@ function RepoSkillGrid(props: {
           keyExtractor={(_row, index) => String(index)}
           estimatedItemSize={rowStride}
           smoothWheel
+          wheelLineHeight={WHEEL_LINE_HEIGHT}
           style={{ width: "100%", height: "100%" }}
           contentStyle={{
             paddingBottom: SKILL_SCROLL_PB,

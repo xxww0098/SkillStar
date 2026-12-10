@@ -483,6 +483,85 @@ test("the login line used by actions prefers email, then provider accountId, the
   ).toEqual(["c2"]);
 });
 
+test("filterAndSortAccounts honors customOrder on default sort without wiping it under explicit sorts", () => {
+  const a = account({
+    id: "a",
+    displayName: "Alpha",
+    createdAt: 10,
+    lastUsedAt: 100,
+    usage: { fetchedAt: 10, windows: [win({ remainingPercent: 20 })] },
+  });
+  const b = account({
+    id: "b",
+    displayName: "Beta",
+    createdAt: 20,
+    lastUsedAt: 200,
+    usage: { fetchedAt: 10, windows: [win({ remainingPercent: 90 })] },
+  });
+  const c = account({
+    id: "c",
+    displayName: "Gamma",
+    createdAt: 30,
+    lastUsedAt: 300,
+    usage: { fetchedAt: 10, windows: [win({ remainingPercent: 50 })] },
+  });
+  const newcomer = account({
+    id: "d",
+    displayName: "Delta",
+    createdAt: 40,
+    lastUsedAt: 50,
+    usage: { fetchedAt: 10, windows: [win({ remainingPercent: 75 })] },
+  });
+
+  // Default desc honors customOrder and appends newcomers sorted by default tie-break.
+  expect(
+    filterAndSortAccounts([a, b, c, newcomer], {
+      query: "",
+      filter: "all",
+      sortBy: "default",
+      sortDir: "desc",
+      servingId: "b",
+      customOrder: ["c", "a", "b"],
+    }).map((r) => r.id),
+  ).toEqual(["c", "a", "b", "d"]);
+
+  // Default asc reverses custom order.
+  expect(
+    filterAndSortAccounts([a, b, c], {
+      query: "",
+      filter: "all",
+      sortBy: "default",
+      sortDir: "asc",
+      servingId: "b",
+      customOrder: ["c", "a", "b"],
+    }).map((r) => r.id),
+  ).toEqual(["b", "a", "c"]);
+
+  // Explicit sort overrides customOrder cleanly.
+  expect(
+    filterAndSortAccounts([a, b, c], {
+      query: "",
+      filter: "all",
+      sortBy: "quota",
+      sortDir: "desc",
+      servingId: "a",
+      customOrder: ["c", "a", "b"],
+    }).map((r) => r.id),
+  ).toEqual(["b", "c", "a"]);
+
+  // Stale customOrder with no matching ids falls back to serving-first default sort.
+  expect(
+    filterAndSortAccounts([a, b, c], {
+      query: "",
+      filter: "all",
+      sortBy: "default",
+      sortDir: "desc",
+      servingId: "a",
+      customOrder: ["gone-1", "gone-2"],
+    }).map((r) => r.id),
+  ).toEqual(["a", "c", "b"]);
+});
+
 test("formatCreditValue converts credits objects into display text without [object Object]", () => {
   expect(
     formatCreditValue({ label: "Credits", remaining: 12.5, unlimited: false, unit: "count" }, "无限"),
@@ -532,6 +611,13 @@ test("cards render active pill, ultra/pro badges, meter tones, and card typograp
   expect(app.texts()).toContain("ULTRA");
 
   expect(app.shows("id:acct-pct-five_hour")).toBe(true);
+  expect(app.shows("id:acct-agent-icon-codex-main")).toBe(true);
+  expect(app.shows("id:acct-agent-icon-codex-ultra")).toBe(true);
+  const mainCheckbox = app.layout("id:acct-select-codex-main")!;
+  const mainIcon = app.layout("id:acct-agent-icon-codex-main")!;
+  const mainName = app.layout("id:acct-name-codex-main")!;
+  expect(mainIcon.x).toBeGreaterThanOrEqual(mainCheckbox.x + mainCheckbox.width);
+  expect(mainIcon.x + mainIcon.width).toBeLessThanOrEqual(mainName.x);
   expect(app.texts()).toContain("92%");
   expect(app.texts()).toContain("75%");
   expect(app.texts()).toContain("25%");
@@ -1058,6 +1144,10 @@ test("antigravity grouped quota windows render compacted labels cleanly across g
   const expectedPercents = ["63%", "84%", "99%", "100%"];
 
   expect(app.shows("id:acct-plan-ag-ultra")).toBe(true);
+  expect(app.shows("id:acct-agent-icon-ag-ultra")).toBe(true);
+  expect(app.layout("id:acct-agent-icon-ag-ultra")!.x).toBeLessThan(
+    app.layout("id:acct-name-ag-ultra")!.x,
+  );
   expect(app.texts()).toContain("Example User");
   expect(app.texts()).toContain("user@example.com");
   expect(app.texts()).toContain("ULTRA 20X");
@@ -1071,6 +1161,10 @@ test("antigravity grouped quota windows render compacted labels cleanly across g
 
   await app.press("acct-view-compact");
   await app.waitFor("id:acct-compact-view");
+  expect(app.shows("id:acct-agent-icon-ag-ultra")).toBe(true);
+  expect(app.layout("id:acct-agent-icon-ag-ultra")!.x).toBeLessThan(
+    app.layout("id:acct-name-ag-ultra")!.x,
+  );
   expect(app.texts()).toContain("Example User");
   expect(app.texts()).toContain("user@example.com");
   expect(app.texts()).toContain("ULTRA 20X");
@@ -1083,6 +1177,10 @@ test("antigravity grouped quota windows render compacted labels cleanly across g
 
   await app.press("acct-view-list");
   await app.waitFor("id:acct-list-view");
+  expect(app.shows("id:acct-agent-icon-ag-ultra")).toBe(true);
+  expect(app.layout("id:acct-agent-icon-ag-ultra")!.x).toBeLessThan(
+    app.layout("id:acct-name-ag-ultra")!.x,
+  );
   expect(app.texts()).toContain("Example User");
   expect(app.texts()).toContain("user@example.com");
   expect(app.texts()).toContain("ULTRA 20X");

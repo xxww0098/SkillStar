@@ -86,6 +86,20 @@ const FAST_SKILL: SkillRecord = {
   gitUrl: "https://github.com/acme/fast",
 };
 
+const FAIL_SKILL: SkillRecord = {
+  ...NEEDS_UPDATE,
+  name: "fail-skill",
+  source: "acme/fail",
+  gitUrl: "https://github.com/acme/fail",
+};
+
+const REMOVED_SKILL: SkillRecord = {
+  ...NEEDS_UPDATE,
+  name: "removed-skill",
+  source: "acme/removed",
+  gitUrl: "https://github.com/acme/removed",
+};
+
 const SLOW_SKILL: SkillRecord = {
   ...NEEDS_UPDATE,
   name: "slow-skill",
@@ -93,18 +107,29 @@ const SLOW_SKILL: SkillRecord = {
   gitUrl: "https://github.com/acme/slow",
 };
 
+const FAST_SKILL_UPDATED: SkillRecord = { ...FAST_SKILL, updateAvailable: false };
+const REMOVED_SKILL_AFTER: SkillRecord = {
+  ...REMOVED_SKILL,
+  updateAvailable: false,
+  upstreamChange: { kind: "removed" },
+};
+const SLOW_SKILL_UPDATED: SkillRecord = { ...SLOW_SKILL, updateAvailable: false };
+
 const openedFolders = signal<string[]>([]);
 cardHandle.onOpenFolder = (name) => {
   openedFolders.set([...openedFolders(), name]);
 };
 
+let batchTriggered = false;
 busy.set("card-fixture-hold");
-skills.set([FAST_SKILL, SLOW_SKILL]);
+skills.set([FAST_SKILL, FAIL_SKILL, REMOVED_SKILL, SLOW_SKILL]);
 
-// 这一轮刷新走空快照，finally 不再打真网。批量更新留在这个进程里：
+// 这一轮刷新走假快照，finally 不再打真网。批量更新留在这个进程里：
 // nsh 的 modules 替身把函数参数收成 JSON null，测不到「谁先完成谁停」。
 setSnapshotLoaderForTest(async () => ({
-  skills: [],
+  skills: batchTriggered
+    ? [FAST_SKILL_UPDATED, FAIL_SKILL, REMOVED_SKILL_AFTER, SLOW_SKILL_UPDATED]
+    : [],
   agents: [],
   favorites: [],
   favoritesLocked: false,
@@ -113,21 +138,36 @@ setSnapshotLoaderForTest(async () => ({
 
 const updateCalls = signal("none");
 let releaseFast: (() => void) | null = null;
+let releaseFail: (() => void) | null = null;
+let releaseRemoved: (() => void) | null = null;
 let releaseSlow: (() => void) | null = null;
 setSkillUpdateCallForTest(async (names, onSettled) => {
+  batchTriggered = true;
   updateCalls.set(names.join("+"));
   await new Promise<void>((resolve) => {
     releaseFast = resolve;
   });
-  onSettled({ name: FAST_SKILL.name });
+  onSettled({ name: FAST_SKILL.name, outcome: "updated" });
+  await new Promise<void>((resolve) => {
+    releaseFail = resolve;
+  });
+  onSettled({ name: FAIL_SKILL.name, outcome: "unchanged" });
+  await new Promise<void>((resolve) => {
+    releaseRemoved = resolve;
+  });
+  onSettled({ name: REMOVED_SKILL.name, outcome: "removed" });
   await new Promise<void>((resolve) => {
     releaseSlow = resolve;
   });
-  onSettled({ name: SLOW_SKILL.name });
+  onSettled({ name: SLOW_SKILL.name, outcome: "updated" });
   return {
-    updated: names.map((name) => ({ name, agentLinkFailures: [], projectsUpdated: [] })),
-    failed: [],
-    skipped: [],
+    updated: [FAST_SKILL.name, SLOW_SKILL.name].map((name) => ({
+      name,
+      agentLinkFailures: [],
+      projectsUpdated: [],
+    })),
+    failed: [{ name: FAIL_SKILL.name, error: "network error" }],
+    skipped: [REMOVED_SKILL.name],
     identityChanged: [],
     channelManaged: [],
     notUpdatable: [],
@@ -138,6 +178,8 @@ setSkillUpdateCallForTest(async (names, onSettled) => {
 host.on("harness", (data) => {
   const action = (data as { action?: string } | null)?.action;
   if (action === "settle-fast") releaseFast?.();
+  if (action === "settle-fail") releaseFail?.();
+  if (action === "settle-removed") releaseRemoved?.();
   if (action === "settle-slow") releaseSlow?.();
 });
 
@@ -145,6 +187,10 @@ host.on("harness", (data) => {
 // 卡身不该因此多出「正在保存」，翻转成功后也不该多出「已保存」。
 beginSave(`update:${LINKED.name}`);
 beginSave(`link:${LINKED.name}:claude`);
+
+function batchSkill(fallback: SkillRecord): SkillRecord {
+  return skills().find((item) => item.name === fallback.name) ?? fallback;
+}
 
 function App(): JSX.Element {
   return (
@@ -158,8 +204,9 @@ function App(): JSX.Element {
       <Button
         testID="host-update-pair"
         onPress={() => {
-          // 装载尾的空快照会把名单刷掉，按下时再放回这两张。
-          skills.set([FAST_SKILL, SLOW_SKILL]);
+          // 装载尾的空快照会把名单刷掉，按下时再放回这四张。
+          batchTriggered = false;
+          skills.set([FAST_SKILL, FAIL_SKILL, REMOVED_SKILL, SLOW_SKILL]);
           busy.set(null);
           updateAllPending();
         }}
@@ -183,8 +230,12 @@ function App(): JSX.Element {
       <Text testID="card-selected">{`selected:${selectedSkill() ?? "none"}`}</Text>
       <Text testID="opened-folders">{`folders:${openedFolders().join(",") || "none"}`}</Text>
       <View style={{ display: "flex", flexDirection: "row", gap: 12 }}>
-        <SkillCard skill={() => FAST_SKILL} listMode={false} />
-        <SkillCard skill={() => SLOW_SKILL} listMode={false} />
+        <SkillCard skill={() => batchSkill(FAST_SKILL)} listMode={false} />
+        <SkillCard skill={() => batchSkill(FAIL_SKILL)} listMode={false} />
+      </View>
+      <View style={{ display: "flex", flexDirection: "row", gap: 12 }}>
+        <SkillCard skill={() => batchSkill(REMOVED_SKILL)} listMode={false} />
+        <SkillCard skill={() => batchSkill(SLOW_SKILL)} listMode={false} />
       </View>
       <Text testID="update-calls">{`calls:${updateCalls()}`}</Text>
     </View>

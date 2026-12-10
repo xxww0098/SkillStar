@@ -1,11 +1,11 @@
 //! ss-accounts - the accounts workbench capability: records, encrypted storage,
-//! login flows, quota reads, daily check-ins, and switching what a client is
-//! actually serving.
+//! login flows, quota reads, daily check-ins, spending banked reset cards, and
+//! switching what a client is actually serving.
 //!
 //! Owns the account record and its on-disk layout, OAuth login and token
 //! refresh (`oauth`), quota reads (`usage`), the daily check-in (`checkin`),
-//! add/remove, the refresh orchestration, the per-agent switch writers, and the
-//! reconcile read.
+//! spending a reset card (`reset_card`), add/remove, the refresh orchestration,
+//! the per-agent switch writers, and the reconcile read.
 //!
 //! Credentials never leave this crate: the UI only ever sees [AccountView], and
 //! no type here prints a plaintext token through Debug or Serialize.
@@ -15,7 +15,9 @@
 mod agents;
 mod checkin;
 mod identity;
+pub(crate) mod live_tokens;
 pub(crate) mod oauth;
+mod reset_card;
 mod service;
 mod token_import;
 pub(crate) mod usage;
@@ -31,6 +33,7 @@ pub use checkin::{CheckInOutcome, CheckInState};
 pub use error::{AccountError, AccountResult};
 pub use oauth::{LoginFlow, LoginStart, StartOptions};
 pub use reconcile::AgentLive;
+pub use reset_card::{ResetCardResult, ResetCardWindow, UseResetCardOutcome};
 pub use switch::{RestartOffer, RestartOutcome, SwitchOutcome};
 pub use usage::{Credits, ResetCardKind, UsageSnapshot, UsageUnit, UsageWindow};
 
@@ -89,6 +92,11 @@ impl Agent {
     /// 有没有每日签到：没有的 agent 不出签到行，也不能被打开自动签到。
     pub fn supports_check_in(self) -> bool {
         agents::spec(self).check_in.is_some()
+    }
+
+    /// 能不能花掉一张重置卡：不能的 agent 只读展示卡的数量与到期时刻，界面不出花卡的入口。
+    pub fn supports_reset_card(self) -> bool {
+        agents::spec(self).reset_card.is_some()
     }
 
     /// 切号写回做不做：客户端的登录不由 SkillStar 写的 agent 为 `false`，它的账号只能登录
@@ -150,6 +158,11 @@ pub struct AccountView {
     /// the mechanism (D-130 made WorkBuddy switchable).
     #[serde(default)]
     pub supports_switch: bool,
+    /// Whether the account's agent can spend a banked reset card at all: derived
+    /// from the agent registry, never stored. `false` means the card count is
+    /// read-only (Antigravity today), so the page offers no way to spend one.
+    #[serde(default)]
+    pub supports_reset_card: bool,
 }
 
 /// The result of switching a client to one account.
@@ -210,6 +223,17 @@ pub fn check_in(id: &str) -> AccountResult<AccountView> {
 /// once unless the last answer still holds.
 pub fn set_auto_check_in(id: &str, enabled: bool) -> AccountResult<AccountView> {
     checkin::set_auto_check_in(id, enabled)
+}
+
+/// Spend one of the account's banked reset cards on `window` and return its
+/// fresh view. A provider that answered without spending (nothing to reset, no
+/// card left) is the outcome's `result`, not an error here; only a call that
+/// could not be made or an unreadable answer is.
+pub fn use_reset_card(
+    id: &str,
+    window: ResetCardWindow,
+) -> AccountResult<UseResetCardOutcome> {
+    reset_card::use_reset_card(id, window)
 }
 
 /// Check in every account whose automatic check-in is on and whose last answer

@@ -14,7 +14,7 @@ import {
 } from "./channelsState";
 import { ct, ctf } from "./channelsStrings";
 import { scope } from "./state";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 /**
  * 共享频道完整工作区（离线只读浏览 + 本地自动升级/导出 + GitHub 登录后全生命周期操作）。
  * 当外部未传入 `props.state` 时使用真实 `defaultChannelsState`，在首次进入 `channels` scope
@@ -278,7 +278,7 @@ function ChannelsListPane(props: { state: ChannelsState }): JSX.Element {
       <Text style={{ fontSize: 11, fontWeight: "600", color: paletteToken("fg_muted") }}>
         {ct("ch.listTitle")}
       </Text>
-      <Scroll smoothWheel style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <Scroll smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <If
           when={state.combinedEntries().length > 0}
           else={
@@ -391,7 +391,7 @@ function ChannelDetailPane(props: { state: ChannelsState }): JSX.Element {
         }
       >
         {() => (
-          <Scroll smoothWheel style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <Scroll smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ flex: 1, minHeight: 0 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <View style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
               <View style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 <Text testID="channels-detail-title" style={{ fontSize: 15, fontWeight: "700", color: paletteToken("fg") }}>

@@ -18,7 +18,14 @@
 
 ### 拖动排序
 
+拖动的手感全应用一致，约定在[界面 · 拖动排序](../frontend/README.md#拖动排序)；这一节只写账号相关的顺序数据与各表面的放大比例。
+
 侧栏每一行和额度下拉窗每一张卡片都可以上下拖动，改的是同一份 Agent 顺序。六点手柄不占位：鼠标停在这一行或这张卡片上才淡入，拖着的时候一直留着。拖动时手指 1:1 跟着走。侧栏被拖的那一行抬成卡片（放大到 1.1、阴影，其余行降到 0.55），邻居用 `settleTransition()` 的弹簧让位；额度卡片放大到 1.03，邻居用 `motionTransition()` 滑开。松手后顺序立刻写上，多出来的那几像素再用与 `EASE_SPRING` 相同的 `spring(1480, 46)` 收进槽里。下拉窗只画出有账号或正在登录的 Agent；拖其中一张时，没画出来的 Agent 留在原来的邻居旁边。松开后写入 `gui_prefs.json` 的 `accounts_agent_order`（缺这个键时顺序就是 `Agent::supported()`）。新加进注册表、用户还没排过的 Agent 接在已保存顺序的末尾。点一行仍然是选中；下拉窗里点卡片标题仍然是展开备选，按下或拖动都不会把这扇窗收起来。拖过大约 6px 才算排序，标题上的拖动不带动列表滚动——滚动仍从卡片正文拖（滚轮、触控板与正文拖动，见下「内容区始终可滚」）。异常胶囊落到的那一家按这份顺序取最靠前的。截长模式不挂拖动手势。
+
+同一 Agent 下的账号卡片同样支持在工作台与托盘下拉窗之间同步拖动排序（[`accountOrder.ts`](../../../gui/src/pages/accounts/accountOrder.ts) / [`accountDrag.tsx`](../../../gui/src/pages/accounts/accountDrag.tsx)）：
+
+- **工作台三态视图**：网格与紧凑视图从卡片头部（`acct-card-head-*`）二维拖动（2 列 / 3 列时支持横纵与跨行折返，放大到 1.03），列表视图从整行纵向拖动（放大到 1.01）；六点手柄平时隐藏，悬停或拖动时显现，多选框与操作按钮保持零位移可点击。松手后以 `spring(1480, 46)` 收进目标槽，同时更新默认排序下的当前展示并在排序菜单显示「自定义排序」（筛选或搜索藏起来的账号留在原邻居旁边；临时切去按配额/最近使用/添加时间排序时不抹掉自定义顺序，切回默认档即恢复）。
+- **托盘下拉窗备选账号**：同一 Agent 展开区有至少 2 个备选账号时，每条备选行可上下拖动调序（放大到 1.02，与工作台共享并同步持久化到 `gui_prefs.json` 的 `accounts_card_order`）。主槽仍保持本机当前在役账号优先（无在役时取排序首位），展开区标题随状态切换为「备选账号（自定义排序）」；新添加或未入列的账号接在自定义顺序末尾。截长模式保留自定义顺序并隐藏手柄、禁用拖动。
 
 主区由上至下依次为：
 
@@ -46,7 +53,7 @@
 - 完整额度卡宽 512 pt（`QUOTA_CARD_W`），列间距 16 pt。1040 pt 的内容区正好并排两张，单张靠左。空间不足时排成一列，内容区窄于 512 pt 时随容器收窄。紧凑卡宽 336 pt（`SKILL_CARD_W`），同一区域可并排三张。[布局尺寸](../../../gui/src/layout.ts)
 - 网格卡片上下内边距 12 pt、左右 14 pt，内容间距 10 pt，圆角 16 pt、描边 1 pt。单卡自然高度由身份、额度窗口与签到行决定（不设固定死高）；同一视图列表内的卡片按当前可见行实测的最高卡统一等高（行容器设统一 `minHeight` + `alignItems: "stretch"`，切换 agent、筛选或改窗宽后按新列表重算，不残留旧高度），多余高度由中段额度内框（`QuotaArea` 的 `flexGrow: 1`）吸收，内框与底栏之间不留裸露空洞，无额度/报错提示在拉伸后的内框内垂直居中，各行卡片的签到行与底部操作栏齐平；紧凑视图同理。
   hover 只换底色与描边色——本仓库的状态切换零过渡契约继续有效，不做位移、半透明模糊与阴影过渡。
-- 身份行（`card-top`，横 flex，gap 8）：勾选复选框（18×18 热区）→ 账号名 14/600 单行省略（`flex:1`，受隐私开关脱敏）→ 当前生效胶囊（`ok` 底白字 11/600、padding 3 10、圆角 999）→ 错误胶囊（额度读取失败时 `danger` 软底、`danger` 图标/短标 + Tooltip 详述）→ 套餐徽标 `margin-left:auto` 靠右（11/600 大写、letter-spacing .05em、padding 4 10、圆角 999）。
+- 身份行（`card-top`，横 flex，gap 8）：勾选复选框（18×18 热区）→ 客户端品牌图标（`<AgentIcon>`，网格 16 pt、紧凑与列表 14 pt，随主题自动切换单色墨色）→ 账号名 14/600 单行省略（`flex:1`，受隐私开关脱敏）→ 当前生效胶囊（`ok` 底白字 11/600、padding 3 10、圆角 999）→ 错误胶囊（额度读取失败时 `danger` 软底、`danger` 图标/短标 + Tooltip 详述）→ 套餐徽标 `margin-left:auto` 靠右（11/600 大写、letter-spacing .05em、padding 4 10、圆角 999）。
   套餐配色按**等级**上色，不分厂商，同一等级在各家账号上同色：
 
   | 档位 | 认的词根（示例） | 配色 |
@@ -76,7 +83,7 @@
   - **斜纹消耗区与倒计时牌**：已耗部分从填充末端起铺 45° 斜纹，与填充首尾相接，一直铺到条右端；倒计时牌（`rotateCcw` 图标 + `4h 54m`，已重置显示「已重置」；到期类窗口换成 `clock` 图标 + 上游给的到期日——与此刻同年到期写到分 `12/09 10:18`，跨年只写到日 `2027/12/01`——过了到期时刻显示「已过期」）是条内的一枚小圆角矩形：四周缩进 2px，`card` 不透明底 + 1px `edge` 描边 + 圆角 4，贴在条右端。**不论消耗区多宽都是这一种**：牌浮在填充上还是压在斜纹上，差别只在它底下是什么——填充与斜纹照常从牌底下铺过去，在牌四周的缩进里透出一圈，不另做「标签」「并入斜纹」等变体；匀速线落在牌底下时同样由牌盖住（探出条上下的那 2px 露在牌外），不贴牌左缘。画法与几何是 chrome 的 `MeterBadge`（[界面](../frontend/README.md) 的统一进度条），账号页不另写。
   - 倒计时与匀速线随墙钟走：读数绑定共享分钟钟（[`minuteClock.ts`](../../../gui/src/pages/accounts/minuteClock.ts)），每分钟整分重算一次，按在场的读数计数起停；刷新带回的快照只改剩余率。额度数据行不挂 Tooltip（避免悬停气泡盖住卡片读数），只有重置卡的「N 张」胶囊挂一个，见下。
 
-  内框底部依次是分隔后的 Credits 行（credits 无进度条，只显示数值或「无限」）-> 可选重置卡行（`resetCredits` 非空时显示剩余重置卡张数，如 Codex 的 `2 张` / `0 张`；ZCode 与 Codex 同款，ZCode 的数量来自 [`coding-plan/reset/status`](../usage/README.md)；Antigravity 也同款，数量来自额度汇总里的 `bankedResets`，三家的口径见 [Usage](../usage/README.md#模型不变量)）。上游给了过期时刻时，网格卡片把 Tooltip 挂在「N 张」胶囊上（不是整行，悬停标签不冒气泡）：每张卡一行、从上往下，每行是「哪种重置卡：时刻（剩余时长）」，不写「最快」也不写「过期」——主语靠类别名里的「重置卡」点明，时刻是这张卡的期限，不是额度的重置时刻。上游按窗口分类给了卡（`resetCreditKinds`，ZCode）就用类名区分，如「5h重置卡：12/06 22:02（剩余 1h 43m）」；不分窗口的卡（Codex 只发一种，就是周额度的重置卡）跟周的那类同名，也叫「7d重置卡」，两张卡隔两周到期就是「7d重置卡：12/13 06:45（剩余 5d 21h）」「7d重置卡：12/26 14:20（剩余 19d 4h）」两行——只留最早的那张会把晚到期的藏掉。Antigravity 的卡按它回满的窗口叫：只回满 5 小时限额的是「5h重置卡」，只回满周限额的是「7d重置卡」；两个窗口都回满的，和认不出回满哪些限额的，没有自己的叫法，统称「重置卡」（如「重置卡：12/20 08:00（剩余 3d 4h）」），不另造类名。同一时刻到期的那几张并成一行，行尾写 `x` 加张数（不挪进行首的类别名里），如「7d重置卡：12/22 23:59（剩余 15d 14h）x3」「7d重置卡：12/27 23:59（剩余 20d 14h）」；哪张卡过期了哪一行就消失。文案是 [`resetCardTip.ts`](../../../gui/src/pages/accounts/resetCardTip.ts) 的 `resetCardTip`（纯逻辑，随共享分钟钟重算），气泡是 chrome 的 `TipLines`；紧凑视图的胶囊、列表视图与额度下拉窗的同一行挂同一个提示，没有可提示的过期时刻时不挂。无可用窗口、点数与重置卡数据时，若 `usage.error` 非空则在槽内合并空白后完整换行展示错误原因（不再截断到 2 行；完整原始信息仍挂在顶部错误角标 Tooltip），否则居中写 11px「暂无额度数据」。这次失败带着上游点名的处理入口时（快照的 `action`，哪家会给、给的是什么见 [Usage](../usage/README.md)），错误原因下面多一枚 22px 高的小按钮（`QuotaAction`，`testID` 是额度区的 `testID` 加 `-action`）：居中、圆角 6、`accent_soft` 底 + 1px `accent_soft_edge` 描边，11px `externalLink` 图标 + 10px/600 的 `accent_fg` 文字，文字照抄上游自己的叫法（首家是 Antigravity 待验证账号的「Verify your account」）；按下用系统浏览器打开上游给的链接，悬停与按下换 `accent_hover`。它跟 `usage.action` 一起来、一起走（域层只和 `error` 一起写它），卡高签名里有它一位，所以只换了入口的落地也会重排卡片；网格卡片画它，紧凑视图、列表视图与托盘额度下拉窗不画。
+  内框底部依次是分隔后的 Credits 行（credits 无进度条，只显示数值或「无限」）-> 可选重置卡行（`resetCredits` 非空时显示剩余重置卡张数，如 Codex 的 `2 张` / `0 张`；ZCode 与 Codex 同款，ZCode 的数量来自 [`coding-plan/reset/status`](../usage/README.md)；Antigravity 也同款，数量来自额度汇总里的 `bankedResets`，三家的口径见 [Usage](../usage/README.md#模型不变量)）。上游给了过期时刻时，网格卡片把 Tooltip 挂在「N 张」胶囊上（不是整行，悬停标签不冒气泡）：每张卡一行、从上往下，每行是「哪种重置卡：时刻（剩余时长）」，不写「最快」也不写「过期」——主语靠类别名里的「重置卡」点明，时刻是这张卡的期限，不是额度的重置时刻。上游按窗口分类给了卡（`resetCreditKinds`，ZCode）就用类名区分，如「5h重置卡：12/06 22:02（剩余 1h 43m）」；不分窗口的卡（Codex 只发一种，就是周额度的重置卡）跟周的那类同名，也叫「7d重置卡」，两张卡隔两周到期就是「7d重置卡：12/13 06:45（剩余 5d 21h）」「7d重置卡：12/26 14:20（剩余 19d 4h）」两行——只留最早的那张会把晚到期的藏掉。Antigravity 的卡按它回满的窗口叫：只回满 5 小时限额的是「5h重置卡」，只回满周限额的是「7d重置卡」；两个窗口都回满的，和认不出回满哪些限额的，没有自己的叫法，统称「重置卡」（如「重置卡：12/20 08:00（剩余 3d 4h）」），不另造类名。同一时刻到期的那几张并成一行，行尾写 `x` 加张数（不挪进行首的类别名里），如「7d重置卡：12/22 23:59（剩余 15d 14h）x3」「7d重置卡：12/27 23:59（剩余 20d 14h）」；哪张卡过期了哪一行就消失。文案是 [`resetCardTip.ts`](../../../gui/src/pages/accounts/resetCardTip.ts) 的 `resetCardTip`（纯逻辑，随共享分钟钟重算），气泡是 chrome 的 `TipLines`；紧凑视图的胶囊、列表视图与额度下拉窗的同一行挂同一个提示，没有可提示的过期时刻时不挂。这一枚读数是 [`resetCard.tsx`](../../../gui/src/pages/accounts/resetCard.tsx) 的 `ResetCardCount`（三种视图与下拉窗共用），在能花卡的账号上同时是花卡的入口，见下「花掉一张重置卡」。无可用窗口、点数与重置卡数据时，若 `usage.error` 非空则在槽内合并空白后完整换行展示错误原因（不再截断到 2 行；完整原始信息仍挂在顶部错误角标 Tooltip），否则居中写 11px「暂无额度数据」。这次失败带着上游点名的处理入口时（快照的 `action`，哪家会给、给的是什么见 [Usage](../usage/README.md)），错误原因下面多一枚 22px 高的小按钮（`QuotaAction`，`testID` 是额度区的 `testID` 加 `-action`）：居中、圆角 6、`accent_soft` 底 + 1px `accent_soft_edge` 描边，11px `externalLink` 图标 + 10px/600 的 `accent_fg` 文字，文字照抄上游自己的叫法（首家是 Antigravity 待验证账号的「Verify your account」）；按下用系统浏览器打开上游给的链接，悬停与按下换 `accent_hover`。它跟 `usage.action` 一起来、一起走（域层只和 `error` 一起写它），卡高签名里有它一位，所以只换了入口的落地也会重排卡片；网格卡片画它，紧凑视图、列表视图与托盘额度下拉窗不画。
 - 底部操作行：紧跟额度区（或签到行），上方 1px 分隔线（`padding-top` 10）。统一卡高拉伸的多余高度由中段额度内框吸收，这里不产生空隙，各行底栏与签到行自然齐平。左侧是订阅到期读数（没有就空着），右侧排布 28×28 图标按钮（圆角 8、图标 14）：切换（非当前用 `play` 绿色图标；当前生效展示禁用 `checkCircle`）、单卡刷新（仅刷新中的卡旋钮）、删除。切不了号的 agent（账号行的 `supportsSwitch` 为 `false`，按 agent 注册表派生；目前没有这样的 agent，这一位留作机制）切换键留在原位但禁用、转灰，不再拿绿色邀请点击：悬停提示点名这家客户端、说去它里面登录换账号（`accountsPage.switchUnsupported`）；它若正在在役，照旧是禁用的 `checkCircle`「当前」。右键菜单对它不列「切换」（原生菜单放不了原因），托盘下拉窗见下。
 - 订阅到期读数（三个视图同一枚 [`AccountFooterMeta`](../../../gui/src/pages/accounts/card.tsx)，文案在 [`windowPace.ts`](../../../gui/src/pages/accounts/windowPace.ts)）：上游给了订阅到期（快照的 `subscriptionExpiresAt`，哪家有、取自哪个字段见 [Usage](../usage/README.md#订阅到期subscription_expires_at)）就读它——`badgeCheck` 图标 +「到期 12/15 22:09」，日期与到期类窗口的牌同一写法（与此刻同年写到分、跨年只写到日 `2027/09/21`），过了到期时刻换成红色的「已过期」。这家上游不报套餐期限、或还没读到额度时，这一格**空着**，不拿登录时间或最近使用时间顶替（网格与紧凑卡片里留一个不占宽的占位，操作按钮照旧靠右）。读数随共享分钟钟重算；订阅到期在上次刷新之后过去的账号在自动刷新里插队（见下）——到期日没过时刷新不再为它多打接口（沿用已存的那个数），到期后的那次刷新才再向上游问新一期的日期（见 [Usage](../usage/README.md#订阅到期subscription_expires_at)）。
 - 签到行（只有 `supportsCheckIn` 的 agent 才有）：状态点 + 一句读数，右侧是「签到」与「自动签到」两枚小胶囊。三个视图都挂：网格卡片与紧凑卡挂在额度读数之下，列表行挂在身份栏里；额度下拉窗不挂。读数与胶囊见下「签到」，画法见[界面约定](../frontend/README.md)。
@@ -93,7 +100,7 @@ SkillStar 每次启动都会在后台读取所有受支持客户端的本机登�
 
 面板交互规则：
 - **仅展示已配置或在役 Agent**：按当前 Agent 顺序（默认 `Agent::supported()`，用户拖动后见「拖动排序」）筛选至少存有 1 个账号或 `reconcile()` 探测到在役身份的客户端，未配置客户端不渲染空行；全库无账号时展示精简空态与「打开工作台添加」入口。卡片标题行可上下拖动，改的是同一份顺序。
-- **手风琴单开备选切号**：每个 Agent 默认展示当前在役账号（或首张可用卡）的脱敏身份、套餐徽章与窗口额度读数（卡片头行在品牌图标右侧直接展示当前账号用户名/脱敏身份，不显示 Agent 名称；读数是卡片上同一枚 `WindowMeter`，单列通栏，遵循 `five_hour` → `week` → 其它 → `Credits` → `重置卡` 顺序，认证失效时原位展示「重新授权」入口）；拥有多个账号的 Agent 点击卡片展开按综合剩余配额降序排列的备选行，点右侧绿色 `play` 按钮即调 `activate` 写回客户端并回读校验。备选行不画进度条，用文字胶囊报前两个窗口的剩余百分比（圆点取同一套分档色），行高不随窗口数变。切不了号的 agent（`supportsSwitch` 为 `false`）没有「待切换」可言：主卡不在役时不出那枚「切换」胶囊，备选行的 `play` 留在原位但禁用、转灰，悬停提示同样说去它的客户端里登录换账号。
+- **手风琴单开备选切号**：每个 Agent 默认展示当前在役账号（或排序首位账号）的脱敏身份、套餐徽章与窗口额度读数（卡片头行在品牌图标右侧直接展示当前账号用户名/脱敏身份，不显示 Agent 名称；读数是卡片上同一枚 `WindowMeter`，外围同样用 10 pt 圆角、1 pt `border` 描边的 `well` 软底内框包裹，独立弹出窗模式亦然，单列通栏遵循 `five_hour` → `week` → 其它 → `Credits` → `重置卡` 顺序，认证失效时原位展示「重新授权」入口）；拥有多个账号的 Agent 点击卡片展开备选行（未自定义排序时按综合剩余配额降序排列，自定义后与工作台同步并支持直接上下拖动调序），点右侧绿色 `play` 按钮即调 `activate` 写回客户端并回读校验。备选行不画进度条，用文字胶囊报前两个窗口的剩余百分比（圆点取同一套分档色），行高不随窗口数变。切不了号的 agent（`supportsSwitch` 为 `false`）没有「待切换」可言：主卡不在役时不出那枚「切换」胶囊，备选行的 `play` 留在原位但禁用、转灰，悬停提示同样说去它的客户端里登录换账号。
 - **顶栏、错误条与底栏联动**：顶栏含异常计数胶囊、与账号页实时同步的隐私脱敏开关（`privacyMode`）、全库一键刷新与分享长截图按钮（不带目标的「工作台」入口只在底栏，不在顶栏重复；顶栏的异常计数胶囊自己可点，见下一条）。异常计数胶囊（`quotaPopover.alertsCount`）**只数账号出了问题的异常**，按 Agent 计，一个 Agent 最多算 1 项：主账号需重新授权，或读不出读数的读取失败。**额度用完不算**（任一窗口剩多少、是不是归零都不看）：那是正常消耗，窗口一重置就回来，没有谁要去处理——卡片上的低额度配色照旧，只是不进这个计数。调度器会自己退避重试的瞬时失败（网络不通、限流，即 [`UsageError::Transient`](../../../crates/ss-accounts/src/usage/error.rs) 落盘的 `usage.error`）在卡片还显示着上次读数时**不算**——它自己会恢复，卡上只留读取失败的小角标（原因在悬停提示里），分享出去的长图不会因为一次网络抖动报「需关注」；瞬时失败而卡上没有读数可显示时照旧计入。判定在 [`quotaPopoverLogic.ts`](../../../gui/src/pages/accounts/quotaPopoverLogic.ts) 的 `accountNeedsAttention`；刷新或切号动作出错时在内容区上方渲染可手动关闭的紧凑错误条（`PopoverErrorStrip`，[`quotaPopover.tsx`](../../../gui/src/pages/accounts/quotaPopover.tsx)，支持 `dismissError()` 与可选单账号 `retryId` 重试）；底栏左侧向上展开与工作台共用的[自动刷新菜单](#自动刷新错峰轮询)，右侧提供「`+ 添加`」与「工作台」快捷唤起动作。
 - **异常计数胶囊可点，直接落到要处理的那一项**：点一下收起下拉窗、拉起主窗口并切到账号工作台，选中列表里第一个需关注的 Agent，把那张主账号卡滚进视口。胶囊按 Agent 计数，所以多项时落在当前 Agent 顺序里最靠前的那一家，悬停提示点名它并带上总数（`quotaPopover.alertsJump` / `alertsJumpMany`）；处理完这一项，下一次点胶囊自然轮到下一项。落地是三步，由 [`gui/src/shell/residentWindow.ts`](../../../gui/src/shell/residentWindow.ts) 的 `focusWorkbenchFromTray(agentId, accountId)` 在一次 `batch` 里写完：选中 Agent 与切页同时落地（账号页是保活页，藏在别的页面后面时行冻结在上次的 Agent 上；分两步写，视图就按旧的 Agent 找卡，找不到便把这一跳丢掉）；`selectAgent` 清掉搜索词并复位筛选——换 Agent 本来就会复位筛选，搜索词却会留着，不清目标卡就被「无匹配」挡住；`revealAccountId` 记下要落到的卡，三个视图共用的 `useListLanding`（[`views.tsx`](../../../gui/src/pages/accounts/views.tsx)）把它所在的行滚进视口后交回这一次请求，之后的刷新、排序不会再把列表拉回去。那张卡已经不在列表里（跳过来的路上被删了）时请求同样交回：换了 Agent 的一跳落在列表顶上，没换的停在原处。
 - **只展开菜单，不激活应用**：macOS 上状态栏唤起时面板按 `presentTrayQuotaPopover()` 呈现——应用已在最前才 `focus()`；应用不在最前时只 `show()`，让面板浮在最前而不抢键盘，主窗口不会随之上浮。面板展开（`trayPopoverOpen()` 为 `true`）期间由 [`gui/native/src/popover_dismiss.rs`](../../../gui/native/src/popover_dismiss.rs) 挂载 macOS 全局与本地 `NSEvent` 鼠标按下监听，点击面板之外的任意位置（其它 App、桌面、Dock、其它菜单栏区域或 SkillStar 主窗口）立即收起面板，同时忽略面板自身、原生右键菜单以及主按钮点击 SkillStar 自身状态栏图标。点在面板上会让这扇非激活窗短暂失焦，这一下不算点外面（`popoverPressGuardsBlur`，按下后约 400ms），否则卡片标题一按窗口就没了、拖动排序无法开始（交由其 `LeftMouseUp` 统一切换开关避免按下收起后松开重开）；用户回到 SkillStar（点主窗口 / Dock 图标）时 `installDesktopFeatures` 的 lifecycle 也会兜底收起。Windows 平台 `presentTrayQuotaPopover()` 直接走 `focus()` 并依赖原生失焦收起。
@@ -115,7 +122,7 @@ SkillStar 每次启动都会在后台读取所有受支持客户端的本机登�
 
 ## 签到（每日签到）
 
-有的客户端每天送一份额度，要人点一下才领（Qoder CN 是北京时间 10:00 翻页的 100 积分；Workbuddy CN 是「Buddy 加油站」按北京时间翻日的 100 积分）。账号工作台替用户问与领：卡上多一行读数，旁边一枚「自动签到」开关。它是账号域里唯一会改上游日常状态的请求，取舍见 [D-129](../../decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)。
+有的客户端每天送一份额度，要人点一下才领（Qoder CN 是北京时间 10:00 翻页的 100 积分；Workbuddy CN 是「Buddy 加油站」按北京时间翻日的 100 积分）。账号工作台替用户问与领：卡上多一行读数，旁边一枚「自动签到」开关。它是账号域里第一个会改上游日常状态的请求（第二个是花掉一张重置卡，见下一节），取舍见 [D-129](../../decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)。
 
 - **默认关、按账号开**（`Account.auto_check_in`）。打开时立刻签一次；关掉只清位，上一次的答案留在卡上。没有全局总开关。同一个账号重新登录（`upsert_replacing_identity`）保留开关与答案。
 - **只打上游自己的签到接口**：查是活动列表或今日状态，领是按活动号的领取或当天的领取，不发合成流量，不消耗、不重置额度窗口（[D-071](../../decisions.md#d-071不做-antigravity-语言服务唤醒网关) 拒绝的那条线不动）。
@@ -157,6 +164,19 @@ Workbuddy CN 的契约在 [`checkin/workbuddy.rs`](../../../crates/ss-accounts/s
 - **后台**：GUI 存活期间 `ss-app::checkin_wake` 每 60 秒调一次 `ss_accounts::run_due_check_ins()`，只问「自动签到开着、没被标记需重新授权、agent 有签到、答案已过期」的账号，其余账号一次请求都不发。主窗口只隐藏时照跑（[D-115](../../decisions.md)），电脑睡眠错过了醒来后一分钟内补签。它不发通知、不发 UI 事件，只打 `account_checkin` / `accounts` 的日志；卡上那一行在该账号下一次刷新或回到账号页时更新。
 - **编排**照额度刷新（`service::refresh_record_with`）：令牌临近过期先换新（轮换串行在每家的 `AgentRefreshLock` 里，HTTP 在锁外），结果经 `store::update` 窄写，不冲掉并发的改名。401 置 `requires_reauth`，之后自动签到不再碰这个账号，直到重新授权；403 与其它拒绝只记一次失败，不置 `requires_reauth`。
 - **手动**：卡上的「签到」每次都重问一遍（用户要的是此刻的事实），只在没有有效答案或上一次失败时出现。领到了发成功 toast（「今日已签到 +100」，上游报了连签就连着写）并静默刷一次额度，让新领的数额马上上卡；上游拒绝走错误横幅（「签到失败: 原因」）；没有活动或还没到点只补一声提示，不报错。它与切换、删除、自动开关共用同一把单动作锁：在途时这张卡的两枚胶囊都锁住，别的卡按下不发请求。
+
+## 花掉一张重置卡
+
+有的客户端把「重置额度窗口」的机会做成重置卡攒在账号里（Codex、ZCode、Antigravity 各自的口径见 [Usage](../usage/README.md#模型不变量)），此前只能去官方客户端里用。账号工作台替用户用掉一张：入口就是卡上那一枚「N 张」读数，点了先过共享确认卡，按了「使用」才发请求（[D-135](../../decisions.md#d-135重置卡可以在账号页花掉一张只打官方客户端自己的那一个接口确认之后才发)）。接口、请求体与怎么读答复在 [Usage](../usage/README.md#花掉一张重置卡use_reset_card)。
+
+- **哪家能花**以 [`agents.rs`](../../../crates/ss-accounts/src/agents.rs) 的 `AgentSpec.reset_card` 为准（目前 Codex 与 ZCode），`AccountView.supportsResetCard` 由它派生，页面不按客户端 id 分支。不能花的（Antigravity，与没有重置卡的各家）那一枚只是读数，过期时刻的提示照旧。
+- **入口只在该出的地方出**：这家能花、而且手里还有可用的卡（按类的明细里有 `count > 0` 的一类；没有明细、或明细里一条能用的都没有时合计大于 0），「N 张」才是一颗按钮；一张都没有时读数还在（`0 张`），按不动。三种视图与下拉窗里的读数是同一枚 [`ResetCardCount`](../../../gui/src/pages/accounts/resetCard.tsx)：网格卡片是额度区右侧的胶囊，紧凑卡与列表行是带图标的芯片，只有点数与重置卡的那一行里接在点数后面，下拉窗是行尾的字。外形不因能花而变——读数本身就是按钮，不另加图标或底色，悬停时描边换 `ok`（后两种给 `ok_bg` 底）。
+- **先确认再花**，花掉不退。确认卡是共享确认卡的警告形态（[`dialog.tsx`](../../../gui/src/chrome/dialog.tsx) 的 `danger`，与删除账号、卸载同一套）：「使用」那颗按钮走危险色，不是主色按钮，因为这一下不可逆。一种卡能花时（Codex 只有一种、不分窗口）确认卡直接问「用掉一张 7d重置卡？」，正文写花掉几张、回满哪个额度、「用掉不退」；不分窗口的卡回满哪个窗口由上游定，正文只说「把额度回满」。两种都能花时（ZCode 的 5 小时与周）标题是「用哪一种重置卡？」，卡里一行两枚可选（类名加 `x` 张数，选中的主色实底），先选中它回满的那个窗口剩得最少的一种，对不上窗口或剩得一样多时选第一种。类名与悬停提示是同一套叫法（[`resetCardTip.ts`](../../../gui/src/pages/accounts/resetCardTip.ts) 的 `resetCardKindLabel`）。判读与页面动作在 [`resetCardFlow.ts`](../../../gui/src/pages/accounts/resetCardFlow.ts)。
+- **在途锁**：花卡与切换、删除、签到共用单动作锁（`busyId`）。按「使用」时这一张若还在刷新，先等刷新落地再发——刷新带回的旧读数才盖不到花完的新读数上。在途期间、以及这张卡的额度正在刷新时，入口暗下去、按不动；别的卡看着能按，但不出确认卡。
+- **收场只报一条 toast，不插横幅**——上游的答复是用户刚才按的那一下的结果。花掉了报成功「已用掉一张 7d重置卡，额度已回满」；卡花了、额度却没读回数字报提示「已用掉一张 7d重置卡，但额度没读回来，稍后会自动刷新（原因）」，读数留在花之前的那一份；没等到报「已提交使用 5h重置卡，额度稍后回满」；三种回绝各一句——「当前没有需要重置的额度，重置卡没花」「没有可用的重置卡」「这张重置卡已经用过了」。只有没问到上游（桥报错）才按调用失败处理：状态行与错误横幅写「使用重置卡: 原因」，登录被拒的把这张卡翻成要重新登录。
+- **花完的读数怎么落地**：域层花完已经重读过额度，带回的视图与刷新走同一条落地（记一次读取结果，再就地更新），所以回满的额度与少了一条的卡数立刻上卡。回绝时账号原样交回，卡上的数字不动。
+- **托盘下拉窗里也能花**：主卡里那一行「N 张」是同一枚入口。确认卡只画在主窗，所以在下拉窗里点了先收起它、拉起主窗并切到这家 agent，确认卡在那里等着；按「使用」之前不问上游。分享的长截图里那一枚只是读数（截图窗不给这个回调）。
+- **没有后台花卡**：不自动花，不定时花，也没有 CLI 入口。
 
 ## 添加与登录
 
@@ -232,10 +252,12 @@ Workbuddy CN 的契约在 [`checkin/workbuddy.rs`](../../../crates/ss-accounts/s
 - Workbuddy CN 的签到**真机验证到状态与「已签到」时的领取回答**（2026-12-07，macOS）：`checkin-activity-status` 回 200（那天已签，`today_credit` 100），请求不带官方的设备令牌；已签那天调 `daily-checkin` 回 HTTP 400 + `code 10001`「今天已签到，请明天再来」。两份都原样落成 fixture；那份状态里 `streak_days` 是 0，非零的样子没见过，卡上「 · 连续 N 天」只在假数据上看过。**没有真机复验的**：领取成功那一帧（每天都被别的工具先签掉；成功帧按官方客户端与 magpie 的读法取 `data.credit`，读不到就取状态上的 `daily_credit`）、零点后上游滞后多久、只拒签到不拒登录的账号（分辨逻辑只有单测）。第一次真机领取就是它的验证——回答形状有出入，按真实返回改解析并补 fixture。
 - Claude Code 的浏览器登录**对着本机真装的 CLI（2.1.337，macOS）走到了拿链接为止**（2026-12-06）：SkillStar 接到 CLI 交给浏览器的环回链接、连上它自己的本机监听并得到应答、取消后 CLI 退出、登录目录收回，`~/.claude` 与用户自己的钥匙串条目没被碰。其余部分由一个照 2.1.337 的举止写的替身 CLI 钉住（截链、两条粘贴、读回、取消、超时、清场），真 CLI 那一条是 `#[ignore]` 的探针，手动跑。**没有做过真实账号的端到端登录**（开发机没有登录 Claude Code 的账号）：浏览器授权之后 CLI 实际存下的 `claudeAiOauth` 有哪些键、从应用的进程里读钥匙串会不会弹系统授权框、`auth status` 兜底有没有用上，都只有 CLI 源码与 magpie 的实现为据。Windows 没验证（接管浏览器的是 `.cmd` 脚本，CLI 在那里存文件不存钥匙串）。刷新要不要跟 CLI 2.1.337 一起换到 `platform.claude.com` 并带上 `scope` 也没有结论（探测时被限流）。
 - Antigravity 的重置卡**真机核对到「读到了、一张也没有」**（2026-12-08，macOS）：四个能读额度的真实账号（Ultra、Pro、两个纯免费档）经读取链路读回的汇总里都没有 `bankedResets`，卡片记 `0 张`；待验证的账号照旧停在「验证账号」那一步。**没有真实样本的**：带 `bankedResets` 的回答本身——键名取自官方客户端内嵌的服务端定义（`QuotaSummaryBankedReset`），计数、排序、覆盖范围与到期显示的读法照官方界面消费这份结构的代码，解析、读取链路与界面测试里的条目都是按这两样合成的（桶的部分用真实汇总的夹具）。哪个账号真的有了卡，那一次读取就是它的验证：形状或口径有出入，按真实返回改解析并把那一份落成 fixture。
+- 花掉一张重置卡**没有真机验证过**（2026-12-09）：开发时没有真花过一张卡——抓一次真实的「花掉」答复就要花掉用户的一张卡。请求与答复的形状取自官方客户端的静态取证（ZCode 4.2.0 的 `useCodingPlanReset`、Codex rust-v0.175.0 的 `consume_rate_limit_reset_credit`），哪一部分有谁的实证见 [Usage](../usage/README.md#花掉一张重置卡use_reset_card)。域层的编排与两家对答复的判读，由 `cargo test -p ss-accounts` 里注入假上游、喂合成答复的测试钉住；页面这一侧（入口只在该出的地方出、确认前不花、两种卡先选、回绝只报提示、在途锁、托盘交棒、长截图里没有入口）在 [`resetCard.test.tsx`](../../../gui/src/pages/accounts/resetCard.test.tsx) 里。第一次真机花卡就是它的验证：卡上点「N 张」再按「使用」，答复有出入就按真实返回改解析并补 fixture。
 
 ## 未覆盖（如实登记）
 
-- 多开实例、主动消耗重置卡、API-key 家族、GitHub Copilot、ChatGPT 登录：本版不做（D-108；Codex、ZCode 与 Antigravity 仅只读展示重置卡数量与逐张的到期时刻；ZCode 与 Antigravity 的按类区分，Codex 只有 7d 一种；Antigravity 的领取是官方语言服务自己的 `claimBankedQuotaReset`，不接）。
+- 多开实例、API-key 家族、GitHub Copilot、ChatGPT 登录：本版不做（D-108）。
+- Antigravity 的重置卡只读展示数量与逐张的到期时刻，不在 SkillStar 里花（[D-135](../../decisions.md#d-135重置卡可以在账号页花掉一张只打官方客户端自己的那一个接口确认之后才发)）：它的领取是官方语言服务自己的 `claimBankedQuotaReset`，要逐张的 `reset_id`，额度汇总里没有这个字段，而且没有真实样本（见上「验证」）。ZCode 与 Antigravity 的卡按类区分，Codex 只有 7d 一种。
 - 其余客户端的系统钥匙串写回：不做，见上表与下述口径。
 - Qoder CN 的企业专属实例（`<instance>.vpc.qoder.com.cn`）与团队版（`qoder.com.cn`）：不做，只接公网的 `qoder.cn` / `openapi.qoder.com.cn`。
 - WorkBuddy 只接国内版（`www.workbuddy.cn`），国际版不接；企业账号没有账号可验。切号写回、解信封与令牌联动自 [D-130](../../decisions.md#d-130workbuddy-的凭据保护信封用客户端自己的主密钥解切号照它的形状写回) 起做了，没在真机上验证的部分见上「验证」。Windows 与 Intel Mac 上读不到客户端的主密钥（程序是另一种指令形状）：那一台上导入报错、对账只剩 uid、切号写明文。
@@ -396,6 +418,7 @@ pub(crate) fn refresh(tokens: &TokenSet) -> OAuthResult<TokenSet> // 或带 Opti
 - `id`、`display_name`、`local_source`（添加到弹窗「本地导入」Tab 展示的客户端凭据位置说明）。
 - `oauth`（`supported`、`refresh_skew_seconds`、`start`、`refresh`）、`usage`、`switch` 三个子域分派器。
 - `check_in`（可选）：这家有每日签到时填 `Some(CheckInDispatch { status, claim })`，没有就填 `None`（见下「签到模块」）。
+- `reset_card`（可选）：这家能在 SkillStar 里花掉一张重置卡时填 `Some(ResetCardDispatch { spend })`，没有就填 `None`（见下「花卡模块」）。
 - `provider_account_id`：粘贴令牌导入时从 token 提取上游账号 ID；不需要的可填模块私有函数 `no_account_id`，需要解 JWT 的可复用 [`identity.rs`](../../../crates/ss-accounts/src/identity.rs) 的 `jwt_subject_tail` / `jwt_nested_claim`。
 - 同步将新 `<id>` 加入 `#[cfg(test)] pub(crate) const SUPPORTED_IDS`。
 
@@ -408,6 +431,7 @@ pub(crate) fn refresh(tokens: &TokenSet) -> OAuthResult<TokenSet> // 或带 Opti
 4. **加载骨架与空态**（[`states.tsx`](../../../gui/src/pages/accounts/states.tsx)）：首次且列表还空时，按[界面约定的等待](../frontend/README.md#等待)展示 `AccountsSkeletonGrid`，网格和紧凑视图的占位卡沿用各自的列宽。刷新时保留已有卡片。空列表时在全高虚线容器内居中显示 `<AgentIcon>`、`displayName` 与「添加账号」按钮；筛选无匹配时显示 `AccountsNoMatchState`。
 5. **添加/重授权弹窗**（[`addDialog.tsx`](../../../gui/src/pages/accounts/addDialog.tsx) + [`state.ts`](../../../gui/src/pages/accounts/state.ts)）：根据 OAuth 能力选择默认 Tab，显示本地来源；本机导入自动识别账号。
 6. **签到行**（[`checkIn.tsx`](../../../gui/src/pages/accounts/checkIn.tsx)）：`AccountView.supportsCheckIn` 随 `AgentSpec.check_in` 派生，填了那一格的客户端在三个视图（网格卡片、紧凑卡、列表行）自动多出这一行，额度下拉窗不挂。
+7. **重置卡的入口**（[`resetCard.tsx`](../../../gui/src/pages/accounts/resetCard.tsx)）：`AccountView.supportsResetCard` 随 `AgentSpec.reset_card` 派生，填了那一格的客户端在三个视图与额度下拉窗里的「N 张」读数，手里有卡时自动成为花卡的入口（点了过共享确认卡）；不填只是读数。
 
 #### 7. 签到模块（可选，`crates/ss-accounts/src/checkin/<snake>.rs`）
 
@@ -424,6 +448,19 @@ pub(crate) fn refresh(tokens: &TokenSet) -> OAuthResult<TokenSet> // 或带 Opti
 - 上游不说今天几点结束时，「已签」的答案留到何时再问，由这一家的模块按上游的翻日规则定（WorkBuddy 按北京时间零点：[`checkin/workbuddy.rs`](../../../crates/ss-accounts/src/checkin/workbuddy.rs) 的 `hold_until`）。那只是何时再问，不是替上游判今天——领之前照例先问上游。
 - 在 `agents.rs` 的 `AgentSpec` 填 `check_in: Some(CheckInDispatch { status, claim })`，并更新 `qoder_cn_and_workbuddy_have_a_check_in`（它列出所有有签到的家）。
 - fixture 由真实返回脱敏落盘，不手抄，判读钉在上面（如 `tests/fixtures/qoder-cn/campaigns.json`、`tests/fixtures/workbuddy/checkin_*.json`）。编排（领取后留档、已签不重领、401 置 `requires_reauth`、`askAgainAt` 的各种落点）由 [`checkin/mod_tests.rs`](../../../crates/ss-accounts/src/checkin/mod_tests.rs) 用注入的假接口钉住，接第二家时不用重写。
+
+#### 8. 花卡模块（可选，`crates/ss-accounts/src/reset_card/<snake>.rs`）
+
+这家能在 SkillStar 里花掉一张重置卡时才做（取舍见 [D-135](../../decisions.md#d-135重置卡可以在账号页花掉一张只打官方客户端自己的那一个接口确认之后才发)）。先取证：官方客户端自己发的是哪一个接口、请求与答复长什么样——静态读它的代码就够，别为了抓答复真花一张卡；官方客户端没有「用掉一张」这个动作的，不自己造。怎么做全在账号域，编排（续令牌、回绝不重读、花掉后重读、读不回带原因、登录被拒标重授权）在 [`reset_card/mod.rs`](../../../crates/ss-accounts/src/reset_card/mod.rs)，接第二家时不用重写。
+
+- 新建 `reset_card/<snake>.rs` 与 `<snake>_tests.rs`（子目录里的测试模块用 `#[path = "<snake>_tests.rs"] mod <snake>_tests;` 声明），在 [`reset_card/mod.rs`](../../../crates/ss-accounts/src/reset_card/mod.rs) 里声明 `pub(crate) mod <snake>;`，暴露一个入口：
+  ```rust
+  pub(crate) fn spend(creds: &Credentials, window: ResetCardWindow) -> UsageResult<SpendAnswer>
+  ```
+  `window` 是要花哪一类卡（`FiveHour` / `Week`，不分窗口的卡是 `Any`）；交回 `SpendAnswer`——上游收下了（`Spent` / `Unconfirmed`），还是哪一种不花卡的回绝。判读写成吃 `(status, body)` 的纯函数，请求函数只负责收发；答复认不出是 `Unreadable`，不替上游断言花没花。
+- HTTP 走 [`usage/fetch/mod.rs`](../../../crates/ss-accounts/src/usage/fetch/mod.rs) 的同一组 `http_get` / `http_post_json`，非 2xx 经 `classify_status`；请求头复用那一家额度读取的。处理是异步的（发了不会立刻生效）就照官方客户端的节奏读确认（ZCode 的 `spend_confirmed`），读不到基线就不发。
+- 在 `agents.rs` 的 `AgentSpec` 填 `reset_card: Some(ResetCardDispatch { spend })`，并更新 `codex_and_zcode_can_spend_a_reset_card`（它列出所有能花卡的家）。页面不用改：`AccountView.supportsResetCard` 随它派生，「N 张」读数自动成为入口。
+- 编排由 [`reset_card/mod_tests.rs`](../../../crates/ss-accounts/src/reset_card/mod_tests.rs) 用注入的假上游钉住，两家的判读各由自己的 `<snake>_tests.rs` 钉住。**花卡的真实答复抓不得**（抓一次就花一张）：按官方客户端的代码写，把它自带的 schema 或 deserializer 当出处，并在模块头与 [Usage](../usage/README.md#花掉一张重置卡use_reset_card) 里写明「真实答复没有抓过」；第一次真机花卡就是它的验证，有出入按真实返回改解析并补 fixture。
 
 ### 四、必补测试与验证门禁
 

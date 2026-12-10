@@ -18,7 +18,7 @@ pub(crate) mod workbuddy;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AccountError, AccountResult};
-use crate::oauth::{RefreshOutcome, TokenSet};
+use crate::live_tokens::Renew;
 use crate::record::Account;
 use crate::store;
 use crate::usage::credentials::Credentials;
@@ -121,11 +121,7 @@ pub(crate) struct CheckInDispatch {
 /// The provider calls one ask runs with, as function pointers so tests can
 /// stand in for a provider that is refusing or unavailable.
 struct Provider {
-    renew: fn(
-        &str,
-        &TokenSet,
-        Option<&serde_json::Value>,
-    ) -> Result<RefreshOutcome, crate::oauth::OAuthError>,
+    renew: Renew,
     status: fn(&str, &Credentials) -> UsageResult<CheckInStatus>,
     claim: fn(&str, &Credentials, &CheckInOffer) -> UsageResult<Option<f64>>,
 }
@@ -260,7 +256,7 @@ fn ask_record(
         return Ok(None);
     }
     let previous = stored.check_in.clone();
-    let tokens = live_tokens(id, &mut stored, provider.renew)?;
+    let tokens = crate::live_tokens::renewed(id, &mut stored, provider.renew)?;
     let creds = Credentials {
         tokens,
         account_id: stored.account_id.clone(),
@@ -287,53 +283,6 @@ fn ask_record(
         }
         Ok(())
     })?))
-}
-
-/// The account's tokens, renewed first when they are close to expiring. The
-/// renewal is serialized under the per-agent lock and persisted at once, the
-/// way a quota read renews them (`service::refresh_record_with`), so two reads
-/// never rotate one refresh token.
-fn live_tokens(
-    id: &str,
-    stored: &mut Account,
-    renew: fn(
-        &str,
-        &TokenSet,
-        Option<&serde_json::Value>,
-    ) -> Result<RefreshOutcome, crate::oauth::OAuthError>,
-) -> AccountResult<TokenSet> {
-    let agent = stored.agent.clone();
-    let now = crate::service::now_secs();
-    let skew = crate::oauth::refresh_skew_seconds(&agent).max(300);
-    let mut tokens = stored.tokens()?;
-    if !tokens.needs_refresh(now, skew) {
-        return Ok(tokens);
-    }
-    let _guard = store::AgentRefreshLock::acquire(&agent)?;
-    *stored = store::get(id)?;
-    tokens = stored.tokens()?;
-    if !tokens.needs_refresh(now, skew) {
-        return Ok(tokens);
-    }
-    let state = stored.provider_state()?;
-    match renew(&agent, &tokens, state.as_ref()) {
-        Ok(outcome) => {
-            let renewed = outcome.tokens.clone();
-            *stored = store::update(id, |account| {
-                account.set_tokens(&outcome.tokens)?;
-                account.set_provider_state(outcome.provider_state.as_ref())?;
-                Ok(())
-            })?;
-            Ok(renewed)
-        }
-        Err(error) => {
-            let classified = AccountError::from(error);
-            if matches!(classified, AccountError::AuthRequired(_)) {
-                crate::service::mark_requires_reauth(id)?;
-            }
-            Err(classified)
-        }
-    }
 }
 
 /// One ask: read, claim while the provider still offers something, and keep

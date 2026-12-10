@@ -68,7 +68,7 @@ import { openCreateGroup, openEditGroup } from "./createGroup";
 import { DeckImportHost, openDeckImport } from "./deckImport";
 import { ShareSheetHost, openShareSheet } from "./shareSheet";
 import { DeckDetailDrawer } from "./detailDrawer";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 卡组页 — skill_cards/mod.rs parity. The deck list page: a toolbar with
 // exactly two command entries (导入 / 新建卡组…) plus the count chip and the
 // grid/list switch; the wrapping deck grid (the deck card wraps on its own
@@ -607,6 +607,7 @@ function DeckGrid(): JSX.Element {
         keyExtractor={(_row, index) => String(index)}
         estimatedItemSize={stride()}
         smoothWheel
+        wheelLineHeight={WHEEL_LINE_HEIGHT}
         style={{ width: "100%", height: "100%" }}
         contentStyle={{
           paddingTop: SKILL_SCROLL_PT,

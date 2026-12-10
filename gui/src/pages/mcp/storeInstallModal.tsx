@@ -9,7 +9,7 @@ import { t } from "../../services/translation";
 import { ms } from "./mcpStrings";
 import type { McpState } from "./state";
 import type { McpAgentTarget, StoreInputSpec } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 const MODAL_SCROLL_MAX_H = 440;
 
 export function ModalHeader(props: {
@@ -217,6 +217,7 @@ export function StoreInstallModalBody(props: { state: McpState }): JSX.Element {
 
       <Scroll
         smoothWheel
+        wheelLineHeight={WHEEL_LINE_HEIGHT}
         style={{ maxHeight: MODAL_SCROLL_MAX_H }}
         contentStyle={{ display: "flex", flexDirection: "column", padding: 18, gap: 12 }}
       >

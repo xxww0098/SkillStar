@@ -8,6 +8,10 @@ import { expect, open, test } from "nsh/test";
 
 const HOST = "./githubSignIn.test.host.tsx";
 
+// 遮罩铺满窗口、卡片盖在正中并吞掉按压：点遮罩要点它左上角卡片之外的那块
+// （默认点中心会落在卡片上，nsh 0.9 起报 ERR_NSH_TEST_COVERED）。
+const VEIL_CORNER = { position: { x: 8, y: 8 } };
+
 // 产品默认 locale 是 zh-CN（services/locale.ts），断言用中文文案。
 
 test("opening paints the starting phase while the device flow starts", async () => {
@@ -91,7 +95,7 @@ test("closing on the veil hides the dialog while keeping polling alive", async (
   await app.host.send("harness", { action: "open" });
   await app.host.send("harness", { action: "deliver-waiting" });
   await app.waitFor("id:github-sign-in-code");
-  await app.press("github-sign-in-veil");
+  await app.press("github-sign-in-veil", VEIL_CORNER);
   await app.waitUntil(() => !app.shows("id:github-sign-in-card"));
   // 关闭只隐藏弹层，后台设备授权继续轮询。
   await app.host.send("harness", { action: "cancelled" });
@@ -105,7 +109,7 @@ test("closing on the veil hides the dialog while keeping polling alive", async (
   expect(app.texts().some((t) => t.includes("calls:1"))).toBe(true);
 
   // 后台完成授权依然写回会话。
-  await app.press("github-sign-in-veil");
+  await app.press("github-sign-in-veil", VEIL_CORNER);
   await app.waitUntil(() => !app.shows("id:github-sign-in-card"));
   await app.host.send("harness", { action: "resolve-connected" });
   await app.waitUntil(() => app.texts().some((t) => t.includes("session:connected@octocat")));

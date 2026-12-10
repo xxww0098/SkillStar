@@ -171,7 +171,7 @@ mod tests {
             &["gh_proxy_com", "custom", "ghproxy_vip"],
             "the user's relative order is authoritative"
         );
-        assert_eq!(order.len(), 5, "omitted presets are appended");
+        assert_eq!(order.len(), 4, "omitted presets are appended");
     }
 
     #[test]
@@ -197,12 +197,12 @@ mod tests {
         let first_health = paths::github_mirror_health_path();
         let edit = mirror_edit(serde_json::json!({
             "enabled": true, "preset_id": null, "custom_url": null,
-            "order": ["gh_llkk", "unknown", "gh_llkk"]
+            "order": ["ghfast_top", "unknown", "ghfast_top"]
         }))
         .unwrap();
         QUEUE.enqueue(first.clone(), edit).unwrap();
         let pending = QUEUE.read(first.as_ref());
-        assert_eq!(pending.preset_id.as_deref(), Some("gh_llkk"));
+        assert_eq!(pending.preset_id.as_deref(), Some("ghfast_top"));
         assert_eq!(
             pending.order.as_ref().unwrap().len(),
             github_mirror::builtin_presets().len() + 1
@@ -240,13 +240,13 @@ mod tests {
             .expect_err("bool is not a GitHubMirrorConfig");
     }
 
-    /// The preset wire: four builtin hosts, https with a trailing slash,
+    /// The preset wire: the builtin hosts, https with a trailing slash,
     /// and never the custom-entry id (that row is UI-only).
     #[test]
     fn mirror_presets_wire_lists_the_builtin_hosts() {
         let presets = SettingsNetwork::mirror_presets();
         let rows = presets.as_array().expect("presets serialize as an array");
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), 3);
         for row in rows {
             let id = str_field(row, "id").unwrap_or_default();
             assert_ne!(id, "custom");

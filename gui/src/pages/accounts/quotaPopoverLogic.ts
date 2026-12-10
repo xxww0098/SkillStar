@@ -2,6 +2,7 @@
 // 屏幕边界防溢出定位。无副作用、不读 signal，可直接单测锁定全部几何与语义。
 
 import type { Bounds, Point } from "nsh";
+import { applyAccountOrder, hasActiveAccountOrder } from "./accountOrder";
 import {
   accountName,
   hasQuota,
@@ -40,8 +41,10 @@ export interface PopoverAgentGroup {
   primaryServing: boolean;
   /** 本机已登录但尚未导入账号库时的身份提示。 */
   untrackedIdentity: string | null;
-  /** 除 primary 外的其余入库账号，按综合剩余配额降序排列（最充裕的排最前）。 */
+  /** 除 primary 外的其余入库账号，未自定义排序时按综合剩余配额降序排列，自定义后随工作台同步。 */
   alternates: AccountView[];
+  /** 当前 Agent 的备选列表是否正在使用自定义顺序。 */
+  customAccountOrder: boolean;
   /** 该 Agent 入库总账号数。 */
   totalCount: number;
   /**
@@ -81,12 +84,14 @@ export function compactIdentity(account: AccountView, masked: boolean): string {
 /**
  * 按受管 Agent 注册顺序构建下拉窗分组：
  * - 仅保留已有入库账号，或 `reconcile()` 探测到非空本机身份的客户端；
- * - 主槽优先选在役账号，其余备选按 `overallQuota` 综合剩余率降序排列。
+ * - 主槽优先选在役账号；有自定义账号排序时无在役取排序首位，备选按自定义顺序（新账号附在末尾按配额降序），
+ *   否则备选按 `overallQuota` 综合剩余率降序排列。
  */
 export function buildPopoverAgentGroups(
   agents: AgentRow[],
   accounts: AccountView[],
   live: AgentLive[],
+  accountOrder?: Readonly<Record<string, readonly string[]>>,
 ): PopoverAgentGroup[] {
   const byAgent = new Map<string, AccountView[]>();
   for (const row of accounts) {
@@ -127,15 +132,19 @@ export function buildPopoverAgentGroups(
         primaryServing: false,
         untrackedIdentity: liveIdentity,
         alternates: [],
+        customAccountOrder: false,
         totalCount: 0,
         hasAlert: false,
       });
       continue;
     }
 
-    const serving = rows.find((row) => isServing(row, liveRow)) ?? null;
-    const primary = serving ?? rows[0];
-    const alternates = rows
+    const savedOrder = accountOrder?.[agent.id];
+    const customAccountOrder = hasActiveAccountOrder(rows, savedOrder);
+    const orderedRows = customAccountOrder ? applyAccountOrder(rows, savedOrder) : rows;
+    const serving = orderedRows.find((row) => isServing(row, liveRow)) ?? null;
+    const primary = serving ?? orderedRows[0];
+    const byQuota = orderedRows
       .filter((row) => row.id !== primary.id)
       .slice()
       .sort((a, b) => {
@@ -144,6 +153,7 @@ export function buildPopoverAgentGroups(
         if (qa !== qb) return qb - qa;
         return a.createdAt - b.createdAt;
       });
+    const alternates = customAccountOrder ? applyAccountOrder(byQuota, savedOrder) : byQuota;
 
     groups.push({
       agentId: agent.id,
@@ -152,6 +162,7 @@ export function buildPopoverAgentGroups(
       primaryServing: serving !== null,
       untrackedIdentity: null,
       alternates,
+      customAccountOrder,
       totalCount: rows.length,
       hasAlert: accountNeedsAttention(primary),
     });

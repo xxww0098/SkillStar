@@ -12,7 +12,7 @@
 //
 // 【start 不读 signal】start() 由组件 effect 调用，内部只写不读。
 
-import { signal, type Signal } from "nsh";
+import { batch, signal, type Signal } from "nsh";
 import { openConfirm } from "../../chrome/dialog";
 import { t, tf } from "../../services/translation";
 import { toast } from "../../shell/events";
@@ -30,6 +30,7 @@ import {
 import type { AccountsBridge } from "./bridge";
 import { createCheckInActions } from "./checkInFlow";
 import { createRestartActions, type RestartOfferState } from "./clientRestartFlow";
+import { createResetCardActions } from "./resetCardFlow";
 import {
   accountsEqual,
   applyAccountPatches,
@@ -61,8 +62,15 @@ import {
   pickStaleAccounts,
   type AutoRefreshSlot,
 } from "./autoRefresh";
+import { reorderAccountIds, type AccountOrderMap } from "./accountOrder";
 import { applyAgentOrder } from "./agentOrder";
-import { noopAgentOrderPrefs, type AgentOrderPrefs, type AutoRefreshPrefs } from "./prefs";
+import {
+  noopAccountOrderPrefs,
+  noopAgentOrderPrefs,
+  type AccountOrderPrefs,
+  type AgentOrderPrefs,
+  type AutoRefreshPrefs,
+} from "./prefs";
 import { bindAgentOrderPrefs, railAgents, railCounts, railSelected } from "./rail";
 import type { AccountView, ActivateOutcome, AgentLive, AgentRow } from "./types";
 
@@ -89,6 +97,8 @@ export interface AccountsState {
   readonly loading: Signal<boolean>;
   /** 选中的 agent id（rail.tsx 的信号；null = 还在等 agents 装载）。 */
   readonly selected: Signal<string | null>;
+  /** 按 agentId 存储的用户自定义账号卡片顺序（工作台与托盘备选列表共用）。 */
+  readonly accountOrder: Signal<AccountOrderMap>;
   /**
    * 壳层跳进账号页时要落到的那张卡：列表把它所在的行滚进视口后交回（清空）。
    * null = 没有等着落地的跳转。
@@ -156,10 +166,20 @@ export interface AccountsState {
   /** 删除走共享确认卡（破坏性动作不自绘遮罩）。 */
   requestDelete(id: string): void;
   requestBatchDelete(ids: string[]): void;
+  /** 花掉一张重置卡：先过共享确认卡，确认后才花（判读与实现在 resetCardFlow.ts）。 */
+  requestUseResetCard(id: string): void;
   remove(id: string): void;
   toggleSelect(id: string): void;
   toggleSelectAll(visibleIds: string[]): void;
   toggleSortDir(): void;
+  reorderAccounts(
+    agentId: string,
+    fullOrderedRows: readonly AccountView[],
+    visibleIds: readonly string[],
+    from: number,
+    to: number,
+    opts?: { resetSort?: boolean },
+  ): void;
   togglePrivacy(): void;
   dismissBanner(): void;
   dismissError(): void;
@@ -182,9 +202,11 @@ export function createAccountsState(
   bridge: AccountsBridge,
   autoRefreshPrefs: AutoRefreshPrefs,
   agentOrderPrefs: AgentOrderPrefs = noopAgentOrderPrefs,
+  accountOrderPrefs: AccountOrderPrefs = noopAccountOrderPrefs,
 ): AccountsState {
   const agents = railAgents;
   const selected = railSelected;
+  const accountOrder = signal<AccountOrderMap>({});
   const revealAccountId = signal<string | null>(null);
   const accounts = signal<AccountView[]>([]);
   const live = signal<AgentLive[]>([]);
@@ -352,6 +374,31 @@ export function createAccountsState(
   // 重启客户端只在切号之后由用户点。它同样占着单动作锁：域侧在客户端退净后的空窗里
   // 按这次切的账号再核对一遍凭据，期间再切别的账号会被盖回去。
   const restarts = createRestartActions({ bridge, busyId, batchBusy, status, banner, succeed });
+
+  // 花卡与签到、切换、删除共用单动作锁。域层花完已经重读过额度：带回的视图与刷新走同一条落地。
+  const resetCards = createResetCardActions({
+    bridge,
+    accounts,
+    busyId,
+    batchBusy,
+    status,
+    banner,
+    succeed,
+    landAccount(updated) {
+      recordRefreshOutcome(updated.id, updated);
+      patchAccount(updated);
+    },
+    failAccount(accountId, err) {
+      const patched = handleRefreshFailure(accountId, err);
+      if (patched !== null) patchAccount(patched);
+    },
+    // 轮询而不订阅：花卡要的是「等到那一刻」的一次性时机，挂一个长住的 effect 反而要管回收。
+    async settleRefresh(accountId) {
+      while (refreshingIds().includes(accountId)) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 60));
+      }
+    },
+  });
 
   function createAccountBatchFlusher(onFlush?: () => void) {
     return createBatchPatchFlusher<AccountView>({
@@ -746,6 +793,7 @@ export function createAccountsState(
     live,
     loading,
     selected,
+    accountOrder,
     revealAccountId,
     error,
     status,
@@ -771,6 +819,7 @@ export function createAccountsState(
       started = true;
       const rows = applyAgentOrder(bridge.agents(), agentOrderPrefs.load());
       agents.set(rows);
+      accountOrder.set(accountOrderPrefs.load());
       selected.set(rows.length > 0 ? rows[0].id : null);
       setTimeout(() => {
         void load();
@@ -806,6 +855,7 @@ export function createAccountsState(
     ...checkIns,
     requestDelete,
     requestBatchDelete,
+    ...resetCards,
     remove,
     toggleSelect(id: string) {
       const cur = selectedIds();
@@ -828,6 +878,25 @@ export function createAccountsState(
     },
     toggleSortDir() {
       sortDir.set(sortDir() === "desc" ? "asc" : "desc");
+    },
+    reorderAccounts(
+      agentId: string,
+      fullOrderedRows: readonly AccountView[],
+      visibleIds: readonly string[],
+      from: number,
+      to: number,
+      opts?: { resetSort?: boolean },
+    ) {
+      const nextIds = reorderAccountIds(fullOrderedRows, visibleIds, from, to);
+      const nextMap: AccountOrderMap = { ...accountOrder(), [agentId]: nextIds };
+      batch(() => {
+        accountOrder.set(nextMap);
+        if (opts?.resetSort === true) {
+          if (sortBy() !== "default") sortBy.set("default");
+          if (sortDir() !== "desc") sortDir.set("desc");
+        }
+      });
+      accountOrderPrefs.save(nextMap);
     },
     togglePrivacy() {
       privacyMode.set(!privacyMode());

@@ -569,6 +569,27 @@ test("the update button follows the busy token and the overwrites hint", async (
   await app.waitFor(dots, { state: "gone" });
 });
 
+test("settled update outcomes immediately hide or lock the drawer update button without clearing the batch", async () => {
+  const app = await open(HOST, { reducedMotion: true });
+  await app.setViewport(1280, 900);
+  await app.waitFor("id:drawer-update-btn");
+  expect(app.enabled("id:drawer-update-btn")).toBe(true);
+
+  await app.press("id:host-batch-hold");
+  await app.press("id:host-settle-demo-unchanged");
+  await app.waitUntil(() => app.enabled("id:drawer-update-btn") === false);
+  expect(app.shows("id:drawer-update-btn")).toBe(true);
+  expect(app.accessibility("id:drawer-update-btn")?.busy).toBe(false);
+
+  await app.press("id:host-settle-demo-updated");
+  await app.waitFor("id:drawer-update-btn", { state: "gone" });
+
+  await app.press("id:host-clear-settled");
+  await app.press("id:host-batch-hold");
+  await app.waitFor("id:drawer-update-btn");
+  await app.waitUntil(() => app.enabled("id:drawer-update-btn"));
+});
+
 test("view SKILL.md and open folder route through the page entries", async () => {
   const app = await open(HOST);
   await app.setViewport(1280, 900);

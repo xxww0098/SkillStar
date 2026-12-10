@@ -3,7 +3,8 @@
 //! `list` / `refresh` / `activate` / `remove` / `reconcile` /
 //! `add_from_token` / `add_from_local` / `start_login` /
 //! `submit_login_callback` / `finish_login` / `cancel_login` /
-//! `check_in` / `set_auto_check_in` / `restart_client`. That crate owns
+//! `check_in` / `set_auto_check_in` / `restart_client` / `use_reset_card`.
+//! That crate owns
 //! the account record, the encrypted store, the per-agent client switch
 //! writers and the login/quota orchestration (including OAuth and usage);
 //! this file only narrows to JSON.
@@ -28,7 +29,9 @@
 use nsh_core::JsonValue;
 use nsh_core::element::__private::JsonMap;
 use nsh_core::prelude::*;
-use ss_accounts::{AccountError, AccountResult, AccountView, Agent, StartOptions};
+use ss_accounts::{
+    AccountError, AccountResult, AccountView, Agent, ResetCardWindow, StartOptions,
+};
 
 /// 单个受管 agent 的展示信息与登录能力。
 fn agent_row(agent: Agent) -> JsonValue {
@@ -352,6 +355,24 @@ impl Accounts {
         .await
         .map_err(|join| format!("check-in task failed: {join}"))?
     }
+
+    /// Spend one of the account's reset cards (`ss_accounts::use_reset_card`),
+    /// then its fresh view: how it came out is the outcome's `result`.
+    /// `window` is the `key` of the kind of card being spent (`five_hour` /
+    /// `week`, the empty string for cards that refill every limit); one this
+    /// build does not know rejects on the first poll, before any token is
+    /// touched. Provider work: blocking pool.
+    pub async fn use_reset_card(id: String, window: String) -> Result<JsonValue, String> {
+        let window = ResetCardWindow::from_key(&window).ok_or_else(|| {
+            format!("use_reset_card: unknown reset card window `{window}`")
+        })?;
+        blocking(move || {
+            let outcome = ss_accounts::use_reset_card(&id, window).map_err(|err| err.to_string())?;
+            serde_json::to_value(&outcome).map_err(|err| err.to_string())
+        })
+        .await
+        .map_err(|join| format!("reset-card task failed: {join}"))?
+    }
 }
 
 /// The login start's pool body (a plain fn so the pool hop stays in the
@@ -521,5 +542,17 @@ mod tests {
         let settled = first_poll(future.as_mut());
         let err = settled.expect_err("an unknown pending id cannot resolve");
         assert!(!err.trim().is_empty(), "the page renders this message");
+    }
+
+    /// A reset card window this build does not know rejects on the first poll:
+    /// the key is read before the blocking hop, so nothing is spent for a typo.
+    #[test]
+    fn use_reset_card_rejects_an_unknown_window_on_the_first_poll() {
+        let mut future = std::pin::pin!(Accounts::use_reset_card(
+            "acct-1".to_owned(),
+            "five_hour+week".to_owned(),
+        ));
+        let err = first_poll(future.as_mut()).expect_err("an unknown window cannot resolve");
+        assert!(err.contains("five_hour+week"), "{err}");
     }
 }

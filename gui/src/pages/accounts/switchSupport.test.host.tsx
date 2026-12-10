@@ -156,6 +156,9 @@ const fakeBridge: AccountsBridge = {
   async restartClient(): Promise<never> {
     throw new Error("a client restart is not part of this fixture");
   },
+  async useResetCard(): Promise<never> {
+    throw new Error("spending a reset card is not part of this fixture");
+  },
 };
 
 // ---- 装置动作（host 事件通道） ---------------------------------------------------

@@ -37,7 +37,7 @@ import {
   type DeckDraft,
   type DeckSkillRow,
 } from "./createGroup.logic";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 新建/编辑卡组对话框（crates/ss-gpui/src/skill_cards/create_group.rs 对位）：
 // emoji + 名称 + 描述、已选成员 pill 条、筛选 + checkbox 列表（超过阈值
 // 才出现的固定像素高度滚动盒）、取消/创建栏。两处挂载共用这一个实体：
@@ -507,7 +507,7 @@ function PillStrip(props: {
       >
         {/* 明确像素高度视口框，不给滚动包装写 max_h（滚动盒契约）。 */}
         <View testID="pack-pills-viewport" style={{ height: PILLS_VIEW_H, width: "100%", flexShrink: 0 }}>
-          <Scroll testID="pack-pills" smoothWheel style={{ width: "100%", height: "100%" }}>
+          <Scroll testID="pack-pills" smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ width: "100%", height: "100%" }}>
             <PillRows
               pills={pills}
               installedSet={props.installedSet}
@@ -606,6 +606,7 @@ function MemberPicker(props: {
             keyExtractor={(row) => row.name}
             estimatedItemSize={ROW_H}
             smoothWheel
+            wheelLineHeight={WHEEL_LINE_HEIGHT}
             style={{ width: "100%", height: "100%", borderRadius: 8 }}
             contentClass="py-1"
           >

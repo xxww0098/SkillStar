@@ -18,7 +18,7 @@ use crate::usage::snapshot::{ResetCardKind, UsageSnapshot, UsageUnit, UsageWindo
 use super::parse;
 
 /// 响应可能裹在 data 里。
-fn document(body: &Value) -> &Value {
+pub(crate) fn document(body: &Value) -> &Value {
     body.get("data")
         .filter(|value| value.is_object())
         .unwrap_or(body)

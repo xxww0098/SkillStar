@@ -99,10 +99,13 @@ machine-uid = "0.5"
 # so only the primitives, TextView highlight, and GPU `shader` (for the dark
 # deep-space backdrop) that SkillStar actually uses are linked (nsh-engine's
 # JS feature still pulls nsh-updater/zip on desktop).
-nsh-base = { version = "=0.8.1", default-features = false, features = ["highlight"] }
-nsh-core = "=0.8.1"
-nsh-platform-macos = { version = "=0.8.1", default-features = false, features = ["js", "highlight", "svg", "zlib", "crypto", "shader"] }
-nsh-platform-windows = { version = "=0.8.1", default-features = false, features = ["js", "highlight", "svg", "net", "zlib", "crypto", "shader"] }
+# Windows also names `webp`: since nsh 0.9 the runtime's WebP decoder is a
+# feature there (0.8 linked it unconditionally), and repo avatars
+# (`repo_avatars.rs`) hand the runtime the WebP files GitHub serves.
+nsh-base = { version = "=0.9.0", default-features = false, features = ["highlight"] }
+nsh-core = "=0.9.0"
+nsh-platform-macos = { version = "=0.9.0", default-features = false, features = ["js", "highlight", "svg", "zlib", "crypto", "shader"] }
+nsh-platform-windows = { version = "=0.9.0", default-features = false, features = ["js", "highlight", "svg", "net", "zlib", "crypto", "shader", "webp"] }
 r2d2 = "0.8.10"
 r2d2_sqlite = "0.36.0"
 rand = "0.10.0"

@@ -3,6 +3,7 @@
 // 因此可以直接单测（logic 层的既有纪律：nsh 测试装置的假桥只覆盖交互，
 // 纯语义在这一层钉死）。
 
+import { applyAccountOrder, hasActiveAccountOrder } from "./accountOrder";
 import type {
   AccountView,
   AgentLive,
@@ -541,6 +542,7 @@ export function filterAndSortAccounts(
     sortBy: AccountSortBy;
     sortDir: SortDirection;
     servingId: string | null;
+    customOrder?: readonly string[];
   },
 ): AccountView[] {
   const needle = opts.query.trim().toLowerCase();
@@ -553,6 +555,23 @@ export function filterAndSortAccounts(
     filtered.push(row);
   }
   if (filtered.length <= 1) return filtered;
+
+  if (opts.sortBy === "default" && hasActiveAccountOrder(filtered, opts.customOrder)) {
+    const defaultSorted = filtered
+      .map((row, index) => ({
+        row,
+        index,
+        servingRank: row.id === opts.servingId ? 0 : 1,
+      }))
+      .sort((a, b) => {
+        if (a.servingRank !== b.servingRank) return a.servingRank - b.servingRank;
+        if (a.row.createdAt !== b.row.createdAt) return b.row.createdAt - a.row.createdAt;
+        return a.index - b.index;
+      })
+      .map((entry) => entry.row);
+    const ordered = applyAccountOrder(defaultSorted, opts.customOrder);
+    return opts.sortDir === "asc" ? ordered.slice().reverse() : ordered;
+  }
 
   const dirMul = opts.sortDir === "desc" ? -1 : 1;
   const needQuota = opts.sortBy === "quota";
@@ -696,7 +715,8 @@ function checkInStateEqual(
 }
 
 /** 账号视图逐列比较：签到答案与自动开关也在内——只换了签到答案的落地同样算一次变化，
- * 否则会被唯一写口当成「没变」丢掉，卡上的读数停在上一份答案。 */
+ * 否则会被唯一写口当成「没变」丢掉，卡上的读数停在上一份答案。能不能花卡（supportsResetCard）
+ * 同理：换了它，卡上「N 张」才换得成入口。 */
 export function accountViewEqual(a: AccountView, b: AccountView): boolean {
   if (a === b) return true;
   return (
@@ -711,6 +731,7 @@ export function accountViewEqual(a: AccountView, b: AccountView): boolean {
     a.requiresReauth === b.requiresReauth &&
     a.isActive === b.isActive &&
     (a.supportsCheckIn === true) === (b.supportsCheckIn === true) &&
+    (a.supportsResetCard === true) === (b.supportsResetCard === true) &&
     (a.supportsSwitch === false) === (b.supportsSwitch === false) &&
     (a.autoCheckIn === true) === (b.autoCheckIn === true) &&
     checkInStateEqual(a.checkIn, b.checkIn) &&

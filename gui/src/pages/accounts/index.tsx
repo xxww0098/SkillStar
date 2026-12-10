@@ -15,7 +15,7 @@ import { currentPage } from "../../shell/nav";
 import { AddAccountDialog } from "./addDialog";
 import { realAccountsBridge } from "./bridge";
 import { filterAndSortAccounts, isServing } from "./logic";
-import { realAgentOrderPrefs, realAutoRefreshPrefs } from "./prefs";
+import { realAccountOrderPrefs, realAgentOrderPrefs, realAutoRefreshPrefs } from "./prefs";
 import { railSelected } from "./rail";
 import { createAccountsState, type AccountsState, type BannerState } from "./state";
 import { AccountSelectionBar } from "./selectionBar";
@@ -31,11 +31,12 @@ import {
   AccountGridView,
   AccountListView,
 } from "./views";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 const pageState = createAccountsState(
   realAccountsBridge,
   realAutoRefreshPrefs,
   realAgentOrderPrefs,
+  realAccountOrderPrefs,
 );
 
 /** 壳级（系统托盘弹出窗与侧栏快捷入口）与账号页共享同一份响应式状态与轮询实例。 */
@@ -94,6 +95,7 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
         sortBy: state.sortBy(),
         sortDir: state.sortDir(),
         servingId: servingId(),
+        customOrder: state.accountOrder()[currentAgent()],
       }),
     [],
     sameElements,
@@ -135,8 +137,22 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
   const handleDelete = (id: string) => void state.requestDelete(id);
   const handleReauth = (id: string) => void state.reauth(id);
   const handleCheckIn = (id: string) => void state.checkIn(id);
+  const handleUseResetCard = (id: string) => void state.requestUseResetCard(id);
   const handleToggleAutoCheckIn = (id: string, enabled: boolean) =>
     void state.setAutoCheckIn(id, enabled);
+  const handleReorderAccounts = (from: number, to: number) => {
+    const agent = currentAgent();
+    const rows = agentRows();
+    const fullOrdered = filterAndSortAccounts(rows, {
+      query: "",
+      filter: "all",
+      sortBy: state.sortBy(),
+      sortDir: state.sortDir(),
+      servingId: servingId(),
+      customOrder: state.accountOrder()[agent],
+    });
+    state.reorderAccounts(agent, fullOrdered, visibleIds(), from, to, { resetSort: true });
+  };
   /** 壳层跳转落到了（或那张卡已不在）之后交回请求，视图不再往回滚。 */
   const clearReveal = () => state.revealAccountId.set(null);
 
@@ -240,7 +256,9 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
                   onDelete={handleDelete}
                   onReauth={handleReauth}
                   onCheckIn={handleCheckIn}
+                  onUseResetCard={handleUseResetCard}
                   onToggleAutoCheckIn={handleToggleAutoCheckIn}
+                  onReorder={handleReorderAccounts}
                   revealAccountId={state.revealAccountId()}
                   onRevealed={clearReveal}
                 />
@@ -270,7 +288,9 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
                 onDelete={handleDelete}
                 onReauth={handleReauth}
                 onCheckIn={handleCheckIn}
+                onUseResetCard={handleUseResetCard}
                 onToggleAutoCheckIn={handleToggleAutoCheckIn}
+                onReorder={handleReorderAccounts}
                 revealAccountId={state.revealAccountId()}
                 onRevealed={clearReveal}
               />
@@ -295,7 +315,9 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
                 onDelete={handleDelete}
                 onReauth={handleReauth}
                 onCheckIn={handleCheckIn}
+                onUseResetCard={handleUseResetCard}
                 onToggleAutoCheckIn={handleToggleAutoCheckIn}
+                onReorder={handleReorderAccounts}
                 revealAccountId={state.revealAccountId()}
                 onRevealed={clearReveal}
               />
@@ -311,6 +333,7 @@ export function AccountsWorkbench(props: { state: AccountsState; lazy?: boolean 
               <Scroll
                 testID="acct-scroll"
                 smoothWheel
+                wheelLineHeight={WHEEL_LINE_HEIGHT}
                 style={{ flex: 1, minHeight: 0, width: "100%" }}
                 contentStyle={{
                   display: "flex",

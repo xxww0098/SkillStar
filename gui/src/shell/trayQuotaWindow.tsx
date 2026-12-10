@@ -151,6 +151,14 @@ function TrayQuotaPopoverWindow(props: { expandedAgent: Signal<string | null> })
               focusWorkbenchFromTray(target?.agent);
               sharedAccountsState.reauth(accountId);
             }}
+            onUseResetCard={(accountId) => {
+              const target = sharedAccountsState
+                .accounts()
+                .find((row) => row.id === accountId);
+              // 花卡要先过确认卡，确认卡只画在主窗：收起下拉窗、拉起主窗，在那里问。
+              focusWorkbenchFromTray(target?.agent);
+              sharedAccountsState.requestUseResetCard(accountId);
+            }}
           />
         </ErrorBoundary>
       </Window>

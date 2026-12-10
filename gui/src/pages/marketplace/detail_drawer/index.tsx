@@ -23,7 +23,7 @@ import {
 } from "./detailState";
 import { createTranslateSession, facadeBridge, type TranslateSession } from "./translate";
 import { SkillMdOverlay } from "./skillMd";
-
+import { WHEEL_LINE_HEIGHT } from "../../../chrome/wheel";
 // 市场详情列 — marketplace/detail_drawer/（mod.rs + column.rs +
 // translate.rs）切片。基座约定：页面（../index.tsx）在 readSide.selected
 // 非空时于固定宽 DETAIL_COLUMN_W 轨道渲染本组件（一次重绘出现、主网格
@@ -114,6 +114,7 @@ export function MarketDetailColumn(props: MarketDetailColumnProps): JSX.Element 
         {/* 列内滚轮不外泄：正文是唯一的 Scroll（chrome/sheet 的约定）。 */}
         <Scroll
           smoothWheel
+          wheelLineHeight={WHEEL_LINE_HEIGHT}
           style={{ flex: 1, minHeight: 0 }}
           contentStyle={{
             paddingHorizontal: 16,

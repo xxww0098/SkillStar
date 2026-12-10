@@ -200,7 +200,7 @@ pub(super) fn preview_install(
         };
         for skill in &fetched.skills {
             let status = if !skill.installable {
-                format!("not installable: {}", skill.frontmatter_issues.join(", "))
+                format!("not installable: {}", skill.frontmatter_issue_summary())
             } else if is_installed_as(&skills_dir, &skill.id) {
                 "already installed — would be overwritten".to_string()
             } else {

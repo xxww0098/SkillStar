@@ -16,7 +16,7 @@ import type {
   RollbackTargetItem,
 } from "./channelsState";
 import { ct, ctf } from "./channelsStrings";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 export function ChannelsModalHost(props: { state: ChannelsState }): JSX.Element {
   const state = props.state;
   return (
@@ -86,7 +86,7 @@ function ChannelsModalDialog(props: { state: ChannelsState }): JSX.Element {
           <If when={state.modalError() !== null}>
             {errorAlert(state.modalError() ?? "")}
           </If>
-          <Scroll smoothWheel style={{ width: "100%", maxHeight: 420 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Scroll smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ width: "100%", maxHeight: 420 }} contentStyle={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <If when={state.modal()?.kind === "create"}>
               <CreateChannelBody state={state} />
             </If>

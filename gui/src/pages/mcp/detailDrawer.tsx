@@ -22,7 +22,7 @@ import {
 import { ms } from "./mcpStrings";
 import type { McpState } from "./state";
 import type { DiscoveredTool, McpAgentTarget } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 /** Tool rows viewport cap inside the Tools & Health card. */
@@ -195,6 +195,7 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
       {/* Single Scroll Body */}
       <Scroll
         smoothWheel
+        wheelLineHeight={WHEEL_LINE_HEIGHT}
         style={{ flex: 1, minHeight: 0, width: "100%" }}
         contentStyle={{ ...COL, padding: 12, gap: 12 }}
       >
@@ -507,6 +508,7 @@ export function McpDetailDrawer(props: { state: McpState }): JSX.Element {
                     keyExtractor={(tool: DiscoveredTool) => tool.name}
                     estimatedItemSize={TOOL_ROW_H}
                     smoothWheel
+                    wheelLineHeight={WHEEL_LINE_HEIGHT}
                     scrollEventThrottle={32}
                     style={{ width: "100%", height: "100%" }}
                     contentStyle={{ padding: 3 }}

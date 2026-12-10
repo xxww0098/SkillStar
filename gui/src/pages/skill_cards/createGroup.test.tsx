@@ -284,11 +284,12 @@ test("a veil press while submitting does not dismiss the deck editor", async () 
   await app.type("id:pack-name", "slow");
   await app.press("id:pack-row-skill-number-04");
   await app.press("id:pack-create");
-  // 提交挂起（busy）：遮罩点击被拦（overlay_closable(!busy)）。
-  await app.press("id:group-editor-veil");
+  // 提交挂起（busy）：遮罩点击被拦（overlay_closable(!busy)）。卡片是容器的
+  // 子元素、会吞掉按压，点左上角卡片之外的那块才是真的点到遮罩。
+  await app.press("id:group-editor-veil", { position: { x: 8, y: 8 } });
   await app.waitFor("text:新建卡组");
-  // 放行后提交完成、对话框自动关闭。
-  await app.press("host-release-commit");
+  // 放行后提交完成、对话框自动关闭。对话框盖着装置按钮，放行走 host 通道。
+  await app.host.send("harness", { action: "release-commit" });
   await app.waitFor("text:created:1");
   expect(app.texts()).not.toContain("新建卡组");
 });

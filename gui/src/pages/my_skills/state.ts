@@ -45,8 +45,10 @@ import {
 } from "./filters";
 import {
   canArmBatch,
+  parseSettledUpdateEvent,
   reportNotification,
   shouldBackgroundCheck,
+  type SettledUpdateOutcome,
   type UpdateReport,
 } from "./updates";
 
@@ -158,6 +160,7 @@ export const linkMenuOpen = signal(false);
 
 export const busy = signal<string | null>(null);
 export const updatingBatch = signal<ReadonlySet<string>>(new Set());
+export const settledUpdates = signal<Readonly<Record<string, SettledUpdateOutcome>>>({});
 export const checkingUpdates = signal(false);
 /** 只有手动「刷新并检查」为真。后台检查不转工具栏图标。 */
 export const manualChecking = signal(false);
@@ -502,22 +505,31 @@ export function updateSkill(name: string): void {
 
 async function runBatchUpdate(names: string[], token: string): Promise<void> {
   if (!canArmBatch(names, busy())) return;
-  const batch = token === "update_all" || token === "batch_update";
-  const single = !batch && names.length === 1 ? names[0] : null;
-  updatingBatch.set(new Set(names));
-  busy.set(token);
+  const batchRun = token === "update_all" || token === "batch_update";
+  const single = !batchRun && names.length === 1 ? names[0] : null;
+  batch(() => {
+    settledUpdates.set({});
+    updatingBatch.set(new Set(names));
+    busy.set(token);
+  });
   // 一批一次 updateSkills：不同来源同时拉取。每个名字有结果时桥会回调，
-  // 只把这个名字从快照拿掉，别的卡继续转。工具栏和选择条仍等整批结束。
+  // 把这个名字从快照拿掉并记录即时结果（成功收起更新钮、移除/改名换提示牌、
+  // 失败停转并保持禁用），别的卡继续转。工具栏和选择条仍等整批结束。
   try {
     const report = (await skillUpdateCall(names, (event) => {
-      const record = event as { name?: unknown };
-      const name = record?.name;
-      if (typeof name !== "string") return;
+      const settled = parseSettledUpdateEvent(event);
+      if (settled === null) return;
       const current = updatingBatch();
-      if (!current.has(name)) return;
-      const next = new Set(current);
-      next.delete(name);
-      updatingBatch.set(next);
+      if (!current.has(settled.name)) return;
+      batch(() => {
+        const next = new Set(current);
+        next.delete(settled.name);
+        updatingBatch.set(next);
+        settledUpdates.set({
+          ...settledUpdates(),
+          [settled.name]: settled.outcome,
+        });
+      });
     })) as unknown as UpdateReport;
     const notice = reportNotification(report, { t, tf });
     if (notice) {
@@ -542,9 +554,15 @@ async function runBatchUpdate(names: string[], token: string): Promise<void> {
     if (single) failSave(`update:${single}`, reason, () => updateSkill(single));
     toast(reason, "error");
   } finally {
-    busy.set(null);
-    updatingBatch.set(new Set());
-    await refresh();
+    try {
+      await refresh();
+    } finally {
+      batch(() => {
+        busy.set(null);
+        updatingBatch.set(new Set());
+        settledUpdates.set({});
+      });
+    }
   }
 }
 

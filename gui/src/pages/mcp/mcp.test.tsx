@@ -340,12 +340,16 @@ test("store install can select or clear every listed agent", async () => {
   await app.type("id:mcp-store-input-BRAVE_API_KEY", "BSA_secret_key");
   await app.press("mcp-store-install-confirm");
   await app.waitUntil(() => app.shows("id:mcp-store-install-error"));
-  // The error toast sits over the dialog and would swallow the next header press.
-  await app.press("notice-close");
-  await app.waitUntil(() => !app.shows("id:notice-close"));
 
   await app.press("mcp-store-agents-select-all");
   await app.press("mcp-store-install-confirm");
+  // The dialog sits over the toast, so its close button can only be pressed
+  // once the install closed the dialog; left there, the toast sits over the
+  // header and would swallow the tab press.
+  await app.waitUntil(() => !app.shows("id:mcp-store-agents-select-all"));
+  await app.press("notice-close");
+  await app.waitUntil(() => !app.shows("id:notice-close"));
+
   await app.press("mcp-tab-managed");
   await app.waitUntil(() => app.shows("id:mcp-card-brave-search"));
   await app.press("mcp-card-brave-search");

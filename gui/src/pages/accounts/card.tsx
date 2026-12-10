@@ -3,7 +3,9 @@
 // agent 才有）/ 底部订阅到期（上游没给就空着）+操作。
 // 颜色全走 paletteToken()，组件体内不预读 props/signal 以保持 nsh getter 响应式。
 
-import { Text, View, computed, effect, type JSX } from "nsh";
+import { Text, View, computed, effect, signal, type JSX } from "nsh";
+import { AgentIcon } from "../../chrome/agentRail";
+import { DragGrip } from "../../chrome/dragGrip";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
 import { pressScaleStyle } from "../../chrome/motion";
@@ -11,6 +13,7 @@ import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquid
 import { Tip } from "../../chrome/tooltip";
 import { isLight, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
+import type { AccountReorderHandle } from "./accountDrag";
 import {
   accountName,
   accountSubtitle,
@@ -106,6 +109,7 @@ export function AccountCard(props: {
   selected: boolean;
   masked: boolean;
   cardWidth: number;
+  reorder?: AccountReorderHandle | null;
   onToggleSelect: () => void;
   onRefresh: () => void;
   onActivate: () => void;
@@ -113,11 +117,16 @@ export function AccountCard(props: {
   onReauth: () => void;
   onCheckIn: () => void;
   onToggleAutoCheckIn: (enabled: boolean) => void;
+  /** 花掉一张重置卡；额度区里「N 张」那枚能按时才有这个入口。 */
+  onUseResetCard: () => void;
 }): JSX.Element {
+  const aimed = signal(false);
   return (
     <View
       testID={`acct-card-${props.account.id}`}
       accessibilityState={{ busy: props.refreshing || props.deleting }}
+      onMouseEnter={() => aimed.set(true)}
+      onMouseLeave={() => aimed.set(false)}
       onContextMenu={(e) =>
         openAccountContextMenu(e, {
           account: props.account,
@@ -131,8 +140,10 @@ export function AccountCard(props: {
         })
       }
       style={{
+        position: "relative",
         display: "flex",
         flexDirection: "column",
+        flex: 1,
         gap: 10,
         width: props.cardWidth,
         paddingVertical: 12,
@@ -156,20 +167,70 @@ export function AccountCard(props: {
           : {}),
       }}
     >
-      <CardTop
-        account={props.account}
-        serving={props.serving}
-        selected={props.selected}
-        masked={props.masked}
-        onToggleSelect={props.onToggleSelect}
-      />
+      <If when={props.reorder != null}>
+        <View
+          style={{
+            position: "absolute",
+            left: 3,
+            top: 16,
+            zIndex: 1,
+            pointerEvents: "none",
+          }}
+        >
+          <DragGrip
+            testID={`acct-grip-${props.account.id}`}
+            shown={() =>
+              (props.reorder?.held() ?? false) ||
+              (aimed() && !(props.reorder?.anyDragging() ?? false))
+            }
+          />
+        </View>
+      </If>
 
-      <LoginSubline account={props.account} masked={props.masked} />
+      <View
+        testID={`acct-card-head-${props.account.id}`}
+        accessibilityHint={props.reorder != null ? t("accountsPage.reorderHint") : undefined}
+        pan={props.reorder != null ? props.reorder.pan : undefined}
+        panActivation={props.reorder != null ? props.reorder.panActivation : undefined}
+        desktop={props.reorder != null ? { windowDrag: false } : undefined}
+        onPanStart={props.reorder != null ? props.reorder.onPanStart : undefined}
+        onPanEnd={props.reorder != null ? props.reorder.onPanEnd : undefined}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+          width: "100%",
+          cursor:
+            props.reorder == null
+              ? undefined
+              : props.reorder.held()
+                ? "grabbing"
+                : "grab",
+        }}
+      >
+        <CardTop
+          account={props.account}
+          serving={props.serving}
+          selected={props.selected}
+          masked={props.masked}
+          onToggleSelect={props.onToggleSelect}
+        />
+
+        <LoginSubline account={props.account} masked={props.masked} />
+      </View>
       <If when={props.account.requiresReauth}>
         <ReauthRow id={props.account.id} busy={props.busy} onReauth={props.onReauth} />
       </If>
 
-      <QuotaArea usage={props.account.usage} testID={`acct-quota-${props.account.id}`} />
+      <QuotaArea
+        usage={props.account.usage}
+        testID={`acct-quota-${props.account.id}`}
+        // 能花卡的账号，「N 张」那枚才是入口；不能花的（只读的那几家）不给，那一枚只是读数。
+        onUseResetCard={
+          props.account.supportsResetCard === true ? props.onUseResetCard : undefined
+        }
+        busy={() => props.busy}
+      />
 
       <If when={props.account.supportsCheckIn === true}>
         <CheckInRow
@@ -231,6 +292,12 @@ function CardTop(props: {
         checked={props.selected}
         label={accountName(props.account) || t("accountsPage.noUsername")}
         onPress={props.onToggleSelect}
+      />
+
+      <AgentIcon
+        testID={`acct-agent-icon-${props.account.id}`}
+        id={props.account.agent}
+        size={16}
       />
 
       <Text

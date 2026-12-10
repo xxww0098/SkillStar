@@ -47,8 +47,10 @@ export function resetCardTip(
  * 提示读起来才一致；认不得的类别退回「重置卡」。Antigravity 的一张卡可以回满两个窗口，
  * 也可以认不出回满的是哪些限额（域层记 `five_hour+week` / `unknown`）：这两种没有
  * 自己的叫法，也退回「重置卡」。
+ *
+ * 花卡的确认卡（resetCardFlow.ts）用的是同一个叫法：提示里叫什么，确认时就问什么。
  */
-function resetCardKindLabel(key: string): string {
+export function resetCardKindLabel(key: string): string {
   if (key === "five_hour") return t("accountsPage.resetCardKindFiveHour");
   if (key === "week" || key === "") return t("accountsPage.resetCardKindWeek");
   return t("accountsPage.resetCardKindAny");

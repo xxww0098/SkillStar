@@ -1,16 +1,26 @@
 // 全局账号额度下拉窗子部件：well 内单列窗口读数（与卡片同一枚 WindowMeter）与点数行。
+// 重置卡那一行的读数与卡片共用一枚（resetCard.tsx）：这家能花卡时它是花卡的入口，点了由
+// 外层把主窗拉到前面、在主窗的共享确认卡里问（确认卡只画在主窗）。
 
 import { Text, View, computed, type Accessor, type JSX } from "nsh";
 import { Icon } from "../../chrome/icons";
+import { glassSurface } from "../../chrome/liquidGlass";
 import { TipLines } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
-import { t, tf } from "../../services/translation";
+import { t } from "../../services/translation";
 import { formatCreditValue, hasQuota, resetCardCount, windowOrder } from "./logic";
+import { ResetCardCount } from "./resetCard";
 import { useResetCardTip } from "./resetCardTip";
 import { WindowMeter } from "./usageMeter";
 import type { AccountView, Credits } from "./types";
 
-export function CompactQuotaWell(props: { account: AccountView; glass?: boolean }): JSX.Element {
+export function CompactQuotaWell(props: {
+  account: AccountView;
+  /** 花掉一张重置卡；给了，「N 张」才是入口（这家不能花卡的、或截长图里不给）。 */
+  onUseResetCard?: () => void;
+  /** 这张卡正被别的单动作占着，或额度正在刷新：入口留着，但按不动。 */
+  busy?: boolean;
+}): JSX.Element {
   const usage = computed(() => props.account.usage);
   const available = computed(() => hasQuota(usage()));
   const noQuotaError = computed(() => (usage()?.error ?? "").trim());
@@ -42,27 +52,17 @@ export function CompactQuotaWell(props: { account: AccountView; glass?: boolean 
 
   return (
     <View
+      testID={`quota-well-${props.account.id}`}
       style={{
         display: "flex",
         flexDirection: "column",
         gap: 6,
         width: "100%",
-        ...(props.glass
-          ? {
-              paddingVertical: 1,
-              paddingHorizontal: 0,
-              borderRadius: 0,
-              borderWidth: 0,
-              backgroundColor: "transparent",
-            }
-          : {
-              paddingVertical: 7,
-              paddingHorizontal: 8,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: paletteToken("border_soft"),
-              backgroundColor: paletteToken("well"),
-            }),
+        paddingVertical: 8,
+        paddingHorizontal: 9,
+        borderRadius: 10,
+        borderWidth: 1,
+        ...glassSurface("well"),
         overflow: "hidden",
       }}
     >
@@ -98,6 +98,8 @@ export function CompactQuotaWell(props: { account: AccountView; glass?: boolean 
             count={resetCardsOrLast()!}
             tip={resetTipOrLast}
             hasAbove={hasAboveResetCards()}
+            onUse={props.onUseResetCard}
+            busy={props.busy}
           />
         </If>
       </If>
@@ -153,12 +155,14 @@ function CompactCreditsLine(props: {
   );
 }
 
+/** 重置卡那一行：行首名字、行尾读数；过期时刻的提示挂在整行上（读数自己不挂，免得两处冒）。 */
 function CompactResetCardsLine(props: {
   count: number;
   tip: Accessor<string[] | null>;
   hasAbove: boolean;
+  onUse?: () => void;
+  busy?: boolean;
 }): JSX.Element {
-  const positive = computed(() => props.count > 0);
   return (
     <View
       testID="quota-reset-cards"
@@ -200,17 +204,13 @@ function CompactResetCardsLine(props: {
           {t("accountsPage.resetCards")}
         </Text>
       </View>
-      <Text
-        style={{
-          flexShrink: 0,
-          fontSize: 10,
-          fontWeight: "700",
-          fontVariant: "tabular-nums",
-          color: positive() ? paletteToken("ok") : paletteToken("fg_muted"),
-        }}
-      >
-        {tf("accountsPage.resetCardsCount", { count: props.count })}
-      </Text>
+      <ResetCardCount
+        look="text"
+        testID="quota-reset-cards-count"
+        count={() => props.count}
+        onUse={props.onUse}
+        busy={() => props.busy === true}
+      />
     </View>
   );
 }

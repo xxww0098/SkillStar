@@ -84,6 +84,27 @@ export interface UsageAction {
   url: string;
 }
 
+/** ss-accounts ResetCardResult（serde snake_case）：一次花卡怎么收的场。 */
+export type ResetCardResult =
+  /** 花掉了一张，额度回满了。 */
+  | "spent"
+  /** 上游收下了，但还没看到额度回满（处理是异步的）：下一次刷新会跟上。 */
+  | "unconfirmed"
+  /** 此刻没有需要重置的额度，卡没花。 */
+  | "nothing_to_reset"
+  /** 没有可用的卡。 */
+  | "no_credit"
+  /** 同一次请求已经花过一张了。 */
+  | "already_redeemed";
+
+/** ss-accounts UseResetCardOutcome（serde camelCase）：花卡的结果与账号的新视图。 */
+export interface UseResetCardOutcome {
+  account: AccountView;
+  result: ResetCardResult;
+  /** 卡花了、之后的额度重读却没读回数字时的原因（上游或网络的原话）；读回来了就没有这一项。 */
+  note?: string | null;
+}
+
 /** ss-accounts UsageSnapshot：一次额度读取。 */
 export interface UsageSnapshot {
   fetchedAt: number;
@@ -142,6 +163,8 @@ export interface AccountView {
   usage?: UsageSnapshot | null;
   /** 这个账号的 agent 有没有每日签到：有，卡片才出签到行（按 agent 注册表派生，不是存下来的）。 */
   supportsCheckIn?: boolean;
+  /** 这个账号的 agent 能不能花掉一张重置卡（按 agent 注册表派生，不是存下来的）：false 时重置卡只读展示数量与到期时刻，不出花卡的入口（目前是 Antigravity 与没有重置卡的各家）。 */
+  supportsResetCard?: boolean;
   /** 自动签到开着（按账号，默认关）。 */
   autoCheckIn?: boolean;
   /** 上一次签到的答案；从没问过时为空。 */

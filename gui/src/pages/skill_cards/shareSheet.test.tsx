@@ -99,3 +99,21 @@ test("a press on the veil dismisses the sheet", async () => {
   expect(app.texts()).toContain("分享卡组");
   expect(app.texts().some((s) => s.startsWith("/tmp/"))).toBe(false);
 });
+
+test("the header's close button is a named icon action and dismisses the sheet", async () => {
+  const app = await openSheet();
+  await app.waitFor("id:share-close");
+  // 标题行右端的关闭钮：纯图标动作带可访问名称「关闭」，位置在卡组名之后。
+  const close = app.accessibility("id:share-close");
+  expect(close?.role).toBe("button");
+  expect(close?.label).toBe("关闭");
+  const closeLayout = app.layout("id:share-close");
+  const nameLayout = app.layout("text:测试卡组 Deck");
+  expect(closeLayout).not.toBeNull();
+  expect(nameLayout).not.toBeNull();
+  expect(closeLayout!.x).toBeGreaterThan(nameLayout!.x + nameLayout!.width);
+  await app.press("share-close");
+  expect(app.texts()).not.toContain("分享卡组");
+  await app.press("harness-open");
+  expect(app.texts()).toContain("分享卡组");
+});

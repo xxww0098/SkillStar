@@ -41,7 +41,7 @@ import type {
   SnapshotErrorInfo,
   SnapshotStatusTag,
 } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 市场板面 — board.rs + view.rs 的板区对位。
 //
 // 技能榜与官方发布者列表均走 nsh `<List>` 行虚拟化，仅构建视口附近的行，
@@ -260,6 +260,7 @@ function OfficialBoard(props: {
       keyExtractor={(publisher) => publisher.name}
       estimatedItemSize={PUBLISHER_ROW_H + CARD_GAP}
       smoothWheel
+      wheelLineHeight={WHEEL_LINE_HEIGHT}
       style={{ width: "100%", height: "100%" }}
       contentStyle={{
         paddingTop: SKILL_SCROLL_PT,
@@ -459,6 +460,7 @@ function SkillBoard(props: {
       keyExtractor={(_row, index) => String(index)}
       estimatedItemSize={stride()}
       smoothWheel
+      wheelLineHeight={WHEEL_LINE_HEIGHT}
       style={{ width: "100%", height: "100%" }}
       contentStyle={{
         paddingTop: SKILL_SCROLL_PT,

@@ -21,7 +21,7 @@ import {
   type SkillRow,
 } from "./importModalState";
 import { CountPill } from "./importModalPhases";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 选择相 — import_modal/select.rs 对位：源行 + 计数、筛选、插件提示、审计
 // 井、勾选列表、安装条（Quick Pack / 全选 / 全深度 / 全部重装 / 安装）。
 
@@ -314,6 +314,7 @@ export function SelectBody(): JSX.Element {
             keyExtractor={(skill) => skill.id}
             estimatedItemSize={54}
             smoothWheel
+            wheelLineHeight={WHEEL_LINE_HEIGHT}
             style={{ width: "100%", height: "100%" }}
           >
             {(skill) => <SkillRowView skill={skill} />}
@@ -564,6 +565,11 @@ function SkillRowView(props: { skill: Accessor<SkillRow> }): JSX.Element {
               </View>
             </If>
           </View>
+          <If when={props.skill().yamlError}>
+            <Text style={{ fontSize: 11, color: paletteToken("danger"), marginTop: 2 }}>
+              {props.skill().yamlError ?? ""}
+            </Text>
+          </If>
           <If when={props.skill().description.length > 0}>
             <Text
               style={{

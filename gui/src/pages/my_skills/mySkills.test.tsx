@@ -30,9 +30,12 @@ import {
 import {
   BACKGROUND_CHECK_INTERVAL_MS,
   canArmBatch,
+  effectiveUpstreamProblem,
+  parseSettledUpdateEvent,
   reportLines,
   reportNeedsAttention,
   reportNotification,
+  showSkillUpdateAction,
   skillUpdateInFlight,
   shouldBackgroundCheck,
   type UpdateReport,
@@ -362,6 +365,48 @@ test("the card ellipsis follows the click-time batch snapshot (updates.rs)", () 
   expect(skillUpdateInFlight(pending, "alpha", new Set())).toBe(false);
   expect(skillUpdateInFlight(other, "alpha", new Set())).toBe(false);
   expect(skillUpdateInFlight(pending, null, batch)).toBe(false);
+});
+
+test("settled update outcomes hide updated actions, surface upstream problems, and keep failures visible", () => {
+  expect(parseSettledUpdateEvent(null)).toBeNull();
+  expect(parseSettledUpdateEvent({ name: "" })).toBeNull();
+  expect(parseSettledUpdateEvent({ name: "alpha" })).toEqual({ name: "alpha", outcome: "unchanged" });
+  expect(parseSettledUpdateEvent({ name: "alpha", outcome: "bogus" })).toEqual({
+    name: "alpha",
+    outcome: "unchanged",
+  });
+  expect(parseSettledUpdateEvent({ name: "alpha", outcome: "updated" })).toEqual({
+    name: "alpha",
+    outcome: "updated",
+  });
+  expect(parseSettledUpdateEvent({ name: "beta", outcome: "removed" })).toEqual({
+    name: "beta",
+    outcome: "removed",
+  });
+  expect(parseSettledUpdateEvent({ name: "gamma", outcome: "identity_changed" })).toEqual({
+    name: "gamma",
+    outcome: "identity_changed",
+  });
+
+  const pending = { ...skill("alpha", ""), updateAvailable: true };
+  const local = { ...skill("local-tool", ""), skillType: "local" as const, updateAvailable: true };
+
+  expect(showSkillUpdateAction(pending, {})).toBe(true);
+  expect(showSkillUpdateAction(pending, { alpha: "updated" })).toBe(false);
+  expect(showSkillUpdateAction(pending, { alpha: "unchanged" })).toBe(true);
+  expect(showSkillUpdateAction(pending, { alpha: "removed" })).toBe(false);
+  expect(showSkillUpdateAction(pending, { alpha: "identity_changed" })).toBe(false);
+  expect(showSkillUpdateAction(local, { "local-tool": "unchanged" })).toBe(false);
+
+  expect(effectiveUpstreamProblem(pending, { alpha: "removed" })).toBe("removed");
+  expect(effectiveUpstreamProblem(pending, { alpha: "identity_changed" })).toBe("identity_changed");
+  expect(
+    effectiveUpstreamProblem(
+      { ...pending, upstreamChange: { kind: "identity_changed", upstreamName: "next" } },
+      {}
+    )
+  ).toBe("identity_changed");
+  expect(effectiveUpstreamProblem(local, { "local-tool": "removed" })).toBeNull();
 });
 
 test("the background check throttles to thirty minutes (updates.rs)", () => {

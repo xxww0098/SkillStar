@@ -22,7 +22,6 @@ import {
 const PRESETS: MirrorPresetDto[] = [
   { id: "ghproxy_vip", name: "GHProxy.vip", url: "https://ghproxy.vip/", supports_clone: true },
   { id: "gh_proxy_com", name: "GH-Proxy.com", url: "https://gh-proxy.com/", supports_clone: true },
-  { id: "gh_llkk", name: "GH LLKK", url: "https://gh.llkk.cc/", supports_clone: true },
   { id: "ghfast_top", name: "GHFast.top", url: "https://ghfast.top/", supports_clone: true },
 ];
 
@@ -32,7 +31,7 @@ const INITIAL: MirrorConfigDto = {
   enabled: true,
   preset_id: "ghproxy_vip",
   custom_url: "https://mirror.example",
-  order: ["ghproxy_vip", "gh_proxy_com", "gh_llkk", "ghfast_top", "custom"],
+  order: ["ghproxy_vip", "gh_proxy_com", "ghfast_top", "custom"],
 };
 
 function cloneConfig(config: MirrorConfigDto): MirrorConfigDto {

@@ -76,7 +76,7 @@ fn install_repo_json(opts: &InstallOpts<'_>, destination: &InstallDestination) {
             format!(
                 "Skill '{}' is not installable: {}",
                 skill.id,
-                skill.frontmatter_issues.join(", ")
+                skill.frontmatter_issue_summary()
             )
         })
         .collect::<Vec<_>>();
@@ -135,7 +135,7 @@ fn install_repo_json(opts: &InstallOpts<'_>, destination: &InstallDestination) {
                 reason: Some(if skill.internal {
                     "internal".to_string()
                 } else {
-                    skill.frontmatter_issues.join(", ")
+                    skill.frontmatter_issue_summary()
                 }),
                 ..result(destination, Some(skill.id.clone()), "skipped")
             });

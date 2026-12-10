@@ -30,12 +30,6 @@ pub fn builtin_presets() -> Vec<MirrorPreset> {
             supports_clone: true,
         },
         MirrorPreset {
-            id: "gh_llkk".into(),
-            name: "GH LLKK".into(),
-            url: "https://gh.llkk.cc/".into(),
-            supports_clone: true,
-        },
-        MirrorPreset {
             id: "ghfast_top".into(),
             name: "GHFast.top".into(),
             url: "https://ghfast.top/".into(),
@@ -303,7 +297,7 @@ mod tests {
     #[test]
     fn builtin_presets_are_valid() {
         let presets = builtin_presets();
-        assert!(presets.len() >= 4);
+        assert!(presets.len() >= 2, "the fallback chain needs more than one preset");
         for preset in &presets {
             assert!(!preset.id.is_empty());
             assert!(!preset.name.is_empty());
@@ -519,18 +513,73 @@ mod tests {
         let path = crate::infra::paths::github_mirror_config_path();
         crate::infra::fs_ops::atomic_write(
             &path,
-            br#"{"enabled":true,"preset_id":"gh_llkk","custom_url":null}"#,
+            br#"{"enabled":true,"preset_id":"ghfast_top","custom_url":null}"#,
         )
         .unwrap();
 
         let loaded = load_config().unwrap();
-        assert_eq!(loaded.preset_id.as_deref(), Some("gh_llkk"));
+        assert_eq!(loaded.preset_id.as_deref(), Some("ghfast_top"));
         assert_eq!(
             loaded.order.as_ref().unwrap()[0],
-            "gh_llkk",
+            "ghfast_top",
             "legacy selected preset must stay the primary"
         );
-        assert_eq!(declaration_order_candidates()[0], "https://gh.llkk.cc/");
+        assert_eq!(declaration_order_candidates()[0], "https://ghfast.top/");
+
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
+        unsafe {
+            std::env::remove_var("SKILLSTAR_DATA_DIR");
+        }
+    }
+
+    /// A config saved before GH LLKK was retired still names it. Loading drops
+    /// the id wherever it sits; when it led the chain, the user's next entry
+    /// takes over as the primary.
+    #[test]
+    fn stored_order_naming_a_retired_preset_drops_it_on_load() {
+        let _guard = crate::config::test_env_lock()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
+        unsafe {
+            std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
+        }
+
+        fn ids(config: &GitHubMirrorConfig) -> Vec<&str> {
+            config
+                .order
+                .as_deref()
+                .unwrap()
+                .iter()
+                .map(String::as_str)
+                .collect()
+        }
+        let path = crate::infra::paths::github_mirror_config_path();
+
+        // It led the chain: the next entry the user had is now the primary.
+        crate::infra::fs_ops::atomic_write(
+            &path,
+            br#"{"enabled":true,"preset_id":"gh_llkk","custom_url":null,"order":["gh_llkk","ghfast_top","custom","ghproxy_vip"]}"#,
+        )
+        .unwrap();
+        let loaded = load_config().unwrap();
+        assert_eq!(loaded.preset_id.as_deref(), Some("ghfast_top"));
+        assert_eq!(ids(&loaded), ["ghfast_top", CUSTOM_ENTRY_ID, "ghproxy_vip", "gh_proxy_com"]);
+        assert_eq!(
+            declaration_order_candidates(),
+            ["https://ghfast.top/", "https://ghproxy.vip/", "https://gh-proxy.com/"]
+        );
+
+        // It sat in the middle: the rest keep their relative order.
+        crate::infra::fs_ops::atomic_write(
+            &path,
+            br#"{"enabled":true,"preset_id":"ghproxy_vip","custom_url":null,"order":["ghproxy_vip","gh_llkk","ghfast_top"]}"#,
+        )
+        .unwrap();
+        let loaded = load_config().unwrap();
+        assert_eq!(loaded.preset_id.as_deref(), Some("ghproxy_vip"));
+        assert_eq!(ids(&loaded), ["ghproxy_vip", "ghfast_top", "gh_proxy_com", CUSTOM_ENTRY_ID]);
 
         // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {
@@ -554,21 +603,20 @@ mod tests {
             preset_id: Some("ghproxy_vip".into()),
             custom_url: None,
             order: Some(vec![
-                "gh_llkk".into(),
+                "ghfast_top".into(),
                 "gh_proxy_com".into(),
                 "ghproxy_vip".into(),
-                "ghfast_top".into(),
                 CUSTOM_ENTRY_ID.into(),
             ]),
         })
         .unwrap();
 
         // Kill the user's #1: #2 takes over without any latency re-sort.
-        crate::config::github_health::record_failure("https://gh.llkk.cc/");
-        crate::config::github_health::record_failure("https://gh.llkk.cc/");
+        crate::config::github_health::record_failure("https://ghfast.top/");
+        crate::config::github_health::record_failure("https://ghfast.top/");
         let ranked = candidate_mirror_urls();
         assert_eq!(ranked[0], "https://gh-proxy.com/");
-        assert!(!ranked.contains(&"https://gh.llkk.cc/".to_string()));
+        assert!(!ranked.contains(&"https://ghfast.top/".to_string()));
 
         // SAFETY: test code; the test env lock is held, so environment writes are serialised.
         unsafe {

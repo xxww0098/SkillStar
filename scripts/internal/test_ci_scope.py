@@ -11,12 +11,35 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = Path(__file__).with_name("ci_scope.sh")
 
+# Git variables that pin a command to the *calling* repository; the same list
+# as HOST_GIT_ENV_VARS in crates/ss-core/src/infra/path_env.rs. A hook passes
+# them on, and in a linked worktree GIT_DIR and GIT_INDEX_FILE are absolute
+# paths into the real repository: inherited by the fixture's git, they turn its
+# `init`, `config`, `add` and `commit` against that repository.
+HOST_GIT_ENV_VARS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_NAMESPACE",
+)
+
+
+def fixture_env():
+    """The environment, without what would pin the fixture's commands elsewhere."""
+    return {key: value for key, value in os.environ.items() if key not in HOST_GIT_ENV_VARS}
+
 
 def git(root, *args):
-    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    """git in the fixture, checked; returns the completed process."""
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                          encoding="utf-8", env=fixture_env())
 
 
 class CiScope(unittest.TestCase):
@@ -44,12 +67,10 @@ class CiScope(unittest.TestCase):
             file.write_text(path + "\n", encoding="utf-8")
         git(self.root, "add", "-A")
         git(self.root, "commit", "-q", "-m", " ".join(paths))
-        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root, check=True,
-                             capture_output=True, encoding="utf-8")
-        return out.stdout.strip()
+        return git(self.root, "rev-parse", "HEAD").stdout.strip()
 
     def scope(self, head, base=None, event="push", ref="refs/heads/main"):
-        env = {key: value for key, value in os.environ.items()
+        env = {key: value for key, value in fixture_env().items()
                if not key.startswith("CI_SCOPE_")}
         env.update(
             CI_SCOPE_EVENT=event,
@@ -122,6 +143,25 @@ class CiScope(unittest.TestCase):
         head = self.commit("docs/a.md")
         self.assertEqual(self.scope(head),
                          {"product": "true", "packaging": "true"})
+
+    def test_the_fixture_ignores_the_repository_of_the_caller(self):
+        # A hook in a linked worktree exports GIT_DIR and GIT_INDEX_FILE as
+        # absolute paths into the repository it runs for. Inherited, the
+        # fixture's git acts on that repository instead (2026-12-10: a commit
+        # from a linked worktree marked the main repository bare, replaced its
+        # user and left a `topic` branch behind).
+        host = Path(self.stack.name) / "host"
+        host.mkdir()
+        git(host, "init", "-q")
+        caller = {"GIT_DIR": str(host / ".git"), "GIT_INDEX_FILE": str(host / ".git" / "index")}
+        with mock.patch.dict(os.environ, caller):
+            head = self.commit("docs/a.md")
+            self.assertEqual(self.scope(head, self.checked),
+                             {"product": "false", "packaging": "false"})
+        landed = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=host,
+                                capture_output=True, env=fixture_env())
+        self.assertNotEqual(landed.returncode, 0,
+                            "the fixture's commit landed in the caller's repository")
 
 
 if __name__ == "__main__":

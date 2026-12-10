@@ -88,9 +88,89 @@ test("buildPopoverAgentGroups keeps configured or live agents only and sorts alt
   expect(groups.map((g) => g.agentId)).toEqual(["codex", "cursor"]);
   expect(groups[0].primary?.id).toBe("cx-serving");
   expect(groups[0].primaryServing).toBe(true);
+  expect(groups[0].customAccountOrder).toBe(false);
   expect(groups[0].alternates.map((a) => a.id)).toEqual(["cx-alt-high", "cx-alt-low"]);
   expect(groups[1].primary).toBeNull();
+  expect(groups[1].customAccountOrder).toBe(false);
   expect(groups[1].untrackedIdentity).toBe("local@cursor.sh");
+});
+
+test("buildPopoverAgentGroups applies saved custom account order while keeping serving account primary", () => {
+  const agents: AgentRow[] = [{ id: "codex", displayName: "Codex" }];
+  const accounts: AccountView[] = [
+    makeAccount({
+      id: "cx-serving",
+      agent: "codex",
+      isActive: true,
+      createdAt: 1,
+      usage: {
+        fetchedAt: 1000,
+        windows: [{ key: "five_hour", label: "5h", remainingPercent: 55, unit: "percent" }],
+      },
+    }),
+    makeAccount({
+      id: "cx-alt-low",
+      agent: "codex",
+      createdAt: 2,
+      usage: {
+        fetchedAt: 1000,
+        windows: [{ key: "five_hour", label: "5h", remainingPercent: 25, unit: "percent" }],
+      },
+    }),
+    makeAccount({
+      id: "cx-alt-high",
+      agent: "codex",
+      createdAt: 3,
+      usage: {
+        fetchedAt: 1000,
+        windows: [{ key: "five_hour", label: "5h", remainingPercent: 95, unit: "percent" }],
+      },
+    }),
+    makeAccount({
+      id: "cx-newcomer",
+      agent: "codex",
+      createdAt: 4,
+      usage: {
+        fetchedAt: 1000,
+        windows: [{ key: "five_hour", label: "5h", remainingPercent: 75, unit: "percent" }],
+      },
+    }),
+  ];
+  const live: AgentLive[] = [
+    { agent: "codex", identity: "dev@example.com", accountId: "cx-serving", source: "cli" },
+  ];
+
+  // Serving account stays primary; saved order puts cx-alt-low ahead of cx-alt-high; newcomer appends at end.
+  const ordered = buildPopoverAgentGroups(agents, accounts, live, {
+    codex: ["cx-serving", "cx-alt-low", "cx-alt-high"],
+  });
+  expect(ordered[0].primary?.id).toBe("cx-serving");
+  expect(ordered[0].customAccountOrder).toBe(true);
+  expect(ordered[0].alternates.map((a) => a.id)).toEqual([
+    "cx-alt-low",
+    "cx-alt-high",
+    "cx-newcomer",
+  ]);
+
+  // When nothing is serving, primary picks the first account in custom order.
+  const noServing = buildPopoverAgentGroups(agents, accounts, [{ agent: "codex", accountId: null, source: "cli" }], {
+    codex: ["cx-alt-low", "cx-serving", "cx-alt-high"],
+  });
+  expect(noServing[0].primary?.id).toBe("cx-alt-low");
+  expect(noServing[0].alternates.map((a) => a.id)).toEqual([
+    "cx-serving",
+    "cx-alt-high",
+    "cx-newcomer",
+  ]);
+
+  // Stale ids that match no stored account keep customAccountOrder false.
+  const stale = buildPopoverAgentGroups(agents, accounts, live, { codex: ["deleted-id"] });
+  expect(stale[0].customAccountOrder).toBe(false);
+  expect(stale[0].alternates.map((a) => a.id)).toEqual([
+    "cx-alt-high",
+    "cx-newcomer",
+    "cx-alt-low",
+  ]);
 });
 
 test("a client logout or external switch supersedes an older active account row", () => {
@@ -857,4 +937,81 @@ test("a switch to a client that only reads its credential at launch leaves a res
   await app.waitFor("id:quota-popover-restart");
   await app.press("id:quota-popover-restart-close");
   await app.waitUntil(() => !app.shows("id:quota-popover-restart"));
+});
+
+test("dock quota card wraps progress bars in a rounded well inside popup glass mode", async () => {
+  const app = await open(HOST, { width: 420, height: 640, platform: "macos" });
+  await app.waitUntil(() => app.shows("id:quota-well-cx-active"));
+
+  await app.host.send("popover-harness", { cmd: "set-popup-window", active: true });
+  await app.host.send("popover-harness", { cmd: "set-theme", mode: "current" });
+  expect(app.viewStyle("id:quota-well-cx-active")?.backgroundColor).toBe("#111014ff");
+
+  const checkInset = () => {
+    const well = app.layout("id:quota-well-cx-active")!;
+    const meter = app.layout("id:acct-meter-five_hour")!;
+    expect(meter.x).toBeGreaterThan(well.x);
+    expect(meter.y).toBeGreaterThan(well.y);
+    expect(meter.x + meter.width).toBeLessThan(well.x + well.width);
+    expect(meter.y + meter.height).toBeLessThan(well.y + well.height);
+  };
+  checkInset();
+
+  await app.host.send("popover-harness", { cmd: "set-theme", mode: "paper" });
+  expect(app.viewStyle("id:quota-well-cx-active")?.backgroundColor).toBe("#f2f2f2ff");
+  checkInset();
+
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: true });
+  await app.waitUntil(() => app.shows("id:quota-popover-long"));
+  expect(app.viewStyle("id:quota-well-cx-active")?.backgroundColor).toBe("#f2f2f2ff");
+  checkInset();
+});
+
+test("dragging an expanded alternate row reorders standby accounts, stays synced with workbench, and hides grips in capture mode", async () => {
+  const app = await open(HOST, { width: 420, height: 640, platform: "macos" });
+  await app.waitUntil(() => app.shows("id:quota-group-codex"));
+
+  await app.press("id:quota-group-head-codex");
+  await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
+  expect(app.texts()).toContain(qt("quotaPopover.alternatesHeader"));
+  expect(app.texts().indexOf("Backup Ultra")).toBeLessThan(app.texts().indexOf("Backup Low"));
+
+  // 六点手柄平时透明，悬停备选行后淡入。
+  expect(app.viewStyle("id:quota-alt-grip-cx-low")?.opacity).toBe(0);
+  await app.hover("id:quota-alt-cx-low");
+  expect(app.viewStyle("id:quota-alt-grip-cx-low")?.opacity).toBe(1);
+
+  // 向上拖动 cx-low（Backup Low）到 cx-full（Backup Ultra）上面。
+  await app.drag("id:quota-alt-cx-low", { y: -60 });
+  await app.waitUntil(
+    () => app.texts().indexOf("Backup Low") < app.texts().indexOf("Backup Ultra"),
+  );
+  expect(app.texts()).toContain(qt("quotaPopover.alternatesHeaderCustom"));
+  expect(app.texts()).toContain("cardOrder:codex=cx-active,cx-low,cx-full");
+
+  // 截长模式保留自定义顺序并隐藏拖拽手柄。
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: true });
+  await app.waitUntil(() => app.shows("id:quota-popover-long"));
+  expect(app.shows("id:quota-alt-grip-cx-low")).toBe(false);
+  const lowMasked = maskAccountText("Backup Low", true);
+  const ultraMasked = maskAccountText("Backup Ultra", true);
+  expect(app.texts().indexOf(lowMasked)).toBeLessThan(app.texts().indexOf(ultraMasked));
+
+  // 退出截长模式，备选行右侧切号按钮依然可点击生效。
+  await app.host.send("popover-harness", { cmd: "set-capturing", active: false });
+  await app.waitUntil(() => app.shows("id:quota-popover-scroll"));
+  await app.press("id:quota-switch-cx-low");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("switched:cx-low")));
+
+  // 重置后模拟从工作台侧改序：托盘下拉窗立刻同步新顺序。
+  await app.host.send("popover-harness", { cmd: "reset" });
+  await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
+  await app.waitUntil(
+    () => app.texts().indexOf("Backup Ultra") < app.texts().indexOf("Backup Low"),
+  );
+  await app.host.send("popover-harness", { cmd: "reorder-from-workbench" });
+  await app.waitUntil(
+    () => app.texts().indexOf("Backup Low") < app.texts().indexOf("Backup Ultra"),
+  );
+  expect(app.texts()).toContain(qt("quotaPopover.alternatesHeaderCustom"));
 });

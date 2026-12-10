@@ -4,6 +4,7 @@
 
 import { Text, View, computed, signal, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
+import { DragGrip } from "../../chrome/dragGrip";
 import { IconSpin, RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
 import { glassHover, glassSurface } from "../../chrome/liquidGlass";
@@ -11,11 +12,10 @@ import { Tip } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { openAccountContextMenu } from "./accountContextMenu";
-import { DragGrip } from "./dragGrip";
 import type { QuotaReorderHandle } from "./quotaPopoverDrag";
 import { PlanBadge, QuotaErrorBadge, ServingBadge } from "./card";
 import { canSwitch, maskAccountText } from "./logic";
-import { AlternateAccountRow } from "./quotaPopoverAlternates";
+import { AlternateAccountRow, DraggableAlternateRows } from "./quotaPopoverAlternates";
 import { compactIdentity, type PopoverAgentGroup } from "./quotaPopoverLogic";
 import { CompactQuotaWell } from "./quotaPopoverMeters";
 import { qt } from "./quotaPopoverStrings";
@@ -39,7 +39,10 @@ export function AgentQuotaCard(props: {
   onActivate: (id: string) => void;
   onRefresh: (id: string) => void;
   onReauth: (id: string) => void;
+  /** 花掉一张重置卡（主卡额度区里「N 张」那枚能按时才有入口）；截长图那扇窗不给。 */
+  onUseResetCard?: (id: string) => void;
   onOpenAgent: () => void;
+  onReorderAlternates: (from: number, to: number) => void;
 }): JSX.Element {
   const canExpand = computed(() => props.group.alternates.length > 0);
   const primary = computed(() => props.group.primary);
@@ -291,7 +294,17 @@ export function AgentQuotaCard(props: {
         else={
           <If
             when={Boolean(primaryOrLast()?.requiresReauth)}
-            else={<CompactQuotaWell account={primaryOrLast()!} glass={props.glass} />}
+            else={
+              <CompactQuotaWell
+                account={primaryOrLast()!}
+                onUseResetCard={
+                  primaryOrLast()?.supportsResetCard === true && props.onUseResetCard
+                    ? () => props.onUseResetCard?.(primaryId())
+                    : undefined
+                }
+                busy={primaryBusy()}
+              />
+            }
           >
             <CompactReauthBar
               id={primaryId()}
@@ -311,14 +324,9 @@ export function AgentQuotaCard(props: {
             justifyContent: "space-between",
             paddingHorizontal: 8,
             paddingVertical: 6,
-            borderRadius: 8,
+            borderRadius: 10,
             borderWidth: 1,
-            ...(props.glass
-              ? glassSurface("well")
-              : {
-                  borderColor: paletteToken("border_soft"),
-                  backgroundColor: paletteToken("well"),
-                }),
+            ...glassSurface("well"),
             cursor: "pointer",
           }}
           hoverStyle={glassHover("ghost")}
@@ -363,7 +371,11 @@ export function AgentQuotaCard(props: {
             }}
           >
             <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("fg_faint") }}>
-              {qt("quotaPopover.alternatesHeader")}
+              {qt(
+                props.group.customAccountOrder
+                  ? "quotaPopover.alternatesHeaderCustom"
+                  : "quotaPopover.alternatesHeader",
+              )}
             </Text>
             <If when={primary() !== null}>
               <View
@@ -395,13 +407,17 @@ export function AgentQuotaCard(props: {
             </If>
           </View>
 
-          <Each of={props.group.alternates} key={(alt) => alt.id}>
-            {(alt) => (
+          <DraggableAlternateRows
+            alternates={() => props.group.alternates}
+            enabled={() => props.reorder != null && props.group.alternates.length > 1}
+            onReorder={props.onReorderAlternates}
+            renderRow={(alt, altReorder) => (
               <AlternateAccountRow
                 account={alt()}
                 agentName={props.group.agentName}
                 masked={props.masked}
                 glass={props.glass}
+                reorder={altReorder()}
                 switching={props.busyId === alt().id}
                 refreshing={isIdIn(props.refreshingIds, alt().id)}
                 disabled={
@@ -415,7 +431,7 @@ export function AgentQuotaCard(props: {
                 onOpenAgent={props.onOpenAgent}
               />
             )}
-          </Each>
+          />
         </View>
       </If>
     </View>

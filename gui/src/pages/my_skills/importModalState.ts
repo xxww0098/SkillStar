@@ -38,6 +38,7 @@ export interface SkillRow {
   installable: boolean;
   internal: boolean;
   frontmatterIssues: string[];
+  yamlError?: string | null;
 }
 
 /** ScanInfo（一次扫描的结果）。 */

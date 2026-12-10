@@ -14,6 +14,7 @@ import {
   profiles,
   selectedSkill,
   setSnapshotLoaderForTest,
+  settledUpdates,
   skills,
 } from "./state";
 import type { AgentProfileRecord, SkillRecord } from "./filters";
@@ -385,6 +386,18 @@ function App(): JSX.Element {
         <Button testID="host-busy-demo" onPress={() => (busy() === "drawer-demo" ? busy.set("host-hold") : busy.set("drawer-demo"))}>
           <Text>busy-demo</Text>
         </Button>
+        <Button testID="host-batch-hold" onPress={() => (busy() === "update_all" ? busy.set("host-hold") : busy.set("update_all"))}>
+          <Text>batch-hold</Text>
+        </Button>
+        <Button testID="host-settle-demo-updated" onPress={() => settledUpdates.set({ ...settledUpdates(), "drawer-demo": "updated" })}>
+          <Text>settle-demo-updated</Text>
+        </Button>
+        <Button testID="host-settle-demo-unchanged" onPress={() => settledUpdates.set({ ...settledUpdates(), "drawer-demo": "unchanged" })}>
+          <Text>settle-demo-unchanged</Text>
+        </Button>
+        <Button testID="host-clear-settled" onPress={() => settledUpdates.set({})}>
+          <Text>clear-settled</Text>
+        </Button>
         <Button testID="host-toggle-skip" onPress={() => toggleOutcome.set("skip")}>
           <Text>toggle-skip</Text>
         </Button>
@@ -464,6 +477,7 @@ function App(): JSX.Element {
         updatingBatch={
           liveBusy() === "drawer-demo" ? new Set(["drawer-demo"]) : new Set()
         }
+        settledUpdates={settledUpdates()}
         descriptionChoices={descriptionChoices()}
         onClose={() => {
           closed.set(closed() + 1);

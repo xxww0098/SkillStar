@@ -28,7 +28,7 @@ import { createProjectsState, type ProjectsState } from "./state";
 import { ProjectDetail, SelectProjectHint } from "./detail";
 import { openRegisterDialog } from "./dialogs";
 import type { ProjectEntry } from "./bridge";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 页面实体：keep-alive 单挂载的真桥 state（测试装置自建假桥 state）。
 const pageState = createProjectsState(realProjectsBridge);
 
@@ -244,6 +244,7 @@ function ProjectRailList(props: { state: ProjectsState }): JSX.Element {
           keyExtractor={(entry: ProjectEntry) => entry.name}
           estimatedItemSize={62}
           smoothWheel
+          wheelLineHeight={WHEEL_LINE_HEIGHT}
           scrollEventThrottle={32}
           style={{ flex: 1, minHeight: 0, width: "100%" }}
           contentStyle={{ padding: 8, paddingBottom: 4 }}

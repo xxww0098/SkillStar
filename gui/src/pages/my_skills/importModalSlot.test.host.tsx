@@ -71,11 +71,12 @@ function fakeScan(): ScanView {
       {
         id: "broken-skill",
         folderPath: "broken-skill",
-        description: "frontmatter is not YAML",
+        description: "",
         alreadyInstalled: false,
         installable: false,
         internal: false,
         frontmatterIssues: ["malformed_frontmatter"],
+        yamlError: "SKILL.md frontmatter is not valid YAML: mapping values are not allowed in this context at line 3 column 22",
       },
     ],
   };

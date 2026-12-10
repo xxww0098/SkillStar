@@ -23,6 +23,11 @@ const DEFAULT_ACCOUNTS_AUTO_REFRESH_MS: u64 = 300_000;
 const ACCOUNTS_AGENT_ORDER_KEY: &str = "accounts_agent_order";
 const AGENT_ORDER_LIMIT: usize = 64;
 const AGENT_ID_LIMIT: usize = 64;
+/// Per-agent account card order shared by the accounts workbench and quota popover.
+/// Missing key means "default sort". Capped so a corrupt file cannot grow the map.
+const ACCOUNTS_CARD_ORDER_KEY: &str = "accounts_card_order";
+const ACCOUNT_ORDER_LIMIT: usize = 512;
+const ACCOUNT_ID_LIMIT: usize = 128;
 const TRAY_QUOTA_ENABLED_KEY: &str = "tray_quota_enabled";
 const LEGACY_TRAY_SHOW_PERCENT_KEY: &str = "tray_show_percent";
 
@@ -101,6 +106,60 @@ fn accounts_agent_order(raw: &PrefsMap) -> Vec<String> {
         return Vec::new();
     };
     sanitize_agent_order(items.iter().filter_map(|item| item.as_str()))
+}
+
+fn sanitize_account_ids<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut order = Vec::new();
+    for id in ids {
+        let id = id.trim();
+        if id.is_empty() || id.len() > ACCOUNT_ID_LIMIT {
+            continue;
+        }
+        if order.iter().any(|seen| seen == id) {
+            continue;
+        }
+        order.push(id.to_owned());
+        if order.len() == ACCOUNT_ORDER_LIMIT {
+            break;
+        }
+    }
+    order
+}
+
+fn sanitize_card_order(value: &JsonValue) -> JsonMap<String, JsonValue> {
+    let Some(map) = value.as_object() else {
+        return JsonMap::new();
+    };
+    let mut out = JsonMap::new();
+    for (agent, entries) in map {
+        let agent = agent.trim();
+        if agent.is_empty() || agent.len() > AGENT_ID_LIMIT {
+            continue;
+        }
+        let Some(items) = entries.as_array() else {
+            continue;
+        };
+        let ids = sanitize_account_ids(items.iter().filter_map(|item| item.as_str()));
+        if ids.is_empty() {
+            continue;
+        }
+        out.insert(
+            agent.to_owned(),
+            JsonValue::Array(ids.into_iter().map(JsonValue::String).collect()),
+        );
+        if out.len() == AGENT_ORDER_LIMIT {
+            break;
+        }
+    }
+    out
+}
+
+fn accounts_card_order(raw: &PrefsMap) -> JsonValue {
+    JsonValue::Object(
+        raw.get(ACCOUNTS_CARD_ORDER_KEY)
+            .map(sanitize_card_order)
+            .unwrap_or_default(),
+    )
 }
 
 fn read_prefs() -> GuiPrefs {
@@ -264,6 +323,21 @@ impl Settings {
         let value = JsonValue::Array(cleaned.into_iter().map(JsonValue::String).collect());
         mutate_raw(|raw| {
             raw.insert(ACCOUNTS_AGENT_ORDER_KEY.to_owned(), value);
+        })
+    }
+
+    /// Per-agent account card order map shared by the accounts workbench and the quota popover.
+    /// A missing key, non-object, or corrupt entries degrade cleanly to an empty object `{}`. Read-only.
+    pub fn load_accounts_card_order() -> JsonValue {
+        accounts_card_order(&read_raw())
+    }
+
+    /// Persist the per-agent account card order map. Blank, over-long, duplicate ids,
+    /// empty arrays, and non-array agent entries are dropped. Read-modify-write preserves other keys.
+    pub fn save_accounts_card_order(order: JsonValue) -> Result<(), String> {
+        let cleaned = JsonValue::Object(sanitize_card_order(&order));
+        mutate_raw(|raw| {
+            raw.insert(ACCOUNTS_CARD_ORDER_KEY.to_owned(), cleaned);
         })
     }
 
@@ -464,6 +538,46 @@ mod tests {
         assert!(
             Settings::load_accounts_agent_order().is_empty(),
             "a non-array is the registry order, not a parse error"
+        );
+    }
+
+    #[test]
+    fn accounts_card_order_survives_a_base_prefs_save() {
+        let _iso = IsolatedDataDir::new();
+        let initial = Settings::load_accounts_card_order();
+        assert_eq!(initial, nsh_core::JsonValue::Object(Default::default()));
+
+        let dirty = serde_json::json!({
+            " codex ": [" a1 ", "  ", "a2", "a1", "x".repeat(200), 42],
+            "  ": ["b1"],
+            "cursor": "not-an-array",
+            "kiro": ["  ", ""],
+            "zcode": ["z1", "z2"]
+        });
+        Settings::save_accounts_card_order(dirty).unwrap();
+
+        let expected = serde_json::json!({
+            "codex": ["a1", "a2"],
+            "zcode": ["z1", "z2"]
+        });
+        assert_eq!(Settings::load_accounts_card_order(), expected);
+
+        Settings::save_prefs("en".into(), "paper".into(), true).unwrap();
+        assert_eq!(Settings::load_accounts_card_order(), expected);
+        assert_eq!(
+            field_str(&Settings::load_prefs(), "language").as_deref(),
+            Some("en")
+        );
+
+        let path = ss_core::infra::paths::config_dir().join("gui_prefs.json");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+        raw["accounts_card_order"] = serde_json::json!(["bad"]);
+        std::fs::write(&path, serde_json::to_string_pretty(&raw).unwrap()).unwrap();
+        assert_eq!(
+            Settings::load_accounts_card_order(),
+            nsh_core::JsonValue::Object(Default::default()),
+            "a non-object is an empty card order, not a parse error"
         );
     }
 

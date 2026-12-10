@@ -9,7 +9,7 @@ import { paletteToken } from "../../services/themeMode";
 import { ms } from "./mcpStrings";
 import type { McpState } from "./state";
 import type { FoundServer } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 /** Agent names the collapsed strip names before it falls back to "and N more". */
 const NAMED_AGENTS = 2;
 /** Height budget of the expanded list: up to 3 rows + padding, capped at 120px. */
@@ -182,6 +182,7 @@ export function McpDiscoveryStrip(props: { state: McpState }): JSX.Element {
               keyExtractor={(f: FoundServer) => `${f.agentId}::${f.server.name}`}
               estimatedItemSize={36}
               smoothWheel
+              wheelLineHeight={WHEEL_LINE_HEIGHT}
               scrollEventThrottle={32}
               style={{ width: "100%", height: "100%" }}
               contentStyle={{ padding: 4 }}

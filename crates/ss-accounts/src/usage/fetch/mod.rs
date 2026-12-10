@@ -27,7 +27,7 @@ mod qoder_cn_parse;
 pub mod workbuddy;
 mod workbuddy_parse;
 pub mod zcode;
-mod zcode_parse;
+pub(crate) mod zcode_parse;
 pub mod devin;
 pub(crate) mod devin_parse;
 pub(crate) mod parse;

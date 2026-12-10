@@ -24,6 +24,7 @@ import { Tip } from "../../chrome/tooltip";
 import { dismissReplaceKey } from "../../shell/notify";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
+import { applyAccountOrder, hasActiveAccountOrder } from "./accountOrder";
 import { RESTART_OFFER_KEY, type RestartOfferState } from "./clientRestartFlow";
 import {
   QUOTA_POPOVER_BODY_MAX_H,
@@ -41,7 +42,7 @@ import { AgentQuotaCard, PopoverNoticeStrip, PopoverRestartStrip } from "./quota
 import { qt, qtf } from "./quotaPopoverStrings";
 import { AutoRefreshMenuButton } from "./toolbar";
 import type { AccountsState, BannerState } from "./state";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 const EMPTY_REFRESHING_SET: ReadonlySet<string> = new Set();
 
 export interface QuotaPopoverPanelProps {
@@ -72,6 +73,11 @@ export interface QuotaPopoverPanelProps {
   onOpenAdd: (agentId?: string) => void;
   /** 点击「重新授权」直接拉起主窗并为该账号发起重授权。 */
   onReauthAccount: (accountId: string) => void;
+  /**
+   * 点击主卡里的「N 张」花一张重置卡。确认卡只画在主窗：调用方先把主窗拉到前面，再在那里问。
+   * 截长图那扇窗不给，长图里那一枚只是读数。
+   */
+  onUseResetCard?: (accountId: string) => void;
 }
 
 export function QuotaPopoverPanel(props: QuotaPopoverPanelProps): JSX.Element {
@@ -94,6 +100,7 @@ export function QuotaPopoverPanel(props: QuotaPopoverPanelProps): JSX.Element {
       props.state.agents(),
       props.state.accounts(),
       props.state.live(),
+      props.state.accountOrder(),
     );
     return cachedGroups;
   });
@@ -185,7 +192,34 @@ export function QuotaPopoverPanel(props: QuotaPopoverPanelProps): JSX.Element {
           onActivate={(id) => props.state.activate(id)}
           onRefresh={(id) => props.state.refresh(id)}
           onReauth={(id) => props.onReauthAccount(id)}
+          onUseResetCard={capturing() ? undefined : props.onUseResetCard}
           onOpenAgent={() => props.onOpenWorkbench(group().agentId)}
+          onReorderAlternates={(from, to) => {
+            const g = group();
+            const agentRows = props.state
+              .accounts()
+              .filter((row) => row.agent === g.agentId);
+            const savedOrder = props.state.accountOrder()[g.agentId];
+            const quotaFallbackRows = [
+              ...(g.primary !== null ? [g.primary] : []),
+              ...g.alternates,
+              ...agentRows.filter(
+                (row) =>
+                  row.id !== g.primary?.id &&
+                  !g.alternates.some((alt) => alt.id === row.id),
+              ),
+            ];
+            const baseFull = hasActiveAccountOrder(agentRows, savedOrder)
+              ? applyAccountOrder(quotaFallbackRows, savedOrder)
+              : quotaFallbackRows;
+            props.state.reorderAccounts(
+              g.agentId,
+              baseFull,
+              g.alternates.map((alt) => alt.id),
+              from,
+              to,
+            );
+          }}
         />
       )}
     />
@@ -416,6 +450,7 @@ export function QuotaPopoverPanel(props: QuotaPopoverPanelProps): JSX.Element {
                 <Scroll
                   testID="quota-popover-scroll"
                   smoothWheel
+                  wheelLineHeight={WHEEL_LINE_HEIGHT}
                   style={{
                     width: "100%",
                     maxHeight: QUOTA_POPOVER_BODY_MAX_H,

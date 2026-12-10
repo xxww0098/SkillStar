@@ -59,7 +59,7 @@ pub fn select_use_skill<'a>(
             bail!(
                 "Skill '{}' is not usable: {}",
                 skill.id,
-                skill.frontmatter_issues.join(", ")
+                skill.frontmatter_issue_summary()
             );
         }
         return Ok(skill);
@@ -71,6 +71,9 @@ pub fn select_use_skill<'a>(
     match usable.as_slice() {
         [only] => Ok(*only),
         [] => {
+            if let Some(error) = skills.iter().find_map(|skill| skill.yaml_error.as_deref()) {
+                bail!("No usable skills found: {error}");
+            }
             bail!("No usable skills found. Internal skills are skipped unless named with --skill.")
         }
         many => bail!(

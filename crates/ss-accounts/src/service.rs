@@ -30,7 +30,7 @@ pub(crate) type OAuthRefresh = fn(
 ) -> Result<RefreshOutcome, crate::oauth::OAuthError>;
 
 /// The quota read the facade uses, for the same reason.
-type UsageRead = fn(&str, &Credentials) -> Result<UsageOutcome, crate::usage::UsageError>;
+pub(crate) type UsageRead = fn(&str, &Credentials) -> Result<UsageOutcome, crate::usage::UsageError>;
 
 /// Now, in unix seconds.
 pub(crate) fn now_secs() -> i64 {
@@ -71,7 +71,10 @@ pub(crate) fn refresh_with(
     Ok(view_for(&updated))
 }
 
-fn refresh_record_with(
+/// Refresh with injectable provider calls, as the record it stored: the one
+/// read every action that changed something upstream makes afterwards
+/// (a reset card spent, `reset_card`).
+pub(crate) fn refresh_record_with(
     id: &str,
     refresh_tokens: OAuthRefresh,
     read_usage: UsageRead,
@@ -711,6 +714,7 @@ fn view_for_with(
         check_in: account.check_in.clone(),
         supports_check_in: supports_check_in(&account.agent),
         supports_switch: supports_switch(&account.agent),
+        supports_reset_card: supports_reset_card(&account.agent),
     }
 }
 
@@ -759,11 +763,16 @@ fn view_from_entry(entry: &IndexEntry, lives: &[AgentLive]) -> AccountView {
         check_in: entry.check_in.clone(),
         supports_check_in: supports_check_in(&entry.agent),
         supports_switch: supports_switch(&entry.agent),
+        supports_reset_card: supports_reset_card(&entry.agent),
     }
 }
 
 fn supports_check_in(agent: &str) -> bool {
     Agent::from_id(agent).is_ok_and(|agent| agent.supports_check_in())
+}
+
+fn supports_reset_card(agent: &str) -> bool {
+    Agent::from_id(agent).is_ok_and(|agent| agent.supports_reset_card())
 }
 
 fn supports_switch(agent: &str) -> bool {

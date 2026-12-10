@@ -209,6 +209,7 @@ fn dedupe_keeps_higher_priority() {
             already_installed: false,
             installable: true,
             frontmatter_issues: Vec::new(),
+            yaml_error: None,
             internal: false,
         },
         DiscoveredSkill {
@@ -218,6 +219,7 @@ fn dedupe_keeps_higher_priority() {
             already_installed: false,
             installable: true,
             frontmatter_issues: Vec::new(),
+            yaml_error: None,
             internal: false,
         },
     ];

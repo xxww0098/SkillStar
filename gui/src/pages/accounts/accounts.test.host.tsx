@@ -17,7 +17,8 @@ import { AccountsWorkbench } from "./index";
 import { AccountsProviderMenu } from "./rail";
 import { createAccountsState } from "./state";
 import type { AccountsBridge } from "./bridge";
-import type { AutoRefreshPrefs } from "./prefs";
+import type { AccountOrderMap } from "./accountOrder";
+import type { AccountOrderPrefs, AutoRefreshPrefs } from "./prefs";
 import type {
   AccountView,
   ActivateOutcome,
@@ -532,6 +533,9 @@ const fakeBridge: AccountsBridge = {
       };
     });
   },
+  async useResetCard(): Promise<never> {
+    throw new Error("spending a reset card is not part of this fixture");
+  },
 };
 
 // ---- 装置动作（host 事件通道） ---------------------------------------------------
@@ -865,6 +869,8 @@ const harnessActions: Record<string, () => void> = {
     toastAction.set("none");
     holdStart = false;
     startQueued = null;
+    savedAccountOrder.set({});
+    state.accountOrder.set({});
     lastCall.set("none");
     bump();
   },
@@ -877,7 +883,7 @@ host.on("harness", (data) => {
 
 // ---- 装置 ---------------------------------------------------------------------
 
-// 自动刷新周期的持久化在装置里走内存：测试不碰真实 gui_prefs.json（不写
+// 自动刷新周期与账号排序的持久化在装置里走内存：测试不碰真实 gui_prefs.json（不写
 // $HOME），只留「本次会话最后一次保存的值」，由 prefs 读数行断言。
 const savedAutoRefreshMs = signal<number | null>(null);
 const autoRefreshPrefs: AutoRefreshPrefs = {
@@ -885,7 +891,13 @@ const autoRefreshPrefs: AutoRefreshPrefs = {
   save: (ms) => savedAutoRefreshMs.set(ms),
 };
 
-const state = createAccountsState(fakeBridge, autoRefreshPrefs);
+const savedAccountOrder = signal<AccountOrderMap>({});
+const accountOrderPrefs: AccountOrderPrefs = {
+  load: () => savedAccountOrder(),
+  save: (order) => savedAccountOrder.set(order),
+};
+
+const state = createAccountsState(fakeBridge, autoRefreshPrefs, undefined, accountOrderPrefs);
 /** 账号页是不是保活页：true 时只有 currentPage 是 accounts 才跟着状态走（同真壳）。 */
 const lazyPage = signal(false);
 
@@ -929,6 +941,11 @@ function App(): JSX.Element {
       <Readout />
       <Text testID="host-auto-refresh-pref" style={{ fontSize: 10 }}>
         {`prefs:${savedAutoRefreshMs() ?? "off"}`}
+      </Text>
+      <Text testID="host-account-order" style={{ fontSize: 10 }}>
+        {`order:${Object.entries(savedAccountOrder())
+          .map(([agent, ids]) => `${agent}=${ids.join(",")}`)
+          .join(";")}`}
       </Text>
       <NoticeMirror />
       <Text testID="host-landing" style={{ fontSize: 10 }}>

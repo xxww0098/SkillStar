@@ -65,6 +65,37 @@ pub enum UpdateResult {
     KeptLocal,
 }
 
+/// Immediate per-skill outcome emitted when a skill settles during a batch
+/// update, before the rest of the batch finishes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettledUpdate {
+    /// Reinstalled from upstream; pending update state can clear immediately.
+    Updated,
+    /// Upstream folder disappeared; nothing was overwritten.
+    Removed,
+    /// Upstream renamed the skill; nothing was overwritten.
+    IdentityChanged { upstream_name: String },
+    /// Did not update (failed, channel-managed, kept local, or not updatable);
+    /// keep existing pending state until the batch completes.
+    Unchanged,
+}
+
+impl SettledUpdate {
+    #[must_use]
+    pub(crate) fn from_result(result: &UpdateResult) -> Self {
+        match result {
+            UpdateResult::Updated { .. } => Self::Updated,
+            UpdateResult::Removed => Self::Removed,
+            UpdateResult::IdentityChanged { upstream_name } => Self::IdentityChanged {
+                upstream_name: upstream_name.clone(),
+            },
+            UpdateResult::NotUpdatable | UpdateResult::Failed(_) | UpdateResult::KeptLocal => {
+                Self::Unchanged
+            }
+        }
+    }
+}
+
 /// Whether this apply may replace a canonical copy that diverged from its
 /// install baseline. The decision is applied under the transaction lock,
 /// after the fetch, so an edit that lands while the network runs still counts.
@@ -108,14 +139,14 @@ const MAX_CONCURRENT_UPDATE_SOURCES: usize = 4;
 /// vanished are reported as [`UpdateResult::Removed`] for the UI's
 /// remove/convert exits.
 pub fn apply_updates(names: &[String], session: &GitOperationSession) -> Vec<AppliedUpdate> {
-    apply_updates_admitting(names, session, OverwriteAdmission::Overwrite, &|_| {})
+    apply_updates_admitting(names, session, OverwriteAdmission::Overwrite, &|_, _| {})
 }
 
 pub(crate) fn apply_updates_admitting(
     names: &[String],
     session: &GitOperationSession,
     admission: OverwriteAdmission,
-    on_settled: &(dyn Fn(&str) + Sync),
+    on_settled: &(dyn Fn(&str, SettledUpdate) + Sync),
 ) -> Vec<AppliedUpdate> {
     let lock = skill_lock::load();
     let mut outcomes: BTreeMap<String, UpdateResult> = BTreeMap::new();
@@ -129,11 +160,11 @@ pub(crate) fn apply_updates_admitting(
                     name.clone(),
                     UpdateResult::Failed(format!("'{name}' is not recorded in the lock")),
                 );
-                on_settled(name);
+                on_settled(name, SettledUpdate::Unchanged);
             }
             Some((_, entry)) if !entry.source_type.is_updatable() => {
                 outcomes.insert(name.clone(), UpdateResult::NotUpdatable);
-                on_settled(name);
+                on_settled(name, SettledUpdate::Unchanged);
             }
             Some((_, entry)) => groups
                 .entry((
@@ -168,7 +199,7 @@ fn apply_source_groups(
     groups: skill_lock::SourceGroups,
     session: &GitOperationSession,
     admission: OverwriteAdmission,
-    on_settled: &(dyn Fn(&str) + Sync),
+    on_settled: &(dyn Fn(&str, SettledUpdate) + Sync),
     outcomes: &mut BTreeMap<String, UpdateResult>,
 ) {
     let queue = std::sync::Mutex::new(VecDeque::from_iter(groups));
@@ -207,15 +238,15 @@ fn fetch_and_apply_group(
     members: Vec<(String, SkillLockEntry)>,
     session: &GitOperationSession,
     admission: OverwriteAdmission,
-    on_settled: &(dyn Fn(&str) + Sync),
+    on_settled: &(dyn Fn(&str, SettledUpdate) + Sync),
 ) -> Vec<(String, UpdateResult)> {
     let fail_group = |members: Vec<(String, SkillLockEntry)>,
                       reason: String,
-                      on_settled: &(dyn Fn(&str) + Sync)| {
+                      on_settled: &(dyn Fn(&str, SettledUpdate) + Sync)| {
         members
             .into_iter()
             .map(|(name, _)| {
-                on_settled(&name);
+                on_settled(&name, SettledUpdate::Unchanged);
                 (name, UpdateResult::Failed(reason.clone()))
             })
             .collect::<Vec<_>>()
@@ -244,7 +275,7 @@ fn fetch_and_apply_group(
             let result = apply_from_checkout(checkout.dir(), &spec, &name, &entry, admission);
             // This member is done even if a sibling in the same checkout is
             // still installing, and even if another source is still fetching.
-            on_settled(&name);
+            on_settled(&name, SettledUpdate::from_result(&result));
             (name, result)
         })
         .collect()
@@ -342,7 +373,7 @@ pub async fn auto_update_locked_skills(session: &GitOperationSession) -> AutoUpd
         crate::git_skill::GitSkillFacade::new(session).update_skills_admitting(
             &pending,
             OverwriteAdmission::ProtectBaseline,
-            &|_| {},
+            &|_, _| {},
         )
     })
     .await;

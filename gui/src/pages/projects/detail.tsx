@@ -19,7 +19,7 @@ import { AgentItem } from "./agentItem";
 import { PendingSkillPlanSection } from "./pendingPlanCard";
 import { copyStateKey, type ProjectsState } from "./state";
 import type { CopyRecord } from "./bridge";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 /** detail.rs render_project_detail 的整列。 */
 export function ProjectDetail(props: { state: ProjectsState }): JSX.Element {
   const state = props.state;
@@ -39,6 +39,7 @@ export function ProjectDetail(props: { state: ProjectsState }): JSX.Element {
       <Scroll
         testID="projects-detail-scroll"
         smoothWheel
+        wheelLineHeight={WHEEL_LINE_HEIGHT}
         style={{ width: "100%", flex: 1, minHeight: 0 }}
         contentStyle={{
           display: "flex",

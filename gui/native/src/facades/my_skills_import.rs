@@ -85,6 +85,8 @@ pub struct DiscoveredSkillInfo {
     pub internal: bool,
     /// Frontmatter issue slugs (advisory vs blocking, select.rs:559-566).
     pub frontmatter_issues: Vec<String>,
+    /// Detailed YAML error with the SKILL.md line number.
+    pub yaml_error: Option<String>,
 }
 
 /// A finished scan for the picker phase (`ScanResult` minus what only the
@@ -331,6 +333,7 @@ fn skill_info(skill: &DiscoveredSkill) -> DiscoveredSkillInfo {
         installable: skill.installable,
         internal: skill.internal,
         frontmatter_issues: skill.frontmatter_issues.clone(),
+        yaml_error: skill.yaml_error.clone(),
     }
 }
 

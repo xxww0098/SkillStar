@@ -448,7 +448,7 @@ fn install_or_reuse_skill(
         return Err(format!(
             "Skill '{}' is not installable: {}",
             blocked.id,
-            blocked.frontmatter_issues.join(", ")
+            blocked.frontmatter_issue_summary()
         ));
     }
     let targets = selected
@@ -488,7 +488,7 @@ pub(super) fn bulk_selection(skills: &[repo_scanner::DiscoveredSkill]) -> Vec<St
                 eprintln!(
                     "  ⚠ Skipping '{}': not installable ({})",
                     skill.id,
-                    skill.frontmatter_issues.join(", ")
+                    skill.frontmatter_issue_summary()
                 );
                 return false;
             }
@@ -794,6 +794,7 @@ mod tests {
             } else {
                 vec!["missing_description".to_string()]
             },
+            yaml_error: None,
             internal: false,
         }
     }

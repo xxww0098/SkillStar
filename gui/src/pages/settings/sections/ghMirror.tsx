@@ -2,12 +2,14 @@
 // 同时保留 GhMirrorWorkbench 供 ghMirror.test.tsx 独立运行。
 
 import { settingAnchor } from "../search";
-import { Text, View, computed, effect, type JSX } from "nsh";
+import { Text, View, computed, effect, signal, type JSX } from "nsh";
 import { Input } from "nsh/base";
+import { IconSpin } from "../../../chrome/feedback";
+import { DragGrip } from "../../../chrome/dragGrip";
+import { Icon } from "../../../chrome/icons";
+import { createListDrag, type ListDrag } from "../../../chrome/listDrag";
 import { paletteToken } from "../../../services/themeMode";
 import { t } from "../../../services/translation";
-import { Icon } from "../../../chrome/icons";
-import { IconSpin } from "../../../chrome/feedback";
 import {
   CollapseChevron,
   MONO_FONT,
@@ -204,15 +206,27 @@ function MirrorCard(props: { state: GhMirrorState }): JSX.Element {
   );
 }
 
-/** gh_mirror_form：info 提示条 + 有序源行清单 + 保存状态行。 */
+/** 行间距：槽位、让位与行程都按它算。 */
+const ENTRY_GAP = 8;
+/** 行还没量到高度时按这个高度算槽位。 */
+const ENTRY_FALLBACK_HEIGHT = 56;
+
+/** gh_mirror_form：info 提示条 + 可拖动排序的源行清单 + 保存状态行。 */
 function MirrorForm(props: { state: GhMirrorState }): JSX.Element {
   const state = props.state;
+  const drag = createListDrag({
+    ids: () => state.entries().map((entry) => entry.id),
+    onReorder: () => state.reorder,
+    gap: ENTRY_GAP,
+    fallbackHeight: ENTRY_FALLBACK_HEIGHT,
+  });
   return (
     <View
+      onMouseMove={drag.onMouseMove}
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 8,
+        gap: ENTRY_GAP,
         width: "100%",
         paddingHorizontal: 18,
         paddingTop: 14,
@@ -253,21 +267,16 @@ function MirrorForm(props: { state: GhMirrorState }): JSX.Element {
           {t("settings.githubMirrorNotice")}
         </Text>
       </View>
-      {(() => {
-        const entries = computed(() => state.entries());
-        return (
-          <Each of={entries()} key={(entry) => entry.id}>
-            {(entry, index) => (
-              <MirrorEntryRow
-                state={state}
-                entry={entry()}
-                index={index()}
-                count={entries().length}
-              />
-            )}
-          </Each>
-        );
-      })()}
+      <Each of={state.entries()} key={(entry) => entry.id}>
+        {(entry, index) => (
+          <MirrorEntrySlot
+            state={state}
+            drag={drag}
+            entry={entry()}
+            index={index()}
+          />
+        )}
+      </Each>
       <If when={state.status() !== null}>
         {() => <MirrorStatusRow state={state} />}
       </If>
@@ -275,40 +284,106 @@ function MirrorForm(props: { state: GhMirrorState }): JSX.Element {
   );
 }
 
-/** gh_entry_row：radio 圆点 + 优先级序号 + 源名称与 URL + 排序箭头 + 测速胶囊。 */
-function MirrorEntryRow(props: {
+/** 一行的槽位：外层跟手或让位，内层浮起，最里面是行自己（手势与光标落在行上）。 */
+function MirrorEntrySlot(props: {
   state: GhMirrorState;
+  drag: ListDrag;
   entry: GhMirrorEntry;
   index: number;
-  count: number;
+}): JSX.Element {
+  const id = props.entry.id;
+  return (
+    <View
+      testID={`gh-slot-${id}`}
+      onLayout={(e) => props.drag.recordHeight(id, e.bounds.size.height)}
+      style={{ width: "100%", ...props.drag.slotWrapStyle(id) }}
+    >
+      <View style={{ width: "100%", ...props.drag.slotLiftStyle(id) }}>
+        <MirrorEntryRow
+          state={props.state}
+          drag={props.drag}
+          entry={props.entry}
+          index={props.index}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** gh_entry_row：左缘六点手柄（悬停淡入，不占位）+ radio 圆点 + 优先级序号 + 源名称与 URL + 测速胶囊。
+ * 整行可上下拖动排序：光标是抓握手，被拖时浮起，松手按落点保存。 */
+function MirrorEntryRow(props: {
+  state: GhMirrorState;
+  drag: ListDrag;
+  entry: GhMirrorEntry;
+  index: number;
 }): JSX.Element {
   const state = props.state;
+  const aimed = signal(false);
   const isSelected = computed(() => state.selectedId() === props.entry.id);
   const isPrimary = computed(() => props.index === 0);
+  const reorder = props.drag.handleFor(props.entry.id);
+  const held = (): boolean => reorder?.held() ?? false;
+  const gripShown = (): boolean => held() || (aimed() && !(reorder?.anyDragging() ?? false));
   return (
     <View
       testID={`gh-entry-${props.entry.id}`}
       role="radio"
       accessibilityState={{ selected: isSelected() }}
+      accessibilityHint={reorder != null ? t("settings.mirrorReorderHint") : undefined}
+      pan={reorder != null ? reorder.pan : undefined}
+      panActivation={reorder != null ? reorder.panActivation : undefined}
+      desktop={reorder != null ? { windowDrag: false } : undefined}
+      onMouseEnter={() => aimed.set(true)}
+      onMouseLeave={() => aimed.set(false)}
+      onPanStart={reorder != null ? reorder.onPanStart : undefined}
+      onPanEnd={reorder != null ? reorder.onPanEnd : undefined}
       style={{
+        position: "relative",
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
         gap: 10,
         width: "100%",
-        paddingHorizontal: 12,
+        paddingHorizontal: 14,
         paddingVertical: 10,
         borderRadius: 10,
         borderWidth: 1,
-        cursor: "pointer",
+        cursor: reorder == null ? "pointer" : held() ? "grabbing" : "grab",
         borderColor: isSelected() ? paletteToken("accent_soft_edge") : paletteToken("border_soft"),
-        backgroundColor: isSelected() ? paletteToken("card_active") : paletteToken("card"),
+        backgroundColor: held()
+          ? paletteToken("card")
+          : isSelected()
+            ? paletteToken("card_active")
+            : paletteToken("card"),
       }}
       hoverStyle={
-        isSelected() ? undefined : { backgroundColor: paletteToken("panel_hover") }
+        held()
+          ? undefined
+          : isSelected()
+            ? undefined
+            : { backgroundColor: paletteToken("panel_hover") }
       }
       onPress={() => state.selectEntry(props.entry.id)}
     >
+      <If when={reorder != null}>
+        {() => (
+          <View
+            style={{
+              position: "absolute",
+              left: 3,
+              top: 0,
+              bottom: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              pointerEvents: "none",
+            }}
+          >
+            <DragGrip testID={`gh-grip-${props.entry.id}`} shown={gripShown} />
+          </View>
+        )}
+      </If>
       <RadioDot selected={isSelected()} />
       <View
         style={{
@@ -342,12 +417,6 @@ function MirrorEntryRow(props: {
         entry={props.entry}
         selected={isSelected()}
         primary={isPrimary()}
-      />
-      <ReorderButtons
-        entryId={props.entry.id}
-        index={props.index}
-        count={props.count}
-        onMove={(delta) => state.moveEntry(props.entry.id, delta)}
       />
       {/* custom 槽未选中时没有可探活的 URL，不显示测试按钮（GPUI 同款）。 */}
       <If when={!props.entry.custom || isSelected()}>
@@ -482,62 +551,6 @@ function EntryLabel(props: {
           </Text>
         )}
       </If>
-    </View>
-  );
-}
-
-/** reorder_buttons：并排紧凑上/下排序钮；边界位禁用（opacity 0.3、不响应）。 */
-function ReorderButtons(props: {
-  entryId: string;
-  index: number;
-  count: number;
-  onMove: (delta: -1 | 1) => void;
-}): JSX.Element {
-  const moves: { delta: -1 | 1; icon: "arrowUp" | "arrowDown"; suffix: "up" | "down" }[] = [
-    { delta: -1, icon: "arrowUp", suffix: "up" },
-    { delta: 1, icon: "arrowDown", suffix: "down" },
-  ];
-  return (
-    <View
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 4,
-        flexShrink: 0,
-      }}
-    >
-      {moves.map((move) => {
-        const disabled = () =>
-          (move.delta < 0 && props.index === 0) ||
-          (move.delta > 0 && props.index + 1 === props.count);
-        return (
-          <View
-            testID={`gh-${move.suffix}-${props.entryId}`}
-            role="button"
-            accessibilityState={{ disabled: disabled() }}
-            style={{
-              width: 26,
-              height: 26,
-              borderRadius: 7,
-              borderWidth: 1,
-              borderColor: paletteToken("border_soft"),
-              backgroundColor: paletteToken("well"),
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              opacity: disabled() ? 0.3 : 1,
-              ...(disabled() ? {} : { cursor: "pointer" }),
-            }}
-            hoverStyle={disabled() ? undefined : { backgroundColor: paletteToken("panel_hover") }}
-            onPress={() => {
-              if (!disabled()) props.onMove(move.delta);
-            }}
-          >
-            <Icon name={move.icon} size={12} color={paletteToken("fg_muted")} />
-          </View>
-        );
-      })}
     </View>
   );
 }

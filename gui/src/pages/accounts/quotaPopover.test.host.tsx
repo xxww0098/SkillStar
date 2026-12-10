@@ -2,9 +2,11 @@
 
 import { Text, View, effect, host, mount, signal, type JSX, type ViewRef } from "nsh";
 import { setThemeMode, type ThemeMode } from "../../services/themeMode";
+import type { AccountOrderMap } from "./accountOrder";
 import type { AccountsBridge } from "./bridge";
-import type { AutoRefreshPrefs } from "./prefs";
+import type { AccountOrderPrefs, AutoRefreshPrefs } from "./prefs";
 import { QuotaPopoverPanel } from "./quotaPopover";
+import { filterAndSortAccounts, isServing } from "./logic";
 import { createAccountsState } from "./state";
 import { AccountsToolbar } from "./toolbar";
 import type {
@@ -367,6 +369,9 @@ const fakeBridge: AccountsBridge = {
       };
     });
   },
+  async useResetCard(): Promise<never> {
+    throw new Error("spending a reset card is not part of this fixture");
+  },
 };
 
 const memPrefs: AutoRefreshPrefs = {
@@ -374,7 +379,13 @@ const memPrefs: AutoRefreshPrefs = {
   save: () => {},
 };
 
-const state = createAccountsState(fakeBridge, memPrefs);
+const savedAccountOrder = signal<AccountOrderMap>({});
+const memAccountOrderPrefs: AccountOrderPrefs = {
+  load: () => savedAccountOrder(),
+  save: (order) => savedAccountOrder.set(order),
+};
+
+const state = createAccountsState(fakeBridge, memPrefs, undefined, memAccountOrderPrefs);
 
 const panelH = signal("h:-");
 const active = signal(true);
@@ -551,11 +562,33 @@ host.on("popover-harness", (payload) => {
     nextRefreshErr = "quota endpoint 503";
   } else if (cmd === "set-error") {
     state.error.set("popover list failed");
+  } else if (cmd === "reorder-from-workbench") {
+    const rawCodex = state.accounts().filter((row) => row.agent === "codex");
+    const liveEntry = state.live().find((entry) => entry.agent === "codex");
+    const servingId = rawCodex.find((row) => isServing(row, liveEntry))?.id ?? null;
+    const codex = filterAndSortAccounts(rawCodex, {
+      query: "",
+      filter: "all",
+      sortBy: state.sortBy(),
+      sortDir: state.sortDir(),
+      servingId,
+      customOrder: state.accountOrder().codex,
+    });
+    state.reorderAccounts(
+      "codex",
+      codex,
+      codex.map((row) => row.id),
+      2,
+      1,
+      { resetSort: true },
+    );
   } else if (cmd === "reset") {
     nextActivateErr = null;
     nextRefreshErr = null;
     offerRestart = false;
     restartQueued = null;
+    savedAccountOrder.set({});
+    state.accountOrder.set({});
     state.dismissError();
     rows = seedRows();
     live = [
@@ -593,6 +626,11 @@ function App(): JSX.Element {
       </Text>
       <Text testID="agent-order" style={{ fontSize: 10 }}>
         {state.agents().map((agent) => agent.id).join(",")}
+      </Text>
+      <Text testID="account-order" style={{ fontSize: 10 }}>
+        {`cardOrder:${Object.entries(savedAccountOrder())
+          .map(([agent, ids]) => `${agent}=${ids.join(",")}`)
+          .join(";")}`}
       </Text>
       <Text testID="popover-panel-h" style={{ fontSize: 10 }}>
         {panelH()}

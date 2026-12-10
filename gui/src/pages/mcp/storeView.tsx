@@ -15,7 +15,7 @@ import { createPaneWidth } from "../../shell/nav";
 import { ms } from "./mcpStrings";
 import type { McpState, StoreFilter } from "./state";
 import type { StoreItem } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 const STORE_CARD_H = 156;
 const STORE_FOOTER_H = 38;
 
@@ -95,6 +95,7 @@ export function McpStoreView(props: { state: McpState; active?: () => boolean })
             keyExtractor={(_row, index) => String(index)}
             estimatedItemSize={STORE_CARD_H + CARD_GAP}
             smoothWheel
+            wheelLineHeight={WHEEL_LINE_HEIGHT}
             scrollEventThrottle={32}
             style={{ width: "100%", height: "100%" }}
             contentStyle={{

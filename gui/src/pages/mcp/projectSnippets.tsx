@@ -8,7 +8,7 @@ import { toast } from "../../shell/events";
 import { ms } from "./mcpStrings";
 import type { McpState } from "./state";
 import type { ProjectSnippet } from "./types";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 /**
  * Single-column Project Config Snippets view:
  * Horizontal agent capsule strip (installed agents first) above one full-width
@@ -326,6 +326,7 @@ function ProjectCodePane(props: {
 
       <Scroll
         smoothWheel
+        wheelLineHeight={WHEEL_LINE_HEIGHT}
         style={{
           flex: 1,
           minHeight: 0,

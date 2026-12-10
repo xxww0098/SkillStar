@@ -57,6 +57,9 @@ pub struct DiscoveredSkill {
     /// listed here too; blocking ones make the skill un-installable.
     #[serde(default)]
     pub frontmatter_issues: Vec<String>,
+    /// YAML diagnostic from the shared validator, including the SKILL.md line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaml_error: Option<String>,
     /// metadata.internal was the boolean true. Still installable when named;
     /// excluded from wildcard, --all, non-interactive -y, and import preselect.
     #[serde(default)]
@@ -64,6 +67,13 @@ pub struct DiscoveredSkill {
 }
 
 impl DiscoveredSkill {
+    /// Explain a YAML error in full, or list the reported field issue codes.
+    pub fn frontmatter_issue_summary(&self) -> String {
+        self.yaml_error
+            .clone()
+            .unwrap_or_else(|| self.frontmatter_issues.join(", "))
+    }
+
     /// Wildcard and other bulk installers skip internal skills. An explicit
     /// name or a clicked row still includes them.
     pub fn included_in_bulk(&self) -> bool {
@@ -88,6 +98,7 @@ impl SkillCandidate {
             already_installed: false,
             installable: self.frontmatter.installable,
             frontmatter_issues: self.frontmatter.issues,
+            yaml_error: self.frontmatter.yaml_error,
             internal: self.frontmatter.internal,
         }
     }
@@ -570,6 +581,7 @@ struct SkillFrontmatter {
     installable: bool,
     /// Frontmatter quality issue codes (see `validation`).
     issues: Vec<String>,
+    yaml_error: Option<String>,
     internal: bool,
 }
 
@@ -589,6 +601,7 @@ fn extract_frontmatter(skill_md_path: &Path) -> SkillFrontmatter {
             .iter()
             .map(|issue| issue.as_code().to_string())
             .collect(),
+        yaml_error: report.yaml_error,
         internal: report.internal,
     }
 }

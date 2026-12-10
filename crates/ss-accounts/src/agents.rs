@@ -15,6 +15,7 @@ use crate::error::AccountResult;
 use crate::oauth::error::OAuthResult;
 use crate::oauth::session::StartOptions;
 use crate::oauth::{self, DEFAULT_REFRESH_SKEW_SECONDS, Identity, TokenSet};
+use crate::reset_card::{self, ResetCardDispatch};
 use crate::switch::paths::PathRoots;
 use crate::switch::{self, ClientSnapshot, LocalCredential, SwitchOutcome, SwitchRequest};
 use crate::usage::credentials::{Credentials, UsageOutcome};
@@ -95,6 +96,9 @@ pub(crate) struct AgentSpec {
     pub(crate) provider_account_id: fn(&str, Option<&str>) -> Option<String>,
     /// 每日签到：查今天的状态与领取。没有的 agent 不出签到行。
     pub(crate) check_in: Option<CheckInDispatch>,
+    /// 花掉一张重置卡。没有的 agent 只读展示卡的数量与到期时刻（Antigravity 仍只读：
+    /// 领取要带每张卡自己的 id，读取链路还没记它，也没有真实样本）。
+    pub(crate) reset_card: Option<ResetCardDispatch>,
     /// 只在启动时读凭据的桌面客户端：切号后给「重启客户端」的入口（D-131）。没有的
     /// agent 切号写完就生效，或者根本没有要重启的桌面端。
     pub(crate) desktop: Option<DesktopClient>,
@@ -126,6 +130,10 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             provider_account_id: codex_account_id,
             desktop: None,
             check_in: None,
+            // 后端挑下一张可用的卡，回满全部限额（`reset_card::codex`）。
+            reset_card: Some(ResetCardDispatch {
+                spend: reset_card::codex::spend,
+            }),
         },
         Agent::ClaudeCode => AgentSpec {
             id: "claude-code",
@@ -150,6 +158,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             provider_account_id: no_account_id,
             desktop: None,
             check_in: None,
+            reset_card: None,
         },
         Agent::Cursor => AgentSpec {
             id: "cursor",
@@ -174,6 +183,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             provider_account_id: |access_token, _| identity::jwt_subject_tail(access_token),
             desktop: None,
             check_in: None,
+            reset_card: None,
         },
         Agent::Antigravity => AgentSpec {
             id: "antigravity",
@@ -198,6 +208,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             provider_account_id: no_account_id,
             desktop: Some(ANTIGRAVITY_DESKTOP),
             check_in: None,
+            reset_card: None,
         },
         Agent::Grok => AgentSpec {
             id: "grok",
@@ -222,6 +233,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             provider_account_id: grok_account_id,
             desktop: None,
             check_in: None,
+            reset_card: None,
         },
         Agent::Kiro => AgentSpec {
             id: "kiro",
@@ -246,6 +258,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             provider_account_id: kiro_account_id,
             desktop: None,
             check_in: None,
+            reset_card: None,
         },
         Agent::Zcode => AgentSpec {
             id: "zcode",
@@ -270,6 +283,10 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             provider_account_id: no_account_id,
             desktop: None,
             check_in: None,
+            // 两类卡各回满一个窗口：5 小时或周，由用户点的时候挑（`reset_card::zcode`）。
+            reset_card: Some(ResetCardDispatch {
+                spend: reset_card::zcode::spend,
+            }),
         },
         Agent::DevinDesktop => AgentSpec {
             id: "devin-desktop",
@@ -294,6 +311,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
             provider_account_id: no_account_id,
             desktop: None,
             check_in: None,
+            reset_card: None,
         },
         Agent::Workbuddy => AgentSpec {
             id: "workbuddy",
@@ -324,6 +342,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 status: checkin::workbuddy::status,
                 claim: checkin::workbuddy::claim,
             }),
+            reset_card: None,
         },
         Agent::QoderCn => AgentSpec {
             id: "qoder-cn",
@@ -352,6 +371,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 status: checkin::qoder_cn::status,
                 claim: checkin::qoder_cn::claim,
             }),
+            reset_card: None,
         },
     }
 }
@@ -426,6 +446,18 @@ mod tests {
             .map(|agent| agent.id())
             .collect();
         assert_eq!(checking_in, ["workbuddy", "qoder-cn"]);
+    }
+
+    #[test]
+    fn codex_and_zcode_can_spend_a_reset_card() {
+        // 能花的只有这两家；Antigravity 读得到卡但不能花（领取要带每张卡自己的 id），
+        // 没有重置卡的那几家更不能。
+        let spending: Vec<&str> = Agent::supported()
+            .iter()
+            .filter(|agent| agent.supports_reset_card())
+            .map(|agent| agent.id())
+            .collect();
+        assert_eq!(spending, ["codex", "zcode"]);
     }
 
     #[test]

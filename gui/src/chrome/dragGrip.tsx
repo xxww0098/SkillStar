@@ -2,8 +2,8 @@
 // 平时透明，鼠标停在那一行上、或这一行正在被拖时才淡入。
 
 import { View, type JSX, type ViewStyle } from "nsh";
-import { crossfadeTransition, motionEnabled, settleTransition } from "../../chrome/motion";
-import { paletteToken } from "../../services/themeMode";
+import { crossfadeTransition, motionEnabled, settleTransition } from "./motion";
+import { paletteToken } from "../services/themeMode";
 
 /** 与 `EASE_SPRING`（`spring(1480, 46)`）同一组物理参数，给松手后的剩余距离用。 */
 export const DRAG_SPRING = { stiffness: 1480, damping: 46 } as const;

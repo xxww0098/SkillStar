@@ -53,7 +53,7 @@ import {
   skills,
   viewList,
 } from "./state";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 画布 — my_skills/canvas.rs + view.rs 对位。
 //
 // 网格/列表都走 nsh List 虚拟化（uniform_list 对位）：只建视口附近的行。
@@ -308,6 +308,7 @@ function CardPane(): JSX.Element {
         keyExtractor={(_row, index) => String(index)}
         estimatedItemSize={rowStride()}
         smoothWheel
+        wheelLineHeight={WHEEL_LINE_HEIGHT}
         scrollEventThrottle={64}
         style={{ width: "100%", height: "100%" }}
         contentStyle={{

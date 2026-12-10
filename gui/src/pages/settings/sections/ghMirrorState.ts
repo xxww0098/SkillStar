@@ -1,6 +1,7 @@
 // 「GitHub 加速」桥接 DTO 与状态机（由 ghMirror.tsx re-export，供视图与测试共用）。
 
 import { batch, signal, type Signal } from "nsh";
+import { moveItem } from "../../../chrome/dragOrder";
 import { SettingsNetwork } from "skillstar-gui/native";
 import { t, tf } from "../../../services/translation";
 
@@ -127,8 +128,8 @@ export interface GhMirrorState {
   toggle(): void;
   /** 行点击：选中源挪到链首（retain + insert(0)）并保存。 */
   selectEntry(id: string): void;
-  /** 排序箭头：与相邻位交换并保存（越界不动）。 */
-  moveEntry(id: string, delta: -1 | 1): void;
+  /** 拖动松手：把下标 `from` 的一行落到下标 `to` 并保存（原地或越界不写盘）。 */
+  reorder(from: number, to: number): void;
   /** 折叠头：收起分支先保存再合（gh_mirror.rs closing 语义）。 */
   setExpanded(open: boolean): void;
   /** 表单编辑：只进表单 signal 并清状态行（InputEvent::Change 对位）。 */
@@ -241,15 +242,18 @@ export function createGhMirrorState(
       config.set({ ...config(), order: orderNow });
       state.save();
     },
-    moveEntry(id, delta) {
-      const orderNow = order().slice();
-      const i = orderNow.indexOf(id);
-      const j = i + delta;
-      if (i < 0 || j < 0 || j >= orderNow.length) return;
-      const swapped = orderNow[j];
-      orderNow[j] = orderNow[i];
-      orderNow[i] = swapped;
-      config.set({ ...config(), order: orderNow });
+    reorder(from, to) {
+      const orderNow = order();
+      if (
+        from === to ||
+        from < 0 ||
+        to < 0 ||
+        from >= orderNow.length ||
+        to >= orderNow.length
+      ) {
+        return;
+      }
+      config.set({ ...config(), order: moveItem(orderNow, from, to) });
       state.save();
     },
     setExpanded(open) {

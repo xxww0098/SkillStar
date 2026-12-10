@@ -30,7 +30,7 @@ import { readerTypography, translationTypography } from "./readerStyle";
 import { createReaderStyleMenu } from "./readerStyleMenu";
 import { t } from "../../services/translation";
 import { readerRejectionMessage, rt } from "./readerStrings";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // SKILL.md 阅读器 — my_skills/skill_reader.rs（+ reader_style.rs）对位。
 //
 // 【形态】窗口正中浮层（open_centered ：182-212）：veil（点外收起）+
@@ -675,7 +675,7 @@ function ReaderBody(): JSX.Element {
           borderColor: paletteToken("border"),
         }}
       >
-        <Scroll testID="skill-md-reader" smoothWheel style={{ width: "100%", height: "100%" }}>
+        <Scroll testID="skill-md-reader" smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ width: "100%", height: "100%" }}>
           <If when={revealed()}>
             <ReaderPhaseBody />
           </If>

@@ -100,6 +100,8 @@ function ImportModalCard(): JSX.Element {
         }}
         onPress={closeImportModal}
       />
+      {/* 居中层只管摆位，自己不吃指针：卡片外的按压落到遮罩上（运行时本来
+          就跳过无监听的容器；无头测试的命中判定不跳，要靠这句）。 */}
       <View
         style={{
           position: "absolute",
@@ -110,6 +112,7 @@ function ImportModalCard(): JSX.Element {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          pointerEvents: "box-none",
         }}
       >
         <View

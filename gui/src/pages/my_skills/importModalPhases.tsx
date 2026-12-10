@@ -31,7 +31,7 @@ import {
 import { SelectBody } from "./importModalSelect";
 import { SharePreviewBody } from "./importModalShare";
 import { PackBody } from "./importModalPack";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 导入对话框渲染器（一）— import_modal/phases.rs 对位：URL 输入相、Loading
 // 相、完成相、失败相，及共享的计数 pill/徽章/按钮。选择相在
 // importModalSelect，分享预览在 importModalShare，Quick Pack 在
@@ -349,7 +349,7 @@ function RecentList(): JSX.Element {
         else={<Rows entries={entries} />}
       >
         <View testID="import-recent-repos" style={{ height: RECENT_VIEW_H, width: "100%", flexShrink: 0 }}>
-          <Scroll testID="import-recent-scroll" smoothWheel style={{ width: "100%", height: "100%" }}>
+          <Scroll testID="import-recent-scroll" smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ width: "100%", height: "100%" }}>
             <Rows entries={entries} />
           </Scroll>
         </View>
@@ -545,7 +545,7 @@ export function CompletedBody(): JSX.Element {
           else={<CompletedSummaryGroups />}
         >
           <View testID="import-summary" style={{ height: SUMMARY_VIEW_H, width: "100%", flexShrink: 0 }}>
-            <Scroll testID="import-summary-scroll" smoothWheel style={{ width: "100%", height: "100%" }}>
+            <Scroll testID="import-summary-scroll" smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ width: "100%", height: "100%" }}>
               <CompletedSummaryGroups />
             </Scroll>
           </View>

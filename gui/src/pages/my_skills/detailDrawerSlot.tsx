@@ -20,6 +20,7 @@ import {
   pageActive,
   profiles,
   selectedSkill,
+  settledUpdates,
   skills,
   updatingBatch,
   openSkillFolder,
@@ -28,7 +29,11 @@ import {
 import type { AgentProfileRecord, SkillRecord } from "./filters";
 import { etf } from "./extrasStrings";
 import { DetailDrawerExtras } from "./detailDrawerExtras";
-import { skillUpdateInFlight } from "./updates";
+import {
+  showSkillUpdateAction,
+  skillUpdateInFlight,
+  type SettledUpdateOutcome,
+} from "./updates";
 import { openSkillReader } from "./skillReaderSlot";
 import { openPublishSkill } from "./publishModal";
 import { pt } from "./publishStrings";
@@ -54,7 +59,7 @@ import {
   runUninstall,
   type DrawerOps,
 } from "./detailDrawerActions";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 安装技能详情列 — my_skills/detail_drawer.rs（+ detail_facts /
 // detail_parts / detail_agents / detail_uninstall）对位。
 //
@@ -85,6 +90,7 @@ export interface DetailDrawerSlotProps {
   agents: AgentProfileRecord[];
   busyToken: string | null;
   updatingBatch: ReadonlySet<string>;
+  settledUpdates?: Readonly<Record<string, SettledUpdateOutcome>>;
   descriptionChoices: Record<string, boolean>;
   onClose(): void;
   /** 域命令注入位（deck 抽屉 ops 同款约定）：缺省绑定 MySkillsDrawer /
@@ -117,7 +123,7 @@ export function DetailDrawerSlot(props: DetailDrawerSlotProps): JSX.Element {
           <DrawerHeader skill={() => activeSkill()!} onClose={props.onClose} />
           {/* 列内滚轮不外泄：正文是唯一 Scroll（chrome/sheet 约定）。 */}
           <Scroll
-            testID="skill-detail-scroll" smoothWheel
+            testID="skill-detail-scroll" smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT}
             style={{ flex: 1, minHeight: 0 }}
             contentStyle={{
               paddingHorizontal: 16,
@@ -735,6 +741,12 @@ function DrawerActions(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX
     const skill = p.props.skill;
     return skill !== null && skillUpdateInFlight(skill, p.props.busyToken, p.props.updatingBatch);
   });
+  const showUpdate = computed(
+    () =>
+      p.props.skill !== null &&
+      showSkillUpdateAction(p.props.skill, p.props.settledUpdates),
+  );
+  const updateLocked = computed(() => updating() || p.props.busyToken !== null);
   const removing = computed(() => {
     const skill = p.props.skill;
     return skill !== null && p.props.busyToken === `uninstall:${skill.name}`;
@@ -764,7 +776,7 @@ function DrawerActions(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX
           label={t("detailPanel.viewSkillMd")}
           onPress={() => (p.props.onOpenReader ?? openSkillReader)(name())}
         />
-        <If when={p.props.skill?.updateAvailable === true}>
+        <If when={showUpdate()}>
           <ActionButton
             testID="drawer-update-btn"
             glyph="chevronsUp"
@@ -780,8 +792,9 @@ function DrawerActions(p: { props: DetailDrawerSlotProps; ops: DrawerOps }): JSX
             border={paletteToken("warn")}
             emphasized
             busy={updating()}
+            disabled={updateLocked()}
             onPress={() => {
-              if (updating()) return;
+              if (updateLocked()) return;
               (p.props.onUpdate ?? updateSkill)(name());
             }}
           />
@@ -831,13 +844,15 @@ function ActionButton(props: {
   border?: string;
   emphasized?: boolean;
   busy?: boolean;
+  disabled?: boolean;
   onPress(): void;
 }): JSX.Element {
   const ink = () => props.fg ?? paletteToken("fg");
+  const inactive = () => props.busy === true || props.disabled === true;
   return (
     <View
       testID={props.testID}
-      disabled={props.busy === true}
+      disabled={inactive()}
       accessibilityState={{ busy: props.busy === true }}
       style={{
         display: "flex",
@@ -853,11 +868,11 @@ function ActionButton(props: {
         ...glassSurface("well"),
         ...(props.border ? { borderColor: props.border } : {}),
         ...(props.bg ? { backgroundColor: props.bg } : {}),
-        opacity: props.busy ? 0.7 : 1,
-        cursor: props.busy ? "default" : "pointer",
+        opacity: inactive() ? 0.7 : 1,
+        cursor: inactive() ? "default" : "pointer",
       }}
       hoverStyle={
-        props.busy
+        inactive()
           ? undefined
           : props.emphasized
             ? { opacity: 0.92 }
@@ -942,6 +957,7 @@ export function DetailDrawerTrack(): JSX.Element {
           agents={profiles()}
           busyToken={busy()}
           updatingBatch={updatingBatch()}
+          settledUpdates={settledUpdates()}
           descriptionChoices={descriptionChoices()}
           onClose={() => selectedSkill.set(null)}
         />

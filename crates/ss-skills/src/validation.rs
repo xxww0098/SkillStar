@@ -14,6 +14,9 @@ pub use frontmatter::{
 /// Returns a single actionable reason naming the skill directory.
 pub fn ensure_installable(skill_dir: &Path) -> Result<(), String> {
     let report = inspect_skill_frontmatter(skill_dir);
+    if let Some(error) = report.yaml_error {
+        return Err(error);
+    }
     match report.first_blocking() {
         Some(issue) => Err(format!(
             "SKILL.md is not a valid skill: {}",

@@ -1,6 +1,6 @@
 // desktopShell 退出确认与 ShellErrorFallback 的 headless 测试宿主。
 import { Button } from "nsh/base";
-import { ErrorBoundary, Text, View, mount, signal, type JSX } from "nsh";
+import { ErrorBoundary, Text, View, host, mount, signal, type JSX } from "nsh";
 import { DialogHost } from "../chrome/dialog";
 import { ShellErrorFallback } from "./Shell";
 import { requestAppQuit } from "./desktopShell";
@@ -8,6 +8,12 @@ import { dropJob, putJob } from "./jobBoard";
 
 const cancelCount = signal(0);
 const shouldThrow = signal(false);
+
+// 退出确认开着时装置按钮被模态盖住、按不到（nsh 0.9 起按上去报
+// ERR_NSH_TEST_COVERED）；「任务消失」是后台状态变化，经 host 通道送进来。
+host.on("harness", (data) => {
+  if ((data as { action?: string } | null)?.action === "drop-job") dropJob("job-1");
+});
 
 function ThrowProbe(): JSX.Element {
   return (
@@ -38,9 +44,6 @@ function DesktopShellTestHost(): JSX.Element {
           }}
         >
           <Text>Add job</Text>
-        </Button>
-        <Button testID="host-drop-job" onPress={() => dropJob("job-1")}>
-          <Text>Drop job</Text>
         </Button>
         <Button testID="host-quit" onPress={() => requestAppQuit(null)}>
           <Text>Quit</Text>

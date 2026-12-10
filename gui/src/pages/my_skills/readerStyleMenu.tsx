@@ -18,7 +18,7 @@ import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { createPopoverMotion } from "../../chrome/motion";
 import { readerLineTheme, type ReaderLineTheme } from "./readerStyle";
 import { rt } from "./readerStrings";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // 译文样式菜单（reader_style.rs）—— 阅读器头部行里的样式按钮、它锚定的弹层
 // 菜单，以及「当前保存样式 → 译文行主题」的读数。从 skillReaderSlot.tsx 拆出
 // （单文件约 1000 行上限），由 createReaderStyleMenu 注入桥与代数：桥是 slot
@@ -158,7 +158,7 @@ export function createReaderStyleMenu(deps: {
         }}
       >
         <View style={{ width: "100%", height: 8 * 44 }}>
-          <Scroll testID="skill-md-style-list" smoothWheel style={{ width: "100%", height: "100%" }}>
+          <Scroll testID="skill-md-style-list" smoothWheel wheelLineHeight={WHEEL_LINE_HEIGHT} style={{ width: "100%", height: "100%" }}>
             <View style={{ display: "flex", flexDirection: "column", gap: 4, padding: 4 }}>
               <Each of={themes} key={(theme) => theme.id}>
                 {(theme: () => { id: string; labelKey: string }) => (

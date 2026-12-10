@@ -35,7 +35,7 @@ import {
   type DrawerDeck,
   type LinkReport,
 } from "./detailDrawerActions";
-
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 // Deck detail column — `skill_cards/detail_drawer.rs` parity.
 //
 // Clicking a deck card opens this track beside the grid: the full member
@@ -243,6 +243,7 @@ export function DeckDetailDrawer(props: DeckDetailDrawerProps): JSX.Element {
           each={props.deck.skills}
           keyExtractor={(skill) => skill}
           smoothWheel
+          wheelLineHeight={WHEEL_LINE_HEIGHT}
           header={
             <View style={{ paddingBottom: 4 }}>
               {/* The deck description left the bar with the fixed height: it

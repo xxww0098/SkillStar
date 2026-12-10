@@ -15,6 +15,12 @@ fn discovery_reports_frontmatter_issues_on_invalid_skills() {
     // Bare SKILL.md — missing frontmatter/name/description.
     std::fs::create_dir_all(repo.join("skills/bare")).unwrap();
     std::fs::write(repo.join("skills/bare/SKILL.md"), "# No frontmatter\n").unwrap();
+    std::fs::create_dir_all(repo.join("skills/broken")).unwrap();
+    std::fs::write(
+        repo.join("skills/broken/SKILL.md"),
+        "---\nname: broken\ndescription: GPU GUIs: anomalyco/rune\n---\n",
+    )
+    .unwrap();
 
     let skills = discover_skills(&repo, true);
     let valid = skills.iter().find(|s| s.id == "valid").unwrap();
@@ -35,4 +41,14 @@ fn discovery_reports_frontmatter_issues_on_invalid_skills() {
             .contains(&"missing_frontmatter".to_string())
     );
     assert!(!bare.installable);
+
+    let broken = skills.iter().find(|s| s.id == "broken").unwrap();
+    assert!(!broken.installable);
+    assert_eq!(broken.frontmatter_issues, ["malformed_frontmatter"]);
+    let error = broken.frontmatter_issue_summary();
+    assert!(
+        error.contains("mapping values are not allowed in this context"),
+        "{error}"
+    );
+    assert!(error.contains("line 3"), "{error}");
 }
