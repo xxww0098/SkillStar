@@ -3,7 +3,7 @@ name = "ss-bin"
 # Product version. Library crates inherit the placeholder in
 # `[workspace.package]`; release checks compare this field, passed in as
 # `CARGO_PKG_VERSION`. Do not switch this package to `version.workspace`.
-version = "0.0.5"
+version = "0.0.6"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
