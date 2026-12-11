@@ -2,25 +2,34 @@ import { expect, open, test } from "nsh/test";
 import { CARD_GAP, QUOTA_CARD_W, SKILL_CARD_W } from "../../layout";
 import { t } from "../../services/translation";
 
-test("full quota cards fit two per row and compact cards fit three", async () => {
+test("business-card quota cards fit three per row, two at minimum window, and compact cards fit three", async () => {
   const app = await open("./accounts.test.host.tsx", { width: 1298, height: 800 });
   await app.waitFor("id:acct-card-codex-main");
   await app.host.send("harness", { action: "many-devin-accounts" });
   await app.press("rail-devin-desktop");
-  await app.waitFor("id:acct-card-devin-28");
+  await app.waitFor("id:acct-card-devin-27");
   const card = (n: number) => app.layout(`id:acct-card-devin-${n}`)!;
 
   expect(card(30).width).toBe(QUOTA_CARD_W);
   expect(card(29).y).toBe(card(30).y);
+  expect(card(28).y).toBe(card(30).y);
   expect(card(29).x - card(30).x).toBe(QUOTA_CARD_W + CARD_GAP);
-  expect(card(28).x).toBe(card(30).x);
-  expect(card(28).y).toBeGreaterThan(card(30).y);
+  expect(card(28).x - card(30).x).toBe(2 * (QUOTA_CARD_W + CARD_GAP));
+  expect(card(27).x).toBe(card(30).x);
+  expect(card(27).y).toBeGreaterThan(card(30).y);
 
   await app.setViewport(960, 800);
+  await app.waitUntil(() => card(28).x === card(30).x);
+  expect(card(30).width).toBe(QUOTA_CARD_W);
+  expect(card(29).y).toBe(card(30).y);
+  expect(card(28).y).toBeGreaterThan(card(30).y);
+
+  await app.setViewport(700, 800);
   await app.waitUntil(() => card(29).x === card(30).x);
   expect(card(30).width).toBe(QUOTA_CARD_W);
   expect(card(29).y).toBeGreaterThan(card(30).y);
-  await app.setViewport(700, 800);
+
+  await app.setViewport(500, 800);
   await app.waitUntil(() => card(30).width < QUOTA_CARD_W);
   expect(card(30).width).toBe(app.layout("id:acct-grid-view")!.width);
 
@@ -38,10 +47,10 @@ test("loading cards use the same spacing as the selected grid", async () => {
   await app.press("rail-devin-desktop");
   await app.waitFor("id:acct-empty");
   await app.host.send("harness", { action: "loading-on" });
-  await app.waitFor("id:acct-skel-1-title");
+  await app.waitFor("id:acct-skel-2-title");
   const title = (n: number) => app.layout(`id:acct-skel-${n}-title`)!;
   expect(title(1).x - title(0).x).toBe(QUOTA_CARD_W + CARD_GAP);
-  expect(app.shows("id:acct-skel-2-title")).toBe(false);
+  expect(title(2).x - title(0).x).toBe(2 * (QUOTA_CARD_W + CARD_GAP));
 
   await app.press("acct-view-compact");
   await app.waitFor("id:acct-skel-2-title");
@@ -53,27 +62,29 @@ test("cards across all rows share the tallest card height and reset cleanly when
   await app.waitFor("id:acct-card-codex-main");
   await app.host.send("harness", { action: "many-devin-accounts" });
   await app.press("rail-devin-desktop");
-  await app.waitFor("id:acct-card-devin-25");
+  await app.waitFor("id:acct-card-devin-22");
   const card = (n: number) => app.layout(`id:acct-card-devin-${n}`)!;
   const quota = (n: number) => app.layout(`id:acct-quota-devin-${n}`)!;
   const del = (n: number) => app.layout(`id:acct-delete-devin-${n}`)!;
 
-  await app.waitUntil(() => card(28).height === card(30).height);
+  await app.waitUntil(() => card(27).height === card(30).height);
 
-  // 网格第 0 / 1 / 2 行全部与最高卡（devin-30，4 窗口）统一等高，且行间不重叠。
+  // 网格第 0 / 1 / 2 行（每行 3 张名片卡）全部与最高卡（devin-30，4 窗口）统一等高，且行间不重叠。
   expect(card(29).height).toBe(card(30).height);
   expect(card(28).height).toBe(card(30).height);
   expect(card(27).height).toBe(card(30).height);
   expect(card(26).height).toBe(card(30).height);
   expect(card(25).height).toBe(card(30).height);
-  expect(Math.abs(card(28).y - (card(30).y + card(30).height + CARD_GAP))).toBeLessThan(2);
-  expect(Math.abs(card(26).y - (card(28).y + card(28).height + CARD_GAP))).toBeLessThan(2);
+  expect(card(24).height).toBe(card(30).height);
+  expect(Math.abs(card(27).y - (card(30).y + card(30).height + CARD_GAP))).toBeLessThan(2);
+  expect(Math.abs(card(24).y - (card(27).y + card(27).height + CARD_GAP))).toBeLessThan(2);
 
   expect(quota(29).height).toBe(quota(30).height);
-  expect(quota(28).height).toBe(quota(30).height);
+  expect(quota(27).height).toBe(quota(30).height);
   expect(del(29).y).toBe(del(30).y);
-  expect(del(27).y).toBe(del(28).y);
-  expect(del(26).y).toBe(del(25).y);
+  expect(del(28).y).toBe(del(30).y);
+  expect(del(26).y).toBe(del(27).y);
+  expect(del(25).y).toBe(del(27).y);
 
   // 空态文案在拉伸后的内框中垂直居中。
   const emptyText = app.layout("id:acct-card-devin-26 >> id:acct-quota-empty")!;
@@ -120,6 +131,11 @@ test("antigravity mixed rows match the tallest card and show full multi-line err
   expect(card("ag-err-1").height).toBe(ultraHeight);
   expect(card("ag-err-2").height).toBe(ultraHeight);
   expect(card("ag-pro").height).toBe(ultraHeight);
+
+  // 四窗口名片卡保持横向长方形比例（宽大于高，且高度收敛在精致名片尺度内）。
+  expect(card("ag-ultra").width).toBe(336);
+  expect(ultraHeight).toBeLessThan(235);
+  expect(card("ag-ultra").width).toBeGreaterThan(ultraHeight);
 
   const ultraQuotaHeight = quota("ag-ultra").height;
   expect(quota("ag-err-1").height).toBe(ultraQuotaHeight);
@@ -180,7 +196,7 @@ test("a step the provider links to a quota failure reaches the card with it, ope
   expect(app.texts()).not.toContain("Verify your account");
 });
 
-test("dragging account cards reorders across grid 2D, compact 3-col, and list 1D views while keeping checkbox interactive", async () => {
+test("dragging account cards reorders across grid 3-col, compact 3-col, and list 1D views while keeping checkbox interactive", async () => {
   const app = await open("./accounts.test.host.tsx", {
     width: 1298,
     height: 900,
@@ -210,7 +226,7 @@ test("dragging account cards reorders across grid 2D, compact 3-col, and list 1D
     app.texts().some((line) => line.includes("order:devin-desktop=devin-29,devin-30,")),
   ).toBe(true);
 
-  // 网格视图对角线向右下拖动首张卡（devin-29 -> 第 2 行第 2 列），完成跨行折返。
+  // 网格视图（3 列）对角线向右下拖动首张卡（devin-29 -> 第 2 行第 2 列，即索引 4），完成跨行折返。
   const rowStride = card(29).height + CARD_GAP;
   await app.drag("id:acct-card-head-devin-29", {
     x: QUOTA_CARD_W + CARD_GAP,
@@ -218,7 +234,9 @@ test("dragging account cards reorders across grid 2D, compact 3-col, and list 1D
   });
   await app.waitUntil(() => card(29).y > card(30).y && card(29).x > card(30).x);
   expect(
-    app.texts().some((line) => line.includes("order:devin-desktop=devin-30,devin-28,devin-27,devin-29")),
+    app.texts().some((line) =>
+      line.includes("order:devin-desktop=devin-30,devin-28,devin-27,devin-26,devin-29"),
+    ),
   ).toBe(true);
 
   // 头部内多选框仍可正常点击。
@@ -236,7 +254,9 @@ test("dragging account cards reorders across grid 2D, compact 3-col, and list 1D
   await app.drag("id:acct-card-head-devin-30", { x: SKILL_CARD_W + CARD_GAP });
   await app.waitUntil(() => card(28).x < card(30).x);
   expect(
-    app.texts().some((line) => line.includes("order:devin-desktop=devin-28,devin-30,devin-27,devin-29")),
+    app.texts().some((line) =>
+      line.includes("order:devin-desktop=devin-28,devin-30,devin-27,devin-26,devin-29"),
+    ),
   ).toBe(true);
 
   // 切到列表视图：保留自定义顺序，行悬停显示六点手柄，且可纵向拖动重排。

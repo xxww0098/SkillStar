@@ -356,36 +356,45 @@ export function hasQuota(usage: UsageSnapshot | null | undefined): boolean {
 }
 
 /**
- * 主标题上的名字：用户名优先，拿不到时用邮箱顶上（如 Kiro，上游不给用户名）。
- * 没有用户名 = `display_name` 为空，或只是邮箱、客户端名、账号 ID、内部 id 的回写；
- * 邮箱也没有时返回空串。
+ * 提取账号的独立昵称/用户名（排除空值以及与客户端名、账号 ID、内部 id、邮箱相同的占位回写）。
  */
-export function accountName(account: AccountView): string {
+export function accountUsername(account: AccountView): string {
   const name = account.displayName.trim();
+  if (!name) return "";
   const email = (account.email ?? "").trim();
-  if (!name) return email;
   const placeholders = [account.agent, account.accountId, account.id, email];
-  return placeholders.some((value) => value?.trim().toLowerCase() === name.toLowerCase()) ? email : name;
+  return placeholders.some((value) => value?.trim().toLowerCase() === name.toLowerCase()) ? "" : name;
 }
 
 /**
- * 副标题始终占一行，缺什么只换字：
- * 有独立邮箱就写邮箱；主标题已经是这串邮箱（没有用户名）时标明缺用户名，不把邮箱再写一遍；
- * 没有邮箱就标明缺邮箱。
+ * 单行主标题：邮箱优先；没有邮箱时回退到独立用户名/手机号，再回退到上游 accountId；
+ * 三者皆无时返回空串（由视图显示「暂无邮箱」）。
  */
-export type AccountSubtitle =
-  | { kind: "email"; text: string }
-  | { kind: "missing-username" }
-  | { kind: "missing-email" };
-
-export function accountSubtitle(account: AccountView): AccountSubtitle {
+export function accountName(account: AccountView): string {
   const email = (account.email ?? "").trim();
-  const title = accountName(account);
-  if (email.length > 0 && title.toLowerCase() !== email.toLowerCase()) {
-    return { kind: "email", text: email };
+  if (email.length > 0) return email;
+  const username = accountUsername(account);
+  if (username.length > 0) return username;
+  const accountId = (account.accountId ?? "").trim();
+  if (accountId.length > 0) return accountId;
+  return "";
+}
+
+/**
+ * 主标题悬停提示：当主标题显示邮箱且存在独立用户名时，在气泡里展示用户名（打码状态同步）；
+ * 若无独立用户名但标题较长可能触发中间截断，也在气泡里展示完整标题。
+ */
+export function accountTitleTip(account: AccountView, masked: boolean): string | null {
+  const email = (account.email ?? "").trim();
+  const username = accountUsername(account);
+  if (email.length > 0 && username.length > 0) {
+    return maskAccountText(username, masked);
   }
-  if (email.length === 0) return { kind: "missing-email" };
-  return { kind: "missing-username" };
+  const title = accountName(account);
+  if (title.length > 26) {
+    return maskAccountText(title, masked);
+  }
+  return null;
 }
 
 /** 操作提示中的账号标识：email 优先，其次上游 accountId，最后退回内部 id。 */

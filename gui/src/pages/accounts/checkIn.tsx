@@ -1,7 +1,7 @@
 // 签到行：有签到的账号卡上多出的一行——状态点、一句读数，右边是「签到」与「自动签到」两枚胶囊。
 // 读什么只看账号上的 checkIn 与自动开关（判读在 checkInFlow.ts）。答案的有效期落在整分上，
-// 没人推动的话读数会停在上一帧，所以绑定共享分钟钟。颜色全走 paletteToken()，组件体内
-// 不预读 props/signal。
+// 没人推动的话读数会停在上一帧，所以绑定共享分钟钟。颜色在深色额度卡内走 usageCardToken()，
+// 在列表行内走 paletteToken()，组件体内不预读 props/signal。
 
 import { Text, View, computed, effect, type Accessor, type JSX } from "nsh";
 import { Icon } from "../../chrome/icons";
@@ -10,21 +10,23 @@ import { glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
+import { quotaActionButtonSurface, usageCardToken, type UsageCardToken } from "./brandBackdrop";
 import { checkInFace, checkInLine, type CheckInFace } from "./checkInFlow";
 import { nowSecs } from "./logic";
 import { acquireMinuteClock, minuteNow } from "./minuteClock";
 import type { AccountView } from "./types";
 
-function textColor(kind: CheckInFace["kind"]): string {
+function textColor(kind: CheckInFace["kind"], onDark?: boolean): string {
+  const tok = (key: UsageCardToken) => (onDark ? usageCardToken(key) : paletteToken(key));
   switch (kind) {
     case "failed":
-      return paletteToken("danger_fg");
+      return tok("danger_fg");
     case "none":
-      return paletteToken("fg_faint");
+      return tok("fg_faint");
     case "pending":
-      return paletteToken("fg_muted");
+      return tok("fg_muted");
     default:
-      return paletteToken("fg");
+      return tok("fg");
   }
 }
 
@@ -34,9 +36,11 @@ export function CheckInRow(props: {
   /** 这张卡正被别的单动作占着，或额度正在刷新：两枚胶囊都不响应。 */
   busy: boolean;
   compact?: boolean;
+  onDark?: boolean;
   onCheckIn: () => void;
   onToggleAuto: (enabled: boolean) => void;
 }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
   effect(() => acquireMinuteClock());
   const face = computed(() => {
     void minuteNow();
@@ -71,15 +75,15 @@ export function CheckInRow(props: {
               flexShrink: 0,
               backgroundColor:
                 face().kind === "done"
-                  ? paletteToken("ok")
+                  ? tok("ok")
                   : face().kind === "pending"
-                    ? paletteToken("warn")
-                    : paletteToken("fg_faint"),
+                    ? tok("warn")
+                    : tok("fg_faint"),
             }}
           />
         }
       >
-        <Icon name="x" size={11} color={paletteToken("danger")} />
+        <Icon name="x" size={11} color={tok("danger")} />
       </If>
       <View
         tooltip={
@@ -94,7 +98,7 @@ export function CheckInRow(props: {
             textOverflow: "ellipsis",
             fontSize: props.compact ? 10 : 11,
             fontWeight: "500",
-            color: textColor(face().kind),
+            color: textColor(face().kind, props.onDark),
           }}
         >
           {checkInLine(face())}
@@ -118,6 +122,7 @@ export function CheckInRow(props: {
             label={t("accountsPage.checkInAction")}
             height={props.compact ? 18 : 20}
             disabled={props.busy}
+            onDark={props.onDark}
             onPress={props.onCheckIn}
           />
         </If>
@@ -127,6 +132,7 @@ export function CheckInRow(props: {
           height={props.compact ? 18 : 20}
           on={auto()}
           disabled={props.busy}
+          onDark={props.onDark}
           onPress={() => props.onToggleAuto(!auto())}
         />
       </View>
@@ -141,35 +147,42 @@ function CheckInPill(props: {
   height: number;
   on?: boolean;
   disabled: boolean;
+  onDark?: boolean;
   onPress: () => void;
 }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
   const surface = () => {
     if (props.on === true) {
       return {
-        backgroundColor: paletteToken("ok_bg"),
-        borderColor: paletteToken("ok_border"),
-        color: paletteToken("ok"),
+        backgroundColor: tok("ok_bg"),
+        borderColor: tok("ok_border"),
+        color: tok("ok"),
       };
     }
     if (props.on === undefined) {
       return {
-        backgroundColor: paletteToken("accent"),
-        borderColor: paletteToken("accent"),
-        color: paletteToken("on_accent"),
+        backgroundColor: tok("accent"),
+        borderColor: tok("accent"),
+        color: tok("on_accent"),
       };
     }
-    return {
-      ...glassSurface("well"),
-      borderColor: paletteToken("border"),
-      color: paletteToken("fg_muted"),
-    };
+    return props.onDark
+      ? {
+          ...quotaActionButtonSurface(),
+          color: tok("fg_muted"),
+        }
+      : {
+          ...glassSurface("well"),
+          borderColor: paletteToken("border"),
+          color: paletteToken("fg_muted"),
+        };
   };
   const hover = () => {
-    if (props.on === true) return { borderColor: paletteToken("ok") };
-    if (props.on === undefined) return { backgroundColor: paletteToken("accent_hover") };
+    if (props.on === true) return { borderColor: tok("ok") };
+    if (props.on === undefined) return { backgroundColor: tok("accent_hover") };
     return {
-      backgroundColor: paletteToken("panel_hover"),
-      borderColor: paletteToken("edge"),
+      backgroundColor: tok("panel_hover"),
+      borderColor: tok("edge"),
     };
   };
 
@@ -201,13 +214,13 @@ function CheckInPill(props: {
       activeStyle={props.disabled ? undefined : { ...hover(), ...pressScaleStyle(0.94) }}
       focusVisibleStyle={{
         outlineWidth: 2,
-        outlineColor: paletteToken("accent"),
+        outlineColor: tok("accent"),
         outlineOffset: 1,
       }}
       onPress={props.disabled ? undefined : props.onPress}
     >
       <If when={props.on === true}>
-        <Icon name="check" size={10} color={paletteToken("ok")} />
+        <Icon name="check" size={10} color={tok("ok")} />
       </If>
       <Text style={{ fontSize: 10, fontWeight: "600", color: surface().color }}>
         {props.label}

@@ -11,7 +11,7 @@ import { createListAccountDrag, type AccountReorderHandle } from "./accountDrag"
 import {
   AccountActionButtons,
   AccountFooterMeta,
-  LoginSubline,
+  AccountTitleText,
   PlanBadge,
   QuotaErrorBadge,
   ReauthRow,
@@ -19,7 +19,7 @@ import {
   ServingBadge,
 } from "./card";
 import { CheckInRow } from "./checkIn";
-import { accountName, hasQuota, maskAccountText, resetCardCount, windowOrder } from "./logic";
+import { accountName, hasQuota, resetCardCount, windowOrder } from "./logic";
 import { ResetCardCount } from "./resetCard";
 import { useResetCardTip } from "./resetCardTip";
 import { WindowMeter } from "./usageMeter";
@@ -263,7 +263,7 @@ function AccountListRow(slot: SlotContext & { reorder?: AccountReorderHandle | n
       <SelectCheckbox
         testID={`acct-select-${slot.account().id}`}
         checked={selected()}
-        label={accountName(slot.account()) || t("accountsPage.noUsername")}
+        label={accountName(slot.account()) || t("accountsPage.noEmail")}
         onPress={() => slot.props.onToggleSelect(slot.account().id)}
       />
 
@@ -271,7 +271,7 @@ function AccountListRow(slot: SlotContext & { reorder?: AccountReorderHandle | n
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: 2,
+          gap: 4,
           flex: 2.2,
           minWidth: 180,
         }}
@@ -290,22 +290,11 @@ function AccountListRow(slot: SlotContext & { reorder?: AccountReorderHandle | n
             id={slot.account().agent}
             size={14}
           />
-          <Text
-            testID={`acct-name-${slot.account().id}`}
-            style={{
-              flexShrink: 1,
-              minWidth: 0,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-              fontSize: 12,
-              fontWeight: "600",
-              color: paletteToken("fg"),
-            }}
-          >
-            {accountName(slot.account())
-              ? maskAccountText(accountName(slot.account()), slot.props.masked)
-              : t("accountsPage.noUsername")}
-          </Text>
+          <AccountTitleText
+            account={slot.account()}
+            masked={slot.props.masked}
+            fontSize={12}
+          />
           <If when={serving()}>
             <ServingBadge id={slot.account().id} compact />
           </If>
@@ -314,7 +303,6 @@ function AccountListRow(slot: SlotContext & { reorder?: AccountReorderHandle | n
             <QuotaErrorBadge id={slot.account().id} error={slot.account().usage?.error ?? ""} />
           </If>
         </View>
-        <LoginSubline account={slot.account()} masked={slot.props.masked} compact />
         <If when={slot.account().supportsCheckIn === true}>
           <CheckInRow
             account={slot.account}
@@ -363,7 +351,7 @@ function AccountListRow(slot: SlotContext & { reorder?: AccountReorderHandle | n
                     <Each of={windows()} key="index">
                       {(w) => (
                         <View style={LIST_METER_STYLE}>
-                          <WindowMeter window={w} />
+                          <WindowMeter window={w} compact />
                         </View>
                       )}
                     </Each>

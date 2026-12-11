@@ -1,15 +1,15 @@
-// 账号身份区固定两行：用户名优先，拿不到时邮箱顶上（如 Kiro，上游不给用户名），
-// 副标题永远在——有独立邮箱写邮箱，主标题已是邮箱时写「暂无用户名」，没有邮箱写「暂无邮箱」。
-// 纯逻辑直接单测，三个视图借 accounts.test.host.tsx 的假桥装置各验一遍。
+// 账号身份区统一为单行邮箱优先主标题（移除第二行副标题）：
+// - 有邮箱时直接以邮箱为主标题（textOverflow: "ellipsis-middle" 中间省略）；若同时有独立用户名，悬停气泡展示用户名。
+// - 无邮箱时依次回退到独立用户名/手机号、上游 accountId；三者皆无时显示「暂无邮箱」。
+// 纯逻辑直接单测，三个视图与悬停提示借 accounts.test.host.tsx 的假桥装置验证。
 
 import { expect, open, test } from "nsh/test";
 import { t } from "../../services/translation";
-import { accountName, accountSubtitle } from "./logic";
+import { accountName, accountTitleTip, accountUsername, maskAccountText } from "./logic";
 import type { AccountView } from "./types";
 
 const HOST = "./accounts.test.host.tsx";
-/** 装置里那张 Kiro 卡的邮箱：它的 display_name 回写的就是这一串。 */
-const EMAIL = "kiro@example.com";
+const KIRO_EMAIL = "kiro@example.com";
 
 function account(over: Partial<AccountView>): AccountView {
   return {
@@ -23,61 +23,91 @@ function account(over: Partial<AccountView>): AccountView {
   };
 }
 
-test("the account title prefers the username, then the email, and never a client name or an ID", () => {
-  expect(accountName(account({ displayName: "Google User", email: "user@example.com" }))).toBe("Google User");
-  // Kiro 的落库形状：display_name 回写的就是邮箱（大小写、首尾空白不同也算）。
+test("accountName prefers email, falls back to distinct username then accountId, and accountTitleTip exposes distinct username", () => {
+  expect(accountName(account({ displayName: "Google User", email: "user@example.com" }))).toBe(
+    "user@example.com",
+  );
+  expect(accountUsername(account({ displayName: "Google User", email: "user@example.com" }))).toBe(
+    "Google User",
+  );
+  expect(
+    accountTitleTip(account({ displayName: "Google User", email: "user@example.com" }), false),
+  ).toBe("Google User");
+  expect(
+    accountTitleTip(account({ displayName: "Google User", email: "user@example.com" }), true),
+  ).toBe(maskAccountText("Google User", true));
+
+  // Kiro 的落库形状：display_name 回写的就是邮箱（大小写、首尾空白不同也算），无独立用户名时不重复挂同名提示。
   expect(accountName(account({ displayName: " USER@example.com ", email: "user@example.com" }))).toBe(
     "user@example.com",
   );
-  expect(accountName(account({ displayName: "Codex", email: "me@example.com" }))).toBe("me@example.com");
-  expect(accountName(account({ displayName: "u-99", accountId: "u-99", email: "me@example.com" }))).toBe(
-    "me@example.com",
+  expect(
+    accountUsername(account({ displayName: " USER@example.com ", email: "user@example.com" })),
+  ).toBe("");
+  expect(
+    accountTitleTip(account({ displayName: " USER@example.com ", email: "user@example.com" }), false),
+  ).toBeNull();
+
+  // 无独立用户名但邮箱超长（>26 字符）时，气泡展示完整邮箱（打码状态同步）。
+  const longEmail = "very.long.developer.identity@sub.example.com";
+  expect(accountTitleTip(account({ displayName: "Codex", email: longEmail }), false)).toBe(
+    longEmail,
   );
+  expect(accountTitleTip(account({ displayName: "Codex", email: longEmail }), true)).toBe(
+    maskAccountText(longEmail, true),
+  );
+
+  // 无邮箱回退链：独立用户名/手机号 -> 上游 accountId -> 空串（视图渲染「暂无邮箱」）。
+  expect(accountName(account({ displayName: "Cursor Work", email: null }))).toBe("Cursor Work");
+  expect(accountName(account({ displayName: "Codex", accountId: "u-99", email: null }))).toBe(
+    "u-99",
+  );
+  expect(accountName(account({ displayName: "u-99", accountId: "u-99" }))).toBe("u-99");
   expect(accountName(account({ displayName: "" }))).toBe("");
   expect(accountName(account({ displayName: "Codex" }))).toBe("");
-  expect(accountName(account({ displayName: "u-99", accountId: "u-99" }))).toBe("");
-
-  // 副标题不跟主标题抢同一串：有用户名写邮箱，邮箱顶上时标明缺用户名，没有邮箱标明缺邮箱。
-  expect(accountSubtitle(account({ displayName: "Google User", email: "user@example.com" }))).toEqual({
-    kind: "email",
-    text: "user@example.com",
-  });
-  expect(accountSubtitle(account({ displayName: "me@example.com", email: "me@example.com" }))).toEqual({
-    kind: "missing-username",
-  });
-  expect(accountSubtitle(account({ displayName: "Codex" }))).toEqual({ kind: "missing-email" });
-  expect(accountSubtitle(account({ displayName: "" }))).toEqual({ kind: "missing-email" });
 });
 
-test("an account whose only identity is an email shows the email as its title in all three views", async () => {
-  const app = await open(HOST, { width: 1280, height: 900 });
-  await app.waitFor("id:rail-kiro");
+test("single-line email-first title removes the second-line subtitle across all three views and shows username on hover", async () => {
+  const app = await open(HOST, { width: 1280, height: 900, platform: "macos" });
+  await app.waitFor("id:acct-card-codex-main");
+
+  // 主标题直接显示邮箱，第二行副标题已移除，不把用户名直接铺在卡面上。
+  expect(app.texts()).toContain("primary@example.com");
+  expect(app.texts()).not.toContain("Primary Codex");
+  expect(app.shows("id:acct-email-codex-main")).toBe(false);
+  const codexTitle = app.spanStyle("text:primary@example.com");
+  expect(codexTitle.fontSize).toBe(13);
+  expect(codexTitle.fontWeight).toBe(600);
+
+  // 悬停主标题时，气泡展示独立用户名。
+  await app.hover("id:acct-name-codex-main");
+  await app.waitUntil(() => app.texts().includes("Primary Codex"));
+
   await app.press("rail-kiro");
   await app.waitFor("id:acct-card-kiro-credits");
 
-  const titleOnly = () => {
-    // 邮箱只出现在主标题。副标题仍在，写缺的是用户名，不把同一串邮箱再写一遍。
-    expect(app.texts().filter((line) => line === EMAIL)).toHaveLength(1);
-    expect(app.shows("id:acct-email-kiro-credits")).toBe(true);
-    expect(app.texts()).toContain(t("accountsPage.noUsername"));
+  const assertSingleLineEmailOnly = () => {
+    expect(app.texts().filter((line) => line === KIRO_EMAIL)).toHaveLength(1);
+    expect(app.shows("id:acct-email-kiro-credits")).toBe(false);
+    expect(app.texts()).not.toContain(t("accountsPage.noUsername"));
     expect(app.texts()).not.toContain(t("accountsPage.noEmail"));
   };
 
-  titleOnly();
-  const title = app.spanStyle(`text:${EMAIL}`);
+  assertSingleLineEmailOnly();
+  const title = app.spanStyle(`text:${KIRO_EMAIL}`);
   expect(title.fontSize).toBe(13);
   expect(title.fontWeight).toBe(600);
 
   await app.press("acct-view-compact");
   await app.waitFor("id:acct-compact-view");
-  titleOnly();
+  assertSingleLineEmailOnly();
 
   await app.press("acct-view-list");
   await app.waitFor("id:acct-list-view");
-  titleOnly();
+  assertSingleLineEmailOnly();
 });
 
-test("an account with neither a username nor an email still says so on both lines", async () => {
+test("an account with neither an email nor a distinct username falls back to noEmail on the single title line", async () => {
   const app = await open(HOST, { width: 1280, height: 900 });
   await app.waitFor("id:rail-kiro");
   await app.press("rail-kiro");
@@ -85,11 +115,9 @@ test("an account with neither a username nor an email still says so on both line
   await app.host.send("harness", { action: "nameless-account" });
   await app.waitFor("id:acct-card-kiro-nameless");
 
-  expect(app.texts()).toContain(t("accountsPage.noUsername"));
-  expect(app.texts()).toContain(t("accountsPage.noEmail"));
-  expect(app.shows("id:acct-email-kiro-nameless")).toBe(true);
-  // 旁边只有邮箱的那张：主标题仍是邮箱，副标题标明缺用户名，不跟着写成「暂无邮箱」。
-  expect(app.shows("id:acct-email-kiro-credits")).toBe(true);
-  expect(app.texts().filter((line) => line === EMAIL)).toHaveLength(1);
+  expect(app.shows("id:acct-email-kiro-nameless")).toBe(false);
+  expect(app.shows("id:acct-email-kiro-credits")).toBe(false);
+  expect(app.texts()).not.toContain(t("accountsPage.noUsername"));
+  expect(app.texts().filter((line) => line === KIRO_EMAIL)).toHaveLength(1);
   expect(app.texts().filter((line) => line === t("accountsPage.noEmail"))).toHaveLength(1);
 });

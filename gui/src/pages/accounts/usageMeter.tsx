@@ -1,49 +1,67 @@
-// 额度窗口读数：顶行（标签 + 可选用量 chip + 分档色百分比）与统一进度条的三要素。
-// 条本身是 chrome 的 Meter，这里只接用量语义，三件各自独立成层，层级自下而上是
-// 条 → 线 → 牌：填充 = 剩余率，匀速线 = 剩余时间 ÷ 窗口时长（叠在条上，不切条），
-// 尾牌 = 重置倒计时。卡片、列表与额度下拉窗共用这一枚。组件体内不预读 props。
+// 统一额度窗口读数（WindowMeter）：工作台网格卡片、工作台列表视图与状态栏/托盘额度弹窗共用同一枚组件。
+// 结构：
+// - 顶行左侧：6×6 分档状态圆点 + 窗口名称 + 可选高对比度「已用/总量」胶囊；
+// - 顶行右侧：高对比度「重置倒计时 / 到期日」深色胶囊 + 粗体等宽剩余百分比（与所属窗口名同排一一绑定，无歧义）；
+// - 底轨：100% 等宽的 6pt 圆角细进度条 + 上下各探出 2pt 的匀速时间锚点竖线（倒计时置于顶行，不遮挡进度轨或时间线）。
+// 组件体内不预读响应式 props/signal。
 
 import { Text, View, computed, effect, type JSX } from "nsh";
 import { Icon } from "../../chrome/icons";
-import { Meter, MeterBadge, MeterLine } from "../../chrome/meter";
 import { paletteToken } from "../../services/themeMode";
-import { clampPercent, nowSecs, percentText, remainingTone, windowChip, windowLabel, withAlpha } from "./logic";
+import { quotaWellDividerColor, usageCardToken } from "./brandBackdrop";
+import {
+  clampPercent,
+  nowSecs,
+  percentText,
+  remainingTone,
+  windowChip,
+  windowLabel,
+  withAlpha,
+} from "./logic";
 import { acquireMinuteClock, minuteNow } from "./minuteClock";
 import { isExpiring, plateText, timeLinePercent } from "./windowPace";
 import type { UsageWindow } from "./types";
 
-/** 填充取分档色的透明度：粗条用实色太抢，压到与细条相近的观感。 */
-const FILL_ALPHA = 0.58;
+const TRACK_H = 6;
+const PACE_LINE_W = 2;
+const PACE_LINE_OVERSHOOT = 2;
 
-/** 剩余率分档 → 色（填充、百分比与紧凑胶囊同色）。 */
-export function toneColor(tone: ReturnType<typeof remainingTone>): string {
+/** 剩余率分档 → 色（填充、状态点、百分比与紧凑胶囊同色）。 */
+export function toneColor(tone: ReturnType<typeof remainingTone>, onDark?: boolean): string {
+  const pick = (key: "ok" | "warn" | "amber" | "danger") =>
+    onDark ? usageCardToken(key) : paletteToken(key);
   switch (tone) {
     case "ok":
-      return paletteToken("ok");
+      return pick("ok");
     case "warn":
-      return paletteToken("warn");
+      return pick("warn");
     case "amber":
-      return paletteToken("amber");
+      return pick("amber");
     case "danger":
-      return paletteToken("danger");
+      return pick("danger");
   }
 }
 
-/** 单个额度窗口的读数；`window` 是访问器，换窗口时原位更新。 */
-export function WindowMeter(props: { window: () => UsageWindow }): JSX.Element {
+/** 单个额度窗口的统一读数；`window` 是访问器，换窗口时原位更新。 */
+export function WindowMeter(props: {
+  window: () => UsageWindow;
+  /** 第 2+ 行顶部绘制细分隔线。 */
+  divided?: () => boolean;
+  /** 托盘弹窗与列表行启用紧凑字号与间距。 */
+  compact?: boolean;
+  /** 位于恒定深色额度卡内时启用深色高对比度配色。 */
+  onDark?: boolean;
+}): JSX.Element {
   const key = () => props.window().key;
   const pct = computed(() => clampPercent(props.window().remainingPercent));
-  const color = () => toneColor(remainingTone(pct()));
-  const fill = () => withAlpha(color(), FILL_ALPHA);
+  const color = () => toneColor(remainingTone(pct()), props.onDark);
+  const fill = () => withAlpha(color(), props.onDark ? 0.90 : 0.82);
   const chip = () => windowChip(props.window());
-  // 倒计时是墙钟的函数：订阅分钟沿，数值用当前时间现算（见 minuteClock.ts）。
-  // 重置类窗口读倒计时；到期类窗口（expiring，如 Kiro 奖励额度）读上游给的到期日，
-  // 过了到期时刻读「已过期」。两种都在 windowPace.ts 的 plateText 里定。
+  const divided = () => props.divided?.() === true;
   const countdown = computed(() => {
     void minuteNow();
     return plateText(props.window(), nowSecs());
   });
-  // 匀速线的位置只由时间决定：剩余时间 ÷ 窗口时长。
   const time = computed(() => {
     void minuteNow();
     return timeLinePercent(props.window(), nowSecs());
@@ -51,15 +69,27 @@ export function WindowMeter(props: { window: () => UsageWindow }): JSX.Element {
   effect(() => acquireMinuteClock());
 
   return (
-    <View style={{ display: "flex", flexDirection: "column", gap: 5, width: "100%", minWidth: 0 }}>
+    <View
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 3,
+        width: "100%",
+        minWidth: 0,
+        paddingTop: divided() ? (props.compact ? 4 : 5) : 0,
+        borderTopWidth: divided() ? 1 : 0,
+        borderTopColor: props.onDark ? quotaWellDividerColor() : paletteToken("border_soft"),
+      }}
+    >
       <View
         style={{
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 4,
+          gap: props.compact ? 4 : 5,
           width: "100%",
+          minWidth: 0,
         }}
       >
         <View
@@ -67,20 +97,29 @@ export function WindowMeter(props: { window: () => UsageWindow }): JSX.Element {
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
-            gap: 4,
+            gap: props.compact ? 4 : 5,
             flex: 1,
             minWidth: 0,
             overflow: "hidden",
           }}
         >
+          <View
+            style={{
+              width: 5,
+              height: 5,
+              borderRadius: 999,
+              backgroundColor: color(),
+              flexShrink: 0,
+            }}
+          />
           <Text
             testID={`acct-win-label-${key()}`}
             style={{
               flexShrink: 1,
               minWidth: 0,
-              fontSize: 10,
+              fontSize: props.compact ? 10 : 11,
               fontWeight: "600",
-              color: paletteToken("fg_muted"),
+              color: props.onDark ? usageCardToken("fg") : paletteToken("fg"),
               numberOfLines: 1,
               textOverflow: "ellipsis",
             }}
@@ -88,61 +127,156 @@ export function WindowMeter(props: { window: () => UsageWindow }): JSX.Element {
             {windowLabel(props.window())}
           </Text>
           <If when={chip() !== null}>
-            <Text
+            <View
               style={{
-                fontSize: 10,
-                fontWeight: "500",
-                fontVariant: "tabular-nums",
-                color: paletteToken("fg_faint"),
+                display: "flex",
+                flexDirection: "row",
+                alignItems: "center",
+                height: props.compact ? 15 : 16,
+                paddingHorizontal: 5,
+                borderRadius: 999,
+                borderWidth: 1,
+                backgroundColor: props.onDark ? "rgba(9, 11, 18, 0.80)" : paletteToken("well"),
+                borderColor: props.onDark
+                  ? "rgba(255, 255, 255, 0.16)"
+                  : paletteToken("border_soft"),
                 flexShrink: 0,
               }}
             >
-              {chip() ?? ""}
-            </Text>
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: "600",
+                  fontVariant: "tabular-nums",
+                  color: props.onDark ? "#e9eef7" : paletteToken("fg_muted"),
+                }}
+              >
+                {chip() ?? ""}
+              </Text>
+            </View>
           </If>
         </View>
-        <Text
-          testID={`acct-pct-${key()}`}
+
+        <View
           style={{
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: props.compact ? 4 : 5,
             flexShrink: 0,
-            textAlign: "right",
-            fontSize: 10,
-            fontWeight: "700",
-            fontVariant: "tabular-nums",
-            color: color(),
           }}
         >
-          {percentText(props.window().remainingPercent)}
-        </Text>
-      </View>
-
-      {/* 层级自下而上：条（一整条，不被切）→ 匀速线（叠在条上）→ 倒计时牌（盖在线上）。 */}
-      <Meter value={pct} color={fill} testID={`acct-meter-${key()}`}>
-        <MeterLine at={time} testID={`acct-pace-${key()}`} />
-        <If when={countdown() !== null}>
-          <MeterBadge testID={`acct-plate-${key()}`}>
-            {/* 图标跟窗口的性质走：重置是回环，到期是时钟；不随状态换样子。 */}
-            <Icon
-              name={isExpiring(props.window()) ? "clock" : "rotateCcw"}
-              size={11}
-              color={paletteToken("fg_muted")}
-              testID={`acct-plate-${isExpiring(props.window()) ? "clock" : "reset"}-${key()}`}
-            />
-            {/* testID 沿用旧名 countdown：到期类窗口在这里读的是到期日。 */}
-            <Text
-              testID={`acct-countdown-${key()}`}
+          <If when={countdown() !== null}>
+            <View
+              testID={`acct-plate-${key()}`}
               style={{
-                fontSize: 10,
-                fontWeight: "500",
-                fontVariant: "tabular-nums",
-                color: paletteToken("fg_muted"),
+                display: "flex",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 3,
+                height: props.compact ? 15 : 16,
+                paddingHorizontal: props.compact ? 5 : 5.5,
+                borderRadius: 999,
+                borderWidth: 1,
+                backgroundColor: props.onDark ? "rgba(9, 11, 18, 0.88)" : paletteToken("well"),
+                borderColor: props.onDark
+                  ? "rgba(255, 255, 255, 0.20)"
+                  : paletteToken("border"),
               }}
             >
-              {countdown()}
-            </Text>
-          </MeterBadge>
+              <Icon
+                name={isExpiring(props.window()) ? "clock" : "rotateCcw"}
+                size={10}
+                color={props.onDark ? "rgba(255, 255, 255, 0.84)" : paletteToken("fg_muted")}
+                testID={`acct-plate-${isExpiring(props.window()) ? "clock" : "reset"}-${key()}`}
+              />
+              <Text
+                testID={`acct-countdown-${key()}`}
+                style={{
+                  fontSize: 10,
+                  fontWeight: "600",
+                  fontVariant: "tabular-nums",
+                  color: props.onDark ? "#f8fafc" : paletteToken("fg"),
+                }}
+              >
+                {countdown()}
+              </Text>
+            </View>
+          </If>
+
+          <Text
+            testID={`acct-pct-${key()}`}
+            style={{
+              flexShrink: 0,
+              textAlign: "right",
+              fontSize: props.compact ? 11 : 12,
+              fontWeight: "700",
+              fontVariant: "tabular-nums",
+              color: color(),
+            }}
+          >
+            {percentText(props.window().remainingPercent)}
+          </Text>
+        </View>
+      </View>
+
+      <View
+        testID={`acct-meter-${key()}`}
+        style={{
+          position: "relative",
+          width: "100%",
+          height: TRACK_H,
+        }}
+      >
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+            borderRadius: 999,
+            overflow: "hidden",
+            backgroundColor: props.onDark
+              ? "rgba(4, 6, 14, 0.68)"
+              : paletteToken("border_soft"),
+            backgroundImage: props.onDark
+              ? `linear-gradient(90deg, ${withAlpha(color(), 0.22)}, ${withAlpha(color(), 0.10)})`
+              : undefined,
+            boxShadow: props.onDark
+              ? [{ x: 0, y: 0, blur: 0, spread: 1, color: withAlpha(color(), 0.22), inset: true }]
+              : undefined,
+          }}
+        >
+          <View
+            testID={`acct-meter-${key()}-fill`}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: `${pct()}%`,
+              borderRadius: 999,
+              backgroundColor: fill(),
+            }}
+          />
+        </View>
+        <If when={time() !== null}>
+          <View
+            testID={`acct-pace-${key()}`}
+            style={{
+              position: "absolute",
+              left: `${time() ?? 0}%`,
+              width: PACE_LINE_W,
+              top: -PACE_LINE_OVERSHOOT,
+              bottom: -PACE_LINE_OVERSHOOT,
+              borderRadius: 999,
+              backgroundColor: props.onDark ? "#ffffff" : paletteToken("fg"),
+              transform: `translateX(${-PACE_LINE_W / 2}px)`,
+            }}
+          />
         </If>
-      </Meter>
+      </View>
     </View>
   );
 }

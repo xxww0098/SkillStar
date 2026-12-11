@@ -17,18 +17,25 @@ import {
 import { AgentIcon } from "../../chrome/agentRail";
 import { columnsFor, packCardRows } from "../../chrome/cardShell";
 import { DragGrip } from "../../chrome/dragGrip";
-import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { TipLines } from "../../chrome/tooltip";
+import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
 import { CARD_GAP, CARD_ROW_W, PAGE_PAD, QUOTA_CARD_W, SKILL_CARD_W } from "../../layout";
-import { isLight, paletteToken } from "../../services/themeMode";
+import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
 import { createPaneWidth } from "../../shell/nav";
 import { createGridAccountDrag, type AccountReorderHandle } from "./accountDrag";
 import {
+  AgentBrandBackdrop,
+  quotaChipSurface,
+  usageCardHover,
+  usageCardSurface,
+  usageCardToken,
+} from "./brandBackdrop";
+import {
   AccountActionButtons,
   AccountCard,
   AccountFooterMeta,
-  LoginSubline,
+  AccountTitleText,
   PlanBadge,
   QuotaErrorBadge,
   ReauthRow,
@@ -39,7 +46,6 @@ import {
   accountName,
   formatCreditValue,
   hasQuota,
-  maskAccountText,
   percentText,
   remainingTone,
   resetCardCount,
@@ -160,6 +166,7 @@ export function ExtrasLine(props: {
   separator: string;
   onUseResetCard?: () => void;
   busy?: () => boolean;
+  onDark?: boolean;
 }): JSX.Element {
   const tip = useResetCardTip(() => props.account().usage);
   const credits = computed(() => creditsSummary(props.account(), props.separator));
@@ -176,7 +183,7 @@ export function ExtrasLine(props: {
       }}
     >
       <If when={credits() !== null}>
-        <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
+        <Text style={{ fontSize: 10, color: props.onDark ? usageCardToken("fg_muted") : paletteToken("fg_muted") }}>
           {resetCards() === null ? credits()! : `${credits()!}${props.separator}`}
         </Text>
       </If>
@@ -187,6 +194,7 @@ export function ExtrasLine(props: {
           count={() => resetCards()!}
           onUse={props.onUseResetCard}
           busy={props.busy}
+          onDark={props.onDark}
         />
       </If>
     </View>
@@ -419,7 +427,7 @@ export function AccountGridView(props: AccountsViewProps): JSX.Element {
       testID="acct-grid-view"
       rowKeyPrefix="acct-grid-row-"
       preferredWidth={QUOTA_CARD_W}
-      estimatedItemSize={210}
+      estimatedItemSize={172}
       props={props}
       renderCard={(acct, cardWidth, selectedSet, refreshingSet, reorder) => (
         <GridCardSlot
@@ -466,14 +474,14 @@ function GridCardSlot(
   );
 }
 
-/** 紧凑卡片视图：基于 <List> 按行虚拟化，单卡压缩至姓名+徽章+单行状态芯片+签到行（有签到的才有）+底部操作。 */
+/** 紧凑卡片视图：基于 <List> 按行虚拟化，单卡压缩至单行邮箱主标题+徽章+单行状态芯片+签到行+底部操作。 */
 export function AccountCompactView(props: AccountsViewProps): JSX.Element {
   return (
     <VirtualizedCardGrid
       testID="acct-compact-view"
       rowKeyPrefix="acct-compact-row-"
       preferredWidth={SKILL_CARD_W}
-      estimatedItemSize={152}
+      estimatedItemSize={116}
       props={props}
       renderCard={(acct, cardWidth, selectedSet, refreshingSet, reorder) => (
         <CompactAccountCard
@@ -528,23 +536,17 @@ function CompactAccountCard(
         paddingHorizontal: 12,
         borderRadius: 12,
         borderWidth: 1,
-        ...glassSurface(selected() ? "cardSelected" : "card"),
-        ...(serving() && !selected()
-          ? {
-              borderColor: isLight() ? paletteToken("accent") : paletteToken("accent_soft_edge"),
-            }
-          : {}),
+        ...usageCardSurface(selected(), serving(), slot.account().agent),
         overflow: "hidden",
       }}
-      hoverStyle={{
-        ...glassHover(selected() ? "cardSelected" : "card"),
-        ...(serving() && !selected()
-          ? {
-              borderColor: isLight() ? paletteToken("accent") : paletteToken("accent_soft_edge"),
-            }
-          : {}),
-      }}
+      hoverStyle={usageCardHover(selected(), serving(), slot.account().agent)}
     >
+      <AgentBrandBackdrop
+        agentId={slot.account().agent}
+        density="compact"
+        testID={`acct-backdrop-${slot.account().id}`}
+      />
+
       <If when={slot.reorder() != null}>
         <View
           style={{
@@ -576,7 +578,6 @@ function CompactAccountCard(
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: 8,
           width: "100%",
           cursor:
             slot.reorder() == null
@@ -592,47 +593,38 @@ function CompactAccountCard(
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
+            minWidth: 0,
           }}
         >
           <SelectCheckbox
             testID={`acct-select-${slot.account().id}`}
             checked={selected()}
-            label={accountName(slot.account()) || t("accountsPage.noUsername")}
+            label={accountName(slot.account()) || t("accountsPage.noEmail")}
             onPress={() => slot.props.onToggleSelect(slot.account().id)}
+            onDark
           />
           <AgentIcon
             testID={`acct-agent-icon-${slot.account().id}`}
             id={slot.account().agent}
             size={14}
+            dark
           />
-          <Text
-            testID={`acct-name-${slot.account().id}`}
-            style={{
-              flexShrink: 1,
-              minWidth: 0,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-              fontSize: 12,
-              fontWeight: "600",
-              color: paletteToken("fg"),
-            }}
-          >
-            {accountName(slot.account())
-              ? maskAccountText(accountName(slot.account()), slot.props.masked)
-              : t("accountsPage.noUsername")}
-          </Text>
+          <AccountTitleText
+            account={slot.account()}
+            masked={slot.props.masked}
+            fontSize={12}
+            onDark
+          />
           <If when={serving()}>
-            <ServingBadge id={slot.account().id} compact />
+            <ServingBadge id={slot.account().id} compact onDark />
           </If>
           <If when={Boolean(slot.account().usage?.error)}>
-            <QuotaErrorBadge id={slot.account().id} error={slot.account().usage?.error ?? ""} />
+            <QuotaErrorBadge id={slot.account().id} error={slot.account().usage?.error ?? ""} onDark />
           </If>
           <View style={{ marginLeft: "auto", flexShrink: 0 }}>
-            <PlanBadge id={slot.account().id} account={slot.account()} compact />
+            <PlanBadge id={slot.account().id} account={slot.account()} compact onDark />
           </View>
         </View>
-
-        <LoginSubline account={slot.account()} masked={slot.props.masked} compact />
       </View>
 
       <View
@@ -658,8 +650,8 @@ function CompactAccountCard(
                         fontSize: 10,
                         color:
                           emptyError().length > 0
-                            ? paletteToken("danger_fg")
-                            : paletteToken("fg_faint"),
+                            ? usageCardToken("danger_fg")
+                            : usageCardToken("fg_faint"),
                         numberOfLines: 1,
                         textOverflow: "ellipsis",
                       }}
@@ -673,6 +665,7 @@ function CompactAccountCard(
                     separator=" "
                     onUseResetCard={useResetCard()}
                     busy={() => busy()}
+                    onDark
                   />
                 </If>
               }
@@ -696,6 +689,7 @@ function CompactAccountCard(
                     tip={resetTip}
                     onUse={useResetCard()}
                     busy={() => busy()}
+                    onDark
                   />
                 </If>
               </View>
@@ -706,6 +700,7 @@ function CompactAccountCard(
             id={slot.account().id}
             busy={busy()}
             onReauth={() => slot.props.onReauth(slot.account().id)}
+            onDark
           />
         </If>
       </View>
@@ -715,6 +710,7 @@ function CompactAccountCard(
           account={slot.account}
           busy={busy()}
           compact
+          onDark
           onCheckIn={() => slot.props.onCheckIn(slot.account().id)}
           onToggleAuto={(enabled) => slot.props.onToggleAutoCheckIn(slot.account().id, enabled)}
         />
@@ -727,12 +723,10 @@ function CompactAccountCard(
           alignItems: "center",
           justifyContent: "space-between",
           gap: 6,
-          paddingTop: 6,
-          borderTopWidth: 1,
-          borderTopColor: paletteToken("border_soft"),
+          paddingTop: 2,
         }}
       >
-        <AccountFooterMeta account={slot.account()} />
+        <AccountFooterMeta account={slot.account()} onDark />
         <AccountActionButtons
           account={slot.account()}
           agentName={slot.props.agentName}
@@ -743,6 +737,7 @@ function CompactAccountCard(
           onRefresh={() => slot.props.onRefresh(slot.account().id)}
           onActivate={() => slot.props.onActivate(slot.account().id)}
           onDelete={() => slot.props.onDelete(slot.account().id)}
+          onDark
         />
       </View>
     </View>
@@ -750,7 +745,7 @@ function CompactAccountCard(
 }
 
 function CompactWindowChip(props: { window: Accessor<UsageWindow> }): JSX.Element {
-  const color = () => toneColor(remainingTone(props.window().remainingPercent));
+  const color = () => toneColor(remainingTone(props.window().remainingPercent), true);
   return (
     <View
       style={{
@@ -764,8 +759,7 @@ function CompactWindowChip(props: { window: Accessor<UsageWindow> }): JSX.Elemen
         paddingVertical: 3,
         borderRadius: 6,
         borderWidth: 1,
-        borderColor: paletteToken("border_soft"),
-        backgroundColor: paletteToken("well"),
+        ...quotaChipSurface(),
       }}
     >
       <View
@@ -784,7 +778,7 @@ function CompactWindowChip(props: { window: Accessor<UsageWindow> }): JSX.Elemen
           numberOfLines: 1,
           textOverflow: "ellipsis",
           fontSize: 10,
-          color: paletteToken("fg_muted"),
+          color: usageCardToken("fg_muted"),
         }}
       >
         {windowLabel(props.window())}
@@ -806,4 +800,3 @@ function CompactWindowChip(props: { window: Accessor<UsageWindow> }): JSX.Elemen
 }
 
 export { AccountListView } from "./listView";
-import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";

@@ -2,10 +2,10 @@
 // time `assert!` block becomes `LAYOUT_ASSERTIONS` below: run from a
 // self-check test, so a width change that breaks the grid math fails loudly.
 //
-// One row is the shared measure: three skill cards and two quota cards
-// occupy the same width. The default window is picked so that row fills the
-// pane exactly with the rail expanded; the detail column reserves one card
-// plus one gap, so opening it removes exactly one column.
+// One row is the shared measure: three skill cards or three business-card
+// quota cards occupy the same width. The default window is picked so that row
+// fills the pane exactly with the rail expanded; the detail column reserves
+// one card plus one gap, so opening it removes exactly one column.
 
 /** Gap between cards in a row (layout.rs CARD_GAP). */
 export const CARD_GAP = 16;
@@ -13,10 +13,10 @@ export const CARD_GAP = 16;
 export const SKILL_CARD_W = 336;
 /** Painted skill-card height (layout.rs SKILL_CARD_H). */
 export const SKILL_CARD_H = 160;
-/** Painted quota-card width (layout.rs QUOTA_CARD_W). */
-export const QUOTA_CARD_W = 512;
+/** Painted business-card quota-card width (three per row). */
+export const QUOTA_CARD_W = 336;
 
-/** Three skill cards, or two quota cards, including the gaps. */
+/** Three skill cards or three quota cards, including the gaps. */
 export const CARD_ROW_W = SKILL_CARD_W * 3 + CARD_GAP * 2;
 
 /** Track the detail column reserves beside the grid: one card plus one gap. */
@@ -51,7 +51,7 @@ export const SKILL_SCROLL_PB = 10;
 export const WINDOW_W = SHELL_CHROME_W + PANEL_BORDER_X + PAGE_PAD * 2 + CARD_ROW_W;
 export const WINDOW_H = 800;
 
-/** Still holds one quota card and two skill cards. */
+/** Still holds two quota cards and two skill cards. */
 export const WINDOW_MIN_W = 960;
 export const WINDOW_MIN_H = 600;
 
@@ -69,7 +69,7 @@ const defaultSkillGridHeight = WINDOW_H - 2 * SHELL_GAP - TOOLBAR_H - WORKSPACE_
 // layout.rs's const-assertion block, as data: [description, passed].
 // `checkLayoutInvariants()` runs it; the app self-check test calls it.
 export const LAYOUT_ASSERTIONS: [string, boolean][] = [
-  ["quota pair spans the card row", QUOTA_CARD_W * 2 + CARD_GAP === CARD_ROW_W],
+  ["quota trio spans the card row", QUOTA_CARD_W * 3 + CARD_GAP * 2 === CARD_ROW_W],
   ["detail column is one card plus one gap", DETAIL_COLUMN_W === SKILL_CARD_W + CARD_GAP],
   [
     "default window: pane is the exact card row",
@@ -89,10 +89,10 @@ export const LAYOUT_ASSERTIONS: [string, boolean][] = [
     WINDOW_MIN_W - SHELL_CHROME_W - PANEL_BORDER_X - PAGE_PAD * 2 < CARD_ROW_W,
   ],
   [
-    "minimum window keeps one quota card",
-    WINDOW_MIN_W - SHELL_CHROME_W - PANEL_BORDER_X - PAGE_PAD * 2 >= QUOTA_CARD_W &&
+    "minimum window keeps two quota cards",
+    WINDOW_MIN_W - SHELL_CHROME_W - PANEL_BORDER_X - PAGE_PAD * 2 >= QUOTA_CARD_W * 2 + CARD_GAP &&
       WINDOW_MIN_W - SHELL_CHROME_W - PANEL_BORDER_X - PAGE_PAD * 2 <
-        QUOTA_CARD_W * 2 + CARD_GAP,
+        QUOTA_CARD_W * 3 + CARD_GAP * 2,
   ],
   [
     "default window shows four card rows without scrolling",

@@ -11,6 +11,7 @@ import { pressScaleStyle } from "../../chrome/motion";
 import { TipLines } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
+import { usageCardToken, type UsageCardToken } from "./brandBackdrop";
 import type { UsableResetCard } from "./resetCardFlow";
 
 export function ResetCardCount(props: {
@@ -28,13 +29,16 @@ export function ResetCardCount(props: {
   onUse?: () => void;
   /** 这张卡正被别的单动作占着，或额度正在刷新：入口留着，但按不动。 */
   busy?: () => boolean;
+  /** 位于恒定深色额度卡内时启用深色语义色。 */
+  onDark?: boolean;
 }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
   const positive = () => props.count() > 0;
   // 能花、而且手里有卡，这一枚才是按钮。张数是 0 时点了也没得花，不留一颗点不动的按钮。
   const pressable = () => props.onUse !== undefined && positive();
   const busy = () => props.busy?.() === true;
   const enabled = () => pressable() && !busy();
-  const tone = () => (positive() ? paletteToken("ok") : paletteToken("fg_muted"));
+  const tone = () => (positive() ? tok("ok") : tok("fg_muted"));
   const count = () => tf("accountsPage.resetCardsCount", { count: props.count() });
   // 读数自己就是按钮的全部文字，标签要把动作和张数一起说给辅助技术听。
   const label = () => `${t("accountsPage.resetCardUse")}: ${count()}`;
@@ -69,13 +73,13 @@ export function ResetCardCount(props: {
           cursor: enabled() ? "pointer" : undefined,
           opacity: dimmed() ? 0.48 : 1,
         }}
-        hoverStyle={enabled() ? { backgroundColor: paletteToken("ok_bg") } : undefined}
+        hoverStyle={enabled() ? { backgroundColor: tok("ok_bg") } : undefined}
         activeStyle={enabled() ? pressScaleStyle(0.94) : undefined}
         focusVisibleStyle={
           pressable()
             ? {
                 outlineWidth: 2,
-                outlineColor: paletteToken("accent"),
+                outlineColor: tok("accent"),
                 outlineOffset: 1,
               }
             : undefined
@@ -83,7 +87,7 @@ export function ResetCardCount(props: {
         onPress={enabled() ? props.onUse : undefined}
       >
         <If when={props.look === "inline"}>
-          <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
+          <Text style={{ fontSize: 10, color: tok("fg_muted") }}>
             {`${t("accountsPage.resetCards")} `}
           </Text>
         </If>
@@ -93,7 +97,7 @@ export function ResetCardCount(props: {
             fontSize: 10,
             fontWeight: muted ? undefined : "700",
             fontVariant: "tabular-nums",
-            color: muted ? paletteToken("fg_muted") : tone(),
+            color: muted ? tok("fg_muted") : tone(),
           }}
         >
           {count()}
@@ -115,24 +119,24 @@ export function ResetCardCount(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: props.look === "chip" ? 4 : 0,
-        paddingHorizontal: 7,
-        height: props.look === "chip" ? undefined : 18,
+        paddingHorizontal: props.look === "chip" ? 7 : 6,
+        height: props.look === "chip" ? undefined : 16,
         paddingVertical: props.look === "chip" ? 3 : undefined,
         borderRadius: props.look === "chip" ? 6 : 999,
         borderWidth: 1,
-        borderColor: positive() ? paletteToken("ok_border") : props.look === "chip" ? paletteToken("border_soft") : paletteToken("border"),
-        backgroundColor: positive() ? paletteToken("ok_bg") : props.look === "chip" ? paletteToken("well") : paletteToken("card"),
+        borderColor: positive() ? tok("ok_border") : props.look === "chip" ? tok("border_soft") : tok("border"),
+        backgroundColor: positive() ? tok("ok_bg") : props.look === "chip" ? tok("well") : tok("card"),
         flexShrink: 0,
         cursor: enabled() ? "pointer" : undefined,
         opacity: dimmed() ? 0.48 : 1,
       }}
-      hoverStyle={enabled() ? { borderColor: paletteToken("ok") } : undefined}
-      activeStyle={enabled() ? { borderColor: paletteToken("ok"), ...pressScaleStyle(0.94) } : undefined}
+      hoverStyle={enabled() ? { borderColor: tok("ok") } : undefined}
+      activeStyle={enabled() ? { borderColor: tok("ok"), ...pressScaleStyle(0.94) } : undefined}
       focusVisibleStyle={
         pressable()
           ? {
               outlineWidth: 2,
-              outlineColor: paletteToken("accent"),
+              outlineColor: tok("accent"),
               outlineOffset: 1,
             }
           : undefined

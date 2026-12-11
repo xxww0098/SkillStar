@@ -1,5 +1,5 @@
-// 全局账号额度下拉窗子部件：单 Agent 在役卡片、well 紧凑双列窗口槽、点数行、
-// 失效重授权条、手风琴展开的备选切号行、面板内提示条（分享长截图的结果）与切号后的
+// 全局账号额度下拉窗子部件：单 Agent 独立固定尺寸在役品牌卡片、well 紧凑窗口槽、点数行、
+// 失效重授权条、独立于主卡下方的备选切号抽屉、面板内提示条（分享长截图的结果）与切号后的
 // 「重启客户端」条。独立成模块以保持各文件低于 800 行。
 
 import { Text, View, computed, signal, type JSX } from "nsh";
@@ -7,14 +7,22 @@ import { AgentIcon } from "../../chrome/agentRail";
 import { DragGrip } from "../../chrome/dragGrip";
 import { IconSpin, RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
-import { glassHover, glassSurface } from "../../chrome/liquidGlass";
+import { glassHover } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { openAccountContextMenu } from "./accountContextMenu";
+import {
+  AgentBrandBackdrop,
+  quotaAlternatesDrawerSurface,
+  quotaWellSurface,
+  usageCardHover,
+  usageCardSurface,
+  usageCardToken,
+} from "./brandBackdrop";
 import type { QuotaReorderHandle } from "./quotaPopoverDrag";
 import { PlanBadge, QuotaErrorBadge, ServingBadge } from "./card";
-import { canSwitch, maskAccountText } from "./logic";
+import { accountTitleTip, canSwitch, maskAccountText } from "./logic";
 import { AlternateAccountRow, DraggableAlternateRows } from "./quotaPopoverAlternates";
 import { compactIdentity, type PopoverAgentGroup } from "./quotaPopoverLogic";
 import { CompactQuotaWell } from "./quotaPopoverMeters";
@@ -88,277 +96,309 @@ export function AgentQuotaCard(props: {
       ? maskAccountText(raw, props.masked)
       : qt("quotaPopover.untrackedLive");
   };
+  const identityTip = (): string | null => {
+    const p = primary();
+    return p !== null ? accountTitleTip(p, props.masked) : null;
+  };
 
   return (
     <View
-      testID={`quota-group-${props.group.agentId}`}
-      onMouseEnter={() => aimed.set(true)}
-      onMouseLeave={() => aimed.set(false)}
-      onContextMenu={(e) => {
-        const p = primary();
-        if (p === null) return;
-        openAccountContextMenu(e, {
-          account: p,
-          serving: props.group.primaryServing,
-          busy: primaryBusy(),
-          refreshing: primaryRefreshing(),
-          onActivate: () => props.onActivate(p.id),
-          onRefresh: () => props.onRefresh(p.id),
-          onReauth: () => props.onReauth(p.id),
-          onOpenAgent: props.onOpenAgent,
-        });
-      }}
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 7,
+        gap: 5,
         width: "100%",
-        paddingVertical: 9,
-        paddingHorizontal: 11,
-        position: "relative",
-        borderRadius: 12,
-        borderWidth: 1,
-        ...glassSurface(isExpanded() ? "cardSelected" : "card"),
-        overflow: "hidden",
       }}
     >
-      <If when={props.reorder != null}>
-        <View
-          style={{
-            position: "absolute",
-            left: 2,
-            top: 10,
-            zIndex: 1,
-            pointerEvents: "none",
-          }}
-        >
-          <DragGrip
-            testID={`quota-grip-${props.group.agentId}`}
-            shown={() => aimed() || (props.reorder?.held() ?? false)}
-          />
-        </View>
-      </If>
-      {/* 顶部身份行：品牌图标 + 当前账号脱敏标识 + 套餐徽标 + 备选折叠开关 */}
+      {/* 独立固定尺寸的主品牌卡片：宽高严格由该供应商自身的进度条/配额行数决定，展开备选绝不拉伸主卡或暴露多余背景 */}
       <View
-        testID={`quota-group-head-${props.group.agentId}`}
-        role={canExpand() ? "button" : undefined}
-        accessibilityHint={
-          props.reorder != null ? t("accountsPage.reorderHint") : undefined
-        }
-        pan={props.reorder != null ? { y: props.reorder.panY } : undefined}
-        panActivation={
-          props.reorder != null ? { activeOffsetY: 6, failOffsetX: 16 } : undefined
-        }
-        desktop={{ windowDrag: false }}
-        onPanStart={props.reorder != null ? props.reorder.onPanStart : undefined}
-        onPanEnd={props.reorder != null ? onHeaderPanEnd : undefined}
-        onPress={props.reorder != null || canExpand() ? onHeaderPress : undefined}
+        testID={`quota-group-${props.group.agentId}`}
+        onMouseEnter={() => aimed.set(true)}
+        onMouseLeave={() => aimed.set(false)}
+        onContextMenu={(e) => {
+          const p = primary();
+          if (p === null) return;
+          openAccountContextMenu(e, {
+            account: p,
+            serving: props.group.primaryServing,
+            busy: primaryBusy(),
+            refreshing: primaryRefreshing(),
+            onActivate: () => props.onActivate(p.id),
+            onRefresh: () => props.onRefresh(p.id),
+            onReauth: () => props.onReauth(p.id),
+            onOpenAgent: props.onOpenAgent,
+          });
+        }}
         style={{
           display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
+          flexDirection: "column",
+          gap: 7,
           width: "100%",
-          minWidth: 0,
-          cursor:
-            props.reorder == null
-              ? canExpand()
-                ? "pointer"
-                : "default"
-              : props.reorder.held()
-                ? "grabbing"
-                : "grab",
+          paddingVertical: 9,
+          paddingHorizontal: 11,
+          position: "relative",
+          borderRadius: 12,
+          borderWidth: 1,
+          ...usageCardSurface(false, props.group.primaryServing, props.group.agentId),
+          overflow: "hidden",
         }}
+        hoverStyle={usageCardHover(false, props.group.primaryServing, props.group.agentId)}
       >
-        <AgentIcon id={props.group.agentId} size={16} />
-        <Text
-          testID={`quota-group-identity-${props.group.agentId}`}
-          style={{
-            flexShrink: 1,
-            minWidth: 0,
-            numberOfLines: 1,
-            textOverflow: "ellipsis",
-            fontSize: 11,
-            fontWeight: "600",
-            color: primary() !== null ? paletteToken("fg") : paletteToken("fg_muted"),
-          }}
-        >
-          {identityLine()}
-        </Text>
-
+        <AgentBrandBackdrop
+          agentId={props.group.agentId}
+          density="popover"
+          testID={`quota-backdrop-${props.group.agentId}`}
+        />
+        <If when={props.reorder != null}>
+          <View
+            style={{
+              position: "absolute",
+              left: 2,
+              top: 10,
+              zIndex: 1,
+              pointerEvents: "none",
+            }}
+          >
+            <DragGrip
+              testID={`quota-grip-${props.group.agentId}`}
+              shown={() => aimed() || (props.reorder?.held() ?? false)}
+            />
+          </View>
+        </If>
+        {/* 顶部身份行：品牌图标 + 当前账号邮箱优先标识（中间省略 + 用户名提示） + 套餐徽标 + 备选折叠开关 */}
         <View
+          testID={`quota-group-head-${props.group.agentId}`}
+          role={canExpand() ? "button" : undefined}
+          accessibilityHint={
+            props.reorder != null ? t("accountsPage.reorderHint") : undefined
+          }
+          pan={props.reorder != null ? { y: props.reorder.panY } : undefined}
+          panActivation={
+            props.reorder != null ? { activeOffsetY: 6, failOffsetX: 16 } : undefined
+          }
+          desktop={{ windowDrag: false }}
+          onPanStart={props.reorder != null ? props.reorder.onPanStart : undefined}
+          onPanEnd={props.reorder != null ? onHeaderPanEnd : undefined}
+          onPress={props.reorder != null || canExpand() ? onHeaderPress : undefined}
           style={{
-            marginLeft: "auto",
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
-            gap: 4,
-            flexShrink: 0,
+            gap: 6,
+            width: "100%",
+            minWidth: 0,
+            cursor:
+              props.reorder == null
+                ? canExpand()
+                  ? "pointer"
+                  : "default"
+                : props.reorder.held()
+                  ? "grabbing"
+                  : "grab",
           }}
         >
-          <If when={primary() !== null}>
-            <If when={Boolean(primaryOrLast()?.usage?.error)}>
-              <QuotaErrorBadge
-                id={`pop-${primaryId()}`}
-                error={primaryOrLast()?.usage?.error ?? ""}
-              />
+          <AgentIcon id={props.group.agentId} size={16} dark />
+          <View
+            tooltip={identityTip() !== null ? <Tip text={identityTip()!} /> : undefined}
+            style={{ flexShrink: 1, minWidth: 0 }}
+          >
+            <Text
+              testID={`quota-group-identity-${props.group.agentId}`}
+              style={{
+                numberOfLines: 1,
+                textOverflow: "ellipsis-middle",
+                fontSize: 11,
+                fontWeight: "600",
+                color: primary() !== null ? usageCardToken("fg") : usageCardToken("fg_muted"),
+              }}
+            >
+              {identityLine()}
+            </Text>
+          </View>
+
+          <View
+            style={{
+              marginLeft: "auto",
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              flexShrink: 0,
+            }}
+          >
+            <If when={primary() !== null}>
+              <If when={Boolean(primaryOrLast()?.usage?.error)}>
+                <QuotaErrorBadge
+                  id={`pop-${primaryId()}`}
+                  error={primaryOrLast()?.usage?.error ?? ""}
+                  onDark
+                />
+              </If>
+              <If
+                when={props.group.primaryServing}
+                else={
+                  /* 切不了号的 agent 没有「待切换」可言：主卡只是排在前面的那张，不出切换胶囊。 */
+                  <If when={canSwitch(primaryOrLast()!)}>
+                    <StandbyChip
+                      onActivate={() => props.onActivate(primaryId())}
+                      busy={primaryBusy()}
+                    />
+                  </If>
+                }
+              >
+                <ServingBadge id={`pop-${primaryId()}`} compact onDark />
+              </If>
+              <PlanBadge id={`pop-${primaryId()}`} account={primaryOrLast()!} compact onDark />
             </If>
+
             <If
-              when={props.group.primaryServing}
+              when={canExpand()}
               else={
-                /* 切不了号的 agent 没有「待切换」可言：主卡只是排在前面的那张，不出切换胶囊。 */
-                <If when={canSwitch(primaryOrLast()!)}>
-                  <StandbyChip
-                    onActivate={() => props.onActivate(primaryId())}
-                    busy={primaryBusy()}
-                  />
+                <If when={primary() !== null}>
+                  <View
+                    testID={`quota-refresh-${primaryId()}`}
+                    role="button"
+                    tooltip={<Tip text={t("common.refresh")} />}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 20,
+                      height: 20,
+                      borderRadius: 6,
+                      cursor: primaryBusy() ? "default" : "pointer",
+                    }}
+                    hoverStyle={primaryBusy() ? undefined : { backgroundColor: usageCardToken("panel_hover") }}
+                    onPress={primaryBusy() ? undefined : () => props.onRefresh(primaryId())}
+                  >
+                    <IconSpin
+                      name="refresh"
+                      size={12}
+                      color={
+                        primaryRefreshing() ? usageCardToken("accent") : usageCardToken("fg_muted")
+                      }
+                      spin={primaryRefreshing()}
+                    />
+                  </View>
                 </If>
               }
             >
-              <ServingBadge id={`pop-${primaryId()}`} compact />
-            </If>
-            <PlanBadge id={`pop-${primaryId()}`} account={primaryOrLast()!} compact />
-          </If>
-
-          <If
-            when={canExpand()}
-            else={
-              <If when={primary() !== null}>
-                <View
-                  testID={`quota-refresh-${primaryId()}`}
-                  role="button"
-                  tooltip={<Tip text={t("common.refresh")} />}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 20,
-                    height: 20,
-                    borderRadius: 6,
-                    cursor: primaryBusy() ? "default" : "pointer",
-                  }}
-                  hoverStyle={primaryBusy() ? undefined : glassHover("ghost")}
-                  onPress={primaryBusy() ? undefined : () => props.onRefresh(primaryId())}
-                >
-                  <IconSpin
-                    name="refresh"
-                    size={12}
-                    color={
-                      primaryRefreshing() ? paletteToken("accent") : paletteToken("fg_muted")
-                    }
-                    spin={primaryRefreshing()}
-                  />
-                </View>
-              </If>
-            }
-          >
-            <View
-              testID={`quota-group-expand-${props.group.agentId}`}
-              style={{
-                display: "flex",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 2,
-                paddingHorizontal: 5,
-                height: 18,
-                borderRadius: 6,
-                backgroundColor: paletteToken(isExpanded() ? "accent_soft" : "well"),
-              }}
-            >
-              <Text
+              <View
+                testID={`quota-group-expand-${props.group.agentId}`}
                 style={{
-                  fontSize: 10,
-                  fontWeight: "600",
-                  fontVariant: "tabular-nums",
-                  color: isExpanded()
-                    ? paletteToken("accent_fg")
-                    : paletteToken("fg_muted"),
+                  display: "flex",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 2,
+                  paddingHorizontal: 5,
+                  height: 18,
+                  borderRadius: 6,
+                  borderWidth: 1,
+                  borderColor: isExpanded()
+                    ? usageCardToken("accent_soft_edge")
+                    : "rgba(255, 255, 255, 0.12)",
+                  backgroundColor: isExpanded()
+                    ? usageCardToken("accent_soft")
+                    : "rgba(9, 11, 18, 0.56)",
                 }}
               >
-                {`1/${props.group.totalCount}`}
-              </Text>
-              <RotatingChevron
-                open={isExpanded()}
-                base="down"
-                size={10}
-                color={isExpanded() ? paletteToken("accent_fg") : paletteToken("fg_muted")}
-              />
-            </View>
-          </If>
+                <Text
+                  style={{
+                    fontSize: 10,
+                    fontWeight: "600",
+                    fontVariant: "tabular-nums",
+                    color: isExpanded()
+                      ? usageCardToken("accent_fg")
+                      : usageCardToken("fg_muted"),
+                  }}
+                >
+                  {`1/${props.group.totalCount}`}
+                </Text>
+                <RotatingChevron
+                  open={isExpanded()}
+                  base="down"
+                  size={10}
+                  color={isExpanded() ? usageCardToken("accent_fg") : usageCardToken("fg_muted")}
+                />
+              </View>
+            </If>
+          </View>
         </View>
+
+        {/* 主账号配额槽 / 重新授权行 / 未入库提示 */}
+        <If
+          when={primary() === null}
+          else={
+            <If
+              when={Boolean(primaryOrLast()?.requiresReauth)}
+              else={
+                <CompactQuotaWell
+                  account={primaryOrLast()!}
+                  onUseResetCard={
+                    primaryOrLast()?.supportsResetCard === true && props.onUseResetCard
+                      ? () => props.onUseResetCard?.(primaryId())
+                      : undefined
+                  }
+                  busy={primaryBusy()}
+                />
+              }
+            >
+              <CompactReauthBar
+                id={primaryId()}
+                busy={primaryBusy()}
+                onReauth={() => props.onReauth(primaryId())}
+              />
+            </If>
+          }
+        >
+          <View
+            testID={`quota-untracked-${props.group.agentId}`}
+            role="button"
+            style={{
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingHorizontal: 8,
+              paddingVertical: 6,
+              borderRadius: 10,
+              borderWidth: 1,
+              ...quotaWellSurface(),
+              cursor: "pointer",
+            }}
+            hoverStyle={{ backgroundColor: usageCardToken("panel_hover") }}
+            onPress={props.onOpenAgent}
+          >
+            <Text
+              style={{
+                flexShrink: 1,
+                minWidth: 0,
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+                fontSize: 10,
+                color: usageCardToken("fg_muted"),
+              }}
+            >
+              {qt("quotaPopover.importToTrack")}
+            </Text>
+            <Icon name="chevronRight" size={12} color={usageCardToken("fg_faint")} />
+          </View>
+        </If>
       </View>
 
-      {/* 主账号配额槽 / 重新授权行 / 未入库提示 */}
-      <If
-        when={primary() === null}
-        else={
-          <If
-            when={Boolean(primaryOrLast()?.requiresReauth)}
-            else={
-              <CompactQuotaWell
-                account={primaryOrLast()!}
-                onUseResetCard={
-                  primaryOrLast()?.supportsResetCard === true && props.onUseResetCard
-                    ? () => props.onUseResetCard?.(primaryId())
-                    : undefined
-                }
-                busy={primaryBusy()}
-              />
-            }
-          >
-            <CompactReauthBar
-              id={primaryId()}
-              busy={primaryBusy()}
-              onReauth={() => props.onReauth(primaryId())}
-            />
-          </If>
-        }
-      >
-        <View
-          testID={`quota-untracked-${props.group.agentId}`}
-          role="button"
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            paddingHorizontal: 8,
-            paddingVertical: 6,
-            borderRadius: 10,
-            borderWidth: 1,
-            ...glassSurface("well"),
-            cursor: "pointer",
-          }}
-          hoverStyle={glassHover("ghost")}
-          onPress={props.onOpenAgent}
-        >
-          <Text
-            style={{
-              flexShrink: 1,
-              minWidth: 0,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-              fontSize: 10,
-              color: paletteToken("fg_muted"),
-            }}
-          >
-            {qt("quotaPopover.importToTrack")}
-          </Text>
-          <Icon name="chevronRight" size={12} color={paletteToken("fg_faint")} />
-        </View>
-      </If>
-
-      {/* 手风琴展开区：同 Agent 下的备选账号一键切换列表 */}
+      {/* 独立于主品牌卡片下方的备选账号抽屉：采用纯中性深色容器，不承载品牌半调点阵背景，不改变上方主卡尺寸 */}
       <If when={isExpanded()}>
         <View
           testID={`quota-alternates-${props.group.agentId}`}
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: 4,
-            paddingTop: 6,
-            borderTopWidth: 1,
-            borderTopColor: paletteToken("border_soft"),
+            gap: 5,
+            paddingVertical: 7,
+            paddingHorizontal: 9,
+            borderRadius: 11,
+            borderWidth: 1,
+            ...quotaAlternatesDrawerSurface(),
             width: "100%",
           }}
         >
@@ -370,7 +410,7 @@ export function AgentQuotaCard(props: {
               justifyContent: "space-between",
             }}
           >
-            <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("fg_faint") }}>
+            <Text style={{ fontSize: 10, fontWeight: "600", color: usageCardToken("fg_faint") }}>
               {qt(
                 props.group.customAccountOrder
                   ? "quotaPopover.alternatesHeaderCustom"
@@ -391,16 +431,16 @@ export function AgentQuotaCard(props: {
                   borderRadius: 5,
                   cursor: primaryBusy() ? "default" : "pointer",
                 }}
-                hoverStyle={primaryBusy() ? undefined : glassHover("ghost")}
+                hoverStyle={primaryBusy() ? undefined : { backgroundColor: usageCardToken("panel_hover") }}
                 onPress={primaryBusy() ? undefined : () => props.onRefresh(primaryId())}
               >
                 <IconSpin
                   name="refresh"
                   size={10}
-                  color={paletteToken("fg_muted")}
+                  color={usageCardToken("fg_muted")}
                   spin={primaryRefreshing()}
                 />
-                <Text style={{ fontSize: 10, color: paletteToken("fg_muted") }}>
+                <Text style={{ fontSize: 10, color: usageCardToken("fg_muted") }}>
                   {t("common.refresh")}
                 </Text>
               </View>
@@ -596,16 +636,16 @@ function StandbyChip(props: { busy: boolean; onActivate: () => void }): JSX.Elem
         height: 18,
         borderRadius: 999,
         borderWidth: 1,
-        borderColor: paletteToken("ok_border"),
-        backgroundColor: paletteToken("ok_bg"),
+        borderColor: usageCardToken("ok_border"),
+        backgroundColor: usageCardToken("ok_bg"),
         opacity: props.busy ? 0.5 : 1,
         cursor: props.busy ? "default" : "pointer",
         flexShrink: 0,
       }}
       onPress={props.busy ? undefined : props.onActivate}
     >
-      <Icon name="play" size={9} color={paletteToken("ok")} />
-      <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("ok") }}>
+      <Icon name="play" size={9} color={usageCardToken("ok")} />
+      <Text style={{ fontSize: 10, fontWeight: "600", color: usageCardToken("ok") }}>
         {t("accountsPage.switch")}
       </Text>
     </View>
@@ -629,8 +669,8 @@ function CompactReauthBar(props: {
         paddingHorizontal: 8,
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: paletteToken("danger_border"),
-        backgroundColor: paletteToken("danger_bg"),
+        borderColor: usageCardToken("danger_border"),
+        backgroundColor: usageCardToken("danger_bg"),
       }}
     >
       <View
@@ -644,7 +684,7 @@ function CompactReauthBar(props: {
           overflow: "hidden",
         }}
       >
-        <Icon name="alertTriangle" size={11} color={paletteToken("danger")} />
+        <Icon name="alertTriangle" size={11} color={usageCardToken("danger")} />
         <Text
           style={{
             flexShrink: 1,
@@ -653,7 +693,7 @@ function CompactReauthBar(props: {
             textOverflow: "ellipsis",
             fontSize: 10,
             fontWeight: "600",
-            color: paletteToken("danger_fg"),
+            color: usageCardToken("danger_fg"),
           }}
         >
           {t("accountsPage.reauthNeeded")}
@@ -669,15 +709,15 @@ function CompactReauthBar(props: {
           height: 20,
           paddingHorizontal: 7,
           borderRadius: 5,
-          backgroundColor: paletteToken("danger_bg"),
+          backgroundColor: usageCardToken("danger_bg"),
           opacity: props.busy ? 0.5 : 1,
           cursor: props.busy ? "default" : "pointer",
           flexShrink: 0,
         }}
-        hoverStyle={props.busy ? undefined : { backgroundColor: paletteToken("danger_hover") }}
+        hoverStyle={props.busy ? undefined : { backgroundColor: usageCardToken("danger_hover") }}
         onPress={props.busy ? undefined : props.onReauth}
       >
-        <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("danger_fg") }}>
+        <Text style={{ fontSize: 10, fontWeight: "600", color: usageCardToken("danger_fg") }}>
           {t("accountsPage.reauthorize")}
         </Text>
       </View>

@@ -23,18 +23,18 @@ export function AccountsSkeletonGrid(props: { fullCards: boolean }): JSX.Element
         width: "100%",
       }}
     >
-      <Each of={props.fullCards ? [0, 1] : [0, 1, 2]} key="index">
+      <Each of={[0, 1, 2]} key="index">
         {(index) => (
           <View
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: 10,
+              gap: 8,
               width: props.fullCards ? QUOTA_CARD_W : SKILL_CARD_W,
               maxWidth: "100%",
-              paddingVertical: 12,
-              paddingHorizontal: 14,
-              borderRadius: 16,
+              paddingVertical: 10,
+              paddingHorizontal: 12,
+              borderRadius: 12,
               borderWidth: 1,
               ...glassSurface("card"),
             }}

@@ -1,7 +1,6 @@
-// 单账号卡片与共享视觉原语（复选框、套餐徽章、当前状态标签、底部快捷操作）。
-// 卡片结构：顶部选择+账号+当前+套餐 / 副标题或重授权 / well 配额双栏 / 签到行（有签到的
-// agent 才有）/ 底部订阅到期（上游没给就空着）+操作。
-// 颜色全走 paletteToken()，组件体内不预读 props/signal 以保持 nsh getter 响应式。
+// 单账号名片式额度卡与共享视觉原语（复选框、单行邮箱优先主标题、套餐徽章、当前标签、紧凑快捷操作）。
+// 卡片结构：顶部单行（选择 + 品牌图标 + 邮箱优先主标题[中间省略 + 用户名 Tooltip] + 当前 + 套餐） /
+// 按需重授权条 / 高通透次级细条名片舱 / 按需签到行 / 紧凑无分割线底栏。
 
 import { Text, View, computed, effect, signal, type JSX } from "nsh";
 import { AgentIcon } from "../../chrome/agentRail";
@@ -9,14 +8,13 @@ import { DragGrip } from "../../chrome/dragGrip";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
 import { pressScaleStyle } from "../../chrome/motion";
-import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
-import { isLight, paletteToken } from "../../services/themeMode";
+import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import type { AccountReorderHandle } from "./accountDrag";
 import {
   accountName,
-  accountSubtitle,
+  accountTitleTip,
   canSwitch,
   maskAccountText,
   nowSecs,
@@ -27,6 +25,14 @@ import {
   type PlanKind,
 } from "./logic";
 import { openAccountContextMenu } from "./accountContextMenu";
+import {
+  AgentBrandBackdrop,
+  quotaActionButtonSurface,
+  usageCardHover,
+  usageCardSurface,
+  usageCardToken,
+  type UsageCardToken,
+} from "./brandBackdrop";
 import { CheckInRow } from "./checkIn";
 import { acquireMinuteClock, minuteNow } from "./minuteClock";
 import { QuotaArea } from "./meters";
@@ -34,70 +40,110 @@ import type { AccountView } from "./types";
 import { subscriptionExpiresAt, subscriptionText } from "./windowPace";
 
 /** 套餐徽章配色，全部来自语义 token 以兼容暗/亮主题对比度。 */
-export function planColors(kind: PlanKind): { bg: string; fg: string; border?: string } {
+export function planColors(
+  kind: PlanKind,
+  onDark?: boolean,
+): { bg: string; fg: string; border?: string } {
+  const tok = (key: UsageCardToken) => (onDark ? usageCardToken(key) : paletteToken(key));
   switch (kind) {
     case "ultra":
       return {
-        bg: paletteToken("amber_bg"),
-        fg: paletteToken("amber_fg"),
-        border: paletteToken("amber_border"),
+        bg: tok("amber_bg"),
+        fg: tok("amber_fg"),
+        border: tok("amber_border"),
       };
-    // Ultra Lite（5X）比满档 Ultra（20X）低一档：同属琥珀家族之外另起冷色，
-    // 与 plus 的绿、team 的紫、enterprise 的暖黄都能在卡面上分开。
     case "ultra_lite":
       return {
-        bg: paletteToken("info_bg"),
-        fg: paletteToken("info"),
-        border: paletteToken("info_border"),
+        bg: tok("info_bg"),
+        fg: tok("info"),
+        border: tok("info_border"),
       };
     case "pro":
       return {
-        bg: paletteToken("accent"),
-        fg: paletteToken("on_accent"),
+        bg: tok("accent"),
+        fg: tok("on_accent"),
       };
-    // Pro 的降配（Pro Lite / PRO 5X）：同色系软底 + 描边，跟实底 Pro 一眼分开。
     case "pro_lite":
       return {
-        bg: paletteToken("accent_soft"),
-        fg: paletteToken("accent_fg"),
-        border: paletteToken("accent_soft_edge"),
+        bg: tok("accent_soft"),
+        fg: tok("accent_fg"),
+        border: tok("accent_soft_edge"),
       };
     case "plus":
       return {
-        bg: paletteToken("ok_bg"),
-        fg: paletteToken("ok"),
-        border: paletteToken("ok_border"),
+        bg: tok("ok_bg"),
+        fg: tok("ok"),
+        border: tok("ok_border"),
       };
-    // 入门付费档（Lite / Basic / Standard）：青，与 plus 的绿、pro 的主色分开。
     case "lite":
       return {
-        bg: paletteToken("cyan_bg"),
-        fg: paletteToken("cyan"),
-        border: paletteToken("cyan_border"),
+        bg: tok("cyan_bg"),
+        fg: tok("cyan"),
+        border: tok("cyan_border"),
       };
     case "team":
       return {
-        bg: withAlpha(paletteToken("violet"), 0.14),
-        fg: paletteToken("violet_fg"),
-        border: withAlpha(paletteToken("violet"), 0.28),
+        bg: withAlpha(tok("violet"), 0.14),
+        fg: tok("violet_fg"),
+        border: withAlpha(tok("violet"), 0.28),
       };
     case "enterprise":
       return {
-        bg: paletteToken("warn_bg"),
-        fg: paletteToken("warn"),
-        border: paletteToken("warn_border"),
+        bg: tok("warn_bg"),
+        fg: tok("warn"),
+        border: tok("warn_border"),
       };
     case "free":
     case "none":
       return {
-        bg: paletteToken("well"),
-        fg: paletteToken("fg_muted"),
-        border: paletteToken("border"),
+        bg: onDark ? "rgba(255, 255, 255, 0.10)" : tok("well"),
+        fg: tok("fg_muted"),
+        border: onDark ? "rgba(255, 255, 255, 0.16)" : tok("border"),
       };
   }
 }
 
-/** 网格视图单账号卡片。 */
+/** 单行邮箱优先主标题（支持无邮箱回退、中间省略截断与用户名悬停提示），供三态视图共用。 */
+export function AccountTitleText(props: {
+  account: AccountView;
+  masked: boolean;
+  fontSize: number;
+  onDark?: boolean;
+}): JSX.Element {
+  const raw = () => accountName(props.account);
+  const label = () => (raw() ? maskAccountText(raw(), props.masked) : t("accountsPage.noEmail"));
+  const tip = () => accountTitleTip(props.account, props.masked);
+  const color = () =>
+    raw()
+      ? props.onDark
+        ? usageCardToken("fg")
+        : paletteToken("fg")
+      : props.onDark
+        ? usageCardToken("fg_muted")
+        : paletteToken("fg_muted");
+
+  return (
+    <View
+      tooltip={tip() !== null ? <Tip text={tip()!} /> : undefined}
+      style={{ flexShrink: 1, minWidth: 0 }}
+    >
+      <Text
+        testID={`acct-name-${props.account.id}`}
+        style={{
+          numberOfLines: 1,
+          textOverflow: "ellipsis-middle",
+          fontSize: props.fontSize,
+          fontWeight: "600",
+          color: color(),
+        }}
+      >
+        {label()}
+      </Text>
+    </View>
+  );
+}
+
+/** 网格视图单账号名片式额度卡。 */
 export function AccountCard(props: {
   account: AccountView;
   /** 这张卡的 agent 在侧栏的名字（不可切号的提示里点名）。 */
@@ -144,35 +190,29 @@ export function AccountCard(props: {
         display: "flex",
         flexDirection: "column",
         flex: 1,
-        gap: 10,
+        gap: 6,
         width: props.cardWidth,
-        paddingVertical: 12,
-        paddingHorizontal: 14,
-        borderRadius: 16,
+        paddingTop: 10,
+        paddingBottom: 9,
+        paddingHorizontal: 12,
+        borderRadius: 12,
         borderWidth: 1,
-        ...glassSurface(props.selected ? "cardSelected" : "card"),
-        ...(props.serving && !props.selected
-          ? {
-              borderColor: isLight() ? paletteToken("accent") : paletteToken("accent_soft_edge"),
-            }
-          : {}),
+        ...usageCardSurface(props.selected, props.serving, props.account.agent),
         overflow: "hidden",
       }}
-      hoverStyle={{
-        ...glassHover(props.selected ? "cardSelected" : "card"),
-        ...(props.serving && !props.selected
-          ? {
-              borderColor: isLight() ? paletteToken("accent") : paletteToken("accent_soft_edge"),
-            }
-          : {}),
-      }}
+      hoverStyle={usageCardHover(props.selected, props.serving, props.account.agent)}
     >
+      <AgentBrandBackdrop
+        agentId={props.account.agent}
+        testID={`acct-backdrop-${props.account.id}`}
+      />
+
       <If when={props.reorder != null}>
         <View
           style={{
             position: "absolute",
-            left: 3,
-            top: 16,
+            left: 2,
+            top: 11,
             zIndex: 1,
             pointerEvents: "none",
           }}
@@ -198,7 +238,6 @@ export function AccountCard(props: {
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: 10,
           width: "100%",
           cursor:
             props.reorder == null
@@ -215,17 +254,17 @@ export function AccountCard(props: {
           masked={props.masked}
           onToggleSelect={props.onToggleSelect}
         />
-
-        <LoginSubline account={props.account} masked={props.masked} />
       </View>
+
       <If when={props.account.requiresReauth}>
-        <ReauthRow id={props.account.id} busy={props.busy} onReauth={props.onReauth} />
+        <ReauthRow id={props.account.id} busy={props.busy} onReauth={props.onReauth} onDark />
       </If>
 
       <QuotaArea
+        agentId={props.account.agent}
+        frostedOffsetTop={props.account.requiresReauth ? 74 : 34}
         usage={props.account.usage}
         testID={`acct-quota-${props.account.id}`}
-        // 能花卡的账号，「N 张」那枚才是入口；不能花的（只读的那几家）不给，那一枚只是读数。
         onUseResetCard={
           props.account.supportsResetCard === true ? props.onUseResetCard : undefined
         }
@@ -236,24 +275,24 @@ export function AccountCard(props: {
         <CheckInRow
           account={() => props.account}
           busy={props.busy}
+          onDark
           onCheckIn={props.onCheckIn}
           onToggleAuto={props.onToggleAutoCheckIn}
         />
       </If>
 
+      {/* 精致名片底栏：省去横跨整卡的分割线，按钮收至 22pt 通透胶囊 */}
       <View
         style={{
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 8,
-          paddingTop: 10,
-          borderTopWidth: 1,
-          borderTopColor: glassDividerColor(),
+          gap: 6,
+          paddingTop: 3,
         }}
       >
-        <AccountFooterMeta account={props.account} />
+        <AccountFooterMeta account={props.account} onDark />
         <AccountActionButtons
           account={props.account}
           agentName={props.agentName}
@@ -264,6 +303,7 @@ export function AccountCard(props: {
           onRefresh={props.onRefresh}
           onActivate={props.onActivate}
           onDelete={props.onDelete}
+          onDark
         />
       </View>
     </View>
@@ -283,50 +323,42 @@ function CardTop(props: {
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
+        gap: 5,
         minWidth: 0,
       }}
     >
       <SelectCheckbox
         testID={`acct-select-${props.account.id}`}
         checked={props.selected}
-        label={accountName(props.account) || t("accountsPage.noUsername")}
+        label={accountName(props.account) || t("accountsPage.noEmail")}
         onPress={props.onToggleSelect}
+        onDark
       />
 
       <AgentIcon
         testID={`acct-agent-icon-${props.account.id}`}
         id={props.account.agent}
-        size={16}
+        size={14}
+        dark
       />
 
-      <Text
-        testID={`acct-name-${props.account.id}`}
-        style={{
-          flexShrink: 1,
-          minWidth: 0,
-          numberOfLines: 1,
-          textOverflow: "ellipsis",
-          fontSize: 13,
-          fontWeight: "600",
-          color: paletteToken("fg"),
-        }}
-      >
-        {accountName(props.account)
-          ? maskAccountText(accountName(props.account), props.masked)
-          : t("accountsPage.noUsername")}
-      </Text>
+      <AccountTitleText
+        account={props.account}
+        masked={props.masked}
+        fontSize={13}
+        onDark
+      />
 
       <If when={props.serving}>
-        <ServingBadge id={props.account.id} />
+        <ServingBadge id={props.account.id} onDark />
       </If>
 
       <If when={Boolean(props.account.usage?.error)}>
-        <QuotaErrorBadge id={props.account.id} error={props.account.usage?.error ?? ""} />
+        <QuotaErrorBadge id={props.account.id} error={props.account.usage?.error ?? ""} onDark />
       </If>
 
       <View style={{ marginLeft: "auto", flexShrink: 0 }}>
-        <PlanBadge id={props.account.id} account={props.account} />
+        <PlanBadge id={props.account.id} account={props.account} onDark />
       </View>
     </View>
   );
@@ -338,7 +370,9 @@ export function SelectCheckbox(props: {
   checked: boolean;
   label: string;
   onPress: () => void;
+  onDark?: boolean;
 }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
   return (
     <View
       testID={props.testID}
@@ -349,32 +383,36 @@ export function SelectCheckbox(props: {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        width: 22,
-        height: 22,
-        borderRadius: 6,
+        width: 18,
+        height: 18,
+        borderRadius: 5,
         flexShrink: 0,
         cursor: "pointer",
       }}
-      hoverStyle={{ backgroundColor: paletteToken("panel_hover") }}
-      activeStyle={{ backgroundColor: paletteToken("panel_hover"), ...pressScaleStyle(0.94) }}
+      hoverStyle={{ backgroundColor: props.onDark ? "rgba(255, 255, 255, 0.10)" : tok("panel_hover") }}
+      activeStyle={{
+        backgroundColor: props.onDark ? "rgba(255, 255, 255, 0.12)" : tok("panel_hover"),
+        ...pressScaleStyle(0.94),
+      }}
       focusVisibleStyle={{
         outlineWidth: 2,
-        outlineColor: paletteToken("accent"),
+        outlineColor: tok("accent"),
         outlineOffset: 1,
       }}
       onPress={props.onPress}
     >
       <Icon
         name={props.checked ? "squareCheck" : "square"}
-        size={15}
-        color={props.checked ? paletteToken("accent") : paletteToken("fg_faint")}
+        size={14}
+        color={props.checked ? tok("accent") : tok("fg_faint")}
       />
     </View>
   );
 }
 
 /** 绿色「当前」生效标签。 */
-export function ServingBadge(props: { id: string; compact?: boolean }): JSX.Element {
+export function ServingBadge(props: { id: string; compact?: boolean; onDark?: boolean }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
   return (
     <View
       testID={`acct-current-${props.id}`}
@@ -382,12 +420,12 @@ export function ServingBadge(props: { id: string; compact?: boolean }): JSX.Elem
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
-        paddingHorizontal: props.compact ? 6 : 7,
-        height: props.compact ? 18 : 20,
+        paddingHorizontal: props.compact ? 5 : 6,
+        height: props.compact ? 17 : 18,
         borderRadius: 999,
         borderWidth: 1,
-        borderColor: paletteToken("ok_border"),
-        backgroundColor: paletteToken("ok_bg"),
+        borderColor: tok("ok_border"),
+        backgroundColor: tok("ok_bg"),
         flexShrink: 0,
       }}
     >
@@ -395,7 +433,7 @@ export function ServingBadge(props: { id: string; compact?: boolean }): JSX.Elem
         style={{
           fontSize: 10,
           fontWeight: "600",
-          color: paletteToken("ok"),
+          color: tok("ok"),
         }}
       >
         {t("accountsPage.current")}
@@ -409,10 +447,11 @@ export function PlanBadge(props: {
   id: string;
   account: AccountView;
   compact?: boolean;
+  onDark?: boolean;
 }): JSX.Element {
   const plan = computed(() => planOf(props.account));
   const kind = computed(() => planKind(plan()));
-  const colors = () => planColors(kind());
+  const colors = () => planColors(kind(), props.onDark);
 
   return (
     <If when={plan() !== ""}>
@@ -422,8 +461,8 @@ export function PlanBadge(props: {
           display: "flex",
           flexDirection: "row",
           alignItems: "center",
-          paddingHorizontal: props.compact ? 6 : 7,
-          height: props.compact ? 18 : 20,
+          paddingHorizontal: props.compact ? 5 : 6,
+          height: props.compact ? 17 : 18,
           borderRadius: 999,
           borderWidth: colors().border ? 1 : 0,
           borderColor: colors().border,
@@ -435,6 +474,7 @@ export function PlanBadge(props: {
           style={{
             fontSize: 10,
             fontWeight: "600",
+            letterSpacing: 0.3,
             textTransform: "uppercase",
             color: colors().fg,
           }}
@@ -447,7 +487,8 @@ export function PlanBadge(props: {
 }
 
 /** 额度读取失败提示小角标，完整错误收进 tooltip。 */
-export function QuotaErrorBadge(props: { id: string; error: string }): JSX.Element {
+export function QuotaErrorBadge(props: { id: string; error: string; onDark?: boolean }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
   return (
     <View tooltip={<Tip text={`${t("accountsPage.quotaFailed")}: ${props.error}`} />}>
       <View
@@ -456,47 +497,18 @@ export function QuotaErrorBadge(props: { id: string; error: string }): JSX.Eleme
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          width: 20,
-          height: 20,
+          width: 18,
+          height: 18,
           borderRadius: 999,
           borderWidth: 1,
-          borderColor: paletteToken("danger_border"),
-          backgroundColor: paletteToken("danger_bg"),
+          borderColor: tok("danger_border"),
+          backgroundColor: tok("danger_bg"),
           flexShrink: 0,
         }}
       >
-        <Icon name="alertTriangle" size={11} color={paletteToken("danger")} />
+        <Icon name="alertTriangle" size={10} color={tok("danger")} />
       </View>
     </View>
-  );
-}
-
-/** 邮箱副标题：三个视图都画这一行。有独立邮箱写邮箱，否则写缺的是用户名还是邮箱。 */
-export function LoginSubline(props: {
-  account: AccountView;
-  masked: boolean;
-  compact?: boolean;
-}): JSX.Element {
-  const text = () => {
-    const line = accountSubtitle(props.account);
-    if (line.kind === "email") return maskAccountText(line.text, props.masked);
-    if (line.kind === "missing-username") return t("accountsPage.noUsername");
-    return t("accountsPage.noEmail");
-  };
-  return (
-    <Text
-      testID={`acct-email-${props.account.id}`}
-      style={{
-        height: props.compact ? 14 : 16,
-        numberOfLines: 1,
-        textOverflow: "ellipsis",
-        fontSize: props.compact ? 10 : 11,
-        fontWeight: "400",
-        color: paletteToken("fg_muted"),
-      }}
-    >
-      {text()}
-    </Text>
   );
 }
 
@@ -505,7 +517,9 @@ export function ReauthRow(props: {
   id: string;
   busy: boolean;
   onReauth: () => void;
+  onDark?: boolean;
 }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
   return (
     <View
       style={{
@@ -518,8 +532,8 @@ export function ReauthRow(props: {
         paddingHorizontal: 8,
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: paletteToken("danger_border"),
-        backgroundColor: paletteToken("danger_bg"),
+        borderColor: tok("danger_border"),
+        backgroundColor: tok("danger_bg"),
       }}
     >
       <View
@@ -532,7 +546,7 @@ export function ReauthRow(props: {
           minWidth: 0,
         }}
       >
-        <Icon name="alertTriangle" size={12} color={paletteToken("danger")} />
+        <Icon name="alertTriangle" size={12} color={tok("danger")} />
         <Text
           style={{
             flexShrink: 1,
@@ -541,7 +555,7 @@ export function ReauthRow(props: {
             textOverflow: "ellipsis",
             fontSize: 10,
             fontWeight: "600",
-            color: paletteToken("danger_fg"),
+            color: tok("danger_fg"),
           }}
         >
           {t("accountsPage.reauthNeeded")}
@@ -558,20 +572,20 @@ export function ReauthRow(props: {
           height: 22,
           paddingHorizontal: 8,
           borderRadius: 6,
-          backgroundColor: paletteToken("danger_bg"),
+          backgroundColor: tok("danger_bg"),
           opacity: props.busy ? 0.5 : 1,
           cursor: props.busy ? "default" : "pointer",
           flexShrink: 0,
         }}
-        hoverStyle={props.busy ? undefined : { backgroundColor: paletteToken("danger_hover") }}
+        hoverStyle={props.busy ? undefined : { backgroundColor: tok("danger_hover") }}
         activeStyle={
           props.busy
             ? undefined
-            : { backgroundColor: paletteToken("danger_hover"), ...pressScaleStyle(0.97) }
+            : { backgroundColor: tok("danger_hover"), ...pressScaleStyle(0.97) }
         }
         focusVisibleStyle={{
           outlineWidth: 2,
-          outlineColor: paletteToken("accent"),
+          outlineColor: tok("accent"),
           outlineOffset: 1,
         }}
         onPress={props.busy ? undefined : props.onReauth}
@@ -580,7 +594,7 @@ export function ReauthRow(props: {
           style={{
             fontSize: 10,
             fontWeight: "600",
-            color: paletteToken("danger_fg"),
+            color: tok("danger_fg"),
           }}
         >
           {t("accountsPage.reauthorize")}
@@ -595,11 +609,10 @@ export function ReauthRow(props: {
  * 就读它，过了到期时刻读「已过期」。这家上游不报套餐期限、或还没读到额度时，这一格
  * 空着，不拿别的时间（登录、最近使用）顶替。
  */
-export function AccountFooterMeta(props: { account: AccountView }): JSX.Element {
+export function AccountFooterMeta(props: { account: AccountView; onDark?: boolean }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
   const expiresAt = () => subscriptionExpiresAt(props.account);
   const dated = computed(() => expiresAt() !== null);
-  // 到期读数是墙钟的函数（过了到期时刻换字）：订阅分钟沿，数值用当前时间现算（见
-  // minuteClock.ts）；没有读数的卡片不占钟。
   const expired = computed(() => {
     const at = expiresAt();
     if (at === null) return false;
@@ -613,9 +626,8 @@ export function AccountFooterMeta(props: { account: AccountView }): JSX.Element 
     return subscriptionText(at, nowSecs());
   });
   effect(() => (dated() ? acquireMinuteClock() : undefined));
-  const color = () => (expired() ? paletteToken("danger") : paletteToken("fg_faint"));
+  const color = () => (expired() ? tok("danger") : tok("fg_faint"));
   return (
-    // 空着时留一个不占宽的占位：操作按钮靠两端的 `space-between` 靠右，少了左端会跑到左边去。
     <If when={dated()} else={<View style={{ flexShrink: 1, minWidth: 0 }} />}>
       <View
         testID={`acct-subscription-${props.account.id}`}
@@ -648,8 +660,7 @@ export function AccountFooterMeta(props: { account: AccountView }): JSX.Element 
 }
 
 /**
- * 账号快捷操作按钮组：切换（播放）/ 刷新 / 删除。切不了号的 agent（客户端的登录
- * 由它自己保管）切换键禁用，提示里说去哪里换账号。
+ * 账号快捷操作按钮组：切换（播放）/ 刷新 / 删除。
  */
 export function AccountActionButtons(props: {
   account: AccountView;
@@ -662,7 +673,9 @@ export function AccountActionButtons(props: {
   onRefresh: () => void;
   onActivate: () => void;
   onDelete: () => void;
+  onDark?: boolean;
 }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
   const switchable = () => canSwitch(props.account);
   const switchTip = () => {
     if (props.serving) return t("accountsPage.current");
@@ -684,9 +697,10 @@ export function AccountActionButtons(props: {
         testID={`acct-switch-${props.account.id}`}
         icon={props.serving ? "checkCircle" : "play"}
         tip={switchTip()}
-        color={switchable() || props.serving ? paletteToken("ok") : paletteToken("fg_muted")}
+        color={switchable() || props.serving ? tok("ok") : tok("fg_muted")}
         disabled={props.serving || props.busy || !switchable()}
         activeHighlight={!props.serving && !props.busy && switchable()}
+        onDark={props.onDark}
         onPress={props.onActivate}
       />
 
@@ -694,10 +708,11 @@ export function AccountActionButtons(props: {
         testID={`acct-refresh-${props.account.id}`}
         icon="refresh"
         tip={t("common.refresh")}
-        color={props.refreshing ? paletteToken("accent") : paletteToken("fg_muted")}
+        color={props.refreshing ? tok("accent_fg") : tok("fg_muted")}
         disabled={props.busy || props.refreshing}
         spin={props.refreshing}
         resetKey={props.account.id}
+        onDark={props.onDark}
         onPress={props.onRefresh}
       />
 
@@ -705,11 +720,12 @@ export function AccountActionButtons(props: {
         testID={`acct-delete-${props.account.id}`}
         icon="trash"
         tip={t("common.delete")}
-        color={props.deleting ? paletteToken("danger") : paletteToken("fg_muted")}
+        color={props.deleting ? tok("danger") : tok("fg_muted")}
         dangerHover
         disabled={props.busy || props.refreshing}
         spin={props.deleting}
         resetKey={props.account.id}
+        onDark={props.onDark}
         onPress={props.onDelete}
       />
     </View>
@@ -726,8 +742,11 @@ function ActionIconButton(props: {
   resetKey?: string;
   activeHighlight?: boolean;
   dangerHover?: boolean;
+  onDark?: boolean;
   onPress: () => void;
 }): JSX.Element {
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
+  const size = () => (props.onDark ? 22 : 28);
   return (
     <View tooltip={<Tip text={props.tip} />}>
       <View
@@ -739,17 +758,22 @@ function ActionIconButton(props: {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          width: 28,
-          height: 28,
-          borderRadius: 8,
+          width: size(),
+          height: size(),
+          borderRadius: props.onDark ? 6 : 8,
           borderWidth: 1,
           ...(props.activeHighlight
             ? {
-                borderColor: paletteToken("ok_border"),
-                backgroundColor: paletteToken("ok_bg"),
+                borderColor: tok("ok_border"),
+                backgroundColor: tok("ok_bg"),
               }
-            : glassSurface("well")),
-          opacity: props.disabled && !props.spin ? 0.48 : 1,
+            : props.onDark
+              ? quotaActionButtonSurface()
+              : {
+                  borderColor: paletteToken("border_soft"),
+                  backgroundColor: paletteToken("well"),
+                }),
+          opacity: props.disabled && !props.spin ? 0.44 : 1,
           cursor: props.disabled ? "default" : "pointer",
         }}
         hoverStyle={
@@ -757,17 +781,19 @@ function ActionIconButton(props: {
             ? undefined
             : props.dangerHover
               ? {
-                  backgroundColor: paletteToken("danger_bg"),
-                  borderColor: paletteToken("danger_border"),
+                  backgroundColor: tok("danger_bg"),
+                  borderColor: tok("danger_border"),
                 }
               : props.activeHighlight
                 ? {
-                    backgroundColor: paletteToken("ok_bg"),
-                    borderColor: paletteToken("ok"),
+                    backgroundColor: tok("ok_hover"),
+                    borderColor: tok("ok"),
                   }
                 : {
-                    backgroundColor: paletteToken("panel_hover"),
-                    borderColor: paletteToken("edge"),
+                    backgroundColor: props.onDark
+                      ? "rgba(255, 255, 255, 0.12)"
+                      : tok("panel_hover"),
+                    borderColor: tok("edge"),
                   }
         }
         activeStyle={
@@ -775,36 +801,38 @@ function ActionIconButton(props: {
             ? undefined
             : props.dangerHover
               ? {
-                  backgroundColor: paletteToken("danger_bg"),
-                  borderColor: paletteToken("danger_border"),
+                  backgroundColor: tok("danger_bg"),
+                  borderColor: tok("danger_border"),
                   ...pressScaleStyle(0.94),
                 }
               : props.activeHighlight
                 ? {
-                    backgroundColor: paletteToken("ok_bg"),
-                    borderColor: paletteToken("ok"),
+                    backgroundColor: tok("ok_hover"),
+                    borderColor: tok("ok"),
                     ...pressScaleStyle(0.94),
                   }
                 : {
-                    backgroundColor: paletteToken("panel_hover"),
-                    borderColor: paletteToken("edge"),
+                    backgroundColor: props.onDark
+                      ? "rgba(255, 255, 255, 0.14)"
+                      : tok("panel_hover"),
+                    borderColor: tok("edge"),
                     ...pressScaleStyle(0.94),
                   }
         }
         focusVisibleStyle={{
           outlineWidth: 2,
-          outlineColor: paletteToken("accent"),
+          outlineColor: tok("accent"),
           outlineOffset: 1,
         }}
         onPress={props.disabled ? undefined : props.onPress}
       >
         <If
           when={props.spin !== undefined}
-          else={<Icon name={props.icon} size={13} color={props.color} />}
+          else={<Icon name={props.icon} size={props.onDark ? 11 : 13} color={props.color} />}
         >
           <IconSpin
             name={props.icon}
-            size={13}
+            size={props.onDark ? 11 : 13}
             color={props.color}
             spin={props.spin === true}
             resetKey={props.resetKey}

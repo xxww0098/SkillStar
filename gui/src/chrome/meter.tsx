@@ -64,8 +64,8 @@ function drawHatch(
   cx.stroke();
 }
 
-function hatchBrush() {
-  const stroke = hexAlpha(paletteToken("fg"), HATCH_ALPHA);
+function hatchBrush(dark?: boolean) {
+  const stroke = hexAlpha(dark ? "#ffffff" : paletteToken("fg"), HATCH_ALPHA);
   return (cx: CanvasRenderingContext2D, size: CanvasSize) => drawHatch(cx, size, stroke);
 }
 
@@ -78,6 +78,7 @@ function hatchBrush() {
 export function Meter(props: {
   value: () => number;
   color: () => string;
+  dark?: boolean;
   testID?: string;
   children?: JSX.Element | JSX.Element[];
 }): JSX.Element {
@@ -125,7 +126,7 @@ export function Meter(props: {
         >
           <Canvas
             style={{ width: "100%", height: "100%" }}
-            draw={hatchBrush()}
+            draw={hatchBrush(props.dark)}
           />
         </View>
       </View>
@@ -139,7 +140,7 @@ export function Meter(props: {
  * null 时不画。线不切条，也不认尾牌——真实位置落到尾牌底下时线被牌盖住，只有探出
  * 条上下的那一截露在牌外。
  */
-export function MeterLine(props: { at: () => number | null; testID?: string }): JSX.Element {
+export function MeterLine(props: { at: () => number | null; dark?: boolean; testID?: string }): JSX.Element {
   return (
     <If when={props.at() !== null}>
       <View
@@ -151,7 +152,7 @@ export function MeterLine(props: { at: () => number | null; testID?: string }): 
           top: -METER_LINE_OVERSHOOT,
           bottom: -METER_LINE_OVERSHOOT,
           borderRadius: 999,
-          backgroundColor: paletteToken("fg"),
+          backgroundColor: props.dark ? "#ffffff" : paletteToken("fg"),
           transform: `translateX(${-METER_LINE_W / 2}px)`,
         }}
       />
@@ -161,6 +162,7 @@ export function MeterLine(props: { at: () => number | null; testID?: string }): 
 
 /** 尾牌：浮在条右端的小圆角牌；牌里的内容由调用方给。压在它底下的层照常铺过去。 */
 export function MeterBadge(props: {
+  dark?: boolean;
   testID?: string;
   children: JSX.Element | JSX.Element[];
 }): JSX.Element {
@@ -177,9 +179,9 @@ export function MeterBadge(props: {
         alignItems: "center",
         gap: 4,
         paddingHorizontal: METER_BADGE_PAD_X,
-        backgroundColor: paletteToken("card"),
+        backgroundColor: props.dark ? "rgba(22, 20, 27, 0.86)" : paletteToken("card"),
         borderWidth: 1,
-        borderColor: paletteToken("edge"),
+        borderColor: props.dark ? "rgba(255, 255, 255, 0.20)" : paletteToken("edge"),
         borderRadius: METER_BADGE_RADIUS,
       }}
     >

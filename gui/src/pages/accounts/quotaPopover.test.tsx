@@ -429,25 +429,38 @@ test("popover renders active groups, expands alternates sorted by quota, switche
   expect(app.shows("id:quota-popover-alerts")).toBe(true);
   expect(app.shows("id:quota-reauth-cc-expired")).toBe(true);
 
-  // 点击 Codex 标题栏展开 2 个备选账号，且配额高的 Backup Ultra 排在 Backup Low 之前；
-  // 卡片头行在图标右侧直接显示用户名，不显示 Agent 名称。
+  // 点击 Codex 标题栏展开 2 个备选账号，且配额高的 ultra@openai.example 排在 low@openai.example 之前；
+  // 卡片头行在图标右侧直接显示单行邮箱优先标识，不显示 Agent 名称；
+  // 展开备选列表时，主品牌卡片自身的宽高与背景尺寸保持严格固定，备选抽屉独立渲染在主卡外下方。
+  const cardBefore = app.layout("id:quota-group-codex")!;
+  const backdropBefore = app.layout("id:quota-backdrop-codex")!;
   await app.press("id:quota-group-head-codex");
   await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
+  const cardAfter = app.layout("id:quota-group-codex")!;
+  const backdropAfter = app.layout("id:quota-backdrop-codex")!;
+  const alternatesLayout = app.layout("id:quota-alternates-codex")!;
+  expect(cardAfter.width).toBe(cardBefore.width);
+  expect(cardAfter.height).toBe(cardBefore.height);
+  expect(backdropAfter.width).toBe(backdropBefore.width);
+  expect(backdropAfter.height).toBe(backdropBefore.height);
+  expect(alternatesLayout.y).toBeGreaterThanOrEqual(cardAfter.y + cardAfter.height);
   const textsBefore = app.texts();
   expect(textsBefore).not.toContain("Codex");
   expect(textsBefore).not.toContain("Claude Code");
   expect(textsBefore).not.toContain("Cursor");
-  expect(textsBefore.indexOf("Alice Dev")).toBeGreaterThanOrEqual(0);
-  expect(textsBefore.indexOf("Backup Ultra")).toBeLessThan(textsBefore.indexOf("Backup Low"));
+  expect(textsBefore.indexOf("alice@openai.example")).toBeGreaterThanOrEqual(0);
+  expect(textsBefore.indexOf("ultra@openai.example")).toBeLessThan(
+    textsBefore.indexOf("low@openai.example"),
+  );
 
-  // 点击切换至 Backup Ultra：主槽立即切换为新在役账号。
+  // 点击切换至 ultra@openai.example：主槽立即切换为新在役账号。
   await app.press("id:quota-switch-cx-full");
   await app.waitUntil(() => app.texts().some((s) => s.includes("switched:cx-full")));
-  expect(app.texts()).toContain("Backup Ultra");
+  expect(app.texts()).toContain("ultra@openai.example");
 
-  // 开启隐私脱敏：用户名与邮箱同步打码。
+  // 开启隐私脱敏：邮箱同步打码。
   await app.press("id:quota-popover-privacy");
-  await app.waitUntil(() => !app.texts().includes("Backup Ultra"));
+  await app.waitUntil(() => !app.texts().includes("ultra@openai.example"));
 
   // 点击全库刷新：刷新全部 4 张入库卡。
   await app.press("id:quota-popover-refresh-all");
@@ -696,7 +709,13 @@ test("capture mode hides every account identity, whatever the privacy switch say
   // 主卡、展开的备选行、本机已登录未入库的身份各有一处；隐私开关没开，常态下都是原样。
   await app.press("id:quota-group-head-codex");
   await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
-  const raw = ["Alice Dev", "Backup Low", "Backup Ultra", "Work Claude", "local-only@cursor.example"];
+  const raw = [
+    "alice@openai.example",
+    "low@openai.example",
+    "ultra@openai.example",
+    "claude@work.example",
+    "local-only@cursor.example",
+  ];
   for (const text of raw) expect(app.texts()).toContain(text);
 
   // 截长模式是给分享出去的长图用的：一律打码，不看隐私开关。
@@ -724,8 +743,8 @@ test("two panels sharing one expanded group expand together, and the capture one
   // 共用的那份展开态一变，两块一起展开：弹出窗那块原样，截图那块打码。
   await app.host.send("popover-harness", { cmd: "expand", agent: "codex" });
   await app.waitUntil(() => app.count("id:quota-alternates-codex") === 2);
-  expect(app.texts()).toContain("Backup Ultra");
-  expect(app.texts()).toContain(maskAccountText("Backup Ultra", true));
+  expect(app.texts()).toContain("ultra@openai.example");
+  expect(app.texts()).toContain(maskAccountText("ultra@openai.example", true));
 
   await app.host.send("popover-harness", { cmd: "expand" });
   await app.waitUntil(() => app.count("id:quota-alternates-codex") === 0);
@@ -839,9 +858,9 @@ test("popup glass layout keeps max height, scrolling, theme switching, and captu
 
   await app.host.send("popover-harness", { cmd: "set-popup-window", active: true });
   await app.host.send("popover-harness", { cmd: "set-theme", mode: "current" });
-  const darkIdentity = app.spanStyle("id:quota-group-codex >> text:Alice Dev")?.color;
+  const darkIdentity = app.spanStyle("id:quota-group-codex >> text:alice@openai.example")?.color;
   const darkWorkbench = app.spanStyle("id:quota-popover-footer >> text:工作台")?.color;
-  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#16141bff");
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#15161dff");
   const autoLabel = tf("accountsPage.autoRefreshLabel", {
     label: tf("accountsPage.autoRefreshMin", { n: 2 }),
   });
@@ -854,9 +873,9 @@ test("popup glass layout keeps max height, scrolling, theme switching, and captu
   await app.press("id:quota-group-head-codex");
   await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
 
-  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#262529ff");
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#15161dff");
   await app.host.send("popover-harness", { cmd: "set-theme", mode: "paper" });
-  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#e8e8e8ff");
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#15161dff");
   expect(app.shows("id:quota-alternates-codex")).toBe(true);
   await app.host.send("popover-harness", { cmd: "set-theme", mode: "current" });
 
@@ -864,25 +883,32 @@ test("popup glass layout keeps max height, scrolling, theme switching, and captu
   await app.waitUntil(() => app.shows("id:quota-group-zcode"));
   expect(await panelHeight(app, "glass-dark")).toBe(QUOTA_POPOVER_MAX_H);
   await app.scroll("id:quota-popover-scroll", 160);
-  expect(app.spanStyle("id:quota-group-codex >> text:xie wei")?.color).toBe(darkIdentity);
+  expect(app.spanStyle("id:quota-group-codex >> text:xie@openai.example")?.color).toBe(
+    darkIdentity,
+  );
   expect(app.spanStyle("id:quota-popover-footer >> text:工作台")?.color).toBe(darkWorkbench);
-  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#16141bff");
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#15161dff");
 
-  // The tall list keeps its viewport while its rows and footer repaint.
+  // 浅色主题下外围顶底栏切换为浅色 token，但各家额度卡保持恒定专属品牌暗色温。
   await app.host.send("popover-harness", { cmd: "set-theme", mode: "paper" });
   expect(await panelHeight(app, "glass-light")).toBe(QUOTA_POPOVER_MAX_H);
-  expect(app.spanStyle("id:quota-group-codex >> text:xie wei")?.color).toBe("#0a0a0cff");
+  expect(app.spanStyle("id:quota-group-codex >> text:xie@openai.example")?.color).toBe(
+    darkIdentity,
+  );
   expect(app.spanStyle("id:quota-popover-footer >> text:工作台")?.color).toBe("#205f9fff");
   expect(app.spanStyle(`id:quota-popover-auto-trigger >> text:${autoLabel}`)?.color).toBe(
     "#414147ff",
   );
-  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:quota-group-codex")?.backgroundColor).toBe("#15161dff");
+  expect(app.viewStyle("id:quota-group-antigravity")?.backgroundColor).toBe("#121a2eff");
+  expect(app.viewStyle("id:quota-group-zcode")?.backgroundColor).toBe("#0e2029ff");
 
   // Switching to capturing mode drops floating glass clipping and expands full list cleanly.
   await app.host.send("popover-harness", { cmd: "set-capturing", active: true });
   await app.waitUntil(() => app.shows("id:quota-popover-long"));
   expect(await panelHeight(app, "glass-capture")).toBeGreaterThan(QUOTA_POPOVER_MAX_H);
-  expect(app.spanStyle("id:quota-group-codex >> text:xie***ei")?.color).toBe("#0a0a0cff");
+  const maskedTall = maskAccountText("xie@openai.example", true);
+  expect(app.spanStyle(`id:quota-group-codex >> text:${maskedTall}`)?.color).toBe(darkIdentity);
 });
 
 test("a switch to a client that only reads its credential at launch leaves a restart strip in the popover", async () => {
@@ -945,7 +971,8 @@ test("dock quota card wraps progress bars in a rounded well inside popup glass m
 
   await app.host.send("popover-harness", { cmd: "set-popup-window", active: true });
   await app.host.send("popover-harness", { cmd: "set-theme", mode: "current" });
-  expect(app.viewStyle("id:quota-well-cx-active")?.backgroundColor).toBe("#111014ff");
+  const darkWellBg = app.viewStyle("id:quota-well-cx-active")?.backgroundColor;
+  expect(darkWellBg?.toLowerCase()).toMatch(/^#08080d/);
 
   const checkInset = () => {
     const well = app.layout("id:quota-well-cx-active")!;
@@ -958,12 +985,12 @@ test("dock quota card wraps progress bars in a rounded well inside popup glass m
   checkInset();
 
   await app.host.send("popover-harness", { cmd: "set-theme", mode: "paper" });
-  expect(app.viewStyle("id:quota-well-cx-active")?.backgroundColor).toBe("#f2f2f2ff");
+  expect(app.viewStyle("id:quota-well-cx-active")?.backgroundColor).toBe(darkWellBg);
   checkInset();
 
   await app.host.send("popover-harness", { cmd: "set-capturing", active: true });
   await app.waitUntil(() => app.shows("id:quota-popover-long"));
-  expect(app.viewStyle("id:quota-well-cx-active")?.backgroundColor).toBe("#f2f2f2ff");
+  expect(app.viewStyle("id:quota-well-cx-active")?.backgroundColor).toBe(darkWellBg);
   checkInset();
 });
 
@@ -974,17 +1001,19 @@ test("dragging an expanded alternate row reorders standby accounts, stays synced
   await app.press("id:quota-group-head-codex");
   await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
   expect(app.texts()).toContain(qt("quotaPopover.alternatesHeader"));
-  expect(app.texts().indexOf("Backup Ultra")).toBeLessThan(app.texts().indexOf("Backup Low"));
+  expect(app.texts().indexOf("ultra@openai.example")).toBeLessThan(
+    app.texts().indexOf("low@openai.example"),
+  );
 
   // 六点手柄平时透明，悬停备选行后淡入。
   expect(app.viewStyle("id:quota-alt-grip-cx-low")?.opacity).toBe(0);
   await app.hover("id:quota-alt-cx-low");
   expect(app.viewStyle("id:quota-alt-grip-cx-low")?.opacity).toBe(1);
 
-  // 向上拖动 cx-low（Backup Low）到 cx-full（Backup Ultra）上面。
+  // 向上拖动 cx-low（low@openai.example）到 cx-full（ultra@openai.example）上面。
   await app.drag("id:quota-alt-cx-low", { y: -60 });
   await app.waitUntil(
-    () => app.texts().indexOf("Backup Low") < app.texts().indexOf("Backup Ultra"),
+    () => app.texts().indexOf("low@openai.example") < app.texts().indexOf("ultra@openai.example"),
   );
   expect(app.texts()).toContain(qt("quotaPopover.alternatesHeaderCustom"));
   expect(app.texts()).toContain("cardOrder:codex=cx-active,cx-low,cx-full");
@@ -993,8 +1022,8 @@ test("dragging an expanded alternate row reorders standby accounts, stays synced
   await app.host.send("popover-harness", { cmd: "set-capturing", active: true });
   await app.waitUntil(() => app.shows("id:quota-popover-long"));
   expect(app.shows("id:quota-alt-grip-cx-low")).toBe(false);
-  const lowMasked = maskAccountText("Backup Low", true);
-  const ultraMasked = maskAccountText("Backup Ultra", true);
+  const lowMasked = maskAccountText("low@openai.example", true);
+  const ultraMasked = maskAccountText("ultra@openai.example", true);
   expect(app.texts().indexOf(lowMasked)).toBeLessThan(app.texts().indexOf(ultraMasked));
 
   // 退出截长模式，备选行右侧切号按钮依然可点击生效。
@@ -1007,11 +1036,11 @@ test("dragging an expanded alternate row reorders standby accounts, stays synced
   await app.host.send("popover-harness", { cmd: "reset" });
   await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
   await app.waitUntil(
-    () => app.texts().indexOf("Backup Ultra") < app.texts().indexOf("Backup Low"),
+    () => app.texts().indexOf("ultra@openai.example") < app.texts().indexOf("low@openai.example"),
   );
   await app.host.send("popover-harness", { cmd: "reorder-from-workbench" });
   await app.waitUntil(
-    () => app.texts().indexOf("Backup Low") < app.texts().indexOf("Backup Ultra"),
+    () => app.texts().indexOf("low@openai.example") < app.texts().indexOf("ultra@openai.example"),
   );
   expect(app.texts()).toContain(qt("quotaPopover.alternatesHeaderCustom"));
 });

@@ -1,13 +1,17 @@
-// 全局账号额度下拉窗子部件：well 内单列窗口读数（与卡片同一枚 WindowMeter）与点数行。
-// 重置卡那一行的读数与卡片共用一枚（resetCard.tsx）：这家能花卡时它是花卡的入口，点了由
-// 外层把主窗拉到前面、在主窗的共享确认卡里问（确认卡只画在主窗）。
+// 全局账号额度下拉窗子部件：well 内单列窗口读数（与工作台卡片共用同一枚 WindowMeter）、点数行与重置卡行。
+// 重置卡那一行的读数与工作台卡片共用同一枚胶囊（resetCard.tsx look="pill"）：这家能花卡时它是
+// 花卡的入口，点了由外层把主窗拉到前面、在主窗的共享确认卡里问（确认卡只画在主窗）。
 
 import { Text, View, computed, type Accessor, type JSX } from "nsh";
 import { Icon } from "../../chrome/icons";
-import { glassSurface } from "../../chrome/liquidGlass";
 import { TipLines } from "../../chrome/tooltip";
-import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
+import {
+  QuotaFrostedBackdrop,
+  quotaWellDividerColor,
+  quotaWellSurface,
+  usageCardToken,
+} from "./brandBackdrop";
 import { formatCreditValue, hasQuota, resetCardCount, windowOrder } from "./logic";
 import { ResetCardCount } from "./resetCard";
 import { useResetCardTip } from "./resetCardTip";
@@ -54,18 +58,25 @@ export function CompactQuotaWell(props: {
     <View
       testID={`quota-well-${props.account.id}`}
       style={{
+        position: "relative",
         display: "flex",
         flexDirection: "column",
         gap: 6,
         width: "100%",
         paddingVertical: 8,
-        paddingHorizontal: 9,
+        paddingHorizontal: 10,
         borderRadius: 10,
         borderWidth: 1,
-        ...glassSurface("well"),
+        ...quotaWellSurface(),
         overflow: "hidden",
       }}
     >
+      <QuotaFrostedBackdrop
+        agentId={props.account.agent}
+        density="popover"
+        offsetTop={34}
+        insetRight={11}
+      />
       <If
         when={available()}
         else={
@@ -73,7 +84,7 @@ export function CompactQuotaWell(props: {
             style={{
               fontSize: 10,
               color:
-                noQuotaError().length > 0 ? paletteToken("danger_fg") : paletteToken("fg_faint"),
+                noQuotaError().length > 0 ? usageCardToken("danger_fg") : usageCardToken("fg_faint"),
               textAlign: "center",
               paddingVertical: 2,
               numberOfLines: 2,
@@ -85,7 +96,13 @@ export function CompactQuotaWell(props: {
         }
       >
         <Each of={windows()} key="index">
-          {(win) => <WindowMeter window={win} />}
+          {(win) => (
+            <WindowMeter
+              window={win}
+              compact
+              onDark
+            />
+          )}
         </Each>
         <If when={credits() !== null}>
           <CompactCreditsLine
@@ -122,7 +139,7 @@ function CompactCreditsLine(props: {
         width: "100%",
         paddingTop: props.hasWindows ? 5 : 0,
         borderTopWidth: props.hasWindows ? 1 : 0,
-        borderTopColor: paletteToken("border_soft"),
+        borderTopColor: quotaWellDividerColor(),
       }}
     >
       <Text
@@ -132,8 +149,8 @@ function CompactCreditsLine(props: {
           numberOfLines: 1,
           textOverflow: "ellipsis",
           fontSize: 10,
-          fontWeight: "600",
-          color: paletteToken("fg_muted"),
+          fontWeight: "500",
+          color: usageCardToken("fg_muted"),
         }}
       >
         {props.credits.label.trim().toLowerCase() === "credits"
@@ -146,7 +163,7 @@ function CompactCreditsLine(props: {
           fontSize: 10,
           fontWeight: "700",
           fontVariant: "tabular-nums",
-          color: paletteToken("fg"),
+          color: usageCardToken("fg"),
         }}
       >
         {formatCreditValue(props.credits, t("accountsPage.unlimited"))}
@@ -155,7 +172,7 @@ function CompactCreditsLine(props: {
   );
 }
 
-/** 重置卡那一行：行首名字、行尾读数；过期时刻的提示挂在整行上（读数自己不挂，免得两处冒）。 */
+/** 重置卡那一行：行首名字、行尾高对比度胶囊读数（与工作台卡片统一）；过期时刻提示挂在整行上。 */
 function CompactResetCardsLine(props: {
   count: number;
   tip: Accessor<string[] | null>;
@@ -176,7 +193,7 @@ function CompactResetCardsLine(props: {
         width: "100%",
         paddingTop: props.hasAbove ? 5 : 0,
         borderTopWidth: props.hasAbove ? 1 : 0,
-        borderTopColor: paletteToken("border_soft"),
+        borderTopColor: quotaWellDividerColor(),
       }}
     >
       <View
@@ -189,7 +206,7 @@ function CompactResetCardsLine(props: {
           minWidth: 0,
         }}
       >
-        <Icon name="rotateCcw" size={10} color={paletteToken("fg_muted")} />
+        <Icon name="rotateCcw" size={10} color={usageCardToken("fg_muted")} />
         <Text
           style={{
             flexShrink: 1,
@@ -197,19 +214,20 @@ function CompactResetCardsLine(props: {
             numberOfLines: 1,
             textOverflow: "ellipsis",
             fontSize: 10,
-            fontWeight: "600",
-            color: paletteToken("fg_muted"),
+            fontWeight: "500",
+            color: usageCardToken("fg_muted"),
           }}
         >
           {t("accountsPage.resetCards")}
         </Text>
       </View>
       <ResetCardCount
-        look="text"
+        look="pill"
         testID="quota-reset-cards-count"
         count={() => props.count}
         onUse={props.onUse}
         busy={() => props.busy === true}
+        onDark
       />
     </View>
   );

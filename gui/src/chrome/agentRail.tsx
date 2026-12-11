@@ -65,12 +65,14 @@ export function AgentIcon(props: {
   size?: number;
   grayscale?: boolean;
   opacity?: number;
+  /** 强制使用深色底的浅色图标（用于恒定深色背景的额度卡）。 */
+  dark?: boolean;
   testID?: string;
 }): JSX.Element {
   return (
     <Image
       testID={props.testID}
-      src={resolveAgentIconUri(props.id, isLight(), props.icon)}
+      src={resolveAgentIconUri(props.id, props.dark ? false : isLight(), props.icon)}
       fadeDuration={0}
       style={{
         width: props.size ?? 16,

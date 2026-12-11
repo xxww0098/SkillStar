@@ -13,14 +13,20 @@ import {
 import { DRAG_SPRING, DragGrip, dragLiftStyle } from "../../chrome/dragGrip";
 import { neighborShift, slotTravel, targetIndexByCenters, type DragSlot } from "../../chrome/dragOrder";
 import { IconSpin } from "../../chrome/feedback";
-import { glassHover, glassSurface } from "../../chrome/liquidGlass";
 import { motionEnabled, motionTransition } from "../../chrome/motion";
 import { Tip } from "../../chrome/tooltip";
 import { hexAlpha, paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { openAccountContextMenu } from "./accountContextMenu";
+import {
+  quotaActionButtonSurface,
+  quotaChipSurface,
+  quotaWellSurface,
+  usageCardToken,
+} from "./brandBackdrop";
 import { PlanBadge } from "./card";
 import {
+  accountTitleTip,
   canSwitch,
   clampPercent,
   formatCreditValue,
@@ -272,6 +278,7 @@ export function AlternateAccountRow(props: {
     switchable()
       ? t("accountsPage.switch")
       : tf("accountsPage.switchUnsupported", { agent: props.agentName });
+  const nameTip = () => accountTitleTip(props.account, props.masked);
   return (
     <View
       testID={`quota-alt-${props.account.id}`}
@@ -309,13 +316,8 @@ export function AlternateAccountRow(props: {
         paddingRight: 7,
         paddingVertical: 4,
         borderRadius: 7,
-        ...(props.glass
-          ? {
-              backgroundColor: paletteToken("well"),
-              borderWidth: 1,
-              borderColor: paletteToken("border_soft"),
-            }
-          : { backgroundColor: paletteToken("well") }),
+        borderWidth: 1,
+        ...quotaWellSurface(),
         cursor:
           props.reorder == null
             ? undefined
@@ -324,7 +326,7 @@ export function AlternateAccountRow(props: {
               : "grab",
         overflow: "hidden",
       }}
-      hoverStyle={props.reorder?.held() ? undefined : glassHover("ghost")}
+      hoverStyle={props.reorder?.held() ? undefined : { backgroundColor: usageCardToken("panel_hover") }}
     >
       <If when={props.reorder != null}>
         <View
@@ -359,20 +361,23 @@ export function AlternateAccountRow(props: {
           overflow: "hidden",
         }}
       >
-        <Text
-          style={{
-            flexShrink: 1,
-            minWidth: 0,
-            numberOfLines: 1,
-            textOverflow: "ellipsis",
-            fontSize: 10,
-            fontWeight: "500",
-            color: paletteToken("fg"),
-          }}
+        <View
+          tooltip={nameTip() !== null ? <Tip text={nameTip()!} /> : undefined}
+          style={{ flexShrink: 1, minWidth: 0 }}
         >
-          {compactIdentity(props.account, props.masked)}
-        </Text>
-        <PlanBadge id={`pop-alt-${props.account.id}`} account={props.account} compact />
+          <Text
+            style={{
+              numberOfLines: 1,
+              textOverflow: "ellipsis-middle",
+              fontSize: 10,
+              fontWeight: "500",
+              color: usageCardToken("fg"),
+            }}
+          >
+            {compactIdentity(props.account, props.masked)}
+          </Text>
+        </View>
+        <PlanBadge id={`pop-alt-${props.account.id}`} account={props.account} compact onDark />
       </View>
 
       <View
@@ -386,7 +391,7 @@ export function AlternateAccountRow(props: {
       >
         <If
           when={props.account.requiresReauth}
-          else={<AlternateQuotaPills account={props.account} glass={props.glass} />}
+          else={<AlternateQuotaPills account={props.account} />}
         >
           <View
             testID={`quota-alt-reauth-${props.account.id}`}
@@ -395,9 +400,9 @@ export function AlternateAccountRow(props: {
               paddingHorizontal: 6,
               height: 20,
               borderRadius: 5,
-              backgroundColor: paletteToken("danger_bg"),
+              backgroundColor: usageCardToken("danger_bg"),
               borderWidth: 1,
-              borderColor: paletteToken("danger_border"),
+              borderColor: usageCardToken("danger_border"),
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -405,7 +410,7 @@ export function AlternateAccountRow(props: {
             }}
             onPress={props.onReauth}
           >
-            <Text style={{ fontSize: 10, fontWeight: "600", color: paletteToken("danger_fg") }}>
+            <Text style={{ fontSize: 10, fontWeight: "600", color: usageCardToken("danger_fg") }}>
               {t("accountsPage.reauthorize")}
             </Text>
           </View>
@@ -427,15 +432,10 @@ export function AlternateAccountRow(props: {
             borderWidth: 1,
             ...(switchable()
               ? {
-                  borderColor: paletteToken("ok_border"),
-                  backgroundColor: paletteToken("ok_bg"),
+                  borderColor: usageCardToken("ok_border"),
+                  backgroundColor: usageCardToken("ok_bg"),
                 }
-              : props.glass
-                ? glassSurface("pill")
-                : {
-                    borderColor: paletteToken("border_soft"),
-                    backgroundColor: paletteToken("well"),
-                  }),
+              : quotaActionButtonSurface()),
             opacity: switchDisabled() && !props.switching ? 0.48 : 1,
             cursor: switchDisabled() ? "default" : "pointer",
             flexShrink: 0,
@@ -444,8 +444,8 @@ export function AlternateAccountRow(props: {
             switchDisabled()
               ? undefined
               : {
-                  backgroundColor: paletteToken("ok_hover"),
-                  borderColor: paletteToken("ok"),
+                  backgroundColor: usageCardToken("ok_hover"),
+                  borderColor: usageCardToken("ok"),
                 }
           }
           onPress={switchDisabled() ? undefined : props.onActivate}
@@ -453,7 +453,7 @@ export function AlternateAccountRow(props: {
           <IconSpin
             name="play"
             size={11}
-            color={switchable() ? paletteToken("ok") : paletteToken("fg_muted")}
+            color={switchable() ? usageCardToken("ok") : usageCardToken("fg_muted")}
             spin={props.switching}
           />
         </View>
@@ -462,7 +462,7 @@ export function AlternateAccountRow(props: {
   );
 }
 
-function AlternateQuotaPills(props: { account: AccountView; glass?: boolean }): JSX.Element {
+function AlternateQuotaPills(props: { account: AccountView }): JSX.Element {
   const topWindows = computed(() => (props.account.usage?.windows ?? []).slice(0, 2));
   let lastCredits: Credits | null = null;
   const credits = computed(() => {
@@ -484,7 +484,7 @@ function AlternateQuotaPills(props: { account: AccountView; glass?: boolean }): 
                 fontSize: 10,
                 fontWeight: "600",
                 fontVariant: "tabular-nums",
-                color: paletteToken("fg_muted"),
+                color: usageCardToken("fg_muted"),
               }}
             >
               {formatCreditValue(creditsOrLast()!, t("accountsPage.unlimited"))}
@@ -495,7 +495,7 @@ function AlternateQuotaPills(props: { account: AccountView; glass?: boolean }): 
         <Each of={topWindows()} key={(w) => w.key}>
           {(w) => {
             const pct = computed(() => clampPercent(w().remainingPercent));
-            const color = computed(() => toneColor(remainingTone(pct())));
+            const color = computed(() => toneColor(remainingTone(pct()), true));
             return (
               <View
                 style={{
@@ -507,12 +507,7 @@ function AlternateQuotaPills(props: { account: AccountView; glass?: boolean }): 
                   height: 18,
                   borderRadius: 5,
                   borderWidth: 1,
-                  ...(props.glass
-                    ? glassSurface("pill")
-                    : {
-                        backgroundColor: paletteToken("card"),
-                        borderColor: paletteToken("border_soft"),
-                      }),
+                  ...quotaChipSurface(),
                 }}
               >
                 <View

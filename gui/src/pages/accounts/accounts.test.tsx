@@ -594,8 +594,8 @@ test("left sidebar lists the three agents with counts without duplicate top pill
   expect(app.texts()).toContain("2");
   expect(app.texts()).toContain("0");
   expect(app.texts()).toContain("1");
-  expect(app.texts()).toContain("Primary Codex");
-  expect(app.texts()).toContain("Backup Ultra");
+  expect(app.texts()).toContain("primary@example.com");
+  expect(app.texts()).toContain("ultra@example.com");
 });
 
 test("cards render active pill, ultra/pro badges, meter tones, and card typography", async () => {
@@ -624,7 +624,7 @@ test("cards render active pill, ultra/pro badges, meter tones, and card typograp
   expect(app.texts()).toContain("12.5");
   expect(app.texts()).toContain("primary@example.com");
 
-  const name = app.spanStyle("text:Primary Codex");
+  const name = app.spanStyle("text:primary@example.com");
   expect(name.fontSize).toBe(13);
   expect(name.fontWeight).toBe(600);
 
@@ -634,11 +634,12 @@ test("cards render active pill, ultra/pro badges, meter tones, and card typograp
   expect(currentStyle.color.toLowerCase()).toBe((paletteToken("ok") + "ff").toLowerCase());
 
   const okPercent = app.spanStyle("text:92%");
-  expect(okPercent.fontSize).toBe(10);
+  expect(okPercent.fontSize).toBe(12);
   expect(okPercent.fontWeight).toBe(700);
   expect(okPercent.color.toLowerCase()).toBe((paletteToken("ok") + "ff").toLowerCase());
 
   const warnPercent = app.spanStyle("text:75%");
+  expect(warnPercent.fontSize).toBe(12);
   expect(warnPercent.color.toLowerCase()).toBe((paletteToken("warn") + "ff").toLowerCase());
 
   const amberPercent = app.spanStyle("text:25%");
@@ -647,6 +648,17 @@ test("cards render active pill, ultra/pro badges, meter tones, and card typograp
   const plan = app.spanStyle("text:PRO 20X");
   expect(plan.fontSize).toBe(10);
   expect(plan.fontWeight).toBe(600);
+
+  // 所有窗口统一复用 WindowMeter 收在同一内部圆角矩形内，且左右起点与长度完全一致。
+  const mainWell = app.layout("id:acct-quota-codex-main")!;
+  const fiveBar = app.layout("id:acct-card-codex-main >> id:acct-meter-five_hour")!;
+  const weekBar = app.layout("id:acct-card-codex-main >> id:acct-meter-week")!;
+  expect(fiveBar.x).toBeGreaterThan(mainWell.x);
+  expect(fiveBar.y).toBeGreaterThan(mainWell.y);
+  expect(fiveBar.x + fiveBar.width).toBeLessThan(mainWell.x + mainWell.width);
+  expect(weekBar.y + weekBar.height).toBeLessThan(mainWell.y + mainWell.height);
+  expect(fiveBar.x).toBe(weekBar.x);
+  expect(fiveBar.width).toBe(weekBar.width);
 });
 
 /** 额度内框底到删除键顶：设计上只有行距和底栏内边距，多余高度由额度内框吸收，不留空洞。 */
@@ -681,12 +693,12 @@ test("grid cards match height within a row without leaving a hole above the acti
   expect(mainGap).toBeLessThan(36);
   expect(ultraGap).toBeLessThan(36);
 
-  // 只有邮箱的卡副标题写「暂无用户名」，仍占一行，额度区与有邮箱副标题的卡对齐；单卡行保持紧凑。
+  // 单行邮箱主标题对齐：有独立用户名的卡与仅有邮箱的卡头部同高，单卡行保持紧凑。
   const namedInset =
     app.layout("id:acct-quota-codex-main")!.y - app.layout("id:acct-card-codex-main")!.y;
   await app.press("rail-kiro");
   await app.waitFor("id:acct-card-kiro-credits");
-  expect(app.shows("id:acct-email-kiro-credits")).toBe(true);
+  expect(app.shows("id:acct-email-kiro-credits")).toBe(false);
   expect(app.layout("id:acct-card-kiro-credits")!.height).toBeLessThan(200);
   const kiroInset =
     app.layout("id:acct-quota-kiro-credits")!.y - app.layout("id:acct-card-kiro-credits")!.y;
@@ -696,15 +708,14 @@ test("grid cards match height within a row without leaving a hole above the acti
   expect(kiroGap).toBeLessThan(36);
 });
 
-test("an expired login retains its email line and shows the re-authorize row", async () => {
+test("an expired login without email falls back to username on the single title line and shows the re-authorize row", async () => {
   const app = await openHost();
   await app.waitFor("id:rail-cursor");
   await app.press("rail-cursor");
   await app.waitFor("id:acct-card-cursor-1");
   expect(app.texts()).toContain(t("accountsPage.reauthNeeded"));
   expect(app.texts()).toContain("Cursor Work");
-  expect(app.texts()).toContain(t("accountsPage.noEmail"));
-  expect(app.shows("id:acct-email-cursor-1")).toBe(true);
+  expect(app.shows("id:acct-email-cursor-1")).toBe(false);
   expect(app.shows("id:acct-reauth-cursor-1")).toBe(true);
   expect(app.shows("id:acct-quota-error-cursor-1")).toBe(true);
   expect(app.shows("id:acct-plan-cursor-1")).toBe(true);
@@ -939,16 +950,14 @@ test("toolbar search, clear filters, privacy masking, and 3-way view switcher wo
   expect(app.texts()).not.toContain("primary@example.com");
 
   await app.press("acct-toolbar-privacy");
-  await app.waitUntil(() => app.texts().includes("Primary Codex"));
-  expect(app.texts()).toContain("primary@example.com");
+  await app.waitUntil(() => app.texts().includes("primary@example.com"));
+  expect(app.texts()).not.toContain("Primary Codex");
 
   await app.press("acct-view-compact");
   await app.waitFor("id:acct-compact-view");
-  expect(app.texts()).toContain("Primary Codex");
   expect(app.texts()).toContain("primary@example.com");
   await app.press("acct-view-list");
   await app.waitFor("id:acct-list-view");
-  expect(app.texts()).toContain("Primary Codex");
   expect(app.texts()).toContain("primary@example.com");
   await app.press("acct-view-grid");
   await app.waitFor("id:acct-grid-view");
@@ -1148,7 +1157,6 @@ test("antigravity grouped quota windows render compacted labels cleanly across g
   expect(app.layout("id:acct-agent-icon-ag-ultra")!.x).toBeLessThan(
     app.layout("id:acct-name-ag-ultra")!.x,
   );
-  expect(app.texts()).toContain("Example User");
   expect(app.texts()).toContain("user@example.com");
   expect(app.texts()).toContain("ULTRA 20X");
   expect(app.texts()).not.toContain("G1-ULTRA-TIER");
@@ -1158,6 +1166,18 @@ test("antigravity grouped quota windows render compacted labels cleanly across g
   for (const pct of expectedPercents) {
     expect(app.texts()).toContain(pct);
   }
+  const agWell = app.layout("id:acct-quota-ag-ultra")!;
+  const agBars = ["gemini-weekly", "gemini-5h", "claude-weekly", "claude-5h"].map(
+    (k) => app.layout(`id:acct-card-ag-ultra >> id:acct-meter-${k}`)!,
+  );
+  for (const bar of agBars) {
+    expect(bar.x).toBeGreaterThan(agWell.x);
+    expect(bar.x + bar.width).toBeLessThan(agWell.x + agWell.width);
+    expect(bar.y).toBeGreaterThan(agWell.y);
+    expect(bar.y + bar.height).toBeLessThan(agWell.y + agWell.height);
+    expect(bar.x).toBe(agBars[0]!.x);
+    expect(bar.width).toBe(agBars[0]!.width);
+  }
 
   await app.press("acct-view-compact");
   await app.waitFor("id:acct-compact-view");
@@ -1165,7 +1185,6 @@ test("antigravity grouped quota windows render compacted labels cleanly across g
   expect(app.layout("id:acct-agent-icon-ag-ultra")!.x).toBeLessThan(
     app.layout("id:acct-name-ag-ultra")!.x,
   );
-  expect(app.texts()).toContain("Example User");
   expect(app.texts()).toContain("user@example.com");
   expect(app.texts()).toContain("ULTRA 20X");
   for (const label of expectedLabels) {
@@ -1181,7 +1200,6 @@ test("antigravity grouped quota windows render compacted labels cleanly across g
   expect(app.layout("id:acct-agent-icon-ag-ultra")!.x).toBeLessThan(
     app.layout("id:acct-name-ag-ultra")!.x,
   );
-  expect(app.texts()).toContain("Example User");
   expect(app.texts()).toContain("user@example.com");
   expect(app.texts()).toContain("ULTRA 20X");
   for (const label of expectedLabels) {
