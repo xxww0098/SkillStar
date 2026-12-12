@@ -2,6 +2,30 @@ import { expect, open, test } from "nsh/test";
 import { CARD_GAP, QUOTA_CARD_W, SKILL_CARD_W } from "../../layout";
 import { t } from "../../services/translation";
 
+/** 这里用得到的那一部分：让应用跑一会儿。 */
+type Waiting = Pick<Awaited<ReturnType<typeof open>>, "wait">;
+
+/**
+ * 等布局停下再读数。视图刚切过去（或刚挂上）的头几帧里行高还在长：最高那张卡先只有骨架
+ * 那么高、和矮卡一样，窗口行挂上来之后各行才被它撑开，而且是一张一张地撑。只看某一帧里
+ * 两张卡相等，等到的是收敛途中，断言的几次读数就落在不同的帧上（2026-12-13 macOS CI：
+ * 等到 26 号卡和 30 号卡等高，下一条断言却是 100 对 114）。这里等的是连着几轮读数都不变。
+ */
+async function waitLayoutSettled(
+  app: Waiting,
+  read: () => string,
+  rounds = 6,
+  stepMs = 40,
+): Promise<void> {
+  let last = read();
+  for (let calm = 0; calm < rounds; ) {
+    await app.wait(stepMs);
+    const now = read();
+    calm = now === last ? calm + 1 : 0;
+    last = now;
+  }
+}
+
 test("business-card quota cards fit three per row, two at minimum window, and compact cards fit three", async () => {
   const app = await open("./accounts.test.host.tsx", { width: 1298, height: 800 });
   await app.waitFor("id:acct-card-codex-main");
@@ -66,8 +90,12 @@ test("cards across all rows share the tallest card height and reset cleanly when
   const card = (n: number) => app.layout(`id:acct-card-devin-${n}`)!;
   const quota = (n: number) => app.layout(`id:acct-quota-devin-${n}`)!;
   const del = (n: number) => app.layout(`id:acct-delete-devin-${n}`)!;
+  const heights = () => [30, 29, 28, 27, 26, 25].map((n) => card(n).height).join(",");
+  /** 最高那张卡（devin-30，四个窗口）的第四个窗口行：它挂上了，这张卡才长到头。 */
+  const tallestCardMounted = "id:acct-card-devin-30 >> text:API";
 
-  await app.waitUntil(() => card(27).height === card(30).height);
+  await app.waitFor(tallestCardMounted);
+  await waitLayoutSettled(app, heights);
 
   // 网格第 0 / 1 / 2 行（每行 3 张名片卡）全部与最高卡（devin-30，4 窗口）统一等高，且行间不重叠。
   expect(card(29).height).toBe(card(30).height);
@@ -97,7 +125,8 @@ test("cards across all rows share the tallest card height and reset cleanly when
   await app.press("acct-view-compact");
   await app.waitFor("id:acct-compact-view");
   await app.waitFor("id:acct-card-devin-25");
-  await app.waitUntil(() => card(26).height === card(30).height);
+  await app.waitFor(tallestCardMounted);
+  await waitLayoutSettled(app, heights);
   expect(card(29).height).toBe(card(30).height);
   expect(card(28).height).toBe(card(30).height);
   expect(card(27).height).toBe(card(30).height);
