@@ -1,0 +1,30 @@
+{
+  "code": 200,
+  "msg": "操作成功",
+  "data": {
+    "limits": [
+      {
+        "type": "CREDIT_LIMIT",
+        "unit": 3,
+        "number": 5,
+        "usage": 28000,
+        "currentValue": 16920,
+        "remaining": 11079,
+        "percentage": 60,
+        "nextResetTime": 1797060681697
+      },
+      {
+        "type": "CREDIT_LIMIT",
+        "unit": 6,
+        "number": 1,
+        "usage": 140000,
+        "currentValue": 99319,
+        "remaining": 40680,
+        "percentage": 70,
+        "nextResetTime": 1797318792982
+      }
+    ],
+    "level": "max"
+  },
+  "success": true
+}

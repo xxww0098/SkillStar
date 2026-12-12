@@ -66,6 +66,33 @@ pub struct Credits {
     pub unit: UsageUnit,
 }
 
+/// One amount of money, in its currency's main unit (CNY yuan, USD dollars).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoneyAmount {
+    pub amount: f64,
+    /// ISO 4217 code: `CNY`, `USD`.
+    pub currency: String,
+}
+
+/// One line of money the account holds or has spent, where the provider keeps a wallet
+/// instead of quota windows (DeepSeek). Not a window: nothing here starts over, so there is
+/// no percentage and no reset to draw.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoneyReading {
+    /// Stable key the page localises: `wallets`, `total_spend`, `recent_spend`.
+    pub key: String,
+    /// What the line reads; the page localises known keys.
+    pub label: String,
+    /// The amounts on the line, as many as the key names: the wallet line carries the
+    /// topped-up balance, then the bonus balance.
+    pub amounts: Vec<MoneyAmount>,
+    /// The requests behind a period's spend, when the provider counts them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u64>,
+}
+
 /// One kind of banked reset card: the quota window it resets, how many are
 /// still usable, and when each of them lapses.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -160,6 +187,12 @@ pub struct UsageSnapshot {
     /// and gone as soon as a read no longer ends in that step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<UsageAction>,
+    /// Money the account holds or has spent, where the provider keeps a wallet instead of
+    /// quota windows: DeepSeek's topped-up and bonus balance, what it has spent in all, and
+    /// its spend over the recent month with the requests behind it. Empty for every other
+    /// agent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub money_readings: Vec<MoneyReading>,
 }
 
 #[cfg(test)]
@@ -385,5 +418,58 @@ mod tests {
         assert_eq!(old.action, None);
         let unlinked = serde_json::to_string(&UsageSnapshot::default()).expect("json");
         assert!(!unlinked.contains("action"), "{unlinked}");
+    }
+
+    #[test]
+    fn money_readings_serialise_as_camel_case_and_stay_out_when_there_are_none() {
+        let wallet = MoneyReading {
+            key: "wallets".to_string(),
+            label: "Top-up / bonus balance".to_string(),
+            amounts: vec![
+                MoneyAmount {
+                    amount: 1.660_845_16,
+                    currency: "CNY".to_string(),
+                },
+                MoneyAmount {
+                    amount: 0.015_803,
+                    currency: "CNY".to_string(),
+                },
+            ],
+            count: None,
+        };
+        let recent = MoneyReading {
+            key: "recent_spend".to_string(),
+            label: "Spent / requests, last 30 days".to_string(),
+            amounts: vec![MoneyAmount {
+                amount: 0.135,
+                currency: "CNY".to_string(),
+            }],
+            count: Some(27),
+        };
+        let known = UsageSnapshot {
+            fetched_at: 1,
+            money_readings: vec![wallet.clone(), recent.clone()],
+            ..UsageSnapshot::default()
+        };
+        let json = serde_json::to_string(&known).expect("json");
+        assert!(
+            json.contains(r#""moneyReadings":[{"key":"wallets","label":"Top-up / bonus balance","amounts":[{"amount":1.66084516,"currency":"CNY"},{"amount":0.015803,"currency":"CNY"}]}"#),
+            "{json}"
+        );
+        assert!(
+            json.contains(r#"{"key":"recent_spend","label":"Spent / requests, last 30 days","amounts":[{"amount":0.135,"currency":"CNY"}],"count":27}"#),
+            "{json}"
+        );
+        let decoded: UsageSnapshot = serde_json::from_str(&json).expect("round trip");
+        assert_eq!(decoded, known);
+
+        // A snapshot stored before the lines existed loads without any, and one without
+        // them does not carry the key. A line that counts nothing does not carry it either.
+        let old: UsageSnapshot = serde_json::from_str(r#"{"fetchedAt":1,"windows":[]}"#).expect("an old snapshot");
+        assert!(old.money_readings.is_empty());
+        let none = serde_json::to_string(&UsageSnapshot::default()).expect("json");
+        assert!(!none.contains("moneyReadings"), "{none}");
+        let wallet = serde_json::to_string(&wallet).expect("json");
+        assert!(!wallet.contains("count"), "{wallet}");
     }
 }

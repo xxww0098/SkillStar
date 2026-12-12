@@ -41,6 +41,7 @@ fn snapshot(remaining_percent: f32) -> UsageSnapshot {
         reset_credit_kinds: None,
         subscription_expires_at: None,
         action: None,
+        money_readings: Vec::new(),
     }
 }
 
@@ -782,6 +783,7 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
             reset_credit_kinds: None,
             subscription_expires_at: None,
             action: None,
+            money_readings: Vec::new(),
         });
         Ok(())
     })
@@ -815,6 +817,7 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
             reset_credit_kinds: None,
             subscription_expires_at: None,
             action: None,
+            money_readings: Vec::new(),
         });
         Ok(())
     })
@@ -1396,6 +1399,7 @@ fn kiro_local_import_preserves_client_secret_and_activate_rollback_restores_regi
     crate::switch::kiro::write(
         &roots,
         &crate::switch::SwitchRequest {
+            credential_kind: crate::CredentialKind::OAuth,
             agent: "kiro",
             tokens: &tokens_a,
             provider_state: Some(&old_state),

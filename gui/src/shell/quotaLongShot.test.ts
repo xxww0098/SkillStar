@@ -1,13 +1,17 @@
 // 托盘额度弹出窗长截图编排的单测：顺序（后台截图窗就绪 → 截图 → 剪贴板 → 分享面板）、后台
-// 截图窗何时挂何时收、两条出路的失败组合、平台不支持与重入。后台窗就绪、原生截图、分享
-// 面板与系统剪贴板都换成假实现，不碰真实窗口与剪贴板。
+// 截图窗何时挂何时收、两条出路的失败组合、平台不支持与重入、顶栏分享按钮的三种忙样
+// （出图中呼吸、写进剪贴板换勾、勾停够换回）。后台窗就绪、原生截图、分享面板与系统
+// 剪贴板都换成假实现，不碰真实窗口与剪贴板。
 
 import { expect, test } from "nsh/test";
 import { qt } from "../pages/accounts/quotaPopoverStrings";
 import {
+  COPIED_MS,
   quotaShotBusy,
+  quotaShotCopied,
   quotaShotNotice,
   quotaShotRendering,
+  quotaShotWorking,
   runQuotaLongShot,
   type QuotaShotDeps,
 } from "./quotaLongShot";
@@ -91,10 +95,12 @@ test("the picture waits for the background window to be laid out", async () => {
   );
 
   await until(() => calls.includes("laid-out"));
-  // 没撑到整高不拍：后台截图窗挂着、按钮转圈，一张图都还没出。
+  // 没撑到整高不拍：后台截图窗挂着、按钮呼吸，一张图都还没出。
   expect(calls).toEqual(["laid-out"]);
   expect(quotaShotRendering()).toBe(true);
   expect(quotaShotBusy()).toBe(true);
+  expect(quotaShotWorking()).toBe(true);
+  expect(quotaShotCopied()).toBe(false);
 
   layout.release();
   await run;
@@ -119,6 +125,10 @@ test("the background window goes down once the picture is taken, before the shar
   // 图到手就收窗，不让它跟着账号状态空转；弹出窗仍钉着，等分享面板走完。
   expect(quotaShotRendering()).toBe(false);
   expect(trayPopoverPinned()).toBe(true);
+  // 图已经写进剪贴板：呼吸停了、勾挂着；按钮还是要等面板关掉才可按。
+  expect(quotaShotCopied()).toBe(true);
+  expect(quotaShotWorking()).toBe(false);
+  expect(quotaShotBusy()).toBe(true);
 
   sheet.release();
   await run;
@@ -139,6 +149,8 @@ test("a share sheet that never shows keeps the clipboard copy and reports no fai
   expect(calls).toEqual(["laid-out", "capture", `copy:${URI}`, "share"]);
   expect(quotaShotNotice()?.tone).toBe("info");
   expect(quotaShotNotice()?.text).toBe(qt("quotaPopover.shareCopied"));
+  // 分享面板没弹出来，图照样在剪贴板里：勾照常挂。
+  expect(quotaShotCopied()).toBe(true);
   expect(trayPopoverPinned()).toBe(false);
 });
 
@@ -158,6 +170,8 @@ test("failure is reported only when the clipboard and the share sheet both fail"
   );
 
   expect(calls).toEqual(["laid-out", "capture", "copy", "share"]);
+  // 剪贴板没写进去就没有勾。
+  expect(quotaShotCopied()).toBe(false);
   expect(quotaShotNotice()).toEqual({
     text: qt("quotaPopover.shareFailed"),
     tone: "error",
@@ -176,6 +190,7 @@ test("an unsupported platform never mounts the shot window and says so", async (
     tone: "error",
   });
   expect(quotaShotBusy()).toBe(false);
+  expect(quotaShotWorking()).toBe(false);
 });
 
 test("a capture failure reports it, takes the window down and releases the pin", async () => {
@@ -245,4 +260,40 @@ test("a second press while a share is pending is ignored", async () => {
   await first;
   expect(quotaShotBusy()).toBe(false);
   expect(trayPopoverPinned()).toBe(false);
+});
+
+test("the check holds its full moment after the flow, then gives way", async () => {
+  const calls: string[] = [];
+  await runQuotaLongShot(makeDeps(calls));
+
+  // 流程已经走完（分享面板回报了）：勾不跟着流程走，停满 COPIED_MS 才换回分享字形。
+  expect(quotaShotBusy()).toBe(false);
+  expect(quotaShotWorking()).toBe(false);
+  expect(quotaShotCopied()).toBe(true);
+  await new Promise<void>((resolve) => setTimeout(resolve, COPIED_MS + 80));
+  expect(quotaShotCopied()).toBe(false);
+});
+
+test("a new share started while the check is still up takes it down at once", async () => {
+  const calls: string[] = [];
+  await runQuotaLongShot(makeDeps(calls));
+  expect(quotaShotCopied()).toBe(true);
+
+  // 勾还没停够就又点了一次：上一轮的确认立刻收掉，这一轮从头呼吸。
+  const layout = gate();
+  const again = runQuotaLongShot(
+    makeDeps(calls, {
+      laidOut: async () => {
+        await layout.wait;
+      },
+    }),
+  );
+  expect(quotaShotCopied()).toBe(false);
+  expect(quotaShotWorking()).toBe(true);
+
+  layout.release();
+  await again;
+  // 上一轮的计时器不会晚一步把这轮的勾收掉。
+  expect(quotaShotWorking()).toBe(false);
+  expect(quotaShotCopied()).toBe(true);
 });

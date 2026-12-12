@@ -3,16 +3,12 @@ import { Clipboard } from "nsh";
 import { dirname } from "path";
 import { SkillCardsShare } from "skillstar-gui/native";
 import { Icon } from "../../chrome/icons";
+import { PromptVeil } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { glassDividerColor, glassSurface } from "../../chrome/liquidGlass";
 import { Tip } from "../../chrome/tooltip";
-import {
-  createModalMotion,
-  createVeilMotion,
-  mixHex,
-  pressScaleStyle,
-} from "../../chrome/motion";
-import { isLight, paletteToken } from "../../services/themeMode";
+import { createModalMotion, mixHex, pressScaleStyle } from "../../chrome/motion";
+import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { toast } from "../../shell/events";
 import { WHEEL_LINE_HEIGHT } from "../../chrome/wheel";
@@ -175,10 +171,8 @@ export function ShareSheetHost(): JSX.Element {
 }
 
 function DeckShareSheet(): JSX.Element {
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   return (
@@ -199,17 +193,7 @@ function DeckShareSheet(): JSX.Element {
       testID="share-veil"
       onPress={() => closeShareSheet()}
     >
-      <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: isLight() ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.28)",
-          opacity: veilMotion.opacity,
-        }}
-      />
+      <PromptVeil />
       <View
         style={{
           display: "flex",

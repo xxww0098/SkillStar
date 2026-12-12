@@ -1,5 +1,5 @@
-// chrome/feedback 的结构面：翻译按钮的激光扫描（icon_sweep 对位）与转圈
-// 字形必须跟着 props 起停。回归的是「组件体只执行一次」这条纪律——首帧写
+// chrome/feedback 的结构面：翻译按钮的激光扫描（icon_sweep 对位）、转圈与
+// 呼吸字形必须跟着 props 起停。回归的是「组件体只执行一次」这条纪律——首帧写
 // 死静态字形，之后再翻开关就永远不扫（GPUI 的 icon_sweep/icon_spin 是按
 // 每次绘制读 flag 的，nsh 侧只能落在 <If> 表达式里）。
 import { expect, open, test } from "nsh/test";
@@ -36,6 +36,22 @@ test("reduced motion drops the spinner as soon as spin is off", async () => {
   await app.waitFor("id:spin-frame");
   await app.press("id:host-toggle-spin");
   await app.waitUntil(() => !app.shows("id:spin-frame"));
+});
+
+test("the breathing glyph follows its flag after the first paint, and keeps its box", async () => {
+  const app = await open(HOST);
+  await app.waitUntil(() => app.shows("id:host-toggle-pulse"));
+  expect(app.shows("id:pulse-frame")).toBe(false);
+  const idle = app.layout("id:host-pulse");
+  // 外框收紧到字形那格（14pt），下面比的才是字形的尺寸。
+  expect(idle).toMatchObject({ width: 14, height: 14 });
+  await app.press("id:host-toggle-pulse");
+  await app.waitFor("id:pulse-frame");
+  // 呼吸帧占的就是原来那格字形：字形不换，也不挤动旁边的控件。
+  expect(app.layout("id:host-pulse")).toEqual(idle);
+  expect(app.layout("id:pulse-frame")).toEqual(idle);
+  await app.press("id:host-toggle-pulse");
+  await app.waitUntil(() => !app.shows("id:pulse-frame"));
 });
 
 test("IconSpin resetKey clears mid-coast spinner immediately when recycled to another entity", async () => {

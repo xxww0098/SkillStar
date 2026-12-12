@@ -506,6 +506,7 @@ fn local_credential(
     email: Option<String>,
 ) -> LocalCredential {
     LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: TokenSet {
             access_token: credential.access_token.unwrap_or_default(),
             refresh_token: Some(credential.refresh_token),

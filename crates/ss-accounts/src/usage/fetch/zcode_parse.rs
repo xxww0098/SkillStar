@@ -2,11 +2,17 @@
 //!
 //! 三份响应对应三类信息：
 //!
-//! * 计费余额（zcode.z.ai 的 balance，Start Plan）：plans 里 active 的那条给套餐名，
-//!   balances 里的每一行给一个额度窗口（总数 / 已用 / 剩余 / 期末）。
+//! * 计费余额（zcode.z.ai 的 balance，Start Plan）：plans 里 active 的那条给套餐名
+//!   （徽标在没读到基本套餐时才用它），balances 里的每一行给一个额度窗口（总数 / 已用 /
+//!   剩余 / 期末）。一行属于套餐里哪一份发放（按 `entitlement_id` 对上 `entitlements[]`）
+//!   决定它会不会重来：`period: one_time` 是一次性发放，到期作废，记成到期型窗口
+//!   （`UsageWindow::expiring`）。
 //! * 上游配额上限（quota/limit，Coding Plan）：`data.limits[]` 里的 `TOKENS_LIMIT` /
-//!   `CREDIT_LIMIT` / `TIME_LIMIT` 与 `data.level`（`lite` / `pro` / `max`）。
+//!   `CREDIT_LIMIT` / `TIME_LIMIT`，以及 `data.level`（`lite` / `pro` / `max`，换算成官方的
+//!   产品名后是徽标的第一顺位）。
 //! * 用户信息（profile）：套餐名的最后兜底。
+//!
+//! 两张额度表是同一个账号的两份订阅（官方客户端各列一条），都读到就都画，配额上限在前。
 //!
 //! 数字语义：快照里的窗口一律记"剩余"，所以 remaining = 1 - used/total 或 100 - percentage。
 //! 余额行的 used 可能只给了 total 与 remaining，这时由两者相减得出（别反过来算）。
@@ -60,12 +66,21 @@ fn timestamp(node: &Value, keys: &[&str]) -> Option<i64> {
         .find_map(|key| parse::epoch_seconds(node.get(*key)))
 }
 
-/// 套餐名：billing 里 active（或未标 status）的 plan → limits 里的 level/plan → profile 里的 plan 字段。
+/// 徽标写哪一份套餐：基本套餐的档位（配额上限，Coding Plan）→ 余额表里 active（或未标
+/// status）的 plan（Start Plan）→ 账号资料里的套餐字段。
+///
+/// 一个账号可以同时有基本套餐和一份临时的 Start Plan（见模块头）。徽标写基本套餐那一份：
+/// 它是账号正常在用的订阅，临时发放到期就没了。
 pub(crate) fn plan_name(
     profile: Option<&Value>,
     billing: Option<&Value>,
     limits: Option<&Value>,
 ) -> Option<String> {
+    if let Some(limits) = limits
+        && let Some(name) = coding_plan_name(limits)
+    {
+        return Some(name);
+    }
     if let Some(billing) = billing
         && let Some(plans) = document(billing).get("plans").and_then(Value::as_array)
     {
@@ -90,14 +105,6 @@ pub(crate) fn plan_name(
             return Some(name);
         }
     }
-    if let Some(limits) = limits
-        && let Some(name) = text_in(
-            document(limits),
-            &[&["level"], &["plan"], &["plan_name"], &["planName"]],
-        )
-    {
-        return Some(name);
-    }
     profile.and_then(|profile| {
         text_in(
             document(profile),
@@ -112,11 +119,61 @@ pub(crate) fn plan_name(
     })
 }
 
-/// 一条余额行 → 一个窗口。没有"已用"也没有(total, remaining)时跳过。
-fn balance_window(item: &Value, index: usize) -> Option<UsageWindow> {
-    let total = units(item, &["total_units", "totalUnits"]);
+/// 基本套餐的徽标：档位代号 `level`（真实回答只带它）换成官方的产品名；没有档位代号
+/// 时照抄上游写的套餐名。字段顺位沿用原样：`level` → `plan` → `plan_name` → `planName`。
+fn coding_plan_name(limits: &Value) -> Option<String> {
+    let data = document(limits);
+    text_in(data, &[&["level"]])
+        .map(|level| coding_plan_product(&level))
+        .or_else(|| text_in(data, &[&["plan"], &["plan_name"], &["planName"]]))
+}
+
+/// 档位代号 → 官方的产品名。个人订阅只有 `lite` / `pro` / `max` 三档（官方客户端按
+/// `max|pro|lite` 认档位），名字与订阅接口的 `productName`、官方界面上的标题是同一句。
+/// 真实样本只钉了 `max`；对不上的代号（团队版等）照抄。
+fn coding_plan_product(level: &str) -> String {
+    match level.to_ascii_lowercase().as_str() {
+        "max" => "GLM Coding Max",
+        "pro" => "GLM Coding Pro",
+        "lite" => "GLM Coding Lite",
+        _ => return level.to_string(),
+    }
+    .to_string()
+}
+
+/// 余额行是不是一次性发放：它对上的那份发放写着 `period: one_time`——只有这一期，到期
+/// 就没了，不重置。认法与官方客户端 `normalizeZaiStartPlanBalanceLimits` 相同：按
+/// `user_plan_id` 认套餐（行或套餐没有它时按 `plan_id`），再按 `entitlement_id` 认套餐
+/// `entitlements[]` 里那一份。行对不上任何一份发放、或那一份没说是一次性时是 false。
+fn is_one_time_grant(row: &Value, plans: &[Value]) -> bool {
+    let id = |node: &Value, key: &str| parse::text(node.get(key));
+    let (row_plan, row_user_plan) = (id(row, "plan_id"), id(row, "user_plan_id"));
+    let plan = plans.iter().find(|plan| match &row_user_plan {
+        Some(row_user_plan) => match id(plan, "user_plan_id") {
+            Some(plan_user_plan) => plan_user_plan == *row_user_plan,
+            None => id(plan, "plan_id") == row_plan,
+        },
+        None => id(plan, "plan_id") == row_plan,
+    });
+    let Some(grant_id) = id(row, "entitlement_id") else {
+        return false;
+    };
+    plan.and_then(|plan| plan.get("entitlements"))
+        .and_then(Value::as_array)
+        .is_some_and(|grants| {
+            grants.iter().any(|grant| {
+                id(grant, "entitlement_id").as_deref() == Some(grant_id.as_str())
+                    && id(grant, "period").is_some_and(|period| period.eq_ignore_ascii_case("one_time"))
+            })
+        })
+}
+
+/// 一条余额行 → 一个窗口。没有"已用"也没有(total, remaining)时跳过；一次性发放的
+/// 到期时刻已经过了，它就不再是额度，同样跳过。
+fn balance_window(row: &Value, plans: &[Value], index: usize, now: i64) -> Option<UsageWindow> {
+    let total = units(row, &["total_units", "totalUnits"]);
     let remaining = units(
-        item,
+        row,
         &[
             "remaining_units",
             "available_units",
@@ -124,13 +181,13 @@ fn balance_window(item: &Value, index: usize) -> Option<UsageWindow> {
             "availableUnits",
         ],
     );
-    let used = units(item, &["used_units", "usedUnits"]).or_else(|| {
+    let used = units(row, &["used_units", "usedUnits"]).or_else(|| {
         let total = total?;
         let remaining = remaining?;
         (remaining <= total).then_some(total - remaining)
     })?;
     let label = text_in(
-        item,
+        row,
         &[
             &["show_name"],
             &["showName"],
@@ -148,6 +205,14 @@ fn balance_window(item: &Value, index: usize) -> Option<UsageWindow> {
             format!("Quota {}", index + 1)
         }
     });
+    let resets_at = timestamp(
+        row,
+        &["period_end", "expires_at", "periodEnd", "expiresAt"],
+    );
+    let expiring = is_one_time_grant(row, plans);
+    if expiring && resets_at.is_some_and(|ends_at| ends_at <= now) {
+        return None;
+    }
     Some(UsageWindow {
         key: format!("quota-{index}"),
         label,
@@ -158,24 +223,29 @@ fn balance_window(item: &Value, index: usize) -> Option<UsageWindow> {
         used: Some(used),
         total,
         unit: UsageUnit::Count,
-        resets_at: timestamp(
-            item,
-            &["period_end", "expires_at", "periodEnd", "expiresAt"],
-        ),
-        starts_at: None,
-        expiring: false,
+        // 到期型窗口的终点是上游给的到期时刻（`expires_at` / `period_end`），不是重置。
+        resets_at,
+        starts_at: timestamp(row, &["period_start"]),
+        expiring,
     })
 }
 
-/// billing 的 balances：每一行一个窗口。
-pub(crate) fn billing_windows(billing: &Value) -> Vec<UsageWindow> {
-    let Some(balances) = document(billing).get("balances").and_then(Value::as_array) else {
+/// billing 的 balances：每一行一个窗口。`index` 取行在表里的位置，前头的行到期不画了，
+/// 后头的 key 也不跟着挪。
+pub(crate) fn billing_windows(billing: &Value, now: i64) -> Vec<UsageWindow> {
+    let doc = document(billing);
+    let Some(balances) = doc.get("balances").and_then(Value::as_array) else {
         return Vec::new();
     };
+    let plans = doc
+        .get("plans")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     balances
         .iter()
         .enumerate()
-        .filter_map(|(index, item)| balance_window(item, index))
+        .filter_map(|(index, row)| balance_window(row, plans, index, now))
         .collect()
 }
 
@@ -369,7 +439,10 @@ pub(crate) fn reset_cards(status: &Value, now: i64) -> Option<ResetCards> {
     })
 }
 
-/// 完整快照：billing 的窗口优先，limits 只在没有窗口时补位。
+/// 完整快照：两份订阅的额度都画。配额上限（Coding Plan 的 5 小时、周、工具）在前，
+/// Start Plan 的余额行跟在后面——卡片按 key 重排，托盘弹窗的备选行与重置卡的默认
+/// 选择看的是快照里的次序，基本套餐的窗口要先看到。哪一张没读到、或读回是空的，
+/// 就只有另一张。
 pub(crate) fn snapshot_from(
     profile: &Value,
     billing: Option<&Value>,
@@ -378,12 +451,8 @@ pub(crate) fn snapshot_from(
     now: i64,
 ) -> UsageSnapshot {
     let plan = plan_name(Some(profile), billing, limits);
-    let mut windows = billing.map(billing_windows).unwrap_or_default();
-    if windows.is_empty()
-        && let Some(limits) = limits
-    {
-        windows = limit_windows(limits);
-    }
+    let mut windows = limits.map(limit_windows).unwrap_or_default();
+    windows.extend(billing.map(|billing| billing_windows(billing, now)).unwrap_or_default());
     let cards = resets.and_then(|status| reset_cards(status, now));
     UsageSnapshot {
         fetched_at: now,
@@ -397,6 +466,7 @@ pub(crate) fn snapshot_from(
         reset_credit_kinds: cards.map(|cards| cards.kinds),
         subscription_expires_at: None,
         action: None,
+        money_readings: Vec::new(),
     }
 }
 
@@ -438,332 +508,5 @@ fn beijing_seconds(text: &str) -> Option<i64> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn billing() -> Value {
-        json!({
-            "code": 0,
-            "data": {
-                "plans": [{ "name": "GLM Coding Max", "status": "active" }],
-                "balances": [
-                    {
-                        "show_name": "5 小时额度",
-                        "total_units": 100,
-                        "used_units": 25,
-                        "period_end": 1_796_083_200
-                    },
-                    {
-                        "show_name": "周额度",
-                        "total_units": 1000,
-                        "remaining_units": 800
-                    }
-                ]
-            }
-        })
-    }
-
-    #[test]
-    fn the_balance_rows_become_remaining_windows() {
-        let windows = billing_windows(&billing());
-        assert_eq!(windows.len(), 2);
-        assert_eq!(windows[0].key, "quota-0");
-        assert_eq!(windows[0].label, "5 小时额度");
-        assert_eq!(windows[0].used, Some(25.0));
-        assert_eq!(windows[0].total, Some(100.0));
-        assert_eq!(windows[0].remaining_percent, 75.0, "remaining, not used");
-        assert_eq!(windows[0].resets_at, Some(1_796_083_200));
-        // 只给了 total + remaining 的那一行，used 由两者相减得出。
-        assert_eq!(windows[1].used, Some(200.0));
-        assert_eq!(windows[1].remaining_percent, 80.0);
-    }
-
-    #[test]
-    fn the_plan_name_is_the_active_plan_then_limits_then_profile() {
-        assert_eq!(
-            plan_name(Some(&json!({})), Some(&billing()), None).as_deref(),
-            Some("GLM Coding Max")
-        );
-        assert_eq!(
-            plan_name(
-                Some(&json!({ "data": { "plan_type": "lite" } })),
-                None,
-                Some(&json!({ "data": { "level": "max" } }))
-            )
-            .as_deref(),
-            Some("max")
-        );
-        // 全部 expired 的 billing plan 不得压过 limits.level。
-        assert_eq!(
-            plan_name(
-                Some(&json!({})),
-                Some(&json!({ "data": { "plans": [{ "name": "Expired", "status": "expired" }] } })),
-                Some(&json!({ "data": { "level": "pro" } }))
-            )
-            .as_deref(),
-            Some("pro")
-        );
-        assert_eq!(
-            plan_name(Some(&json!({ "data": { "plan_type": "lite" } })), None, None).as_deref(),
-            Some("lite")
-        );
-        assert_eq!(plan_name(None, None, None), None);
-    }
-
-    #[test]
-    fn the_limit_view_is_only_the_fallback() {
-        let limits = json!({ "data": { "used": 30, "total": 120, "reset_at": 1_796_083_200 } });
-        assert_eq!(limit_windows(&limits).len(), 1);
-        assert_eq!(limit_windows(&limits)[0].remaining_percent, 75.0);
-
-        let snapshot = snapshot_from(&json!({}), Some(&billing()), Some(&limits), None, 7);
-        assert_eq!(snapshot.windows.len(), 2, "billing wins");
-        assert_eq!(snapshot.fetched_at, 7);
-
-        let fallback = snapshot_from(&json!({}), None, Some(&limits), None, 7);
-        assert_eq!(fallback.windows.len(), 1);
-        assert_eq!(fallback.windows[0].key, "limit");
-    }
-
-    #[test]
-    fn coding_plan_credit_limit_and_time_limit_arrays_parse_cleanly() {
-        let empty_billing = json!({ "code": 0, "data": { "plans": [], "balances": [] } });
-        let limits = json!({
-            "code": 200,
-            "data": {
-                "limits": [
-                    {
-                        "type": "CREDIT_LIMIT",
-                        "unit": 3,
-                        "number": 5,
-                        "usage": 28000,
-                        "currentValue": 0,
-                        "remaining": 28000,
-                        "percentage": 0
-                    },
-                    {
-                        "type": "CREDIT_LIMIT",
-                        "unit": 6,
-                        "number": 1,
-                        "usage": 140000,
-                        "currentValue": 68508,
-                        "remaining": 71491,
-                        "percentage": 48,
-                        "nextResetTime": 1_794_899_592_954_i64
-                    },
-                    {
-                        "type": "TIME_LIMIT",
-                        "unit": 5,
-                        "number": 1,
-                        "usage": 100,
-                        "currentValue": 15,
-                        "remaining": 85,
-                        "percentage": 15
-                    }
-                ],
-                "level": "max"
-            },
-            "success": true
-        });
-        let snapshot = snapshot_from(&json!({}), Some(&empty_billing), Some(&limits), None, 10);
-        assert_eq!(snapshot.plan.as_deref(), Some("max"));
-        assert_eq!(snapshot.windows.len(), 3);
-
-        assert_eq!(snapshot.windows[0].key, "five_hour");
-        assert_eq!(snapshot.windows[0].label, "5h");
-        assert_eq!(snapshot.windows[0].remaining_percent, 100.0);
-        assert_eq!(snapshot.windows[0].unit, UsageUnit::Percent);
-        assert_eq!(snapshot.windows[0].used, None);
-        assert_eq!(snapshot.windows[0].total, None);
-
-        assert_eq!(snapshot.windows[1].key, "week");
-        assert_eq!(snapshot.windows[1].label, "Weekly");
-        assert_eq!(snapshot.windows[1].remaining_percent, 52.0);
-        assert_eq!(snapshot.windows[1].resets_at, Some(1_794_899_592));
-
-        assert_eq!(snapshot.windows[2].key, "mcp");
-        assert_eq!(snapshot.windows[2].label, "MCP");
-        assert_eq!(snapshot.windows[2].remaining_percent, 85.0);
-        assert_eq!(snapshot.windows[2].unit, UsageUnit::Count);
-        assert_eq!(snapshot.windows[2].used, Some(15.0));
-        assert_eq!(snapshot.windows[2].total, Some(100.0));
-    }
-
-    /// 上游 `coding-plan/reset/status` 的形状：两类可用重置，各带毫秒的 `expire_at`。
-    /// 5 小时那张先过期、周的两张晚得多（真机上两类就差着这个量级），断言才分得清
-    /// 哪张属于哪类。
-    fn reset_status() -> Value {
-        json!({
-            "code": 0,
-            "data": {
-                "available_five_hour_resets": [{ "expire_at": 1_797_955_199_000_i64 }],
-                "available_week_resets": [
-                    { "expire_at": 1_798_387_199_000_i64 },
-                    { "expire_at": 1_798_555_199_000_i64 },
-                    { "expire_at": 1_796_000_000_000_i64 }
-                ],
-                "latest_five_hour_reset_history": { "used_at": 1_795_792_675_000_i64 },
-                "has_unread_history": false
-            }
-        })
-    }
-
-    #[test]
-    fn the_reset_cards_count_the_unexpired_ones_and_date_the_soonest() {
-        // 过期的那张（早于 now）不算；毫秒的 expire_at 落成秒。
-        let cards = reset_cards(&reset_status(), 1_796_557_336).expect("a dated status");
-        assert_eq!(cards.count, 3);
-        assert_eq!(cards.expires_at, Some(1_797_955_199));
-
-        // 全部过期：数量是 0，没有过期时刻可提示，也没有哪一类可列。
-        let spent = reset_cards(&reset_status(), 1_799_000_000).expect("still a dated status");
-        assert_eq!(spent.count, 0);
-        assert_eq!(spent.expires_at, None);
-        assert!(spent.kinds.is_empty());
-
-        // 上游没给这两类数组：数量未知，不当成 0。
-        assert!(reset_cards(&json!({ "code": 0, "data": {} }), 1).is_none());
-        assert!(reset_cards(&json!({ "code": 0 }), 1).is_none());
-    }
-
-    #[test]
-    fn the_reset_cards_split_by_the_window_they_reset() {
-        // 一类一条，各自记数量与每张卡自己的时刻（最早的在前）；过期的那张不在里面。
-        let cards = reset_cards(&reset_status(), 1_796_557_336).expect("a dated status");
-        assert_eq!(
-            cards.kinds,
-            vec![
-                ResetCardKind {
-                    key: "five_hour".to_string(),
-                    count: 1,
-                    expires_at: Some(1_797_955_199),
-                    expires_at_per_card: vec![1_797_955_199],
-                },
-                ResetCardKind {
-                    key: "week".to_string(),
-                    count: 2,
-                    expires_at: Some(1_798_387_199),
-                    expires_at_per_card: vec![1_798_387_199, 1_798_555_199],
-                },
-            ]
-        );
-
-        // 5 小时那张过期了：这一类不再列，合计与最早跟着明细走。
-        let later = reset_cards(&reset_status(), 1_798_000_000).expect("still a dated status");
-        assert_eq!(later.kinds.len(), 1);
-        assert_eq!(later.kinds[0].key, "week");
-        assert_eq!(later.count, 2);
-        assert_eq!(later.expires_at, Some(1_798_387_199));
-
-        // 上游把晚到期的那张排在前面：明细按时刻排，不照抄上游的顺序。
-        let shuffled = json!({
-            "code": 0,
-            "data": {
-                "available_week_resets": [
-                    { "expire_at": 1_798_555_199_000_i64 },
-                    { "expire_at": 1_798_387_199_000_i64 }
-                ]
-            }
-        });
-        let cards = reset_cards(&shuffled, 1_796_557_336).expect("a dated status");
-        assert_eq!(cards.kinds[0].expires_at_per_card, vec![1_798_387_199, 1_798_555_199]);
-    }
-
-    /// 真机形状（2026-12-07）：4 张周卡里 3 张同一秒到期、1 张晚 5 天，5 小时表是空的。
-    #[test]
-    fn the_live_status_dates_each_weekly_card() {
-        let status: Value =
-            serde_json::from_str(include_str!("../../../tests/fixtures/zcode/reset_status_live.json"))
-                .expect("the fixture parses");
-        let server_time = status["data"]["server_time"]
-            .as_i64()
-            .expect("the upstream's own clock");
-        let cards = reset_cards(&status, server_time).expect("a dated status");
-        assert_eq!(cards.count, 4);
-        assert_eq!(cards.expires_at, Some(1_797_955_199));
-        assert_eq!(
-            cards.kinds,
-            vec![ResetCardKind {
-                key: "week".to_string(),
-                count: 4,
-                expires_at: Some(1_797_955_199),
-                expires_at_per_card: vec![
-                    1_797_955_199,
-                    1_797_955_199,
-                    1_797_955_199,
-                    1_798_387_199
-                ],
-            }],
-            "the three cards lapsing together each keep their own entry"
-        );
-    }
-
-    #[test]
-    fn the_snapshot_carries_the_reset_cards_when_the_status_was_read() {
-        let with_cards = snapshot_from(&json!({}), None, None, Some(&reset_status()), 1_796_557_336);
-        assert_eq!(with_cards.reset_credits, Some(3));
-        assert_eq!(with_cards.reset_credits_expires_at, Some(1_797_955_199));
-        let kinds = with_cards.reset_credit_kinds.as_deref().expect("the split");
-        let split: Vec<(&str, u64)> = kinds
-            .iter()
-            .map(|kind| (kind.key.as_str(), kind.count))
-            .collect();
-        assert_eq!(split, [("five_hour", 1), ("week", 2)]);
-
-        // 读到了、只是一张能用的都没有：数量是 0，明细是空表（不是「未知」）。
-        let spent = snapshot_from(&json!({}), None, None, Some(&reset_status()), 1_799_000_000);
-        assert_eq!(spent.reset_credits, Some(0));
-        assert_eq!(spent.reset_credit_kinds, Some(Vec::new()));
-
-        let without = snapshot_from(&json!({}), None, None, None, 1_796_557_336);
-        assert_eq!(without.reset_credits, None);
-        assert_eq!(without.reset_credits_expires_at, None);
-        assert_eq!(without.reset_credit_kinds, None);
-    }
-
-    #[test]
-    fn a_row_without_any_number_is_skipped() {
-        let empty = json!({ "data": { "balances": [{ "show_name": "无数据" }] } });
-        assert!(billing_windows(&empty).is_empty());
-        // 只给了 remaining 没有 total 的行也没有 percent 可算，但窗口仍然存在。
-        let remaining_only = json!({ "data": { "balances": [{ "remaining_units": 5 }] } });
-        assert!(billing_windows(&remaining_only).is_empty(), "used is required");
-        let empty_limit = json!({ "data": { "limits": [{ "type": "CREDIT_LIMIT", "unit": 3, "number": 5 }] } });
-        assert!(limit_windows(&empty_limit).is_empty());
-    }
-
-    /// 订阅到期日是生效订阅的 `nextRenewTime`（北京时间）。真实回答（2026-12-07，
-    /// GLM Coding Max 年付、`autoRenew: 0`）写的是 `2027-09-21`；`valid` 区间写的是下一期
-    /// 的起止，不能拿来当本期到期。
-    #[test]
-    fn the_subscription_ends_when_the_valid_one_next_renews() {
-        const SUBSCRIPTIONS: &str =
-            include_str!("../../../tests/fixtures/zcode/subscription_list_live.json");
-        let list: Value = serde_json::from_str(SUBSCRIPTIONS).expect("fixture parses");
-        // 2027-09-21 00:00:00（北京时间）。
-        assert_eq!(subscription_expires_at(&list), Some(1_821_456_000));
-
-        // 写到秒的也认。
-        let dated = json!({ "data": [{ "status": "VALID", "nextRenewTime": "2027-09-21 10:00:00" }] });
-        assert_eq!(
-            subscription_expires_at(&dated),
-            Some(1_821_492_000),
-            "2027-09-21 10:00:00 Beijing"
-        );
-
-        // 只认生效的那一条；它没说何时续费就没有到期日，不拿别的字段推。
-        assert_eq!(
-            subscription_expires_at(&json!({ "data": [{ "status": "EXPIRED", "nextRenewTime": "2027-09-21" }] })),
-            None
-        );
-        for list in [
-            json!({ "data": [] }),
-            json!({ "data": [{ "status": "VALID", "valid": "2027-09-21 10:00:00-2028-09-21 10:00:00" }] }),
-            json!({ "data": [{ "status": "VALID", "nextRenewTime": "" }] }),
-            json!({}),
-        ] {
-            assert_eq!(subscription_expires_at(&list), None, "{list}");
-        }
-    }
-}
+#[path = "zcode_parse_tests.rs"]
+mod zcode_parse_tests;

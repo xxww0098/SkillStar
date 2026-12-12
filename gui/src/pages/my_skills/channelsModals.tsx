@@ -1,10 +1,10 @@
 import { Overlay, Scroll, Text, View, cleanup, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { errorAlert } from "../../chrome/alerts";
-import { promptVeil } from "../../chrome/dialog";
+import { PromptVeil } from "../../chrome/dialog";
 import { Icon } from "../../chrome/icons";
 import { glassSurface } from "../../chrome/liquidGlass";
-import { createModalMotion, createVeilMotion } from "../../chrome/motion";
+import { createModalMotion } from "../../chrome/motion";
 import { paletteToken } from "../../services/themeMode";
 import type {
   ActiveModal,
@@ -28,10 +28,8 @@ export function ChannelsModalHost(props: { state: ChannelsState }): JSX.Element 
 
 function ChannelsModalDialog(props: { state: ChannelsState }): JSX.Element {
   const state = props.state;
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   return (
@@ -39,19 +37,7 @@ function ChannelsModalDialog(props: { state: ChannelsState }): JSX.Element {
       style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }}
       onCancel={() => void state.closeModal()}
     >
-      <View
-        testID="channels-modal-veil"
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-          opacity: veilMotion.opacity,
-        }}
-        onPress={() => void state.closeModal()}
-      />
+      <PromptVeil testID="channels-modal-veil" onPress={() => void state.closeModal()} />
       <View
         style={{
           position: "absolute",

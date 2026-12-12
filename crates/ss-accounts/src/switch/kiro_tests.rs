@@ -58,6 +58,7 @@ fn idc_state() -> Value {
 
 fn request<'a>(tokens: &'a TokenSet, state: Option<&'a Value>) -> SwitchRequest<'a> {
     SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "kiro",
         tokens,
         provider_state: state,

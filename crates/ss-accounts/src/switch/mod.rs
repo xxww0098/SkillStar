@@ -16,10 +16,15 @@ pub mod claude_code;
 pub(crate) mod claude_code_store;
 pub mod codex;
 pub mod cursor;
+pub mod deepseek;
+pub(crate) mod deepseek_lock;
+pub(crate) mod deepseek_store;
 pub mod devin;
 pub mod grok;
 pub mod kiro;
 pub(crate) mod kiro_store;
+pub mod opencode;
+pub(crate) mod opencode_store;
 pub(crate) mod vscdb;
 pub mod zcode;
 pub(crate) mod zcode_store;
@@ -67,6 +72,8 @@ pub struct LiveCredential {
 pub struct LocalCredential {
     /// The tokens the client holds right now.
     pub(crate) tokens: TokenSet,
+    /// OAuth 令牌还是 API key：客户端的存储里两种都有时（OpenCode），各行自己说。
+    pub(crate) credential_kind: crate::CredentialKind,
     /// The identity fields the client surfaces (email, provider account id).
     pub(crate) identity: Identity,
     /// Provider-private context the client's own files also carry (an api
@@ -82,6 +89,7 @@ impl std::fmt::Debug for LocalCredential {
         formatter
             .debug_struct("LocalCredential")
             .field("identity", &self.identity)
+            .field("credential_kind", &self.credential_kind)
             .field("source", &self.source)
             .field("tokens", &"<redacted>")
             .finish()
@@ -94,6 +102,8 @@ pub struct SwitchRequest<'a> {
     pub agent: &'a str,
     /// The credential to write.
     pub(crate) tokens: &'a TokenSet,
+    /// OAuth 令牌还是 API key：同一家客户端两种都收时（OpenCode），写进去的行按它成形。
+    pub credential_kind: crate::CredentialKind,
     /// Provider-private state (an IdC registration, a workspace id).
     pub provider_state: Option<&'a serde_json::Value>,
     /// The name the account is shown under; never a credential.
@@ -112,6 +122,7 @@ impl std::fmt::Debug for SwitchRequest<'_> {
             .field("display_name", &self.display_name)
             .field("account_id", &self.account_id)
             .field("email", &self.email)
+            .field("credential_kind", &self.credential_kind)
             .field("tokens", &"<redacted>")
             .finish()
     }
@@ -145,6 +156,9 @@ pub enum ClientSnapshot {
     /// is already there, three rows in it. Rolling one back without the other
     /// leaves the CLI and the editor on different accounts.
     Devin(devin::DevinSnapshot),
+    /// OpenCode 的凭据是 SQLite 表里的一族行：切号把同 integration 的其他行置为不活跃、
+    /// 再写进（或顶起）目标那一行。回滚要把每一行的 `active` 与内容都放回去。
+    Opencode(Box<opencode::OpencodeSnapshot>),
 }
 
 impl std::fmt::Debug for ClientSnapshot {
@@ -184,6 +198,10 @@ impl std::fmt::Debug for ClientSnapshot {
                 .finish(),
             Self::Devin(snapshot) => formatter
                 .debug_struct("ClientSnapshot::Devin")
+                .field("snapshot", snapshot)
+                .finish(),
+            Self::Opencode(snapshot) => formatter
+                .debug_struct("ClientSnapshot::Opencode")
                 .field("snapshot", snapshot)
                 .finish(),
         }
@@ -241,6 +259,7 @@ pub fn check_switchable(agent: &str, display_name: &str) -> AccountResult<()> {
     let request = SwitchRequest {
         agent,
         tokens: &unused,
+        credential_kind: crate::CredentialKind::OAuth,
         provider_state: None,
         display_name,
         account_id: None,
@@ -301,6 +320,7 @@ pub fn live_with(roots: &PathRoots, agent: &str) -> AccountResult<LiveCredential
             );
             Some(LocalCredential {
                 tokens: TokenSet::default(),
+                credential_kind: crate::CredentialKind::OAuth,
                 identity,
                 provider_state: None,
                 source: source.display().to_string(),
@@ -393,6 +413,7 @@ pub fn restore(snapshot: &ClientSnapshot) -> AccountResult<()> {
         }
         ClientSnapshot::Antigravity(snapshot) => antigravity::restore(snapshot),
         ClientSnapshot::Devin(snapshot) => devin::restore(snapshot),
+        ClientSnapshot::Opencode(snapshot) => opencode::restore(snapshot),
     }
 }
 

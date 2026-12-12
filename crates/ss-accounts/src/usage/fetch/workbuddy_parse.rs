@@ -366,6 +366,7 @@ pub(crate) fn snapshot_from(summary: &Value, packs: &[Pack], now: i64) -> UsageS
         reset_credit_kinds: None,
         subscription_expires_at: subscription_expires_at(summary, packs),
         action: None,
+        money_readings: Vec::new(),
     }
 }
 

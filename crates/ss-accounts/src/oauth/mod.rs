@@ -19,6 +19,7 @@
 //! | `workbuddy` | RemotePoll | the provider is polled every second for up to 5 minutes |
 //! | `qoder-cn` | RemotePoll | qoder.cn's device page is authorised in the browser while openapi.qoder.com.cn is polled every 2s for up to 5 minutes |
 //! | `devin-desktop` | LocalCallback | a 127.0.0.1 listener on `/callback` (the devin CLI's PKCE, `prompt=select_account`), or a pasted callback URL / code |
+//! | `opencode` | RemotePoll | OpenCode Console's device page is authorised in the browser while the console's token endpoint is polled; the other credential kind is a pasted API key (`token_import`), which has no login flow |
 //!
 //! Claude Code's login is the CLI's own rather than this crate's: `start` runs
 //! `claude auth login` in a config directory made for the one login and returns

@@ -24,7 +24,7 @@ import {
   quotaWellSurface,
   usageCardToken,
 } from "./brandBackdrop";
-import { PlanBadge } from "./card";
+import { CredentialKindBadge, PlanBadge } from "./card";
 import {
   accountTitleTip,
   canSwitch,
@@ -32,7 +32,9 @@ import {
   formatCreditValue,
   percentText,
   remainingTone,
+  reauthCopyKeys,
 } from "./logic";
+import { readingRows, readingValue } from "./money";
 import { toneColor } from "./usageMeter";
 import { compactIdentity } from "./quotaPopoverLogic";
 import type { AccountView, Credits } from "./types";
@@ -377,6 +379,7 @@ export function AlternateAccountRow(props: {
             {compactIdentity(props.account, props.masked)}
           </Text>
         </View>
+        <CredentialKindBadge id={`pop-alt-${props.account.id}`} account={props.account} compact onDark />
         <PlanBadge id={`pop-alt-${props.account.id}`} account={props.account} compact onDark />
       </View>
 
@@ -411,7 +414,7 @@ export function AlternateAccountRow(props: {
             onPress={props.onReauth}
           >
             <Text style={{ fontSize: 10, fontWeight: "600", color: usageCardToken("danger_fg") }}>
-              {t("accountsPage.reauthorize")}
+              {t(reauthCopyKeys(props.account).action)}
             </Text>
           </View>
         </If>
@@ -472,24 +475,46 @@ function AlternateQuotaPills(props: { account: AccountView }): JSX.Element {
     return next;
   });
   const creditsOrLast = computed(() => credits() ?? lastCredits);
+  // 钱包与花费的账号（DeepSeek）没有窗口也没有点数：这一行放不下几行读数，只读头一行的
+  // 钱包余额（充值余额 / 赠金余额）。
+  const reading = computed(() => {
+    if (topWindows().length > 0 || credits() !== null) return null;
+    const first = readingRows(props.account.usage)[0];
+    return first === undefined ? null : readingValue(first);
+  });
 
   return (
     <View style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 4 }}>
       <If
         when={topWindows().length > 0}
         else={
-          <If when={credits() !== null}>
-            <Text
-              style={{
-                fontSize: 10,
-                fontWeight: "600",
-                fontVariant: "tabular-nums",
-                color: usageCardToken("fg_muted"),
-              }}
-            >
-              {formatCreditValue(creditsOrLast()!, t("accountsPage.unlimited"))}
-            </Text>
-          </If>
+          <>
+            <If when={credits() !== null}>
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: "600",
+                  fontVariant: "tabular-nums",
+                  color: usageCardToken("fg_muted"),
+                }}
+              >
+                {formatCreditValue(creditsOrLast()!, t("accountsPage.unlimited"))}
+              </Text>
+            </If>
+            <If when={reading() !== null}>
+              <Text
+                testID={`quota-alt-reading-${props.account.id}`}
+                style={{
+                  fontSize: 10,
+                  fontWeight: "600",
+                  fontVariant: "tabular-nums",
+                  color: usageCardToken("fg_muted"),
+                }}
+              >
+                {reading()!}
+              </Text>
+            </If>
+          </>
         }
       >
         <Each of={topWindows()} key={(w) => w.key}>

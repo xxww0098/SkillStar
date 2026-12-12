@@ -93,6 +93,7 @@ pub(crate) fn store_oauth_account(id: &str, agent: &str) {
         email: Some("stored@example.test".to_owned()),
         plan: None,
         account_id: None,
+        credential_kind: ss_accounts::CredentialKind::OAuth,
         tokens_encrypted: ss_accounts::crypto::encrypt(&tokens.to_string()),
         provider_state_encrypted: None,
         access_fingerprint: None,

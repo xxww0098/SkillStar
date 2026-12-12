@@ -4,6 +4,59 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。每条只留现象、根因、规则和自检；改动清单、变异验证与真机复核的逐轮过程不写进来（git 与测试是它们的出处），被后来的代码推翻的说法就地改掉或连条删掉。
 
+## 2026-12-12 - 拖过卡片或侧栏行之后，第一次点「1/N」展开 / 选中没反应：平台已取消那次按下，代码又自己吞了一次点击
+
+- Symptom: 额度下拉窗里把某张 Agent 卡上下拖过改序，松手后再点它标题行右侧的「1/N」展开胶囊，卡片不动、备选抽屉不出来；再点第二下才展开。侧栏 Agent 行拖完再点同一行也一样，第一次不选中。别的卡、别的行不受影响。
+- Root cause: `AgentQuotaCard` 与 `RailAgentRow` 各自留了一个 `swallowPress` 布尔，`onPanEnd` 里按 `|translation.y| >= 6` 置真，`onPress` 开头见到它就置回假并 return，想「吞掉拖动松手后那一次 onPress」。但 nsh 的平台层在指针离开按下点超过 `PRESS_SLOP`（10pt）时已经 `cancel_press`，拖动松手根本不产生 `onPress`；这个标记于是留到下一次真正的点击，把那次点击吃掉。
+- Fix: 拖动手势只做 `onPanEnd`，点击只做 `onPress`，不在应用层自行记录、补吞按下。[`quotaPopoverParts.tsx`](../gui/src/pages/accounts/quotaPopoverParts.tsx) 的卡片标题行与 [`rail.tsx`](../gui/src/pages/accounts/rail.tsx) 的侧栏行都删掉了 `swallowPress`；两条拖动回归用例在末尾补点同一张卡 / 同一行。
+- Self-check: 组件同时挂 `pan` 与 `onPress` 时，先确认平台是否已按 `PRESS_SLOP` 取消按下（nsh 0.9 的 macOS / Windows / Linux 都会），拖动后没有 `onPress` 到达。测试里 `app.drag(...)` 后立刻 `app.press(...)` 同一目标，必须一次就生效；把被测 `onPress` 换成空操作，这条用例应变成「没选中 / 没展开」。
+
+## 2026-12-12 - macOS 上给弹窗遮罩加背景模糊：页面要么被一整块灰板盖住，要么模糊在淡入结束时才出现
+
+- Symptom: 给遮罩写 `backdropFilter: "blur(20px)"`，真机上后方的页面整张不见，只剩一块近不透明的灰板和几点色斑，半径给多少都一样。把模糊和压暗写在同一层、照旧淡入，则淡入的 200 ms 里页面是锐的，淡入一结束模糊才整层出现。两种在无头测试里都看不出来：无头引擎不画背景滤镜。
+- Root cause: 两条都出在 nsh 的 macOS 画法（`nsh-platform-macos` 的 `visual.rs`）。① 不带 `maskImage` 的 `backdropFilter` 是 `NSVisualEffectView` 系统材质：AppKit 自己定半径并染色，写的半径不读；带 `maskImage` 才是只留高斯模糊的那条路，按写的半径画、不染色。② 透明度落在视图自己的图层上，而图层透明度不到 1 时系统不画它里面的背景视图，模糊于是只在淡入结束的那一帧出现。
+- Fix: 遮罩只有一处（[`chrome/dialog.tsx`](../gui/src/chrome/dialog.tsx) 的 `PromptVeil` 与 `promptVeilStyle`）。虚化层透明度恒为 1，不挂底色、不吃指针；压暗是另一层，淡入写在它身上；macOS 上虚化层带一张全不透明的 `maskImage`。不淡入的遮罩（设置弹窗的 kit `Dialog`）两层合成一个样式。
+- Self-check: macOS 上写 `backdropFilter` 先确认带 `maskImage`。要淡入的视图不直接挂 `backdropFilter`，淡入写到另一层上。动过遮罩就在 macOS 宿主上深浅各出一张图（`nsh test --target macos`）。
+
+## 2026-12-12 - ZCode 卡只剩临时套餐那一条额度，基本套餐的 5 小时与周不见了：一个账号有两份订阅，两张额度表却被当成互为回退
+
+- Symptom: 账号领了一份临时的 Start Plan（「ZCODE WEEKEND BUILD」）之后，ZCode 卡上只剩它那一行（`GLM-5.4 … 1d 18h`），GLM Coding Max 的 5 小时与周额度整张不画。重置卡那一行照常读得到（业务令牌是好的），官方客户端里两份订阅各有各的数。
+- Root cause: `snapshot_from` 把两条授权通道读回的额度表当成同一样东西的两种来源：余额表（JWT 通道，Start Plan）一有窗口就用它，配额上限（业务通道，Coding Plan）只在余额表为空时补位。官方客户端不是这个模型——Start Plan 与 Coding Plan 是两个 provider、两份订阅，同一个账号可以同时有。那条规则写下时本机账号只有一份订阅，两条通道从没同时带回过内容。
+- Fix: 两张表并列，都读到就都画，配额上限在前（[`usage/fetch/zcode_parse.rs`](../crates/ss-accounts/src/usage/fetch/zcode_parse.rs) 的 `snapshot_from`）；余额行按 `entitlement_id` 对上它那份发放，`period: one_time` 的一次性发放记成到期型窗口。契约见 [Usage](./features/usage/README.md) 的 zcode 行。
+- Self-check: 卡上缺的那一类额度官方客户端有 → 先只读抓一遍两条通道各自的表（`billing/balance` 与 `quota/limit`），两份都非空就是合成的问题，不是读取的。给一家写「A 读不到才用 B」的回退之前，先在上游或官方客户端里确认 A、B 真是同一样东西的两种来源，而不是同一个账号的两份额度。
+
+## 2026-12-12 - DeepSeek 浏览器登录走完了，换票那一步只说「`auth_exchange: HTTP 422`」：平台在换票上非要 `x-client-platform` 不可
+
+- Symptom: 「添加账号 → OAuth 授权」里浏览器登录、授权、回跳都完成了，卡片上红一条 `login rejected: DeepSeek auth_exchange: HTTP 422`，侧栏账号数还是 0。前一步 `auth_init`、作废的 `auth_cancel`、读资料与读余额不带任何身份头都照常回答，所以看着像授权码或回跳出了问题。
+- Root cause: 官方客户端每个平台请求都带五个 `x-client-*` 头，其中 `x-client-platform` 只在 `auth_exchange` 上是必填，缺了就回 422（2026-12-12 实测，逐个去掉试过：另外四个不带也放行）。SkillStar 一个都没带，依据是别的几步不带也回 200——那只是试过的那几步。422 是参数校验失败，正文是 `{"detail":[{"loc":"header.x-client-platform"}]}`，不是 `{code, msg, data}` 信封，报错里于是一个字都没有。取值只认官方客户端报的那三个（`web` / `desktop-win` / `desktop-mac`），自报别的名字同样 422。
+- Fix: 登录的三次调用（`auth_init`、`auth_exchange`、`auth_cancel`）都带 `x-client-platform`（[`oauth/agents/deepseek_envelope.rs`](../crates/ss-accounts/src/oauth/agents/deepseek_envelope.rs) 的 `login_headers`）：macOS 报 `desktop-mac`、Windows 报 `desktop-win`、别的系统报 `web`（官方客户端没有桌面平台时报的那个值）。其余四个头照旧不带——不报官方客户端的版本号。参数校验失败点名的字段进报错（`decode` 读 `detail[].loc`，`refused` 接在状态码后面）：以后再撞上同一种失败，报的是 `DeepSeek auth_exchange: HTTP 422: header.x-client-platform`。
+- Files: `crates/ss-accounts/src/oauth/agents/deepseek_envelope.rs`、`crates/ss-accounts/src/oauth/agents/deepseek.rs`。
+- Self-check: 「这一步不带某个头也回 200」只对试过的那一步成立，别推广到同一条腿的别的步骤——换票要真人授权，最容易漏；接口这一层拿假授权码打一次真实的 `auth_exchange` 就能验（回 `biz_code 1 / INVALID_CODE` 才算过了参数校验）。平台回 422 先看正文有没有 `detail[].loc`，它点名的那一项就是缺的。两份真实回答落在 `crates/ss-accounts/tests/fixtures/deepseek/`（`exchange_without_platform.json`、`exchange_invalid_code.json`），`a_refused_exchange_names_the_field_the_platform_missed` 与 `a_dead_code_is_refused_by_the_business_code` 钉着。平台哪天连 `auth_init` 或 `auth_cancel` 也要这个头，不用改代码：三次调用共用 `login_headers`。
+
+## 2026-12-12 - DeepSeek 的额度读取一直「稍后重试」的 429，或者登录失效却报「读取失败」：网关按 UA 拦脚本，失效写在 2xx 的正文里
+
+- Symptom: 用 `curl` 或 Python 探 `platform.deepseek.com` 一律回 HTTP 429 的 HTML 页（`Error - Request Blocked`），看着像被限流；同一个请求不带 User-Agent 就 200。另一头：令牌作废后，接口可能回 HTTP 200、正文里却是 `{"code":40003,…}`，只看状态码会把它当成「答复认不出」。
+- Root cause: 平台前面是华为云 WAF，按 User-Agent 拦脚本：`curl/…`、`Python-urllib/…` 被拦，空 UA、`node`、`SkillStar/0.0.7` 放行（2026-12-12 实测）。回答是两层信封 `{code, msg, data: {biz_code, biz_msg, biz_data}}`，业务码放在正文里；登录失效有两种写法——带令牌的请求回 HTTP 401，或 2xx 里顶层 `code` 为 `40003`——官方客户端两种都当登录失效。没带令牌的请求（登录的几步）遇上它们只是这一次被拒，不牵连任何已存的账号。
+- Fix: 登录与额度读取都不设 UA，走共享客户端的默认（[`oauth/agents/deepseek_envelope.rs`](../crates/ss-accounts/src/oauth/agents/deepseek_envelope.rs) 的 `account_headers`）。信封只在一处读（同文件的 `decode` / `data_of`，「这次请求带没带令牌」是它的一个参数）：401 与 `40003` → `AuthRequired`，429 与 5xx → `Transient`，其余 → `Unreadable`。
+- Files: `crates/ss-accounts/src/oauth/agents/deepseek_envelope.rs`、`crates/ss-accounts/src/usage/fetch/deepseek.rs`。
+- Self-check: 探这个平台别用 `curl` 的默认 UA；回 429 先看正文是不是 HTML——是，就是被网关拦了，不是限流。改分类只改 `data_of`，别在额度读取里另写一张表：`an_expired_login_is_401_or_code_40003_on_a_request_that_carried_the_token` 与 `a_busy_platform_is_transient_and_anything_else_is_a_refusal` 钉着三态。哪天要给 DeepSeek 的请求带上 UA，先拿那个 UA 对着真实平台读一次余额。
+
+## 2026-12-12 - 往 DeepSeek Harness 的凭据文件里只添一段，官方客户端就不认这份文件：空文档一写就得带上 `version: 1`
+
+- Symptom: 机器上 `~/.dsh/.credentials.yaml` 是空的（或只有空白）时切号，只往里写 `records:` 一段；DeepSeek Harness 读它时报「uses the pre-release flat layout」，登录等于没写进去。另一头：整份解析再重新序列化的写法会把设备号、浏览器会话与用户存的 API key 挪位置、换写法。
+- Root cause: 官方客户端（`@deepseek-ai/dsh-credentials-local`）把**空**文档当空库、不要求版本号，非空文档却必须标着 `version: 1`，否则拒绝加载；它自己每次写都先给文档盖上这个版本号。文件里还有不属于这一条登录的记录，只认那一条 `deepseek-account-platform/default`。
+- Fix: [`switch/deepseek_store.rs`](../crates/ss-accounts/src/switch/deepseek_store.rs) 只做文本级的改动：认得出官方客户端的排版（LF、块式、两格缩进、没有注释与文档标记、`version: 1`）才动，只重写那一条记录所在的行；空文件从头写整份，和文件不存在时一样。写之前用 YAML 解析器把改前、改后各读一遍，核对「除了那一条记录，别处一件没变」，核对不上就不写；认不出的排版、没有版本号的文档一律拒绝，不猜着改。落盘照官方客户端的写锁与原子写（[`switch/deepseek_lock.rs`](../crates/ss-accounts/src/switch/deepseek_lock.rs)）：锁是 `<文件>.lock`，内容是持有者的 pid，最多等 30 秒，持有者的进程已经退出才接管；临时文件一创建就是 0600——官方客户端在非 Windows 上不读同组或其他用户可读的这份文件。
+- Files: `crates/ss-accounts/src/switch/deepseek_store.rs`、`crates/ss-accounts/src/switch/deepseek_lock.rs`、`crates/ss-accounts/src/switch/deepseek.rs`。
+- Self-check: 动这块前把真机文件的脱敏副本（`crates/ss-accounts/tests/fixtures/deepseek/credentials_redacted.yaml`）当标准：`rendering_replaces_the_one_record_and_leaves_every_other_line_as_it_was` 钉着「只换一行」，`an_empty_file_gets_the_whole_document_the_client_would_write` 钉着空文件写整份。官方客户端升了版、文件的排版变了（缩进、引号、注释），`layouts_the_client_never_wrote_are_refused` 会红在「认不出」上——那是对的：先对着新版的写法核一遍，再放宽 `recognize`。读的一侧不看这些（能读到那一条记录就导入），只有写的一侧这么严。
+
+## 2026-12-12 - OpenCode 卡片有 Go 的三条窗口却没有 Zen 余额：余额端点对 API key 一律回 403
+
+- Symptom: 用粘贴的 API key 添加 OpenCode 账号后，卡片上有 5h / Weekly / Monthly 三条窗口，却没有 Zen 的余额读数，右上角也没有套餐徽标、左下角没有到期日；账号没有标失效，也没有报错。
+- Root cause: Zen 的余额端点是 OpenCode Console 网页端的（`{console}/api/billing/status`），官方 CLI 不读它，它也只认在 Console 登录过的会话：对 API key 一律回 403 `{"_tag":"Forbidden"}`（2026-12-12 用本机一枚 service-account key 实测，带不带组织头、两种组织头都一样）。额度读取把这一路当「读不到」而不是失败——不报错、不标重授权，只把被拒的时刻记进 `provider_state.zen_denied_at`，一天内不再多问。订阅状态端点（`{console}/api/go/status`，徽标与到期日读它）同属 Console 自己的这一族，对 API key 同样回 403：额度读取对 API key 干脆不问，key 的卡上这两格就是空的。
+- Fix: 读不到就是没有这一格，不拿别的数顶替。要 Zen 的余额、档位与到期日，走设备授权的浏览器登录（OAuth 那一路 2026-12-12 已在真实账号上读到：余额 200、订阅状态 200）。
+- Files: `crates/ss-accounts/src/usage/fetch/opencode.rs`、`crates/ss-accounts/src/usage/fetch/opencode_parse.rs`。
+- Self-check: 动 OpenCode 的额度读取前先分清两种凭据各读哪些端点：Go 的窗口两种凭据读同一个端点，API key 不带组织头；Console 自己的端点（余额、订阅状态、`/api/user`、`/api/orgs`）只对登录的会话开口，API key 只认 `/api/v2/me`，请求头的名字也不同（网关是 `x-opencode-org-id`，Console 是 `x-org-id`）。余额与订阅状态那两路永远是尽力而为，它们的任何回答都不能让整次读取失败。排查「卡上少一格」：先看账号库索引里这一行的 `usage.error` 与 `credentialKind`——有 `usage unavailable` 才是读失败，`api-key` 的行没有 Zen 余额、徽标与到期日是上游的权限，不是漏做。
+
 ## 2026-12-10 - 带刻度滚轮的鼠标滚动「慢」：Chromium 的滑行曲线叠在系统原生的四分之一步长上
 
 - Symptom: 带刻度滚轮的鼠标在所有页面滚动都显得慢：一格只挪一点，还要滑一会儿才停。触控板没有这个感觉。不是掉帧：同一台机器上量快速手势滚动，主线程每帧约 1.8–2.3 ms（`./dev.sh` 的 debug 构建，nsh 的依赖没优化）对 1.2–1.4 ms（依赖优化），都在 120 Hz 的预算内。
@@ -101,10 +154,10 @@
 
 ## 2026-12-07 - 额度下拉窗一点卡片就收起，拖不动顺序
 
-- Symptom: 额度弹出窗的卡片标题上有拖动手柄，按下去窗口立刻淡出收起；侧栏同一份顺序可以拖。
-- Root cause: 面板是不激活应用的 `NshPanel`（后台用 `show()`）。在它上面按下时 AppKit 会让它成为 key 再马上辞去，`Window.onFocusChange({ focused: false })` 把这次失焦当成「用户离开」收了面板。收起发生在失焦这条路上，无头测试里的 `app.drag` 看不出来。
-- Fix: `gui/native/src/popover_dismiss.rs` 的外点监听在判定「点在面板里」时记下这一下，随后约 400ms 内的失焦不再收起；点面板外面、切回 SkillStar、Escape 照旧收起。
-- Self-check: `cargo test -p ss-gui-bridge --locked blur_guard_covers_the_press_and_then_expires`；`nsh test gui/src/pages/accounts/quotaPopover.test.tsx`。无头测试覆盖不了 `NSEvent` 监听和非激活面板的失焦，真机要按住卡片标题拖一次；改完没有在跑着的应用里复验过。不要把 macOS 后台呈现改回 `focus()`，也不要拿掉外点监听。
+- Symptom: 额度弹出窗的卡片标题上有拖动手柄，按下去窗口立刻淡出收起；侧栏同一份顺序可以拖。展开 / 折叠卡片（尤其改窗高）时也会把整扇窗收起。
+- Root cause: 面板是不激活应用的 `NshPanel`（后台用 `show()`）。在它上面按下时 AppKit 会让它成为 key 再马上辞去，`Window.onFocusChange({ focused: false })` 把这次失焦当成「用户离开」收了面板。收起发生在失焦这条路上，无头测试里的 `app.drag` 看不出来。展开 / 折叠卡片会改窗高，窗高落地的那次失焦可能晚于按下的 400ms guard，指针仍停在面板里也会被当成离开。
+- Fix: `gui/native/src/popover_dismiss.rs` 的外点监听在判定「点在面板里」时记下这一下，随后约 400ms 内的失焦不再收起；`press_guards_blur()` 同时返回指针是否仍在面板内。`gui/src/shell/trayQuotaWindow.tsx` 另记住展开 / 折叠的时刻，之后 1s 内不因失焦收起；点面板外面、切回 SkillStar、Escape 照旧收起。
+- Self-check: `cargo test -p ss-gui-bridge --locked popover_dismiss`；`nsh test gui/src/pages/accounts/quotaPopover.test.tsx`。无头测试覆盖不了 `NSEvent` 监听和非激活面板的失焦，真机要把指针停在卡片上展开 / 折叠一次、再按住标题拖一次；改完没有在跑着的应用里复验过。不要把 macOS 后台呈现改回 `focus()`，也不要拿掉外点监听。
 
 ## 2026-12-07 - 长截图把弹出窗整个撑开又缩回，图里还带着账号身份：截图状态搬进一扇从不显示的后台窗
 

@@ -46,6 +46,7 @@ fn tokens(access: &str, refresh: Option<&str>, expires_at: Option<i64>) -> Token
 
 fn request<'a>(tokens: &'a TokenSet) -> SwitchRequest<'a> {
     SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "claude-code",
         tokens,
         provider_state: None,

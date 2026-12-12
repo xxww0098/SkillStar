@@ -45,6 +45,11 @@ fn agent_row(agent: Agent) -> JsonValue {
         "supportsOauth".to_owned(),
         JsonValue::Bool(agent.supports_oauth()),
     );
+    // 这家 agent 收不收 API key：收，添加弹窗才出「粘贴 API key」这一路。
+    map.insert(
+        "supportsApiKey".to_owned(),
+        JsonValue::Bool(agent.supports_api_key()),
+    );
     map.insert(
         "localSource".to_owned(),
         JsonValue::String(agent.local_source().to_owned()),
@@ -411,6 +416,10 @@ mod tests {
             assert_eq!(row["id"].as_str(), Some(agent.id()));
             assert_eq!(row["displayName"].as_str(), Some(agent.display_name()));
             assert_eq!(row["supportsOauth"].as_bool(), Some(agent.supports_oauth()));
+            assert_eq!(
+                row["supportsApiKey"].as_bool(),
+                Some(agent.supports_api_key())
+            );
             let local_source = row["localSource"].as_str().expect("localSource");
             assert_eq!(local_source, agent.local_source());
             assert!(
@@ -529,6 +538,21 @@ mod tests {
             .expect("zcode row");
         assert_eq!(zcode["oauthModes"][0]["id"].as_str(), Some("zai"));
         assert_eq!(zcode["oauthModes"][1]["id"].as_str(), Some("bigmodel"));
+    }
+
+    /// 今天只有 OpenCode 同一家既收 OAuth 登录又收 API key：界面据此出两种添加
+    /// 入口，别的 agent 不出粘贴 key 那一路。
+    #[test]
+    fn only_opencode_takes_an_api_key() {
+        let rows = Accounts::agents();
+        let with_key: Vec<&str> = rows
+            .as_array()
+            .expect("agent rows")
+            .iter()
+            .filter(|row| row["supportsApiKey"].as_bool() == Some(true))
+            .filter_map(|row| row["id"].as_str())
+            .collect();
+        assert_eq!(with_key, ["opencode"]);
     }
 
     /// An unknown pending id rejects instead of resolving: the callback

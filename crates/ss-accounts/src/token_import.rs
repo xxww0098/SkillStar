@@ -15,6 +15,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
+use crate::credential::CredentialKind;
+use crate::oauth::agents::opencode::OpencodeState;
 use crate::oauth::{Identity, TokenSet};
 
 use crate::error::{AccountError, AccountResult};
@@ -23,6 +25,8 @@ use crate::identity;
 /// One pasted credential, ready to become an account row.
 pub(crate) struct ImportedToken {
     pub tokens: TokenSet,
+    /// OAuth 令牌还是 API key：OpenCode 两种都收，别的 agent 只有前一种。
+    pub credential_kind: CredentialKind,
     pub identity: Identity,
     /// Provider-private context the credential came with, when it did.
     pub provider_state: Option<serde_json::Value>,
@@ -33,6 +37,7 @@ impl std::fmt::Debug for ImportedToken {
         formatter
             .debug_struct("ImportedToken")
             .field("identity", &self.identity)
+            .field("credential_kind", &self.credential_kind)
             .field("tokens", &"<redacted>")
             .finish()
     }
@@ -56,6 +61,8 @@ pub(crate) fn parse(agent: &str, payload: &str) -> AccountResult<ImportedToken> 
         let mut root: Value = serde_json::from_str(&text)?;
         if agent == "zcode" {
             parse_zcode_json(&root)
+        } else if agent == "opencode" {
+            parse_opencode_json(&root)
         } else {
             // WorkBuddy 客户端开着凭据保护时，粘贴的是它的加密信封：用本机客户端的主密钥开
             // （见 `switch::workbuddy::open_pasted`）。
@@ -70,10 +77,96 @@ pub(crate) fn parse(agent: &str, payload: &str) -> AccountResult<ImportedToken> 
             Fields {
                 access_token: text,
                 provider_state,
+                // OpenCode 的裸字符串是一枚 API key（官方的另一种认证方式），不是访问令牌。
+                credential_kind: if agent == "opencode" {
+                    CredentialKind::ApiKey
+                } else {
+                    CredentialKind::OAuth
+                },
                 ..Fields::default()
             },
         )
     }
+}
+
+/// OpenCode 的凭据 JSON：官方客户端 `credential` 表里一行的值，`opencode auth export` 的
+/// 一行（值在 `value` 里），或旧版 `auth.json` 里挂在 `opencode` / `opencode-go` 下的那一条。
+/// `type` 说是哪一种：`key`（与旧版的 `api`、`wellknown`）是 API key，`oauth` 是设备授权的
+/// 那一套令牌。形状按官方客户端 2.5.1 的迁移与 `Credential` schema 钉。
+fn parse_opencode_json(root: &Value) -> AccountResult<ImportedToken> {
+    let legacy = ["opencode", "opencode-go"]
+        .into_iter()
+        .find_map(|key| root.get(key))
+        .filter(|node| node.is_object());
+    let node = root
+        .get("value")
+        .filter(|value| value.is_object() && value.get("type").is_some())
+        .unwrap_or(root);
+    let (node, kind) = match node.get("type").and_then(Value::as_str) {
+        Some(kind) => (node, kind),
+        // 没说种类：旧版 `auth.json` 的那一条，或者只是一套没贴全的令牌。
+        None => match legacy {
+            Some(node) => (
+                node,
+                node.get("type").and_then(Value::as_str).unwrap_or("oauth"),
+            ),
+            None if text_field(root, &["access_token", "accessToken"]).is_some() => (root, "oauth"),
+            None => return Err(no_opencode_credential()),
+        },
+    };
+    let field = |keys: &[&str]| text_field(node, keys);
+    match kind {
+        "key" | "api" => api_key(field(&["key"]).ok_or_else(no_opencode_credential)?),
+        // 旧版 `wellknown` 的令牌就是 key 本身（官方迁移也是这么搬的）。
+        "wellknown" => api_key(
+            field(&["token"])
+                .or_else(|| field(&["key"]))
+                .ok_or_else(no_opencode_credential)?,
+        ),
+        "oauth" => {
+            let metadata = node.get("metadata");
+            let meta = |keys: &[&str]| {
+                metadata
+                    .and_then(|metadata| text_field(metadata, keys))
+                    .or_else(|| field(keys))
+            };
+            let state = OpencodeState {
+                org_id: meta(&["orgID", "org_id"]),
+                org_name: meta(&["orgName", "org_name"]),
+                zen_denied_at: None,
+            };
+            build(
+                "opencode",
+                Fields {
+                    access_token: field(&["access", "access_token", "accessToken"])
+                        .ok_or_else(no_opencode_credential)?,
+                    refresh_token: field(&["refresh", "refresh_token", "refreshToken"]),
+                    // 官方记毫秒；旧版的 `expires` 与新版同名。
+                    expires_at: timestamp_field(node, &["expires", "expires_at", "expiresAt"]),
+                    account_id: meta(&["accountID", "accountId", "account_id"]),
+                    email: meta(&["email"]),
+                    provider_state: Some(state.to_value()),
+                    ..Fields::default()
+                },
+            )
+        }
+        _ => Err(no_opencode_credential()),
+    }
+}
+
+fn api_key(key: String) -> AccountResult<ImportedToken> {
+    build(
+        "opencode",
+        Fields {
+            access_token: key,
+            credential_kind: CredentialKind::ApiKey,
+            ..Fields::default()
+        },
+    )
+}
+
+fn no_opencode_credential() -> AccountError {
+    AccountError::Client("the pasted JSON carries no OpenCode credential".to_string())
 }
 
 /// 把 `go-keyring-base64:` 包装剥掉（Antigravity 的 macOS Keychain / Windows WinCred 值）。
@@ -120,6 +213,7 @@ const EXPIRY_KEYS: [&str; 4] = ["expires_at", "expiresAt", "expiry", "expiry_dat
 #[derive(Default)]
 struct Fields {
     access_token: String,
+    credential_kind: CredentialKind,
     refresh_token: Option<String>,
     id_token: Option<String>,
     expires_at: Option<i64>,
@@ -235,6 +329,7 @@ fn parse_zcode_json(root: &Value) -> AccountResult<ImportedToken> {
         "zcode",
         Fields {
             access_token,
+            credential_kind: CredentialKind::OAuth,
             refresh_token,
             id_token,
             expires_at,
@@ -332,6 +427,7 @@ fn parse_json(agent: &str, root: &Value) -> AccountResult<ImportedToken> {
         agent,
         Fields {
             access_token,
+            credential_kind: CredentialKind::OAuth,
             refresh_token: text_from(session, root, &["refresh_token", "refreshToken"]),
             id_token: text_from(session, root, &["id_token", "idToken"]),
             expires_at: timestamp_field(session, &EXPIRY_KEYS)
@@ -436,6 +532,11 @@ fn build(agent: &str, fields: Fields) -> AccountResult<ImportedToken> {
         ));
     }
     let display_name = clean(fields.display_name).or_else(|| email.clone());
+    // API key 不是一套会话：没有刷新令牌，也没有过期时刻可言（粘贴的 JSON 里带了也不算）。
+    let (refresh_token, expires_at) = match fields.credential_kind {
+        CredentialKind::OAuth => (refresh_token, expires_at),
+        CredentialKind::ApiKey => (None, None),
+    };
     Ok(ImportedToken {
         tokens: TokenSet {
             expires_at,
@@ -444,6 +545,7 @@ fn build(agent: &str, fields: Fields) -> AccountResult<ImportedToken> {
             id_token,
             token_type: "Bearer".to_string(),
         },
+        credential_kind: fields.credential_kind,
         identity: Identity {
             email,
             display_name,

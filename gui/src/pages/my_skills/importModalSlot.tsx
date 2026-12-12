@@ -1,8 +1,8 @@
 import { Overlay, Text, View, cleanup, type JSX } from "nsh";
 import { Icon } from "../../chrome/icons";
-import { promptVeil } from "../../chrome/dialog";
+import { PromptVeil } from "../../chrome/dialog";
 import { glassSurface } from "../../chrome/liquidGlass";
-import { createModalMotion, createVeilMotion } from "../../chrome/motion";
+import { createModalMotion } from "../../chrome/motion";
 import { paletteToken } from "../../services/themeMode";
 import {
   closeImportModal,
@@ -75,10 +75,8 @@ export function ImportModalHost(props: {
 const CARD_W = 512;
 
 function ImportModalCard(): JSX.Element {
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   return (
@@ -87,19 +85,7 @@ function ImportModalCard(): JSX.Element {
       onCancel={closeImportModal}
     >
       {/* Veil（点外关闭 → cancel_active）。 */}
-      <View
-        testID="import-modal-veil"
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-          opacity: veilMotion.opacity,
-        }}
-        onPress={closeImportModal}
-      />
+      <PromptVeil testID="import-modal-veil" onPress={closeImportModal} />
       {/* 居中层只管摆位，自己不吃指针：卡片外的按压落到遮罩上（运行时本来
           就跳过无监听的容器；无头测试的命中判定不跳，要靠这句）。 */}
       <View

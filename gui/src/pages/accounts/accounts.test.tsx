@@ -105,8 +105,10 @@ test("plan badges classify every agent's level vocabulary and fall back to neutr
   expect(planKind("GLM Coding Lite")).toBe("lite");
   expect(planKind("standard-tier")).toBe("lite");
   expect(planKind("Go")).toBe("lite");
+  expect(planKind("Go Plus")).toBe("plus");
   // 组织档与免费档。
   expect(planKind("Claude Team")).toBe("team");
+  expect(planKind("Go Teams")).toBe("team");
   expect(planKind("Business")).toBe("team");
   expect(planKind("enterprise pro")).toBe("enterprise");
   expect(planKind("ENTERPRISE")).toBe("enterprise");

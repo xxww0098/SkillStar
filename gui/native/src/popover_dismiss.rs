@@ -305,6 +305,21 @@ mod macos {
 
     pub(super) fn press_guards_blur() -> bool {
         super::blur_guarded(mono_ms(), INSIDE_PRESS_AT_MS.load(Ordering::Relaxed))
+            || pointer_inside()
+    }
+
+    /// Whether the pointer rests inside the popover now. A press makes a
+    /// non-activating panel key and then resign it; a content change (an
+    /// expanded card making the window taller) can resign it later than the
+    /// press guard lasts. While the pointer is still on the panel, that
+    /// focus loss is not the user leaving.
+    fn pointer_inside() -> bool {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return false;
+        };
+        let app = NSApplication::sharedApplication(mtm);
+        let at = NSEvent::mouseLocation();
+        flags_for_points(&app, &[ScreenPoint { x: at.x, y: at.y }]).0
     }
 
     #[derive(Clone, Copy)]

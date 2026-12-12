@@ -156,3 +156,25 @@ test("the card footer reads the subscription expiry once upstream dates the plan
   expect(app.texts()).toContain(t("accountsPage.colSubscription"));
   expect(app.texts().some((line) => line.includes("最近使用"))).toBe(false);
 });
+
+test("an OpenCode login wears its tier as the badge and its paid-through date as the expiry; a key has neither", async () => {
+  const app = await open(HOST, { width: 1280, height: 900 });
+  await app.waitFor("id:acct-card-codex-main");
+  await app.host.send("harness", { action: "opencode-arrives" });
+  await app.waitFor("id:rail-opencode");
+  await app.press("rail-opencode");
+  await app.waitFor("id:acct-card-opencode-login");
+  await app.waitFor("id:acct-card-opencode-key");
+  const dated = tf("accountsPage.subscriptionExpires", { date: expiryStamp(SUB_AT, Math.floor(Date.now() / 1000)) });
+
+  // 登录：档位与期限出自同一份答复。徽标照 Console 自己的叫法大写，到期日与别家同一写法。
+  expect(app.shows("id:acct-plan-opencode-login")).toBe(true);
+  expect(app.spanStyle("id:acct-plan-opencode-login >> text:GO").fontSize).toBe(10);
+  expect(app.shows("id:acct-subscription-opencode-login")).toBe(true);
+  expect(app.texts()).toContain(dated);
+
+  // API key：订阅状态那个端点对 key 回 403，两样都读不到——右上角没有徽标，左下角空着。
+  expect(app.shows("id:acct-plan-opencode-key")).toBe(false);
+  expect(app.shows("id:acct-subscription-opencode-key")).toBe(false);
+  expect(app.texts()).toContain("API key");
+});

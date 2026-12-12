@@ -1,0 +1,415 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "biz_code": 0,
+    "biz_msg": "",
+    "biz_data": {
+      "start": 1794499200,
+      "end": 1797091200,
+      "bucket": 86400,
+      "models": [],
+      "series": [],
+      "functions": [
+        "tool-search",
+        "tool-fetch"
+      ],
+      "function_series": [
+        {
+          "api_key": {
+            "tracking_id": "REDACTED",
+            "name": "REDACTED",
+            "sensitive_id": "REDACTED",
+            "valid": true,
+            "key_type": "NORMAL",
+            "project_id": "REDACTED",
+            "project_name": "REDACTED",
+            "project_status": "ACTIVE"
+          },
+          "model": "tool-fetch",
+          "buckets": [
+            {
+              "time": 1794499200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794585600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794672000,
+              "usage": {
+                "FUNCTION_CALL": 4
+              }
+            },
+            {
+              "time": 1794758400,
+              "usage": {
+                "FUNCTION_CALL": 2
+              }
+            },
+            {
+              "time": 1794844800,
+              "usage": {
+                "FUNCTION_CALL": 9
+              }
+            },
+            {
+              "time": 1794931200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795017600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795104000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795190400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795276800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795363200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795449600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795536000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795622400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795708800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795795200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795881600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795968000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796054400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796140800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796227200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796313600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796400000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796486400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796572800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796659200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796745600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796832000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796918400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1797004800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            }
+          ],
+          "unit": "call"
+        },
+        {
+          "api_key": {
+            "tracking_id": "REDACTED",
+            "name": "REDACTED",
+            "sensitive_id": "REDACTED",
+            "valid": true,
+            "key_type": "NORMAL",
+            "project_id": "REDACTED",
+            "project_name": "REDACTED",
+            "project_status": "ACTIVE"
+          },
+          "model": "tool-search",
+          "buckets": [
+            {
+              "time": 1794499200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794585600,
+              "usage": {
+                "FUNCTION_CALL": 2
+              }
+            },
+            {
+              "time": 1794672000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794758400,
+              "usage": {
+                "FUNCTION_CALL": 4
+              }
+            },
+            {
+              "time": 1794844800,
+              "usage": {
+                "FUNCTION_CALL": 6
+              }
+            },
+            {
+              "time": 1794931200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795017600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795104000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795190400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795276800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795363200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795449600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795536000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795622400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795708800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795795200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795881600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1795968000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796054400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796140800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796227200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796313600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796400000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796486400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796572800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796659200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796745600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796832000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1796918400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1797004800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            }
+          ],
+          "unit": "call"
+        }
+      ]
+    },
+    "biz_toast": null
+  },
+  "toast": null
+}

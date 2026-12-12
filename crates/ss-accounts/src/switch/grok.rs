@@ -283,6 +283,7 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
         return Ok(None);
     };
     Ok(Some(LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: stored.tokens,
         identity: stored.identity,
         provider_state: None,

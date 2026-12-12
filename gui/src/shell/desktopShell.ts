@@ -304,7 +304,14 @@ export function installDesktopFeatures(opts: {
   effect(() => {
     const nextState = lifecycle();
     const resumed = prevState !== "active" && nextState === "active";
+    const leftActive = prevState === "active" && nextState !== "active";
     prevState = nextState;
+    if (leftActive) {
+      // 展开/折叠时指针仍停在面板内，失焦由面板自己挡；应用真正切到后台时在这里收，
+      // 不靠那一次失焦。
+      opts.closePopover();
+      return;
+    }
     if (!resumed) return;
     // 后台唤起的面板不抢键盘（不激活应用），所以它收不到"失焦"；用户回到 SkillStar
     // （点主窗口 / Dock 图标）就当作一次「点外面」，收起面板。

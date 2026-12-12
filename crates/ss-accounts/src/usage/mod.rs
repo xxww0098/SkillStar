@@ -12,7 +12,8 @@ pub mod snapshot;
 pub use credentials::{Credentials, UsageOutcome};
 pub use error::{UsageError, UsageResult};
 pub use snapshot::{
-    Credits, ResetCardKind, UsageAction, UsageSnapshot, UsageUnit, UsageWindow,
+    Credits, MoneyAmount, MoneyReading, ResetCardKind, UsageAction, UsageSnapshot, UsageUnit,
+    UsageWindow,
 };
 
 /// Read one account's quota.

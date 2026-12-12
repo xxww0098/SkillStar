@@ -14,6 +14,7 @@
 
 mod agents;
 mod checkin;
+mod credential;
 mod identity;
 pub(crate) mod live_tokens;
 pub(crate) mod oauth;
@@ -30,12 +31,15 @@ pub mod store;
 pub mod switch;
 
 pub use checkin::{CheckInOutcome, CheckInState};
+pub use credential::CredentialKind;
 pub use error::{AccountError, AccountResult};
 pub use oauth::{LoginFlow, LoginStart, StartOptions};
 pub use reconcile::AgentLive;
 pub use reset_card::{ResetCardResult, ResetCardWindow, UseResetCardOutcome};
 pub use switch::{RestartOffer, RestartOutcome, SwitchOutcome};
-pub use usage::{Credits, ResetCardKind, UsageSnapshot, UsageUnit, UsageWindow};
+pub use usage::{
+    Credits, MoneyAmount, MoneyReading, ResetCardKind, UsageSnapshot, UsageUnit, UsageWindow,
+};
 
 /// The agents this crate manages accounts for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,6 +54,11 @@ pub enum Agent {
     DevinDesktop,
     Workbuddy,
     QoderCn,
+    /// OpenCode：同一个 integration 既收 OAuth 设备授权，也收 API key（[CredentialKind]）。
+    Opencode,
+    /// DeepSeek 开放平台的账号（官方客户端 DeepSeek Harness 登录的那一个）：浏览器 PKCE
+    /// 登录换一枚不过期的令牌，额度是钱包余额与花费（金额读数 [`MoneyReading`]）。
+    Deepseek,
 }
 
 impl Agent {
@@ -66,6 +75,8 @@ impl Agent {
             Self::DevinDesktop,
             Self::Workbuddy,
             Self::QoderCn,
+            Self::Opencode,
+            Self::Deepseek,
         ]
     }
 
@@ -82,6 +93,12 @@ impl Agent {
     /// 是否支持标准 OAuth 登录链路（`false` 时 UI 默认引导本地导入或粘贴令牌）。
     pub fn supports_oauth(self) -> bool {
         agents::spec(self).oauth.supported
+    }
+
+    /// 这一家有没有「API key」这一种凭据：有的话添加弹窗除了登录再给一条粘贴 key 的路，
+    /// 添加出来的账号是 [`CredentialKind::ApiKey`]，不刷新、不过期。
+    pub fn supports_api_key(self) -> bool {
+        agents::spec(self).api_key
     }
 
     /// 本机登录凭据的存储位置提示，供添加弹窗「本地导入」引导使用。
@@ -163,6 +180,10 @@ pub struct AccountView {
     /// read-only (Antigravity today), so the page offers no way to spend one.
     #[serde(default)]
     pub supports_reset_card: bool,
+    /// 这一行拿什么证明自己：OAuth 令牌，还是一枚 API key（OpenCode 两种都有）。卡片
+    /// 据此标出种类；「重新登录」对 API key 的行是重新粘贴，不是再走一遍浏览器登录。
+    #[serde(default)]
+    pub credential_kind: CredentialKind,
 }
 
 /// The result of switching a client to one account.

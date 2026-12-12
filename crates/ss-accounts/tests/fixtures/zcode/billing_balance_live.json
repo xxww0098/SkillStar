@@ -1,0 +1,59 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "server_time": 1797056659,
+    "plans": [
+      {
+        "user_plan_id": "REDACTED",
+        "plan_id": "zcode-v3-start-plan-1211-1",
+        "name": "ZCODE WEEKEND BUILD",
+        "description": "",
+        "priority": 101,
+        "status": "active",
+        "starts_at": 1796995383,
+        "ends_at": 1797210000,
+        "entitlements": [
+          {
+            "entitlement_id": "ent-zcode-v3-start-plan-1211-1-1",
+            "show_name": "GLM-5.4",
+            "meter": "model_usage",
+            "unit_type": "token",
+            "capabilities": [
+              "model:glm-5.4"
+            ],
+            "grant_units": 100000000,
+            "period": "one_time",
+            "priority": 101,
+            "effective_at": 1797001200
+          }
+        ]
+      }
+    ],
+    "balances": [
+      {
+        "bucket_id": "REDACTED",
+        "user_plan_id": "REDACTED",
+        "plan_id": "zcode-v3-start-plan-1211-1",
+        "entitlement_id": "ent-zcode-v3-start-plan-1211-1-1",
+        "show_name": "GLM-5.4",
+        "meter": "model_usage",
+        "unit_type": "token",
+        "capabilities": [
+          "model:glm-5.4"
+        ],
+        "priority": 101,
+        "plan_priority": 101,
+        "entitlement_priority": 101,
+        "total_units": 100000000,
+        "used_units": 5744668,
+        "remaining_units": 94255332,
+        "available_units": 94255332,
+        "period_start": 1796995383,
+        "period_end": 1797210000,
+        "expires_at": 1797210000
+      }
+    ]
+  },
+  "logid": "redacted"
+}

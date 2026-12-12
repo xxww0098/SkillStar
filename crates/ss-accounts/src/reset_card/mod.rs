@@ -163,6 +163,7 @@ fn use_reset_card_with(
     let tokens = crate::live_tokens::renewed(id, &mut stored, provider.renew)?;
     let creds = Credentials {
         tokens,
+        credential_kind: stored.credential_kind,
         account_id: stored.account_id.clone(),
         provider_state: stored.provider_state()?,
         needs_identity: false,

@@ -25,7 +25,7 @@ use crate::{Agent, identity};
 
 /// 与 `Agent::supported()` 同序的受管 agent registry id 列表。
 #[cfg(test)]
-pub(crate) const SUPPORTED_IDS: [&str; 10] = [
+pub(crate) const SUPPORTED_IDS: [&str; 12] = [
     "codex",
     "claude-code",
     "cursor",
@@ -36,6 +36,8 @@ pub(crate) const SUPPORTED_IDS: [&str; 10] = [
     "devin-desktop",
     "workbuddy",
     "qoder-cn",
+    "opencode",
+    "deepseek",
 ];
 
 /// OAuth 登录与刷新能力分派。
@@ -90,6 +92,9 @@ pub(crate) struct AgentSpec {
     pub(crate) id: &'static str,
     pub(crate) display_name: &'static str,
     pub(crate) local_source: &'static str,
+    /// 这一家除了登录还有「粘贴一枚 API key」这条路（[`crate::CredentialKind::ApiKey`]）。
+    /// 没有的 agent 只有 OAuth 令牌一种凭据。
+    pub(crate) api_key: bool,
     pub(crate) oauth: OAuthDispatch,
     pub(crate) usage: fn(&Credentials) -> UsageResult<UsageOutcome>,
     pub(crate) switch: SwitchDispatch,
@@ -110,6 +115,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::Codex => AgentSpec {
             id: "codex",
             display_name: "Codex",
+            api_key: false,
             local_source: "~/.codex/auth.json",
             oauth: OAuthDispatch {
                 supported: true,
@@ -138,6 +144,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::ClaudeCode => AgentSpec {
             id: "claude-code",
             display_name: "Claude Code",
+            api_key: false,
             local_source: "~/.claude/.credentials.json",
             oauth: OAuthDispatch {
                 supported: true,
@@ -163,6 +170,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::Cursor => AgentSpec {
             id: "cursor",
             display_name: "Grok Build",
+            api_key: false,
             local_source: "Grok Build state.vscdb",
             oauth: OAuthDispatch {
                 supported: true,
@@ -188,6 +196,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::Antigravity => AgentSpec {
             id: "antigravity",
             display_name: "Antigravity",
+            api_key: false,
             local_source: "Antigravity Keychain / state.vscdb",
             oauth: OAuthDispatch {
                 supported: true,
@@ -213,6 +222,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::Grok => AgentSpec {
             id: "grok",
             display_name: "Grok",
+            api_key: false,
             local_source: "~/.grok/auth.json",
             oauth: OAuthDispatch {
                 supported: true,
@@ -238,6 +248,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::Kiro => AgentSpec {
             id: "kiro",
             display_name: "Kiro",
+            api_key: false,
             local_source: "~/.aws/sso/cache/kiro-auth-token.json",
             oauth: OAuthDispatch {
                 supported: true,
@@ -263,6 +274,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::Zcode => AgentSpec {
             id: "zcode",
             display_name: "ZCode",
+            api_key: false,
             local_source: "~/.zcode/v2/credentials.json",
             oauth: OAuthDispatch {
                 supported: true,
@@ -291,6 +303,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::DevinDesktop => AgentSpec {
             id: "devin-desktop",
             display_name: "Devin",
+            api_key: false,
             local_source: "~/.local/share/devin/credentials.toml",
             oauth: OAuthDispatch {
                 supported: true,
@@ -316,6 +329,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::Workbuddy => AgentSpec {
             id: "workbuddy",
             display_name: "Workbuddy CN",
+            api_key: false,
             local_source: "CodeBuddyExtension auth/workbuddy-desktop.info",
             oauth: OAuthDispatch {
                 supported: true,
@@ -347,6 +361,7 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
         Agent::QoderCn => AgentSpec {
             id: "qoder-cn",
             display_name: "Qoder CN",
+            api_key: false,
             local_source: "~/.qoder-cn/qoder_oauth_creds.json",
             oauth: OAuthDispatch {
                 supported: true,
@@ -371,6 +386,62 @@ pub(crate) fn spec(agent: Agent) -> AgentSpec {
                 status: checkin::qoder_cn::status,
                 claim: checkin::qoder_cn::claim,
             }),
+            reset_card: None,
+        },
+        Agent::Opencode => AgentSpec {
+            id: "opencode",
+            display_name: "OpenCode",
+            local_source: "~/.local/share/opencode/opencode.db",
+            api_key: true,
+            oauth: OAuthDispatch {
+                supported: true,
+                refresh_skew_seconds: DEFAULT_REFRESH_SKEW_SECONDS,
+                start: oauth::agents::opencode::start,
+                refresh: oauth::agents::opencode::refresh,
+            },
+            usage: fetch::opencode::fetch,
+            switch: SwitchDispatch {
+                supported: true,
+                credential_path: switch::opencode::credential_path,
+                write: switch::opencode::write,
+                read: switch::opencode::read_for,
+                snapshot: switch::opencode::snapshot,
+                live_identity: switch::opencode::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
+            },
+            // 令牌与 key 都是不透明的，账号 id 只来自上游的答复（`/api/user`、`/api/v2/me`）。
+            provider_account_id: no_account_id,
+            desktop: None,
+            check_in: None,
+            reset_card: None,
+        },
+        Agent::Deepseek => AgentSpec {
+            id: "deepseek",
+            display_name: "DeepSeek",
+            api_key: false,
+            local_source: "~/.dsh/.credentials.yaml",
+            oauth: OAuthDispatch {
+                supported: true,
+                refresh_skew_seconds: DEFAULT_REFRESH_SKEW_SECONDS,
+                start: oauth::agents::deepseek::start,
+                // 登录换到的令牌不过期：手上有就原样交回，没有就要重新登录。
+                refresh: |tokens, _| oauth::agents::deepseek::refresh(tokens),
+            },
+            usage: fetch::deepseek::fetch,
+            switch: SwitchDispatch {
+                supported: true,
+                credential_path: switch::deepseek::credential_path,
+                write: switch::deepseek::write,
+                read: |roots, _| switch::deepseek::read(roots),
+                snapshot: switch::deepseek::snapshot,
+                live_identity: switch::deepseek::live_identity,
+                identity_without_tokens: switch::no_identity_without_tokens,
+            },
+            // 令牌是不透明的，账号 id 只来自平台的答复（`users/current`）。
+            provider_account_id: no_account_id,
+            // 官方客户端监视着凭据文件、防抖后重读：切号写完就生效，不用重启。
+            desktop: None,
+            check_in: None,
             reset_card: None,
         },
     }
@@ -470,6 +541,17 @@ mod tests {
             spec(Agent::Workbuddy).oauth.refresh,
             hands_back
         ));
+    }
+
+    #[test]
+    fn opencode_is_the_one_agent_with_an_api_key_leg() {
+        // 只有它的官方客户端在同一张凭据表里收 API key；别家都只有 OAuth 令牌一种凭据。
+        let keyed: Vec<&str> = Agent::supported()
+            .iter()
+            .filter(|agent| agent.supports_api_key())
+            .map(|agent| agent.id())
+            .collect();
+        assert_eq!(keyed, ["opencode"]);
     }
 
     #[test]

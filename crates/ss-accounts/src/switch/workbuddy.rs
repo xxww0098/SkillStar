@@ -561,6 +561,7 @@ fn local_credential(document: Value, path: &Path) -> AccountResult<Option<LocalC
         client_profile: None,
     };
     Ok(Some(LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens,
         identity,
         provider_state: state.to_value(),

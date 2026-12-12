@@ -2,6 +2,7 @@
 //! provider-private context the endpoint wants.
 
 use serde::{Deserialize, Serialize};
+use crate::credential::CredentialKind;
 use crate::oauth::TokenSet;
 
 /// One account's credentials, as handed to a fetcher.
@@ -23,6 +24,9 @@ pub struct Credentials {
     /// when no read has dated the plan yet, and on a login or an import being
     /// checked: nothing is carried over from the record it may replace.
     pub subscription_expires_at: Option<i64>,
+    /// OAuth 令牌还是 API key。`tokens` 里放的东西一样（key 在 access token 的位置上），
+    /// 但同一家两种凭据读的端点可以不同：OpenCode 的 key 读不了余额、身份也从另一处来。
+    pub credential_kind: CredentialKind,
 }
 
 /// What a read produced, including tokens the read rotated.

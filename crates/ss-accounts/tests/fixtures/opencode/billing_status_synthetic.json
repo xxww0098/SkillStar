@@ -1,0 +1,7 @@
+{
+  "payLater": false,
+  "balanceMicroCents": "1234000000",
+  "availableMicroCents": "1234000000",
+  "canPurchaseCredits": true,
+  "canEnableAutoRecharge": true
+}

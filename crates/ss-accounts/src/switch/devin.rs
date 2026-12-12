@@ -159,6 +159,7 @@ fn read_cli(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
         return Ok(None);
     };
     Ok(Some(LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: token_set(api_key),
         identity: Identity::default(),
         provider_state: cli_state(&fields),
@@ -198,6 +199,7 @@ fn read_editor(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
     let email = devin_parse::email_of(&document).or_else(|| field("email"));
     let name = field("name");
     Ok(Some(LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: token_set(&api_key),
         identity: Identity {
             display_name: name.or_else(|| email.clone()),

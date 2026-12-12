@@ -392,6 +392,8 @@ const active = signal(true);
 const inPopupWindow = signal(false);
 const capturing = signal(false);
 const shareBusy = signal(false);
+const shareWorking = signal(false);
+const shareCopied = signal(false);
 /** 第二块面板（模拟后台截图窗里那一块）：与主面板共用一份展开分组。 */
 const twin = signal(false);
 const showToolbar = signal(false);
@@ -406,6 +408,8 @@ host.on("popover-harness", (payload) => {
       active?: boolean;
       agent?: string;
       mode?: ThemeMode;
+      /** 分享按钮此刻的样子：出图中（呼吸）/ 已复制（勾）/ 只剩分享面板开着 / 空闲。 */
+      phase?: "working" | "copied" | "waiting" | "idle";
     } | null) ?? {};
   const cmd = msg.cmd;
   if (cmd === "measure") {
@@ -427,8 +431,12 @@ host.on("popover-harness", (payload) => {
     inPopupWindow.set(msg.active !== false);
   } else if (cmd === "set-theme") {
     setThemeMode(msg.mode ?? "current");
-  } else if (cmd === "set-share-busy") {
-    shareBusy.set(msg.active !== false);
+  } else if (cmd === "set-share-phase") {
+    // 照真实编排（quotaLongShot.ts）摆：出图中呼吸、写完剪贴板换勾、面板开着时静止置灰。
+    const phase = msg.phase ?? "idle";
+    shareBusy.set(phase !== "idle");
+    shareWorking.set(phase === "working");
+    shareCopied.set(phase === "copied");
   } else if (cmd === "set-twin") {
     twin.set(msg.active !== false);
   } else if (cmd === "expand") {
@@ -655,6 +663,8 @@ function App(): JSX.Element {
           capturing={capturing()}
           expandedAgent={sharedExpanded}
           shareBusy={shareBusy()}
+          shareWorking={shareWorking()}
+          shareCopied={shareCopied()}
           onShareLongShot={() => actionLog.set("share:requested")}
           // 记下 agent 与要落到的那张卡（没带卡是「-」）：胶囊点下来两样都要有。
           onOpenWorkbench={(agent, accountId) =>

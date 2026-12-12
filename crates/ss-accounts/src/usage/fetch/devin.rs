@@ -135,6 +135,7 @@ mod tests {
     #[test]
     fn a_read_without_an_api_key_asks_for_a_new_import() {
         let creds = Credentials {
+            credential_kind: crate::CredentialKind::OAuth,
             tokens: TokenSet::default(),
             account_id: None,
             provider_state: None,

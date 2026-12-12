@@ -133,6 +133,7 @@ pub(crate) fn parse_usage(body: &str, now: i64, plan: Option<&str>) -> UsageResu
         reset_credit_kinds: None,
         subscription_expires_at: subscription_expires_at(&root),
         action: None,
+        money_readings: Vec::new(),
     })
 }
 
@@ -594,6 +595,7 @@ mod tests {
         assert_eq!(unlimited.credits.as_ref().map(|c| c.unlimited), Some(true));
 
         let ciphertext = Credentials {
+            credential_kind: crate::CredentialKind::OAuth,
             tokens: crate::oauth::TokenSet {
                 access_token: "cursor-safe-storage:v1:encrypted".to_string(),
                 ..Default::default()

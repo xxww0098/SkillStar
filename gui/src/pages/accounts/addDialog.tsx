@@ -6,14 +6,15 @@
 import { Overlay, Text, View, cleanup, openUrl, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { AgentIcon } from "../../chrome/agentRail";
-import { promptVeil } from "../../chrome/dialog";
+import { PromptVeil } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
 import { glassSurface } from "../../chrome/liquidGlass";
-import { createModalMotion, createVeilMotion } from "../../chrome/motion";
+import { createModalMotion } from "../../chrome/motion";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { isFormError, type AccountsState, type AddStep } from "./state";
+import { dt } from "./addDialogStrings";
 import { OAuthModeConfigPanel, PrimaryActionButton, SecondaryButton } from "./addDialogControls";
 import { flowTakesPaste, type AgentRow, type LoginStart } from "./types";
 
@@ -31,6 +32,10 @@ function agentDisplayName(state: AccountsState): string {
 
 function supportsOauth(state: AccountsState): boolean {
   return currentAgentRow(state)?.supportsOauth !== false;
+}
+
+function supportsApiKey(state: AccountsState): boolean {
+  return currentAgentRow(state)?.supportsApiKey === true;
 }
 
 function localSourcePath(state: AccountsState): string {
@@ -51,10 +56,8 @@ export function AddAccountDialog(props: { state: AccountsState }): JSX.Element {
 
 function AddAccountDialogModal(props: { state: AccountsState }): JSX.Element {
   const state = props.state;
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   return (
@@ -62,19 +65,7 @@ function AddAccountDialogModal(props: { state: AccountsState }): JSX.Element {
       style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }}
       onCancel={() => state.closeAdd()}
     >
-      <View
-        testID="acct-add-veil"
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-          opacity: veilMotion.opacity,
-        }}
-        onPress={() => state.closeAdd()}
-      />
+      <PromptVeil testID="acct-add-veil" onPress={() => state.closeAdd()} />
 
       <View
         style={{
@@ -215,7 +206,13 @@ function DialogHeader(props: { state: AccountsState }): JSX.Element {
 function AddMethodTabs(props: { state: AccountsState }): JSX.Element {
   const tabs: { id: AddStep; testID: string; icon: IconName; label: () => string }[] = [
     { id: "oauth", testID: "acct-tab-oauth", icon: "globe", label: () => t("accountsPage.tabOauth") },
-    { id: "token", testID: "acct-add-token", icon: "fileText", label: () => t("accountsPage.tabToken") },
+    {
+      id: "token",
+      testID: "acct-add-token",
+      icon: "fileText",
+      label: () =>
+        supportsApiKey(props.state) ? dt("addDialog.apiKeyTab") : t("accountsPage.tabToken"),
+    },
     { id: "local", testID: "acct-tab-local", icon: "laptop", label: () => t("accountsPage.tabLocal") },
   ];
 
@@ -611,16 +608,18 @@ function TokenTabBody(props: { state: AccountsState }): JSX.Element {
         }}
       >
         <Text style={{ fontSize: 12, fontWeight: "600", color: paletteToken("fg") }}>
-          {t("accountsPage.tokenEntry")}
+          {supportsApiKey(state) ? dt("addDialog.apiKeyEntry") : t("accountsPage.tokenEntry")}
         </Text>
         <Text style={{ fontSize: 11, color: paletteToken("fg_muted"), lineHeight: 18 }}>
-          {t("accountsPage.tokenEntryHint")}
+          {supportsApiKey(state)
+            ? dt("addDialog.apiKeyEntryHint")
+            : t("accountsPage.tokenEntryHint")}
         </Text>
       </View>
 
       <View style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <Text style={{ fontSize: 11, fontWeight: "500", color: paletteToken("fg_muted") }}>
-          {t("accountsPage.tokenLabel")}
+          {supportsApiKey(state) ? dt("addDialog.apiKeyLabel") : t("accountsPage.tokenLabel")}
         </Text>
         <View
           style={{
@@ -637,7 +636,11 @@ function TokenTabBody(props: { state: AccountsState }): JSX.Element {
           <Input
             testID="acct-add-token-input"
             value={state.add.token()}
-            placeholder={t("accountsPage.tokenPlaceholder")}
+            placeholder={
+              supportsApiKey(state)
+                ? dt("addDialog.apiKeyPlaceholder")
+                : t("accountsPage.tokenPlaceholder")
+            }
             onChange={(e: { value: string }) => state.add.token.set(e.value)}
             style={{
               fontSize: 11,
@@ -649,7 +652,7 @@ function TokenTabBody(props: { state: AccountsState }): JSX.Element {
           />
         </View>
         <Text style={{ fontSize: 10, color: paletteToken("fg_faint") }}>
-          {t("accountsPage.tokenHint")}
+          {supportsApiKey(state) ? dt("addDialog.apiKeyHint") : t("accountsPage.tokenHint")}
         </Text>
       </View>
 

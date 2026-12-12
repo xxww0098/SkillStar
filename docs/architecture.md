@@ -70,6 +70,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 | 本机团队智能（learnings / usage / recall / friction） | `~/.skillstar/state/team.json` | `ss-skills::team`；schema v1，未来版本 fail-closed。不是已删除的 `learning/` 教程树 |
 | Agent profile、部署模式偏好与临时技能恢复 journal；可消费的技能部署 | `~/.skillstar/config/profiles.toml`；Agent 用户级目录或项目内 `.agents/skills`/专属目录 | `ss-skills::agents` 持有启用状态、全局默认及逐 Agent `symlink \| copy` 模式与恢复 journal；`deployment::shared_coord` 协调 `~/.agents/skills` 引用计数与双加载去重；Windows 下 `antigravity` / `crush` 禁用 junction 回退直转 Copy |
 | 账号记录与登录令牌（令牌字段加密，整体按秘密保护） | `~/.skillstar/secrets/accounts/accounts.json`（索引）+ `secrets/accounts/records/<id>.json`（单条记录）；写锁在 `runtime/locks/accounts/storage.lock` | `ss-accounts`：记录、加密存储、切号写回、对账 |
+| 账号的凭据种类（OAuth 令牌 / API key） | 不单独落盘：随账号记录存在 `records/<id>.json` 的 `credential_kind` 字段，索引 `accounts.json` 的条目里也有同一格；这个字段出现之前的记录读作 `oauth` | `ss-accounts` 内部私有 `credential` 模块（[D-136](./decisions.md#d-136账号的凭据种类记在账号记录上)）；API key 存在令牌字段的位置上，同样加密 |
 | 额度快照 | 不单独落盘：随账号记录存在 `records/<id>.json` 的 `usage` 字段 | `ss-accounts` 内部私有 `usage` 模块负责读取与建模，持久化同归 `ss-accounts` |
 | 每日签到的答案与自动签到开关 | 不单独落盘：随账号记录存在 `records/<id>.json` 的 `check_in` 与 `auto_check_in` 字段 | `ss-accounts` 内部私有 `checkin` 模块；GUI 存活期间由 `ss-app::checkin_wake` 到点调用（[D-129](./decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)） |
 | OAuth pending 登录会话 | 进程内存，重启即失效 | `ss-accounts` 内部私有 `oauth` 模块；每路登录一个 id |

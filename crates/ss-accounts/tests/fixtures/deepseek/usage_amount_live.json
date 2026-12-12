@@ -1,0 +1,988 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "biz_code": 0,
+    "biz_msg": "",
+    "biz_data": {
+      "start": 1791734400,
+      "end": 1794326400,
+      "bucket": 86400,
+      "models": [
+        "deepseek-flash"
+      ],
+      "series": [
+        {
+          "api_key": {
+            "tracking_id": "REDACTED",
+            "name": "REDACTED",
+            "sensitive_id": "REDACTED",
+            "valid": true,
+            "key_type": "NORMAL",
+            "project_id": "REDACTED",
+            "project_name": "REDACTED",
+            "project_status": "ACTIVE"
+          },
+          "model": "deepseek-flash",
+          "buckets": [
+            {
+              "time": 1791734400,
+              "usage": {
+                "RESPONSE_TOKEN": 12185,
+                "REQUEST": 15,
+                "PROMPT_CACHE_HIT_TOKEN": 8832,
+                "PROMPT_CACHE_MISS_TOKEN": 108781
+              }
+            },
+            {
+              "time": 1791820800,
+              "usage": {
+                "RESPONSE_TOKEN": 4756,
+                "REQUEST": 6,
+                "PROMPT_CACHE_HIT_TOKEN": 2944,
+                "PROMPT_CACHE_MISS_TOKEN": 50165
+              }
+            },
+            {
+              "time": 1791907200,
+              "usage": {
+                "RESPONSE_TOKEN": 2811,
+                "REQUEST": 3,
+                "PROMPT_CACHE_HIT_TOKEN": 1152,
+                "PROMPT_CACHE_MISS_TOKEN": 19344
+              }
+            },
+            {
+              "time": 1791993600,
+              "usage": {
+                "RESPONSE_TOKEN": 15783,
+                "REQUEST": 16,
+                "PROMPT_CACHE_HIT_TOKEN": 33024,
+                "PROMPT_CACHE_MISS_TOKEN": 163768
+              }
+            },
+            {
+              "time": 1792080000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792166400,
+              "usage": {
+                "RESPONSE_TOKEN": 14945,
+                "REQUEST": 17,
+                "PROMPT_CACHE_HIT_TOKEN": 6144,
+                "PROMPT_CACHE_MISS_TOKEN": 116991
+              }
+            },
+            {
+              "time": 1792252800,
+              "usage": {
+                "RESPONSE_TOKEN": 2173,
+                "REQUEST": 5,
+                "PROMPT_CACHE_HIT_TOKEN": 1920,
+                "PROMPT_CACHE_MISS_TOKEN": 15892
+              }
+            },
+            {
+              "time": 1792339200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792425600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792512000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792598400,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792684800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792771200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792857600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792944000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793030400,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793116800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793203200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793289600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793376000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793462400,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793548800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793635200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793721600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793808000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793894400,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793980800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1794067200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1794153600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1794240000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            }
+          ]
+        },
+        {
+          "api_key": {
+            "tracking_id": "REDACTED",
+            "name": "REDACTED",
+            "sensitive_id": "REDACTED",
+            "valid": true,
+            "key_type": "DSH",
+            "project_id": "REDACTED",
+            "project_name": "REDACTED",
+            "project_status": "ACTIVE"
+          },
+          "model": "deepseek-flash",
+          "buckets": [
+            {
+              "time": 1791734400,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1791820800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1791907200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1791993600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792080000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792166400,
+              "usage": {
+                "RESPONSE_TOKEN": 388,
+                "REQUEST": 2,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 40714
+              }
+            },
+            {
+              "time": 1792252800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792339200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792425600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792512000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792598400,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792684800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792771200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792857600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1792944000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793030400,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793116800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793203200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793289600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793376000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793462400,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793548800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793635200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793721600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793808000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793894400,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1793980800,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1794067200,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1794153600,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            },
+            {
+              "time": 1794240000,
+              "usage": {
+                "RESPONSE_TOKEN": 0,
+                "REQUEST": 0,
+                "PROMPT_CACHE_HIT_TOKEN": 0,
+                "PROMPT_CACHE_MISS_TOKEN": 0
+              }
+            }
+          ]
+        }
+      ],
+      "functions": [
+        "tool-search",
+        "tool-fetch"
+      ],
+      "function_series": [
+        {
+          "api_key": {
+            "tracking_id": "REDACTED",
+            "name": "REDACTED",
+            "sensitive_id": "REDACTED",
+            "valid": true,
+            "key_type": "NORMAL",
+            "project_id": "REDACTED",
+            "project_name": "REDACTED",
+            "project_status": "ACTIVE"
+          },
+          "model": "tool-fetch",
+          "buckets": [
+            {
+              "time": 1791734400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1791820800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1791907200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1791993600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792080000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792166400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792252800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792339200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792425600,
+              "usage": {
+                "FUNCTION_CALL": 20
+              }
+            },
+            {
+              "time": 1792512000,
+              "usage": {
+                "FUNCTION_CALL": 2
+              }
+            },
+            {
+              "time": 1792598400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792684800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792771200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792857600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792944000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793030400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793116800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793203200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793289600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793376000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793462400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793548800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793635200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793721600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793808000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793894400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793980800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794067200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794153600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794240000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            }
+          ],
+          "unit": "call"
+        },
+        {
+          "api_key": {
+            "tracking_id": "REDACTED",
+            "name": "REDACTED",
+            "sensitive_id": "REDACTED",
+            "valid": true,
+            "key_type": "NORMAL",
+            "project_id": "REDACTED",
+            "project_name": "REDACTED",
+            "project_status": "ACTIVE"
+          },
+          "model": "tool-search",
+          "buckets": [
+            {
+              "time": 1791734400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1791820800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1791907200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1791993600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792080000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792166400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792252800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792339200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792425600,
+              "usage": {
+                "FUNCTION_CALL": 31
+              }
+            },
+            {
+              "time": 1792512000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792598400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792684800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792771200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792857600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1792944000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793030400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793116800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793203200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793289600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793376000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793462400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793548800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793635200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793721600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793808000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793894400,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1793980800,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794067200,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794153600,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            },
+            {
+              "time": 1794240000,
+              "usage": {
+                "FUNCTION_CALL": 0
+              }
+            }
+          ],
+          "unit": "call"
+        }
+      ]
+    },
+    "biz_toast": null
+  },
+  "toast": null
+}

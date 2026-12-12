@@ -124,6 +124,7 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
         .and_then(crate::identity::jwt_email)
         .or_else(|| crate::identity::jwt_email(&access_token));
     Ok(Some(LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: crate::oauth::TokenSet {
             expires_at: crate::identity::jwt_exp(&access_token),
             access_token,

@@ -526,3 +526,94 @@ fn a_pasted_workbuddy_file_is_opened_with_the_client_s_key_or_says_it_cannot() {
         "the envelope never reaches the message: {message}"
     );
 }
+
+#[test]
+fn an_opencode_paste_is_a_key_or_a_login_whichever_the_client_stored() {
+    use crate::CredentialKind;
+    use crate::oauth::Identity;
+
+    // 裸字符串是一枚 API key（官方的另一种认证方式）：不过期、不刷新，也没有账号是谁。
+    let bare = token_import::parse("opencode", "  oc_sk_pasted_0001  ").expect("parse");
+    assert_eq!(bare.credential_kind, CredentialKind::ApiKey);
+    assert_eq!(bare.tokens.access_token, "oc_sk_pasted_0001");
+    assert_eq!((bare.tokens.refresh_token, bare.tokens.expires_at), (None, None));
+    assert_eq!(bare.identity, Identity::default());
+    assert!(bare.provider_state.is_none());
+
+    // 官方 `credential` 表里的一行。粘贴的 JSON 里多带了会话字段也不算：key 不是一套会话。
+    let row = token_import::parse(
+        "opencode",
+        r#"{"type":"key","key":" oc_sk_row_0001 ","refresh":"rt-ignored","expires":1800003600000}"#,
+    )
+    .expect("parse");
+    assert_eq!(row.credential_kind, CredentialKind::ApiKey);
+    assert_eq!(row.tokens.access_token, "oc_sk_row_0001", "trimmed");
+    assert_eq!((row.tokens.refresh_token, row.tokens.expires_at), (None, None));
+    assert!(row.provider_state.is_none());
+
+    // 设备授权的那一行：官方记毫秒，身份与组织在 `metadata` 里。
+    let login = token_import::parse(
+        "opencode",
+        r#"{"type":"oauth","methodID":"device","access":"at-1","refresh":"rt-1","expires":1800003600000,"metadata":{"server":"https://opencode.ai/console","accountID":"user-1","email":"dev@example.com","orgID":"org-1","orgName":"Default"}}"#,
+    )
+    .expect("parse");
+    assert_eq!(login.credential_kind, CredentialKind::OAuth);
+    assert_eq!(login.tokens.access_token, "at-1");
+    assert_eq!(login.tokens.refresh_token.as_deref(), Some("rt-1"));
+    assert_eq!(login.tokens.expires_at, Some(1_800_003_600), "milliseconds become seconds");
+    assert_eq!(login.identity.account_id.as_deref(), Some("user-1"));
+    assert_eq!(login.identity.email.as_deref(), Some("dev@example.com"));
+    let state = login.provider_state.expect("the organisation travels with the login");
+    assert_eq!(state["org_id"], "org-1");
+    assert_eq!(state["org_name"], "Default");
+}
+
+#[test]
+fn an_opencode_paste_reads_the_older_clients_files_too() {
+    use crate::CredentialKind;
+
+    // 旧版 `auth.json`：凭据挂在 integration 名下，key 的种类写作 `api` 或 `wellknown`。
+    for payload in [
+        r#"{"opencode":{"type":"api","key":"oc_sk_old_api_0001"}}"#,
+        r#"{"opencode-go":{"type":"key","key":"oc_sk_old_go_0001"}}"#,
+        r#"{"opencode":{"type":"wellknown","token":"oc_sk_old_wk_0001"}}"#,
+        r#"{"opencode-go":{"type":"wellknown","token":"oc_sk_old_wk2_0001"}}"#,
+    ] {
+        let imported = token_import::parse("opencode", payload).unwrap_or_else(|error| {
+            panic!("{payload}: {error}")
+        });
+        assert_eq!(imported.credential_kind, CredentialKind::ApiKey, "{payload}");
+        assert!(imported.tokens.access_token.starts_with("oc_sk_old_"), "{payload}");
+        assert_eq!(imported.tokens.refresh_token, None, "{payload}");
+    }
+    // 旧版的登录没有 `type`：那一条按 OAuth 读。
+    let legacy_login = token_import::parse(
+        "opencode",
+        r#"{"opencode":{"access":"at-old","refresh":"rt-old","expires":1800003600000,"email":"dev@example.com"}}"#,
+    )
+    .expect("parse");
+    assert_eq!(legacy_login.credential_kind, CredentialKind::OAuth);
+    assert_eq!(legacy_login.tokens.access_token, "at-old");
+    assert_eq!(legacy_login.tokens.expires_at, Some(1_800_003_600));
+    assert_eq!(legacy_login.identity.email.as_deref(), Some("dev@example.com"));
+
+    // 没贴全的一套令牌按 OAuth 读。别的种类、空对象、只有 refresh 都不算凭据（裸字符串则
+    // 与其他 agent 一样一律当 key，key 的长相不去猜）。
+    let partial = token_import::parse("opencode", r#"{"access_token":"at-loose","refresh_token":"rt-loose"}"#)
+        .expect("parse");
+    assert_eq!(partial.credential_kind, CredentialKind::OAuth);
+    assert_eq!(partial.tokens.refresh_token.as_deref(), Some("rt-loose"));
+    for payload in [
+        r#"{"type":"external","methodID":"env"}"#,
+        "{}",
+        r#"{"type":"key"}"#,
+        r#"{"type":"oauth","refresh":"rt-only"}"#,
+        r#"{"refresh":"rt-only"}"#,
+    ] {
+        let error = token_import::parse("opencode", payload).expect_err(payload);
+        assert!(
+            matches!(error, crate::AccountError::Client(_)),
+            "{payload}: {error:?}"
+        );
+    }
+}

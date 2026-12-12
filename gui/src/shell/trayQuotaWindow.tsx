@@ -18,8 +18,10 @@ import {
 import { qt } from "../pages/accounts/quotaPopoverStrings";
 import {
   quotaShotBusy,
+  quotaShotCopied,
   quotaShotNotice,
   quotaShotRendering,
+  quotaShotWorking,
   shareQuotaLongShot,
 } from "./quotaLongShot";
 import { ShellErrorFallback } from "./Shell";
@@ -63,6 +65,9 @@ function insidePressGuardsBlur(): boolean {
 }
 
 function TrayQuotaPopoverWindow(props: { expandedAgent: Signal<string | null> }): JSX.Element {
+  /** 展开或折叠会改窗高；窗高落地前后的那次失焦不算用户离开。 */
+  let lastExpandToggleAt = 0;
+  const expandToggleSettled = (): boolean => Date.now() - lastExpandToggleAt > 1000;
   effect(() => {
     if (!trayPopoverOpen()) return;
     const stopEscape = keymap.bind("escape", () => {
@@ -113,8 +118,13 @@ function TrayQuotaPopoverWindow(props: { expandedAgent: Signal<string | null> })
         onFocusChange={(event) => {
           // 点在面板上会让这扇非激活窗先变成 key 再立刻失焦。那一下不是「点外面」：
           // 外点由 popover_dismiss 收，回到 SkillStar 由 lifecycle 收。按下后的一小段
-          // 失焦留着，否则卡片还没拖动窗口就没了。
-          if (!event.focused && trayPopoverOpen() && !insidePressGuardsBlur()) {
+          // 失焦留着，否则卡片还没拖动窗口就没了；展开/折叠带着窗高一起变，等它落地。
+          if (
+            !event.focused &&
+            trayPopoverOpen() &&
+            expandToggleSettled() &&
+            !insidePressGuardsBlur()
+          ) {
             closeTrayQuotaPopover(true);
           }
         }}
@@ -130,6 +140,8 @@ function TrayQuotaPopoverWindow(props: { expandedAgent: Signal<string | null> })
             active={trayPopoverOpen()}
             expandedAgent={props.expandedAgent}
             shareBusy={quotaShotBusy()}
+            shareWorking={quotaShotWorking()}
+            shareCopied={quotaShotCopied()}
             notice={quotaShotNotice()}
             onShareLongShot={() => {
               void shareQuotaLongShot();
@@ -158,6 +170,9 @@ function TrayQuotaPopoverWindow(props: { expandedAgent: Signal<string | null> })
               // 花卡要先过确认卡，确认卡只画在主窗：收起下拉窗、拉起主窗，在那里问。
               focusWorkbenchFromTray(target?.agent);
               sharedAccountsState.requestUseResetCard(accountId);
+            }}
+            onExpandedChange={() => {
+              lastExpandToggleAt = Date.now();
             }}
           />
         </ErrorBoundary>

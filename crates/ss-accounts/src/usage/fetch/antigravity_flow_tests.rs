@@ -166,6 +166,7 @@ fn cloud_code_reply(token: &str, path: &str, body: &str) -> (u16, String) {
 fn read_quota(server: &CloudCode, token: &str, state: Option<serde_json::Value>) -> UsageResult<UsageOutcome> {
     fetch_from(
         &Credentials {
+            credential_kind: crate::CredentialKind::OAuth,
             tokens: TokenSet {
                 access_token: token.to_string(),
                 ..TokenSet::default()

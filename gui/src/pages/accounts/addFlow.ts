@@ -9,9 +9,15 @@ import type { AccountView, AgentRow, LoginStart, StartLoginOptions } from "./typ
 /** 空输入的表单错误键（渲染时 t()）。 */
 export const FORM_NEED_CALLBACK = "accountsPage.needCallback";
 export const FORM_NEED_TOKEN = "accountsPage.needToken";
+/** 收 API key 的 agent（OpenCode）粘贴页空着时的说法。 */
+export const FORM_NEED_API_KEY = "accountsPage.needApiKey";
 
 export function isFormError(message: string | null): boolean {
-  return message === FORM_NEED_CALLBACK || message === FORM_NEED_TOKEN;
+  return (
+    message === FORM_NEED_CALLBACK ||
+    message === FORM_NEED_TOKEN ||
+    message === FORM_NEED_API_KEY
+  );
 }
 
 /** 添加对话框顶部三 Tab。 */
@@ -97,6 +103,11 @@ export function createAddFlow(deps: {
 
   function supportsOauthFor(agentId: string): boolean {
     return agents().find((a) => a.id === agentId)?.supportsOauth !== false;
+  }
+
+  /** 这家 agent 收 API key：粘贴页贴的裸字符串是一枚 key，不是访问令牌。 */
+  function supportsApiKeyFor(agentId: string): boolean {
+    return agents().find((a) => a.id === agentId)?.supportsApiKey === true;
   }
 
   function defaultOauthModeFor(agentId: string): string {
@@ -292,7 +303,7 @@ export function createAddFlow(deps: {
     if (agent === null || add.busy() !== null) return;
     const payload = add.token().trim();
     if (payload.length === 0) {
-      add.error.set(FORM_NEED_TOKEN);
+      add.error.set(supportsApiKeyFor(agent) ? FORM_NEED_API_KEY : FORM_NEED_TOKEN);
       return;
     }
     const own = generation;
@@ -303,7 +314,10 @@ export function createAddFlow(deps: {
         applyCreatedAccount(created);
         if (own !== generation) return;
         resetAdd();
-        succeed(t("accountsPage.importedToken"));
+        // 同一个粘贴页贴进来的可能是 API key（OpenCode 的另一种凭据），按建出来的那一行说。
+        succeed(
+          t(created.credentialKind === "api-key" ? "accountsPage.importedApiKey" : "accountsPage.importedToken"),
+        );
       },
       (err) => {
         if (own !== generation) return;
@@ -335,6 +349,11 @@ export function createAddFlow(deps: {
     const account = accounts().find((row) => row.id === id);
     if (account === undefined) return;
     openAdd(account.agent);
+    // API key 的行不走浏览器授权：停在粘贴页，等用户贴一枚新的。
+    if (account.credentialKind === "api-key") {
+      add.step.set("token");
+      return;
+    }
     if (supportsOauthFor(account.agent)) {
       add.step.set("oauth");
       startLogin();

@@ -23,6 +23,9 @@ import { Icon, type IconName } from "./icons";
 //   boundary. A `loader` glyph waits 300ms and, until then, is an empty
 //   box of the same size so a fast probe does not flash the glyph.
 //   Reduce Motion shows the glyph with the flag and does not spin.
+// - A glyph whose work is not a refresh breathes instead of turning
+//   (IconPulse): it keeps its shape and fades to half and back (PULSE_MS).
+//   Reduce Motion leaves it still.
 // - The translate button's laser sweeps a glyph left to right once per
 //   second (SWEEP_PASS_MS) and the glyph dims under it (IconSweep).
 //
@@ -35,6 +38,9 @@ export const SPIN_MS = 800;
 
 /** One sweep pass across the glyph (GPUI's Animation::new(1s)). */
 export const SWEEP_PASS_MS = 1000;
+
+/** One breath of a busy glyph: full, half, full. */
+export const PULSE_MS = 1200;
 
 /** Beam width: a fading tail plus SWEEP_CORE_W of bright leading edge
  * (chrome/mod.rs SWEEP_BEAM_W / SWEEP_CORE_W). */
@@ -258,6 +264,36 @@ function spinStyle(): ViewStyle {
   };
 }
 
+/**
+ * A breathing glyph, for work that is not a refresh. `IconSpin` turns action
+ * icons, and a turning glyph beside the refresh button reads as a second
+ * refresh; here the glyph keeps its shape and only fades in and out, so it
+ * stays "that button, busy". Reduce Motion leaves it still.
+ */
+export function IconPulse(props: {
+  name: IconName;
+  size?: number;
+  color: string;
+  pulse: boolean;
+  /** Test id on the breathing frame (the pulsing half only). */
+  testID?: string;
+}): JSX.Element {
+  const size = props.size ?? 16;
+  return (
+    <If
+      when={props.pulse}
+      else={<Icon name={props.name} size={size} color={props.color} />}
+    >
+      <View
+        testID={props.testID}
+        style={{ width: size, height: size, flexShrink: 0, ...pulseStyle(PULSE_MS) }}
+      >
+        <Icon name={props.name} size={size} color={props.color} />
+      </View>
+    </If>
+  );
+}
+
 /** Skeleton bar. `secondary` halves the fill's presence. Pulse stops under RM. */
 export function Pulse(props: {
   id: string;
@@ -279,11 +315,12 @@ export function Pulse(props: {
   );
 }
 
-function pulseStyle(): ViewStyle {
+/** `duration` is one full → half → full pass (skeletons take the slow 2s). */
+function pulseStyle(duration = 2000): ViewStyle {
   if (!motionEnabled()) return {};
   return {
     animationName: "pulse",
-    animationDuration: 2000,
+    animationDuration: duration,
     animationIterationCount: "infinite",
     animationTimingFunction: EASE_IN_OUT,
     animationFrameRate: 20,
@@ -301,6 +338,8 @@ export function RotatingChevron(props: {
   base?: "right" | "down";
   size?: number;
   color?: string;
+  /** 箭头所在行的光标；不设就沿用外层。 */
+  cursor?: ViewStyle["cursor"];
 }): JSX.Element {
   const size = () => props.size ?? 14;
   const base = () => props.base ?? "right";
@@ -314,6 +353,7 @@ export function RotatingChevron(props: {
         alignItems: "center",
         justifyContent: "center",
         flexShrink: 0,
+        cursor: props.cursor,
         transform: `rotate(${angle()})`,
         ...motionTransition(),
       }}

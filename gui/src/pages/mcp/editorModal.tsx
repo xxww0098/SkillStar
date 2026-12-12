@@ -1,11 +1,11 @@
 import { Overlay, Scroll, Text, View, cleanup, effect, signal, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { Alert } from "../../chrome/alerts";
-import { promptVeil } from "../../chrome/dialog";
+import { PromptVeil } from "../../chrome/dialog";
 import { RotatingChevron } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
 import { glassSurface } from "../../chrome/liquidGlass";
-import { createModalMotion, createVeilMotion } from "../../chrome/motion";
+import { createModalMotion } from "../../chrome/motion";
 import { SlideSwitch } from "../../chrome/slideSwitch";
 import { paletteToken } from "../../services/themeMode";
 import { BackupsModalBody, ImportConflictModalBody } from "./backupsModal";
@@ -39,10 +39,8 @@ export function McpModalHost(props: { state: McpState }): JSX.Element {
 }
 
 function McpModalDialog(props: { state: McpState }): JSX.Element {
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   return (
@@ -58,18 +56,7 @@ function McpModalDialog(props: { state: McpState }): JSX.Element {
       onCancel={() => props.state.modal.set(null)}
       onPress={() => props.state.modal.set(null)}
     >
-      <View
-        testID="mcp-modal-backdrop"
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-          opacity: veilMotion.opacity,
-        }}
-      />
+      <PromptVeil testID="mcp-modal-backdrop" />
       <View
         style={{
           position: "absolute",

@@ -78,6 +78,7 @@ fn tokens(marker: &str) -> TokenSet {
 
 fn request<'a>(tokens: &'a TokenSet, provider: &'a Value) -> SwitchRequest<'a> {
     SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "zcode",
         tokens,
         provider_state: Some(provider),
@@ -288,6 +289,7 @@ fn bigmodel_session_without_email_round_trips_username_and_preserves_extensions(
     };
     let bigmodel = json!({ "provider": "bigmodel" });
     let req = SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "zcode",
         tokens: &tokens,
         provider_state: Some(&bigmodel),

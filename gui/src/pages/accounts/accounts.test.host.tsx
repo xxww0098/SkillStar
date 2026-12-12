@@ -77,7 +77,106 @@ const AGENTS: AgentRow[] = [
     supportsOauth: true,
     localSource: "Antigravity Keychain / state.vscdb",
   },
+  // 同一家既收 OAuth 登录又收 API key（粘贴页贴的裸字符串是一枚 key）。
+  {
+    id: "opencode",
+    displayName: "OpenCode",
+    supportsOauth: true,
+    supportsApiKey: true,
+    localSource: "~/.local/share/opencode/opencode.db",
+  },
+  // DeepSeek 开放平台：官方客户端 DeepSeek Harness 的登录，额度是钱包余额与花费（金额读数）。
+  { id: "deepseek", displayName: "DeepSeek", supportsOauth: true, localSource: "~/.dsh/.credentials.yaml" },
 ];
+
+/** OpenCode 的一枚 API key 账号：Go 的三条窗口（上游只说何时重置，没有起点）加 Zen 的余额。 */
+function opencodeKey(over: Partial<AccountView> = {}): AccountView {
+  return account({
+    id: "opencode-key",
+    agent: "opencode",
+    displayName: "svc example",
+    email: null,
+    createdAt: 900,
+    credentialKind: "api-key",
+    usage: {
+      fetchedAt: NOW,
+      windows: [
+        {
+          key: "five_hour",
+          label: "5-hour",
+          remainingPercent: 90,
+          unit: "percent",
+          resetsAt: NOW + 3 * 3600,
+        },
+        { key: "week", label: "Weekly", remainingPercent: 96, unit: "percent", resetsAt: NOW + 2 * 86400 },
+        {
+          key: "month",
+          label: "Monthly",
+          remainingPercent: 98,
+          unit: "percent",
+          resetsAt: NOW + 20 * 86400,
+        },
+      ],
+      credits: { label: "Zen", remaining: 1234, unlimited: false, unit: "usd-cents" },
+    },
+    ...over,
+  });
+}
+
+/**
+ * OpenCode 的一个 OAuth 登录：档位与付到的期限出自同一份订阅状态，随额度一起回来
+ * （右上角的徽标读 `plan`，左下角读 `subscriptionExpiresAt`）。窗口与余额同那枚 key。
+ */
+function opencodeLogin(over: Partial<AccountView> = {}): AccountView {
+  const key = opencodeKey();
+  return {
+    ...key,
+    id: "opencode-login",
+    displayName: "dev@example.com",
+    credentialKind: "oauth",
+    usage: key.usage
+      ? { ...key.usage, plan: "Go", subscriptionExpiresAt: SPLIT_FIVE_HOUR_AT }
+      : key.usage,
+    ...over,
+  };
+}
+
+/** DeepSeek 的账号：没有窗口，卡上读的是三行金额（数字是 2026-12-12 真实回答经域层解析后的原值）。 */
+function deepseekWallet(over: Partial<AccountView> = {}): AccountView {
+  return account({
+    id: "deepseek-wallet",
+    agent: "deepseek",
+    displayName: "dev@example.com",
+    email: "dev@example.com",
+    createdAt: 950,
+    usage: {
+      fetchedAt: NOW,
+      windows: [],
+      moneyReadings: [
+        {
+          key: "wallets",
+          label: "Top-up / bonus balance",
+          amounts: [
+            { amount: 1.66084516, currency: "CNY" },
+            { amount: 0.015803, currency: "CNY" },
+          ],
+        },
+        {
+          key: "total_spend",
+          label: "Total spent",
+          amounts: [{ amount: 260.46864484, currency: "CNY" }],
+        },
+        {
+          key: "recent_spend",
+          label: "Spent / requests, last 30 days",
+          amounts: [{ amount: 0.135, currency: "CNY" }],
+          count: 27,
+        },
+      ],
+    },
+    ...over,
+  });
+}
 
 const NOW = 1763200000;
 /** 按类拆开的重置卡两类的过期时刻：固定的未来时刻（2100-01-01 起），真墙钟下才算得出提示。 */
@@ -510,6 +609,8 @@ const fakeBridge: AccountsBridge = {
       agent,
       displayName: "Token Import",
       createdAt: 5,
+      // OpenCode 的粘贴页贴进来的是 API key：域侧建出来的那一行带着种类。
+      ...(agent === "opencode" ? { credentialKind: "api-key" as const, displayName: "svc pasted" } : {}),
     });
     domain.rows = [...domain.rows, clone(row)];
     return row;
@@ -825,6 +926,47 @@ const harnessActions: Record<string, () => void> = {
       row.usage = rest;
     }
     void state.load();
+  },
+  // OpenCode 的 API key 账号从外面来到列表里（不动种子，别的用例的计数不受影响）。
+  "opencode-key-arrives": () => {
+    domain.rows = [...domain.rows, opencodeKey()];
+    void state.load();
+  },
+  // OpenCode 的两种账号一起来到列表里：登录带着档位与付到的期限，API key 那一行两样都没有。
+  "opencode-arrives": () => {
+    domain.rows = [...domain.rows, opencodeLogin(), opencodeKey()];
+    void state.load();
+  },
+  // DeepSeek 的账号从外面来到列表里：没有窗口，卡上读的是三行金额。
+  "deepseek-arrives": () => {
+    domain.rows = [...domain.rows, deepseekWallet()];
+    void state.load();
+  },
+  // 同一张卡、同一次读取，只有近 30 天那一行变了：读数比较要看得见金额读数，卡片才会跟着变。
+  "deepseek-spends": () => {
+    const row = domain.rows.find((entry) => entry.id === "deepseek-wallet");
+    if (row?.usage) {
+      const readings = row.usage.moneyReadings ?? [];
+      row.usage = {
+        ...row.usage,
+        moneyReadings: readings.map((reading) =>
+          reading.key === "recent_spend"
+            ? { ...reading, amounts: [{ amount: 2.5, currency: "CNY" }], count: 41 }
+            : reading
+        ),
+      };
+    }
+    void state.load();
+  },
+  // 那枚 key 被上游拒了：行上标出凭据失效。
+  "opencode-key-expires": () => {
+    domain.rows = domain.rows.map((row) =>
+      row.id === "opencode-key" ? { ...row, requiresReauth: true } : row,
+    );
+    void state.load();
+  },
+  "reauth-opencode-key": () => {
+    state.reauth("opencode-key");
   },
   // 托盘跳进账号页（下拉窗顶栏的「N 项需关注」就是这条路）：装置把壳层那一步直接走一遍。
   "jump-devin-reauth": () => {

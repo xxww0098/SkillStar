@@ -209,6 +209,7 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
     };
     let provider_state = kiro_provider_state(&stored);
     Ok(Some(LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: stored.tokens,
         identity: stored.identity,
         provider_state,

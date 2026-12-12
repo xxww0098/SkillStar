@@ -33,6 +33,7 @@ tokio = { workspace = true, features = ["sync", "time", "macros", "rt-multi-thre
 tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true, features = ["serde"] }
+serde_yaml = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

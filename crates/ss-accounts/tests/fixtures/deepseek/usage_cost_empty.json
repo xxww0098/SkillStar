@@ -1,0 +1,298 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "biz_code": 0,
+    "biz_msg": "",
+    "biz_data": {
+      "start": 1794499200,
+      "end": 1797091200,
+      "bucket": 86400,
+      "models": [],
+      "functions": [
+        "tool-search",
+        "tool-fetch"
+      ],
+      "data": [
+        {
+          "currency": "CNY",
+          "series": [],
+          "function_series": [
+            {
+              "api_key": {
+                "tracking_id": "REDACTED",
+                "name": "REDACTED",
+                "sensitive_id": "REDACTED",
+                "valid": true,
+                "key_type": "NORMAL",
+                "project_id": "REDACTED",
+                "project_name": "REDACTED",
+                "project_status": "ACTIVE"
+              },
+              "model": "tool-fetch",
+              "buckets": [
+                {
+                  "time": 1794499200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1794585600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1794672000,
+                  "cost": "0.0200000000000000"
+                },
+                {
+                  "time": 1794758400,
+                  "cost": "0.0100000000000000"
+                },
+                {
+                  "time": 1794844800,
+                  "cost": "0.0450000000000000"
+                },
+                {
+                  "time": 1794931200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795017600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795104000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795190400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795276800,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795363200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795449600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795536000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795622400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795708800,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795795200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795881600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795968000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796054400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796140800,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796227200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796313600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796400000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796486400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796572800,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796659200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796745600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796832000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796918400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1797004800,
+                  "cost": "0"
+                }
+              ]
+            },
+            {
+              "api_key": {
+                "tracking_id": "REDACTED",
+                "name": "REDACTED",
+                "sensitive_id": "REDACTED",
+                "valid": true,
+                "key_type": "NORMAL",
+                "project_id": "REDACTED",
+                "project_name": "REDACTED",
+                "project_status": "ACTIVE"
+              },
+              "model": "tool-search",
+              "buckets": [
+                {
+                  "time": 1794499200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1794585600,
+                  "cost": "0.0100000000000000"
+                },
+                {
+                  "time": 1794672000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1794758400,
+                  "cost": "0.0200000000000000"
+                },
+                {
+                  "time": 1794844800,
+                  "cost": "0.0300000000000000"
+                },
+                {
+                  "time": 1794931200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795017600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795104000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795190400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795276800,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795363200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795449600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795536000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795622400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795708800,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795795200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795881600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1795968000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796054400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796140800,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796227200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796313600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796400000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796486400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796572800,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796659200,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796745600,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796832000,
+                  "cost": "0"
+                },
+                {
+                  "time": 1796918400,
+                  "cost": "0"
+                },
+                {
+                  "time": 1797004800,
+                  "cost": "0"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "biz_toast": null
+  },
+  "toast": null
+}

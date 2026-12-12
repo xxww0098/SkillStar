@@ -19,9 +19,9 @@ import { Tip } from "../../chrome/tooltip";
 import { Icon } from "../../chrome/icons";
 import { IconSweep, Pulse } from "../../chrome/feedback";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
-import { promptVeil } from "../../chrome/dialog";
+import { PromptVeil } from "../../chrome/dialog";
 import { glassHover, glassSurface } from "../../chrome/liquidGlass";
-import { createModalMotion, createVeilMotion, motionEnabled } from "../../chrome/motion";
+import { createModalMotion, motionEnabled } from "../../chrome/motion";
 import { dismissReplaceKey } from "../../shell/notify";
 import { publishToast, translationPrefsChanged } from "../../shell/events";
 import { MySkillsReader } from "skillstar-gui/native";
@@ -415,16 +415,12 @@ function cardWidth(): number {
 }
 
 function ReaderCard(props: { name: string }): JSX.Element {
-  const veil = createVeilMotion();
   const card = createModalMotion();
-  cleanup(() => { veil.stop(); card.stop(); });
+  cleanup(() => { card.stop(); });
   return (
     <Overlay style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60 }} onCancel={closeReader}>
-      {/* Veil（kit 对话框遮罩 prompt_veil）：点外收起。 */}
-      <View
-        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: promptVeil(), opacity: veil.opacity }}
-        onPress={closeReader}
-      />
+      {/* Veil（共用的提示遮罩）：点外收起。 */}
+      <PromptVeil onPress={closeReader} />
       <View
         style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "center" }}
       >

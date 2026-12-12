@@ -21,8 +21,8 @@ import {
   usageCardToken,
 } from "./brandBackdrop";
 import type { QuotaReorderHandle } from "./quotaPopoverDrag";
-import { PlanBadge, QuotaErrorBadge, ServingBadge } from "./card";
-import { accountTitleTip, canSwitch, maskAccountText } from "./logic";
+import { CredentialKindBadge, PlanBadge, QuotaErrorBadge, ServingBadge } from "./card";
+import { accountTitleTip, canSwitch, isApiKey, maskAccountText } from "./logic";
 import { AlternateAccountRow, DraggableAlternateRows } from "./quotaPopoverAlternates";
 import { compactIdentity, type PopoverAgentGroup } from "./quotaPopoverLogic";
 import { CompactQuotaWell } from "./quotaPopoverMeters";
@@ -74,17 +74,10 @@ export function AgentQuotaCard(props: {
   });
   const isExpanded = computed(() => props.expanded && canExpand());
   const aimed = signal(false);
-  let swallowPress = false;
-  const onHeaderPress = (): void => {
-    if (swallowPress) {
-      swallowPress = false;
-      return;
-    }
-    if (canExpand()) props.onToggleExpand();
-  };
-  const onHeaderPanEnd = (event: { cancelled: boolean; translation: { x: number; y: number } }): void => {
-    swallowPress = !event.cancelled && Math.abs(event.translation.y) >= 6;
-    props.reorder?.onPanEnd(event);
+  /** 标题行整行都可拖动，展开胶囊也在行内：整行统一给抓握手，不给按钮的指向手。 */
+  const cardCursor = (): "grab" | "grabbing" | "pointer" | "default" => {
+    if (props.reorder == null) return canExpand() ? "pointer" : "default";
+    return props.reorder.held() ? "grabbing" : "grab";
   };
   const identityLine = (): string => {
     const p = primary();
@@ -178,8 +171,8 @@ export function AgentQuotaCard(props: {
           }
           desktop={{ windowDrag: false }}
           onPanStart={props.reorder != null ? props.reorder.onPanStart : undefined}
-          onPanEnd={props.reorder != null ? onHeaderPanEnd : undefined}
-          onPress={props.reorder != null || canExpand() ? onHeaderPress : undefined}
+          onPanEnd={props.reorder != null ? props.reorder.onPanEnd : undefined}
+          onPress={canExpand() ? props.onToggleExpand : undefined}
           style={{
             display: "flex",
             flexDirection: "row",
@@ -187,14 +180,7 @@ export function AgentQuotaCard(props: {
             gap: 6,
             width: "100%",
             minWidth: 0,
-            cursor:
-              props.reorder == null
-                ? canExpand()
-                  ? "pointer"
-                  : "default"
-                : props.reorder.held()
-                  ? "grabbing"
-                  : "grab",
+            cursor: cardCursor(),
           }}
         >
           <AgentIcon id={props.group.agentId} size={16} dark />
@@ -248,6 +234,12 @@ export function AgentQuotaCard(props: {
               >
                 <ServingBadge id={`pop-${primaryId()}`} compact onDark />
               </If>
+              <CredentialKindBadge
+                id={`pop-${primaryId()}`}
+                account={primaryOrLast()!}
+                compact
+                onDark
+              />
               <PlanBadge id={`pop-${primaryId()}`} account={primaryOrLast()!} compact onDark />
             </If>
 
@@ -300,6 +292,7 @@ export function AgentQuotaCard(props: {
                   backgroundColor: isExpanded()
                     ? usageCardToken("accent_soft")
                     : "rgba(9, 11, 18, 0.56)",
+                  cursor: cardCursor(),
                 }}
               >
                 <Text
@@ -310,6 +303,7 @@ export function AgentQuotaCard(props: {
                     color: isExpanded()
                       ? usageCardToken("accent_fg")
                       : usageCardToken("fg_muted"),
+                    cursor: cardCursor(),
                   }}
                 >
                   {`1/${props.group.totalCount}`}
@@ -319,6 +313,7 @@ export function AgentQuotaCard(props: {
                   base="down"
                   size={10}
                   color={isExpanded() ? usageCardToken("accent_fg") : usageCardToken("fg_muted")}
+                  cursor={cardCursor()}
                 />
               </View>
             </If>
@@ -345,6 +340,7 @@ export function AgentQuotaCard(props: {
             >
               <CompactReauthBar
                 id={primaryId()}
+                apiKey={isApiKey(primaryOrLast()!)}
                 busy={primaryBusy()}
                 onReauth={() => props.onReauth(primaryId())}
               />
@@ -654,9 +650,15 @@ function StandbyChip(props: { busy: boolean; onActivate: () => void }): JSX.Elem
 
 function CompactReauthBar(props: {
   id: string;
+  /** 这一行是 API key：两句都换成粘贴的说法。 */
+  apiKey?: boolean;
   busy: boolean;
   onReauth: () => void;
 }): JSX.Element {
+  const copy = () =>
+    props.apiKey === true
+      ? { needed: t("accountsPage.reauthNeededApiKey"), action: t("accountsPage.rePasteApiKey") }
+      : { needed: t("accountsPage.reauthNeeded"), action: t("accountsPage.reauthorize") };
   return (
     <View
       style={{
@@ -696,7 +698,7 @@ function CompactReauthBar(props: {
             color: usageCardToken("danger_fg"),
           }}
         >
-          {t("accountsPage.reauthNeeded")}
+          {copy().needed}
         </Text>
       </View>
       <View
@@ -718,7 +720,7 @@ function CompactReauthBar(props: {
         onPress={props.busy ? undefined : props.onReauth}
       >
         <Text style={{ fontSize: 10, fontWeight: "600", color: usageCardToken("danger_fg") }}>
-          {t("accountsPage.reauthorize")}
+          {copy().action}
         </Text>
       </View>
     </View>

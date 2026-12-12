@@ -12,11 +12,11 @@ import {
 } from "nsh";
 import { Button, Checkbox, Input } from "nsh/base";
 import { SkillCardsCreateGroup } from "skillstar-gui/native";
-import { promptVeil } from "../../chrome/dialog";
+import { PromptVeil } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon } from "../../chrome/icons";
 import { glassDividerColor, glassHover, glassSurface } from "../../chrome/liquidGlass";
-import { createModalMotion, createVeilMotion } from "../../chrome/motion";
+import { createModalMotion } from "../../chrome/motion";
 import { groupsChanged } from "../../shell/events";
 import { t, tf } from "../../services/translation";
 import { isLight, paletteToken } from "../../services/themeMode";
@@ -747,7 +747,7 @@ export function openEditGroup(
 /**
  * 挂在壳的主面板上（盖住页面、不盖侧栏）：自带按钮体系的居中对话框由
  * chrome/dialog.rs 量高后放窗口正中——nsh 无量高 API，卡内容自适应、
- * 列表滚动盒限制高度，遮罩读 promptVeil，成功后自动关闭并发 groupsChanged
+ * 列表滚动盒限制高度，遮罩是共用的提示遮罩（PromptVeil），成功后自动关闭并发 groupsChanged
  * （Quick Pack 对位；卡组页自身刷新挂同一频道）。
  *
  * 响应式规则：signal 的读取只放 JSX 表达式或回调里——组件函数体只在
@@ -763,10 +763,8 @@ export function CreateGroupDialogHost(): JSX.Element {
 
 function GroupEditorCard(props: { entry: () => GroupEditorEntry }): JSX.Element {
   const entry = props.entry;
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   // 提交期间拦截遮罩误关（open_editor 的 overlay_closable(!busy)）；成功后
@@ -791,17 +789,7 @@ function GroupEditorCard(props: { entry: () => GroupEditorEntry }): JSX.Element 
       }}
       onPress={() => close()}
     >
-      <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-          opacity: veilMotion.opacity,
-        }}
-      />
+      <PromptVeil />
       <View
         style={{
           width: CREATE_GROUP_W,

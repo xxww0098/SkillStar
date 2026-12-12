@@ -49,6 +49,7 @@ fn offered(credit: f64, end_at: i64) -> CheckInOffer {
 
 fn creds_with(token: &str, account_id: Option<&str>, provider_state: Option<Value>) -> Credentials {
     Credentials {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: crate::oauth::TokenSet {
             access_token: token.to_string(),
             ..Default::default()

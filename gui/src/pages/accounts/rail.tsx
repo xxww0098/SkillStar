@@ -181,15 +181,7 @@ function RailAgentRow(props: {
   const active = () => railSelected() === props.agent().id;
   const aimed = signal(false);
   const panY = createAnimatedValue(0);
-  let swallowPress = false;
   const held = () => railDrag()?.id === props.agent().id;
-  const onRowPress = (): void => {
-    if (swallowPress) {
-      swallowPress = false;
-      return;
-    }
-    railSelected.set(props.agent().id);
-  };
   return (
     <View
       style={{
@@ -226,7 +218,6 @@ function RailAgentRow(props: {
           railDrag.set({ id: props.agent().id, originY: e.origin.y, dy: 0, phase: "drag" });
         }}
         onPanEnd={(e) => {
-          swallowPress = !e.cancelled && Math.abs(e.translation.y) >= 6;
           const dy = e.cancelled ? 0 : e.translation.y;
           const id = props.agent().id;
           let target = 0;
@@ -247,7 +238,7 @@ function RailAgentRow(props: {
             if (railDrag()?.id === id && railDrag()?.phase === "settle") railDrag.set(null);
           });
         }}
-        onPress={onRowPress}
+        onPress={() => railSelected.set(props.agent().id)}
         style={{
           position: "relative",
           display: "flex",

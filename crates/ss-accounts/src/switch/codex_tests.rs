@@ -57,6 +57,7 @@ fn tokens(marker: &str) -> TokenSet {
 
 fn request<'a>(tokens: &'a TokenSet) -> SwitchRequest<'a> {
     SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "codex",
         tokens,
         provider_state: None,

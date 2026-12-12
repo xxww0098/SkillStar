@@ -21,6 +21,7 @@ fn every_request_names_the_cli_authenticator() {
 #[test]
 fn a_read_without_a_token_asks_for_a_new_login() {
     let creds = Credentials {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: TokenSet::default(),
         account_id: None,
         provider_state: None,
@@ -61,6 +62,7 @@ fn a_read_with_a_stale_token_is_refreshed_before_the_proxy_call() {
     // 过期在窗口内 → tokens_for_read 会先刷新；没有 refresh token 时它必须报
     // AuthRequired，而不是把过期令牌发出去。
     let creds = Credentials {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: TokenSet {
             access_token: "at".to_string(),
             refresh_token: None,

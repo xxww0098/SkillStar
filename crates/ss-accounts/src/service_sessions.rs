@@ -72,6 +72,7 @@ pub(super) fn reread_with_the_clients_zcode_session(
     .ok()??;
     let retry = Credentials {
         tokens: local.tokens.clone(),
+        credential_kind: credentials.credential_kind,
         account_id: credentials.account_id.clone(),
         provider_state: local.provider_state.clone(),
         needs_identity: credentials.needs_identity,

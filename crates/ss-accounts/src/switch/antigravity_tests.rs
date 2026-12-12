@@ -121,6 +121,7 @@ fn tokens(access: &str, refresh: &str, email: Option<&str>) -> TokenSet {
 
 fn request<'a>(tokens: &'a TokenSet, email: Option<&'a str>) -> SwitchRequest<'a> {
     SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "antigravity",
         tokens,
         provider_state: None,

@@ -60,6 +60,11 @@ pub struct PathRoots {
     /// XDG_DATA_HOME. The devin CLI reads it on macOS and Linux; absence
     /// falls back to <home>/.local/share. The sandbox still wins.
     pub xdg_data_home: Option<PathBuf>,
+    /// OPENCODE_DB，官方客户端被告知把凭据库放到别处时：一个文件名（落在它自己的数据
+    /// 目录里），或一条完整路径。测试沙箱不认它，它可能指到开发机的真库。
+    pub opencode_db: Option<PathBuf>,
+    /// DSH_HOME，官方客户端 DeepSeek Harness 被告知把它的状态放到别处时。沙箱不认它。
+    pub dsh_home: Option<PathBuf>,
     /// Which platform layout to follow.
     pub os: DesktopOs,
 }
@@ -83,6 +88,8 @@ impl PathRoots {
             app_data: non_empty_env("APPDATA"),
             xdg_config_home: non_empty_env("XDG_CONFIG_HOME"),
             xdg_data_home: non_empty_env("XDG_DATA_HOME"),
+            opencode_db: non_empty_env("OPENCODE_DB"),
+            dsh_home: non_empty_env("DSH_HOME"),
             os: current_desktop_os(),
         }
     }
@@ -99,6 +106,8 @@ impl PathRoots {
             app_data: None,
             xdg_config_home: None,
             xdg_data_home: None,
+            opencode_db: None,
+            dsh_home: None,
             os,
         }
     }
@@ -305,10 +314,61 @@ pub fn devin_cli_credentials_path(roots: &PathRoots) -> PathBuf {
     devin_cli_data_dir(roots).join("credentials.toml")
 }
 
+/// OpenCode's data directory: `$XDG_DATA_HOME/opencode`, else `~/.local/share/opencode`,
+/// the same on every platform (the official client does not read APPDATA). The
+/// sandbox still wins.
+pub fn opencode_data_dir(roots: &PathRoots) -> PathBuf {
+    if roots.sandbox_home.is_some() {
+        return roots
+            .tool_home()
+            .join(".local")
+            .join("share")
+            .join("opencode");
+    }
+    match &roots.xdg_data_home {
+        Some(xdg) => xdg.join("opencode"),
+        None => roots.home.join(".local").join("share").join("opencode"),
+    }
+}
+
+/// OpenCode's credential database: `opencode.db` in its data directory, unless
+/// `OPENCODE_DB` names another file. Resolved the way the official client
+/// resolves it: a bare file name lands in the data directory, a full path is
+/// itself. The sandbox ignores the override.
+pub fn opencode_db_path(roots: &PathRoots) -> PathBuf {
+    let data_dir = opencode_data_dir(roots);
+    if roots.sandbox_home.is_some() {
+        return data_dir.join("opencode.db");
+    }
+    match &roots.opencode_db {
+        Some(name) if !name.is_absolute() => data_dir.join(name),
+        Some(path) => path.clone(),
+        None => data_dir.join("opencode.db"),
+    }
+}
+
 /// Kiro's Electron user-data directory: sandbox, then the platform's app-data
 /// root (the same layout every VS Code-derived app uses).
 pub fn kiro_user_data_dir(roots: &PathRoots) -> PathBuf {
     ide_user_data_dir(roots, "Kiro")
+}
+
+/// DeepSeek Harness（官方客户端）的主目录：沙箱，然后 `DSH_HOME`，然后 `~/.dsh`。各平台都
+/// 在主目录下，不看 APPDATA。官方客户端自己认 `DSH_HOME`，挪过目录的用户要跟过去；测试
+/// 沙箱压过它。
+pub fn dsh_home(roots: &PathRoots) -> PathBuf {
+    if roots.sandbox_home.is_some() {
+        return roots.tool_home().join(".dsh");
+    }
+    roots
+        .dsh_home
+        .clone()
+        .unwrap_or_else(|| roots.home.join(".dsh"))
+}
+
+/// The file DeepSeek Harness keeps its logins and saved API keys in.
+pub fn dsh_credentials_path(roots: &PathRoots) -> PathBuf {
+    dsh_home(roots).join(".credentials.yaml")
 }
 
 /// Kiro's own profile file: the identity its window shows.
@@ -452,11 +512,11 @@ mod tests {
         DesktopOs, PathRoots, antigravity_gemini_dir, antigravity_state_db_path,
         antigravity_user_data_dir, aws_sso_cache_dir, claude_config_dir, claude_credentials_path,
         codex_auth_path, codex_home, cursor_state_db_path, cursor_user_data_dir,
-        devin_cli_credentials_path, devin_desktop_state_db_path, grok_auth_path, grok_home,
-        kiro_auth_token_path,
-        kiro_profile_path, kiro_state_db_path, qoder_cn_config_dir,
-        qoder_cn_config_dir_from_env, qoder_cn_credentials_path, workbuddy_auth_path,
-        zcode_credentials_path, zcode_home, zcode_settings_path,
+        devin_cli_credentials_path, devin_desktop_state_db_path, dsh_credentials_path,
+        grok_auth_path, grok_home, kiro_auth_token_path, kiro_profile_path, kiro_state_db_path,
+        opencode_db_path, qoder_cn_config_dir, qoder_cn_config_dir_from_env,
+        qoder_cn_credentials_path, workbuddy_auth_path, zcode_credentials_path, zcode_home,
+        zcode_settings_path,
     };
     use std::path::PathBuf;
 
@@ -818,6 +878,64 @@ mod tests {
     }
 
     #[test]
+    fn opencode_follows_xdg_data_home_then_its_own_override() {
+        let mut roots = roots(DesktopOs::Windows);
+        // 官方客户端在每个平台上都读 XDG_DATA_HOME，不看 APPDATA。
+        roots.app_data = Some(PathBuf::from("/real-app-data"));
+        assert_eq!(
+            opencode_db_path(&roots),
+            PathBuf::from("/home/dev/.local/share/opencode/opencode.db")
+        );
+        roots.xdg_data_home = Some(PathBuf::from("/real-xdg-data"));
+        assert_eq!(
+            opencode_db_path(&roots),
+            PathBuf::from("/real-xdg-data/opencode/opencode.db")
+        );
+        // OPENCODE_DB：裸文件名落在数据目录里，完整路径就是它自己。
+        roots.opencode_db = Some(PathBuf::from("opencode-next.db"));
+        assert_eq!(
+            opencode_db_path(&roots),
+            PathBuf::from("/real-xdg-data/opencode/opencode-next.db")
+        );
+        roots.opencode_db = Some(PathBuf::from("/elsewhere/custom.db"));
+        assert_eq!(
+            opencode_db_path(&roots),
+            PathBuf::from("/elsewhere/custom.db")
+        );
+
+        // 沙箱压过两者：导出了 OPENCODE_DB 的开发者也不会被测试写进去。
+        roots.sandbox_home = Some(PathBuf::from("/sandbox"));
+        assert_eq!(
+            opencode_db_path(&roots),
+            PathBuf::from("/sandbox/.local/share/opencode/opencode.db")
+        );
+    }
+
+    #[test]
+    fn deepseek_harness_keeps_its_logins_in_the_dsh_dir_under_the_home_on_every_platform() {
+        for os in [DesktopOs::Macos, DesktopOs::Windows, DesktopOs::Linux] {
+            assert_eq!(
+                dsh_credentials_path(&roots(os)),
+                PathBuf::from("/home/dev/.dsh/.credentials.yaml"),
+                "{os:?}: the official client does not look at APPDATA or XDG"
+            );
+        }
+        // 官方客户端自己认 DSH_HOME：挪过目录的用户要跟过去。
+        let mut moved = roots(DesktopOs::Linux);
+        moved.dsh_home = Some(PathBuf::from("/opt/dsh"));
+        assert_eq!(
+            dsh_credentials_path(&moved),
+            PathBuf::from("/opt/dsh/.credentials.yaml")
+        );
+        // 沙箱压过 DSH_HOME：测试不会写进开发机真实的 ~/.dsh。
+        moved.sandbox_home = Some(PathBuf::from("/sandbox"));
+        assert_eq!(
+            dsh_credentials_path(&moved),
+            PathBuf::from("/sandbox/.dsh/.credentials.yaml")
+        );
+    }
+
+    #[test]
     fn the_sandbox_root_wins_on_every_platform() {
         for os in [DesktopOs::Macos, DesktopOs::Windows, DesktopOs::Linux] {
             let mut sandboxed = roots(os);
@@ -829,7 +947,11 @@ mod tests {
             sandboxed.claude_config_dir = Some(PathBuf::from("/real-claude"));
             sandboxed.grok_home = Some(PathBuf::from("/real-grok"));
             sandboxed.qoder_cn_config_dir = Some(PathBuf::from("/real-qoder-cn"));
+            sandboxed.opencode_db = Some(PathBuf::from("/real-opencode/opencode.db"));
+            sandboxed.dsh_home = Some(PathBuf::from("/real-dsh"));
             for path in [
+                opencode_db_path(&sandboxed),
+                dsh_credentials_path(&sandboxed),
                 codex_auth_path(&sandboxed),
                 claude_credentials_path(&sandboxed),
                 cursor_state_db_path(&sandboxed),

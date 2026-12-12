@@ -59,6 +59,7 @@ fn tokens(subject: &str, email: &str) -> TokenSet {
 
 fn request<'a>(tokens: &'a TokenSet, email: &'a str) -> SwitchRequest<'a> {
     SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "grok",
         tokens,
         provider_state: None,

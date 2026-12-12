@@ -2,9 +2,9 @@ import { Overlay, Scroll, Text, View, cleanup, type JSX } from "nsh";
 import { paletteToken } from "../../../services/themeMode";
 import { Icon } from "../../../chrome/icons";
 import { Tip } from "../../../chrome/tooltip";
-import { promptVeil } from "../../../chrome/dialog";
+import { PromptVeil } from "../../../chrome/dialog";
 import { glassDividerColor, glassHover, glassSurface } from "../../../chrome/liquidGlass";
-import { createModalMotion, createVeilMotion } from "../../../chrome/motion";
+import { createModalMotion } from "../../../chrome/motion";
 import { mt } from "../marketStrings";
 import { WHEEL_LINE_HEIGHT } from "../../../chrome/wheel";
 // 「查看 SKILL.md…」悬浮窗 — my_skills/skill_reader 的市场侧最小对位
@@ -20,10 +20,8 @@ import { WHEEL_LINE_HEIGHT } from "../../../chrome/wheel";
 const MD_MAX_HEIGHT = "78%";
 
 export function SkillMdOverlay(props: { title: string; markdown: string; onClose(): void }): JSX.Element {
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   return (
@@ -40,19 +38,8 @@ export function SkillMdOverlay(props: { title: string; markdown: string; onClose
       }}
       onCancel={props.onClose}
     >
-      {/* Veil：Kit 对话框遮罩（prompt_veil），页面保持可见。 */}
-      <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-          opacity: veilMotion.opacity,
-        }}
-        onPress={props.onClose}
-      />
+      {/* Veil：共用的提示遮罩，页面虚化后保持可见。 */}
+      <PromptVeil onPress={props.onClose} />
       <View
         testID="mk-skill-md-overlay"
         style={{

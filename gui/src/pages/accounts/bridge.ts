@@ -49,6 +49,7 @@ function asAgentRows(value: unknown): AgentRow[] {
     if (typeof raw.id !== "string" || typeof raw.displayName !== "string") return [];
     const entry: AgentRow = { id: raw.id, displayName: raw.displayName };
     if (typeof raw.supportsOauth === "boolean") entry.supportsOauth = raw.supportsOauth;
+    if (typeof raw.supportsApiKey === "boolean") entry.supportsApiKey = raw.supportsApiKey;
     if (typeof raw.localSource === "string") entry.localSource = raw.localSource;
     const oauthModes = asOAuthModes(raw.oauthModes);
     if (oauthModes !== undefined) entry.oauthModes = oauthModes;

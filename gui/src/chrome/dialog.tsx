@@ -1,20 +1,27 @@
-import { Overlay, Text, View, cleanup, effect, signal, untracked, type JSX } from "nsh";
+import {
+  Overlay,
+  Text,
+  View,
+  cleanup,
+  effect,
+  platform,
+  signal,
+  untracked,
+  type JSX,
+  type ViewStyle,
+} from "nsh";
 import { isLight, paletteToken } from "../services/themeMode";
 import { t } from "../services/translation";
 import { glassHover, glassPressStyle, glassSurface } from "./liquidGlass";
-import {
-  createModalMotion,
-  createVeilMotion,
-  pressScaleStyle,
-} from "./motion";
+import { createModalMotion, createVeilMotion, pressScaleStyle } from "./motion";
 
 // Confirm dialogs — chrome::open_confirm / open_form_dialog parity
 // (chrome/dialog.rs). One shared surface: the card sits in the middle of the
 // window on both axes (open_centered parity, the same recipe as the import
 // modal), enters with a FadeSlide (opacity + a short settle from just above
-// rest), and sits on the shared prompt veil — a translucent wash that keeps
-// the page visible (theme.rs prompt_veil: black @ 0.28 dark / 0.18 light).
-// Kit dialogs read the same color from ThemeColor.overlay.
+// rest), and sits on the shared prompt veil — the page blurs under it and a
+// translucent wash keeps it visible (theme.rs prompt_veil: black @ 0.28
+// dark / 0.18 light). Kit dialogs read the same veil through `promptVeilStyle`.
 //
 // Custom self-buttoned surfaces (import modal, share sheet, reader) measure
 // themselves and center the same way — `openCentered` lands with the page
@@ -87,9 +94,60 @@ export function uninstallTitleNamed(name: string): string {
   return t("uninstallDialog.titleNamed").replace("{{name}}", name);
 }
 
-/** The veil behind every prompt (theme.rs prompt_veil). */
-export function promptVeil(): string {
+/** The veil's wash (theme.rs prompt_veil): the page stays visible through it. */
+function promptVeil(): string {
   return isLight() ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.28)";
+}
+
+/** How far the page blurs under a prompt's veil, in points. */
+const VEIL_BLUR_PX = 20;
+
+/**
+ * An all-opaque mask. On macOS a `backdropFilter` without one is AppKit's
+ * material: tinted, blurred by a radius of its own, and the page vanishes
+ * under a flat panel. Masked, it is the plain Gaussian blur at the radius
+ * given, as CSS's. The other platforms draw that blur unmasked.
+ */
+const VEIL_MASK = "linear-gradient(#000000, #000000)";
+
+const VEIL_FILL: ViewStyle = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
+
+/** The blur of the page under a prompt's veil. */
+function promptVeilBlur(): ViewStyle {
+  return {
+    backdropFilter: `blur(${VEIL_BLUR_PX}px)`,
+    ...(platform.os === "macos" ? { maskImage: VEIL_MASK } : {}),
+  };
+}
+
+/**
+ * The whole veil as one style, blur and wash, for a backdrop that is never
+ * faded (the kit `Dialog`'s). A veil that fades in is `PromptVeil`.
+ */
+export function promptVeilStyle(): ViewStyle {
+  return { backgroundColor: promptVeil(), ...promptVeilBlur() };
+}
+
+/**
+ * The veil behind a prompt that fades in: the page blurs from the first
+ * frame and the wash fades in over it. The blur is a layer of its own
+ * because macOS draws no backdrop under a view whose opacity is below 1:
+ * faded together with the wash, the blur would only snap on as the fade
+ * ends. The blur layer takes no press; the wash does (`onPress`).
+ */
+export function PromptVeil(props: { testID?: string; onPress?: () => void }): JSX.Element {
+  const veilMotion = createVeilMotion();
+  cleanup(() => veilMotion.stop());
+  return (
+    <>
+      <View style={{ ...VEIL_FILL, pointerEvents: "none", ...promptVeilBlur() }} />
+      <View
+        testID={props.testID}
+        style={{ ...VEIL_FILL, backgroundColor: promptVeil(), opacity: veilMotion.opacity }}
+        onPress={props.onPress}
+      />
+    </>
+  );
 }
 
 // The top confirm entry, as its own signal: an `effect` (the one reactive
@@ -118,10 +176,8 @@ export function DialogHost(): JSX.Element {
 }
 
 function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   const runOk = () => {
@@ -146,18 +202,7 @@ function ConfirmCard(props: { entry: ConfirmEntry }): JSX.Element {
       onCancel={() => close(props.entry.seq)}
       onPress={() => close(props.entry.seq)}
     >
-      {/* Veil: page stays visible through it. */}
-      <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-          opacity: veilMotion.opacity,
-        }}
-      />
+      <PromptVeil />
       <View
         style={{
           position: "absolute",

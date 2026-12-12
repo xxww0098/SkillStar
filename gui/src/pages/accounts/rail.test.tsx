@@ -81,6 +81,10 @@ test("dragging a rail row reorders agents and a later click still selects", asyn
   await app.waitUntil(() => app.texts().includes("claude-code,cursor,codex,kiro"));
   expect(app.accessibility("id:rail-cursor")?.selected).toBe(true);
 
+  // 拖完再点被拖的那一行也要选中：拖动已让平台取消那次按下，不能吞掉下一次点击。
+  await app.press("id:rail-codex");
+  expect(app.accessibility("id:rail-codex")?.selected).toBe(true);
+
   await app.press("id:rail-kiro");
   expect(app.accessibility("id:rail-kiro")?.selected).toBe(true);
 });

@@ -171,6 +171,7 @@ pub(crate) fn parse_usage(body: &str, now: i64, credits_label: &str) -> UsageRes
         reset_credit_kinds: None,
         subscription_expires_at: None,
         action: None,
+        money_readings: Vec::new(),
     })
 }
 
@@ -849,6 +850,7 @@ mod tests {
     #[test]
     fn codex_request_headers_include_chatgpt_account_id_from_account_or_state() {
         let mut creds = Credentials {
+            credential_kind: crate::CredentialKind::OAuth,
             tokens: crate::oauth::TokenSet {
                 access_token: "at-1".to_string(),
                 ..Default::default()

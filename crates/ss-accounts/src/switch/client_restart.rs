@@ -621,6 +621,7 @@ fn write_again(account: &Account, tokens: &TokenSet) -> AccountResult<()> {
     let state = account.provider_state()?;
     let snapshot = switch::snapshot(agent)?;
     let request = SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent,
         tokens,
         provider_state: state.as_ref(),

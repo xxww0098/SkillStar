@@ -77,6 +77,7 @@ fn snapshot(subscription_expires_at: Option<i64>) -> UsageSnapshot {
         reset_credit_kinds: None,
         subscription_expires_at,
         action: None,
+        money_readings: Vec::new(),
     }
 }
 

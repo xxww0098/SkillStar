@@ -213,8 +213,10 @@ the entry (an ignore that matches nothing fails the check).
 """ },
   { id = "RUSTSEC-2024-0449", reason = """
 unsafe-libyaml 0.2.11 — unmaintained. Reached through serde_yaml
-0.9.34+deprecated, a direct workspace dependency of ss-core, ss-mcp-hub and
-ss-skills: it parses SKILL.md front matter and agent MCP config files.
+0.9.34+deprecated, a direct workspace dependency of ss-core, ss-mcp-hub,
+ss-skills and ss-accounts: it parses SKILL.md front matter, agent MCP config
+files, and the credential file DeepSeek Harness keeps its login in (ss-accounts
+reads that file and checks its own edit of it against the same parser).
 serde_yaml is archived too, so nothing on this line will be fixed; the
 maintained candidates (serde_yaml_ng, serde-saphyr, serde_yml) each parse a
 little differently.

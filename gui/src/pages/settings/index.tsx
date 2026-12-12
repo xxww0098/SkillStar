@@ -2,7 +2,7 @@ import { ErrorBoundary, Scroll, Text, View, computed, effect, keymap, signal, wi
 import { Dialog } from "nsh/base";
 import { paletteToken } from "../../services/themeMode";
 import { t } from "../../services/translation";
-import { DialogHost, promptVeil } from "../../chrome/dialog";
+import { DialogHost, promptVeilStyle } from "../../chrome/dialog";
 import { BarIconButton } from "../../chrome/toolbar";
 import { Icon } from "../../chrome/icons";
 import { glassHover, glassSurface } from "../../chrome/liquidGlass";
@@ -44,7 +44,7 @@ export function SettingsDialog(props: {
       accessibilityLabel={t("sidebar.settings")}
       onOpenChange={close}
       backdropTestID="settings-veil"
-      backdropStyle={{ backgroundColor: promptVeil() }}
+      backdropStyle={promptVeilStyle()}
       style={{
         position: "absolute",
         left: (windowSize().width - width()) / 2,

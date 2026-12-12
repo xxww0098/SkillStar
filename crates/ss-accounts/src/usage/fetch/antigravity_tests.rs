@@ -552,6 +552,7 @@ fn onboard_user_steps_are_read_to_the_operation_name_and_the_project() {
 #[test]
 fn an_expired_access_token_is_never_traded_for_a_new_one() {
     let creds = Credentials {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: TokenSet {
             access_token: "at-expired".to_string(),
             refresh_token: Some("rt-1".to_string()),
@@ -611,6 +612,7 @@ fn quota_read_enriches_missing_identity_without_making_it_required() {
         }
     });
     let mut creds = Credentials {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: TokenSet {
             access_token: "at-test".to_string(),
             ..TokenSet::default()

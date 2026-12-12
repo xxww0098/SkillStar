@@ -69,6 +69,7 @@ fn request<'a>(
     email: Option<&'a str>,
 ) -> SwitchRequest<'a> {
     SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "qoder-cn",
         tokens,
         provider_state: None,

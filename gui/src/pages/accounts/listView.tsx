@@ -12,6 +12,7 @@ import {
   AccountActionButtons,
   AccountFooterMeta,
   AccountTitleText,
+  CredentialKindBadge,
   PlanBadge,
   QuotaErrorBadge,
   ReauthRow,
@@ -19,7 +20,8 @@ import {
   ServingBadge,
 } from "./card";
 import { CheckInRow } from "./checkIn";
-import { accountName, hasQuota, resetCardCount, windowOrder } from "./logic";
+import { accountName, hasQuota, isApiKey, resetCardCount, windowOrder } from "./logic";
+import { readingRows } from "./money";
 import { ResetCardCount } from "./resetCard";
 import { useResetCardTip } from "./resetCardTip";
 import { WindowMeter } from "./usageMeter";
@@ -189,7 +191,9 @@ function AccountListRow(slot: SlotContext & { reorder?: AccountReorderHandle | n
     () =>
       Boolean(slot.account().usage) &&
       slot.account().usage!.windows.length === 0 &&
-      (Boolean(slot.account().usage!.credits) || resetCards() !== null),
+      (Boolean(slot.account().usage!.credits) ||
+        readingRows(slot.account().usage).length > 0 ||
+        resetCards() !== null),
   );
   const emptyError = () => (slot.account().usage?.error ?? "").trim();
 
@@ -298,6 +302,7 @@ function AccountListRow(slot: SlotContext & { reorder?: AccountReorderHandle | n
           <If when={serving()}>
             <ServingBadge id={slot.account().id} compact />
           </If>
+          <CredentialKindBadge id={slot.account().id} account={slot.account()} compact />
           <PlanBadge id={slot.account().id} account={slot.account()} compact />
           <If when={Boolean(slot.account().usage?.error)}>
             <QuotaErrorBadge id={slot.account().id} error={slot.account().usage?.error ?? ""} />
@@ -380,6 +385,7 @@ function AccountListRow(slot: SlotContext & { reorder?: AccountReorderHandle | n
         >
           <ReauthRow
             id={slot.account().id}
+            apiKey={isApiKey(slot.account())}
             busy={busy()}
             onReauth={() => slot.props.onReauth(slot.account().id)}
           />

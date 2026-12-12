@@ -119,6 +119,7 @@ fn request<'a>(
     account_id: &'a str,
 ) -> SwitchRequest<'a> {
     SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "workbuddy",
         tokens,
         provider_state: state,

@@ -39,6 +39,7 @@ fn the_request_carries_the_device_token_and_the_client_type() {
 #[test]
 fn a_read_without_a_token_asks_for_a_new_login() {
     let creds = Credentials {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: TokenSet::default(),
         account_id: None,
         provider_state: None,
@@ -151,6 +152,7 @@ fn the_profile_is_only_read_when_the_record_lacks_a_name() {
         ..TokenSet::default()
     };
     let creds = Credentials {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: tokens.clone(),
         account_id: None,
         provider_state: None,

@@ -170,6 +170,7 @@ pub(crate) fn refresh_record_with(
     let previous_usage = clean_usage(&agent, stored.usage.clone());
     let credentials = Credentials {
         tokens: tokens.clone(),
+        credential_kind: stored.credential_kind,
         account_id: stored.account_id.clone(),
         provider_state: state.clone(),
         needs_identity: needs_profile_identity(&stored),
@@ -308,6 +309,7 @@ pub(crate) fn activate_with(
     let request = SwitchRequest {
         agent: &agent,
         tokens: &tokens,
+        credential_kind: account.credential_kind,
         provider_state: state.as_ref(),
         display_name: &account.display_name,
         account_id: account.account_id.as_deref(),
@@ -384,6 +386,7 @@ pub(crate) fn add_from_local_with(
         agent.id(),
         ImportedToken {
             tokens: local.tokens,
+            credential_kind: local.credential_kind,
             identity: local.identity,
             provider_state: local.provider_state,
         },
@@ -421,11 +424,12 @@ fn store_new(
     imported: ImportedToken,
     read_usage: UsageRead,
 ) -> AccountResult<AccountView> {
-    let mut account = Account::from_login(
+    let mut account = Account::from_credential(
         agent,
         &imported.identity,
         &imported.tokens,
         imported.provider_state.as_ref(),
+        imported.credential_kind,
         now_secs(),
     )?;
     verify_usage(&mut account, read_usage)?;
@@ -439,6 +443,7 @@ fn store_new(
 fn verify_usage(account: &mut Account, read_usage: UsageRead) -> AccountResult<()> {
     let credentials = Credentials {
         tokens: account.tokens()?,
+        credential_kind: account.credential_kind,
         account_id: account.account_id.clone(),
         provider_state: account.provider_state()?,
         needs_identity: needs_profile_identity(account),
@@ -566,7 +571,9 @@ fn needs_profile_identity(account: &Account) -> bool {
     let email = account.email.as_deref().unwrap_or("").trim();
     (account.agent == Agent::Antigravity.id()
         || account.agent == Agent::Cursor.id()
-        || account.agent == Agent::QoderCn.id())
+        || account.agent == Agent::QoderCn.id()
+        || account.agent == Agent::Opencode.id()
+        || account.agent == Agent::Deepseek.id())
         && (email.is_empty()
             || name.is_empty()
             || name.eq_ignore_ascii_case(&account.agent)
@@ -715,6 +722,7 @@ fn view_for_with(
         supports_check_in: supports_check_in(&account.agent),
         supports_switch: supports_switch(&account.agent),
         supports_reset_card: supports_reset_card(&account.agent),
+        credential_kind: account.credential_kind,
     }
 }
 
@@ -764,6 +772,7 @@ fn view_from_entry(entry: &IndexEntry, lives: &[AgentLive]) -> AccountView {
         supports_check_in: supports_check_in(&entry.agent),
         supports_switch: supports_switch(&entry.agent),
         supports_reset_card: supports_reset_card(&entry.agent),
+        credential_kind: entry.credential_kind,
     }
 }
 

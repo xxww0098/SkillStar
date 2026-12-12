@@ -187,6 +187,9 @@ pub struct IndexEntry {
     pub access_fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_fingerprint: Option<String>,
+    /// OAuth 令牌还是 API key：卡片要标出来，列表不必为此解密记录。
+    #[serde(default)]
+    pub credential_kind: crate::CredentialKind,
 }
 
 impl IndexEntry {
@@ -207,6 +210,7 @@ impl IndexEntry {
             check_in: account.check_in.clone(),
             access_fingerprint: account.access_fingerprint(),
             refresh_fingerprint: account.refresh_fingerprint(),
+            credential_kind: account.credential_kind,
         }
     }
 

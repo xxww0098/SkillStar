@@ -36,6 +36,7 @@ import {
   AccountCard,
   AccountFooterMeta,
   AccountTitleText,
+  CredentialKindBadge,
   PlanBadge,
   QuotaErrorBadge,
   ReauthRow,
@@ -46,12 +47,14 @@ import {
   accountName,
   formatCreditValue,
   hasQuota,
+  isApiKey,
   percentText,
   remainingTone,
   resetCardCount,
   windowLabel,
   windowOrder,
 } from "./logic";
+import { readingRows, readingText } from "./money";
 import { openAccountContextMenu } from "./accountContextMenu";
 import { CheckInRow } from "./checkIn";
 import { ResetCardCount } from "./resetCard";
@@ -158,8 +161,11 @@ function creditsSummary(account: AccountView, separator: string): string | null 
 }
 
 /**
- * 只有点数与重置卡的账号：两样并成一行，重置卡的过期时刻按类分行挂在提示里。这家能花卡时
- * 重置卡那一段就是花卡的入口（与别处的「N 张」同一枚）；给了 `onUseResetCard` 才有。
+ * 只有点数、金额读数与重置卡的账号：并成一行，重置卡的过期时刻按类分行挂在提示里。金额读数
+ * （钱包与花费的账号，如 DeepSeek）一句一行读数：列表视图用分隔符（` · `）把几句连成一句，
+ * 放不下整块换行；紧凑视图的分隔符是空格，几句各成一体、整句换行——连成一句会在窄卡上被
+ * 裁掉后半句。这家能花卡时重置卡那一段就是花卡的入口（与别处的「N 张」同一枚）；给了
+ * `onUseResetCard` 才有。
  */
 export function ExtrasLine(props: {
   account: Accessor<AccountView>;
@@ -170,7 +176,12 @@ export function ExtrasLine(props: {
 }): JSX.Element {
   const tip = useResetCardTip(() => props.account().usage);
   const credits = computed(() => creditsSummary(props.account(), props.separator));
+  const readings = computed(() => readingRows(props.account().usage).map(readingText));
   const resetCards = computed(() => resetCardCount(props.account().usage));
+  // 分隔符里有没有看得见的字：有就连成一句（列表视图的「·」），没有就各成一体（紧凑视图）。
+  const joint = props.separator.trim();
+  const line = () => readings().join(props.separator);
+  const muted = () => (props.onDark ? usageCardToken("fg_muted") : paletteToken("fg_muted"));
   return (
     <View
       tooltip={tip() === null ? undefined : <TipLines lines={tip()!} />}
@@ -183,8 +194,53 @@ export function ExtrasLine(props: {
       }}
     >
       <If when={credits() !== null}>
-        <Text style={{ fontSize: 10, color: props.onDark ? usageCardToken("fg_muted") : paletteToken("fg_muted") }}>
-          {resetCards() === null ? credits()! : `${credits()!}${props.separator}`}
+        <Text style={{ fontSize: 10, color: muted() }}>
+          {resetCards() === null && readings().length === 0
+            ? credits()!
+            : `${credits()!}${props.separator}`}
+        </Text>
+      </If>
+      <If
+        when={readings().length > 0 && joint.length > 0}
+        else={
+          <If when={readings().length > 0}>
+            <View
+              testID="acct-readings"
+              style={{
+                display: "flex",
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                columnGap: 5,
+                rowGap: 2,
+                minWidth: 0,
+                maxWidth: "100%",
+              }}
+            >
+              <Each of={readings()} key="index">
+                {(reading) => (
+                  <Text
+                    style={{
+                      fontSize: 10,
+                      color: muted(),
+                      flexShrink: 1,
+                      minWidth: 0,
+                      maxWidth: "100%",
+                    }}
+                  >
+                    {reading()}
+                  </Text>
+                )}
+              </Each>
+            </View>
+          </If>
+        }
+      >
+        <Text
+          testID="acct-readings"
+          style={{ fontSize: 10, color: muted(), flexShrink: 1, minWidth: 0 }}
+        >
+          {resetCards() === null ? line() : `${line()}${props.separator}`}
         </Text>
       </If>
       <If when={resetCards() !== null}>
@@ -253,10 +309,12 @@ function accountHeightSignature(acct: AccountView): string {
   const windows = available ? (usage?.windows.map((w) => w.label).join(",") ?? "") : "";
   const credits = available && usage?.credits ? 1 : 0;
   const resets = available && resetCardCount(usage) !== null ? 1 : 0;
+  // 金额读数一行一行叠在卡上：行数变了，卡的高度也变。
+  const readings = available ? readingRows(usage).length : 0;
   const error = available ? "" : (usage?.error ?? "").trim().replace(/\s+/g, " ");
   // 有处理入口时原因下面多一颗按钮，卡也跟着高一行。
   const action = usage?.action ? 1 : 0;
-  return `${acct.id}|${acct.requiresReauth ? 1 : 0}|${acct.supportsCheckIn ? 1 : 0}|${windows}|${credits}|${resets}|${action}|${error}`;
+  return `${acct.id}|${acct.requiresReauth ? 1 : 0}|${acct.supportsCheckIn ? 1 : 0}|${windows}|${credits}|${resets}|${action}|${error}|${readings}`;
 }
 
 /** 网格与紧凑视图共用的虚拟化多列行列表。 */
@@ -621,7 +679,17 @@ function CompactAccountCard(
           <If when={Boolean(slot.account().usage?.error)}>
             <QuotaErrorBadge id={slot.account().id} error={slot.account().usage?.error ?? ""} onDark />
           </If>
-          <View style={{ marginLeft: "auto", flexShrink: 0 }}>
+          <View
+            style={{
+              marginLeft: "auto",
+              flexShrink: 0,
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <CredentialKindBadge id={slot.account().id} account={slot.account()} compact onDark />
             <PlanBadge id={slot.account().id} account={slot.account()} compact onDark />
           </View>
         </View>
@@ -643,7 +711,11 @@ function CompactAccountCard(
               when={windows().length > 0}
               else={
                 <If
-                  when={Boolean(slot.account().usage?.credits) || resetCards() !== null}
+                  when={
+                    Boolean(slot.account().usage?.credits) ||
+                    readingRows(slot.account().usage).length > 0 ||
+                    resetCards() !== null
+                  }
                   else={
                     <Text
                       style={{
@@ -698,6 +770,7 @@ function CompactAccountCard(
         >
           <ReauthRow
             id={slot.account().id}
+            apiKey={isApiKey(slot.account())}
             busy={busy()}
             onReauth={() => slot.props.onReauth(slot.account().id)}
             onDark

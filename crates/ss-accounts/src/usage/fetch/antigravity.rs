@@ -188,6 +188,7 @@ fn fetch_from(
             reset_credit_kinds: read.banked_resets.map(|cards| cards.kinds),
             subscription_expires_at: None,
             action: None,
+            money_readings: Vec::new(),
         },
         tokens: creds.tokens.clone(),
         provider_state: Some(learned),

@@ -702,6 +702,7 @@ fn store_account(agent: &str, identity: Identity, tokens: TokenSet) -> Account {
 
 fn write(account: &Account) -> AccountResult<()> {
     switch::write(&SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: &account.agent,
         tokens: &account.tokens().expect("tokens"),
         provider_state: None,

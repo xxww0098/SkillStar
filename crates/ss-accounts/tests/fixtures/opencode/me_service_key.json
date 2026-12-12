@@ -1,0 +1,27 @@
+{
+  "workspace": {
+    "id": "wrk_01EXAMPLE00000000000000000",
+    "name": "Default"
+  },
+  "credential": {
+    "kind": "service_key",
+    "service_account": {
+      "id": "svc_01EXAMPLE000000000000000000000000000000000000000000000000",
+      "name": "Legacy: service@example.com"
+    },
+    "key_id": "sk_01EXAMPLE000000000000000000000000000",
+    "key_prefix": "oc_EXAMPLE00000000",
+    "expires_at": "2027-02-09T09:57:25.000Z"
+  },
+  "effective_role": "admin",
+  "permissions": "restricted",
+  "scopes": [
+    "models:read",
+    "models:request"
+  ],
+  "links": {
+    "index": "https://opencode.ai/console/api/v2",
+    "llms": "https://opencode.ai/console/api/v2/llms.txt",
+    "openapi": "https://opencode.ai/console/api/v2/openapi.json"
+  }
+}

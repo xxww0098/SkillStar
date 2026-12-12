@@ -185,6 +185,7 @@ fn the_account_profile_is_asked_for_only_until_it_is_usable() {
 #[test]
 fn a_read_without_a_token_asks_for_a_new_login() {
     let creds = Credentials {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: TokenSet::default(),
         account_id: None,
         provider_state: None,

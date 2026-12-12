@@ -5,7 +5,7 @@ import { Clipboard, type ContextMenuEvent } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
 import { t } from "../../services/translation";
 import { toast } from "../../shell/events";
-import { accountName, canSwitch } from "./logic";
+import { accountName, canSwitch, reauthCopyKeys } from "./logic";
 import { qt } from "./quotaPopoverStrings";
 import type { AccountView } from "./types";
 
@@ -51,7 +51,7 @@ export function buildAccountContextMenu(opts: AccountContextMenuOptions): MenuIt
 
   if (account.requiresReauth && opts.onReauth) {
     items.push({
-      label: t("accountsPage.reauthorize"),
+      label: t(reauthCopyKeys(account).action),
       disabled: busy,
       onSelect: opts.onReauth,
     });

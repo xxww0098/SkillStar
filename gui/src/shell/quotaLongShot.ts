@@ -18,14 +18,25 @@ import { waitQuotaShotLaidOut } from "./trayQuotaShotWindow";
 
 /** 后台截图窗挂载中（从点下分享到图拍完）：弹出窗那边挂出那一扇，它自己不上屏。 */
 export const quotaShotRendering = signal(false);
-/** 分享流程进行中（顶栏分享按钮转圈、不可再按）。 */
+/** 分享流程进行中（从点下分享到分享面板关掉）：顶栏分享按钮不可再按。 */
 export const quotaShotBusy = signal(false);
+/** 出图并写剪贴板进行中（从点下分享到剪贴板写完）：顶栏分享按钮呼吸。 */
+export const quotaShotWorking = signal(false);
+/** 长截图已写进剪贴板：顶栏分享按钮换成勾，停满 COPIED_MS 后换回。 */
+export const quotaShotCopied = signal(false);
 /** 面板内的短提示（已复制到剪贴板 / 失败原因）；null 为无。 */
 export const quotaShotNotice = signal<{ text: string; tone: "info" | "error" } | null>(null);
 
 /** 提示条停留时长（毫秒）：够读完一行，也不挡下一次操作。 */
 const NOTICE_MS = 2600;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * 写进剪贴板后那枚勾停留的时长（毫秒）：与 MCP 调用页的复制钮同一个节奏。流程比它
+ * 先结束（分享面板没弹出来，或用户随手关掉）也照常停满——勾是对「已复制」的确认。
+ */
+export const COPIED_MS = 1600;
+let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
 function showNotice(text: string, tone: "info" | "error"): void {
   quotaShotNotice.set({ text, tone });
@@ -34,6 +45,25 @@ function showNotice(text: string, tone: "info" | "error"): void {
     noticeTimer = null;
     quotaShotNotice.set(null);
   }, NOTICE_MS);
+}
+
+/** 勾挂上去并开始计时；之前那枚还没停满就被顶替。 */
+function showCopied(): void {
+  if (copiedTimer !== null) clearTimeout(copiedTimer);
+  quotaShotCopied.set(true);
+  copiedTimer = setTimeout(() => {
+    copiedTimer = null;
+    quotaShotCopied.set(false);
+  }, COPIED_MS);
+}
+
+/** 立刻收掉那枚勾（新一轮分享从呼吸开始，不接着上一轮的确认）。 */
+function clearCopied(): void {
+  if (copiedTimer !== null) {
+    clearTimeout(copiedTimer);
+    copiedTimer = null;
+  }
+  quotaShotCopied.set(false);
 }
 
 /** 编排用到的五条外部能力：默认接原生与 nsh，测试换成假实现。 */
@@ -73,6 +103,9 @@ export async function runQuotaLongShot(deps: QuotaShotDeps): Promise<void> {
     noticeTimer = null;
   }
   quotaShotNotice.set(null);
+  // 上一轮的勾还没停满就又点：收掉它，这一轮从呼吸开始。
+  clearCopied();
+  quotaShotWorking.set(true);
   let shared = false;
   trayPopoverPinned.set(true);
   try {
@@ -90,10 +123,13 @@ export async function runQuotaLongShot(deps: QuotaShotDeps): Promise<void> {
     try {
       await deps.copy(shot.dataUri);
       copied = true;
+      showCopied();
       showNotice(qt("quotaPopover.shareCopied"), "info");
     } catch {
       // 剪贴板写不进去：还有系统分享面板这条路。
     }
+    // 图已在手，呼吸到此为止：剩下的时间是用户在分享面板里选。
+    quotaShotWorking.set(false);
     try {
       await deps.share(shot.dataUri);
       shared = true;
@@ -105,6 +141,7 @@ export async function runQuotaLongShot(deps: QuotaShotDeps): Promise<void> {
     showNotice(qt("quotaPopover.shareFailed"), "error");
   } finally {
     quotaShotRendering.set(false);
+    quotaShotWorking.set(false);
     trayPopoverPinned.set(false);
     quotaShotBusy.set(false);
     if (shared) closeTrayQuotaPopover(false);

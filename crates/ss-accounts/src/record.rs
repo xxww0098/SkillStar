@@ -4,6 +4,7 @@
 //! plaintext token is crate-private, and nothing in this struct prints one.
 
 use serde::{Deserialize, Serialize};
+use crate::credential::CredentialKind;
 use crate::oauth::{Identity, TokenSet};
 use crate::usage::UsageSnapshot;
 use crate::CheckInState;
@@ -26,6 +27,10 @@ pub struct Account {
     /// secret: a live client credential is matched against it.
     #[serde(default)]
     pub account_id: Option<String>,
+    /// 这一行是 OAuth 令牌还是 API key。建行时定下，之后不变：换种类是另一条凭据，
+    /// 走的是重新添加。字段出现之前的记录都是 OAuth。
+    #[serde(default)]
+    pub credential_kind: CredentialKind,
     /// AES-256-GCM ciphertext of the JSON token set.
     pub tokens_encrypted: String,
     /// AES-256-GCM ciphertext of the provider-private state, when there is one.
@@ -58,12 +63,32 @@ pub struct Account {
 }
 
 impl Account {
-    /// Build a record from a finished login.
+    /// Build a record from a finished login: an OAuth credential.
     pub(crate) fn from_login(
         agent: &str,
         identity: &Identity,
         tokens: &TokenSet,
         provider_state: Option<&serde_json::Value>,
+        now: i64,
+    ) -> crate::AccountResult<Self> {
+        Self::from_credential(
+            agent,
+            identity,
+            tokens,
+            provider_state,
+            CredentialKind::OAuth,
+            now,
+        )
+    }
+
+    /// Build a record from any credential, an API key included (the key sits in
+    /// the access token's place and never expires).
+    pub(crate) fn from_credential(
+        agent: &str,
+        identity: &Identity,
+        tokens: &TokenSet,
+        provider_state: Option<&serde_json::Value>,
+        credential_kind: CredentialKind,
         now: i64,
     ) -> crate::AccountResult<Self> {
         let tokens_json = serde_json::to_string(tokens)?;
@@ -78,6 +103,7 @@ impl Account {
             email: identity.email.clone(),
             plan: identity.plan.clone(),
             account_id: identity.account_id.clone(),
+            credential_kind,
             tokens_encrypted: crate::crypto::encrypt(&tokens_json),
             provider_state_encrypted: None,
             access_fingerprint: None,

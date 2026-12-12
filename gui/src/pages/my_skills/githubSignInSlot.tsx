@@ -16,9 +16,9 @@ import {
 import { Icon } from "../../chrome/icons";
 import { IconSpin } from "../../chrome/feedback";
 import { bindDelayedFlag } from "../../chrome/delayedFlag";
-import { promptVeil } from "../../chrome/dialog";
+import { PromptVeil } from "../../chrome/dialog";
 import { glassHover, glassSurface } from "../../chrome/liquidGlass";
-import { createModalMotion, createVeilMotion } from "../../chrome/motion";
+import { createModalMotion } from "../../chrome/motion";
 import { paletteToken } from "../../services/themeMode";
 import { t, tf } from "../../services/translation";
 import { startJob, type JobRun } from "../../services/domainJob";
@@ -255,10 +255,8 @@ export function GitHubSignInHost(props: { bridge?: SignInBridge }): JSX.Element 
 const CARD_W = 420;
 
 function SignInCard(): JSX.Element {
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   return (
@@ -267,19 +265,7 @@ function SignInCard(): JSX.Element {
       onCancel={closeGitHubSignIn}
     >
       {/* Veil（点外关闭 → cancel）。 */}
-      <View
-        testID="github-sign-in-veil"
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-          opacity: veilMotion.opacity,
-        }}
-        onPress={closeGitHubSignIn}
-      />
+      <PromptVeil testID="github-sign-in-veil" onPress={closeGitHubSignIn} />
       {/* 居中层只管摆位，自己不吃指针：卡片外的按压落到遮罩上（运行时本来
           就跳过无监听的容器；无头测试的命中判定不跳，要靠这句）。 */}
       <View

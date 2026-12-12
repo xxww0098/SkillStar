@@ -1,7 +1,7 @@
 // 全局账号额度下拉窗单测与交互测试：覆盖纯逻辑（分组过滤、备选排序、异常聚合、
 // 多显示器边界夹紧定位）、偏好存储桥接，以及面板展开切号 / 隐私脱敏 / 全库刷新 / 空态引导。
 
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
 import { t, tf } from "../../services/translation";
 import {
   seedTrayQuotaPrefs,
@@ -40,6 +40,19 @@ function makeAccount(over: Partial<AccountView>): AccountView {
     usage: null,
     ...over,
   };
+}
+
+/** 顶栏分享按钮此刻露的字形：转圈帧 / 呼吸帧 / 勾，都没有就是分享那枚。 */
+function shareGlyph(app: App): "spin" | "pulse" | "done" | "share" {
+  if (app.shows("id:quota-popover-share-shot-spin")) return "spin";
+  if (app.shows("id:quota-popover-share-shot-pulse")) return "pulse";
+  if (app.shows("id:quota-popover-share-shot-done")) return "done";
+  return "share";
+}
+
+/** 分享按钮的不透明度，按整数百分比：原生过的是 f32，0.45 读回来差一点点。 */
+function shareOpacity(app: App): number {
+  return Math.round((app.viewStyle("id:quota-popover-share-shot")?.opacity ?? 0) * 100);
 }
 
 test("buildPopoverAgentGroups keeps configured or live agents only and sorts alternates by quota desc", () => {
@@ -416,6 +429,12 @@ test("dragging a quota card header reorders that agent and leaves hidden agents 
     app.texts().includes("claude-code,cursor,codex,antigravity,grok,zcode"),
   );
   expect(app.shows("id:quota-group-codex")).toBe(true);
+  // 拖动本身不算一次点击：松手不能把备选抽屉打开。
+  expect(app.shows("id:quota-alternates-codex")).toBe(false);
+
+  // 拖完再点同一张卡的展开按钮必须能展开：拖动已让平台取消那次按下，不能再吞掉下一次点击。
+  await app.press("id:quota-group-expand-codex");
+  await app.waitUntil(() => app.shows("id:quota-alternates-codex"));
 });
 
 test("popover renders active groups, expands alternates sorted by quota, switches, masks, and refreshes", async () => {
@@ -661,9 +680,54 @@ test("header offers the long screenshot in place of the workbench entry, and the
   await app.press("id:quota-popover-share-shot");
   await app.waitUntil(() => app.texts().some((s) => s.includes("share:requested")));
 
-  // 分享流程进行中按钮置灰：不可再按。
-  await app.host.send("popover-harness", { cmd: "set-share-busy", active: true });
+  // 出图中：字形还是分享那枚，明暗呼吸，按钮不可再按。不换成 loader 转圈——转圈读作
+  // 紧挨着的刷新键。
+  const share = "id:quota-popover-share-shot";
+  await app.host.send("popover-harness", { cmd: "set-share-phase", phase: "working" });
+  expect(app.enabled(share)).toBe(false);
+  await app.waitFor("id:quota-popover-share-shot-pulse");
+  // 等过 loader 那 300ms 的延迟再断言：换回转圈的话，转圈帧这时已经在了。
+  await app.wait(400);
+  expect(shareGlyph(app)).toBe("pulse");
+  // 呼吸本身就是忙碌的样子：按钮不按禁用置灰（置灰到一半就快看不见了）。
+  expect(shareOpacity(app)).toBe(100);
+
+  // 写进剪贴板了：换成勾，呼吸收起；勾也不置灰。
+  await app.host.send("popover-harness", { cmd: "set-share-phase", phase: "copied" });
+  await app.waitFor("id:quota-popover-share-shot-done");
+  expect(shareGlyph(app)).toBe("done");
+  expect(shareOpacity(app)).toBe(100);
+  expect(app.enabled(share)).toBe(false);
+
+  // 勾停够了、分享面板还开着：换回分享那枚，静止、按禁用置灰。
+  await app.host.send("popover-harness", { cmd: "set-share-phase", phase: "waiting" });
+  await app.waitUntil(() => shareGlyph(app) === "share");
+  expect(shareOpacity(app)).toBe(45);
+  expect(app.enabled(share)).toBe(false);
+
+  // 流程结束：按钮恢复可按。
+  await app.host.send("popover-harness", { cmd: "set-share-phase", phase: "idle" });
+  expect(shareOpacity(app)).toBe(100);
+  expect(app.enabled(share)).toBe(true);
+});
+
+test("reduced motion leaves the sharing glyph still, dimmed like a disabled button", async () => {
+  const app = await open(HOST, { width: 420, height: 640, reducedMotion: true });
+  await app.waitUntil(() => app.shows("id:quota-group-codex"));
+  expect(shareOpacity(app)).toBe(100);
+
+  // 出图中：字形不呼吸也不转，只剩禁用的置灰能说明它忙。
+  await app.host.send("popover-harness", { cmd: "set-share-phase", phase: "working" });
+  await app.waitFor("id:quota-popover-share-shot-pulse");
+  expect(shareGlyph(app)).toBe("pulse");
+  expect(shareOpacity(app)).toBe(45);
   expect(app.enabled("id:quota-popover-share-shot")).toBe(false);
+
+  // 写进剪贴板后的勾是静止的确认，不是动画：照常亮着。
+  await app.host.send("popover-harness", { cmd: "set-share-phase", phase: "copied" });
+  await app.waitFor("id:quota-popover-share-shot-done");
+  expect(shareGlyph(app)).toBe("done");
+  expect(shareOpacity(app)).toBe(100);
 });
 
 test("capture mode lays the whole card list out without a scroll box, then restores it", async () => {

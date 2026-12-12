@@ -2,11 +2,11 @@ import { Overlay, Text, View, cleanup, signal, type JSX, type Signal } from "nsh
 import { Input } from "nsh/base";
 import { SkillCardsImport } from "skillstar-gui/native";
 import { bindSlow } from "../../chrome/delayedFlag";
-import { promptVeil } from "../../chrome/dialog";
+import { PromptVeil } from "../../chrome/dialog";
 import { IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
 import { glassDividerColor, glassSurface } from "../../chrome/liquidGlass";
-import { createModalMotion, createVeilMotion } from "../../chrome/motion";
+import { createModalMotion } from "../../chrome/motion";
 import { endJob, putJob } from "../../shell/jobBoard";
 import { groupsChanged, requestImportSource, selectPage } from "../../shell/events";
 import { isLight, paletteToken } from "../../services/themeMode";
@@ -276,10 +276,8 @@ function DeckImportModalFrame(props: {
   onCancel: () => void;
   children: JSX.Element | JSX.Element[];
 }): JSX.Element {
-  const veilMotion = createVeilMotion();
   const cardMotion = createModalMotion();
   cleanup(() => {
-    veilMotion.stop();
     cardMotion.stop();
   });
   return (
@@ -296,20 +294,8 @@ function DeckImportModalFrame(props: {
       }}
       onCancel={props.onCancel}
     >
-      {/* Veil: the kit Dialog's overlay (theme.rs `overlay: prompt_veil()`),
-          a translucent wash the page stays visible through. */}
-      <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: promptVeil(),
-          opacity: veilMotion.opacity,
-        }}
-        onPress={props.onCancel}
-      />
+      {/* Veil: the shared prompt veil, the page blurred and washed under it. */}
+      <PromptVeil onPress={props.onCancel} />
       {/* Custom self-buttoned surfaces center in the window (chrome
           open_centered parity); `.modal-surface`: card on paper, panel on dark. */}
       <View

@@ -1,6 +1,7 @@
 // 统一额度窗口读数（WindowMeter）：工作台网格卡片、工作台列表视图与状态栏/托盘额度弹窗共用同一枚组件。
 // 结构：
-// - 顶行左侧：6×6 分档状态圆点 + 窗口名称 + 可选高对比度「已用/总量」胶囊；
+// - 顶行左侧：6×6 分档状态圆点 + 窗口名称 + 可选高对比度「已用/总量」胶囊（一行挤不下时胶囊先让位、
+//   尾部省略，窗口名称不带胶囊时才省略）；
 // - 顶行右侧：高对比度「重置倒计时 / 到期日」深色胶囊 + 粗体等宽剩余百分比（与所属窗口名同排一一绑定，无歧义）；
 // - 底轨：100% 等宽的 6pt 圆角细进度条 + 上下各探出 2pt 的匀速时间锚点竖线（倒计时置于顶行，不遮挡进度轨或时间线）。
 // 组件体内不预读响应式 props/signal。
@@ -25,6 +26,8 @@ import type { UsageWindow } from "./types";
 const TRACK_H = 6;
 const PACE_LINE_W = 2;
 const PACE_LINE_OVERSHOOT = 2;
+/** 「已用/总量」胶囊被挤时最窄到多少：还放得下几个数字加省略号，不缩成一枚空胶囊。 */
+const CHIP_MIN_W = 44;
 
 /** 剩余率分档 → 色（填充、状态点、百分比与紧凑胶囊同色）。 */
 export function toneColor(tone: ReturnType<typeof remainingTone>, onDark?: boolean): string {
@@ -115,7 +118,8 @@ export function WindowMeter(props: {
           <Text
             testID={`acct-win-label-${key()}`}
             style={{
-              flexShrink: 1,
+              // 带着胶囊时名字不让位：一行挤不下先截胶囊（它只是补充读数），名字是认窗口的。
+              flexShrink: chip() !== null ? 0 : 1,
               minWidth: 0,
               fontSize: props.compact ? 10 : 11,
               fontWeight: "600",
@@ -128,6 +132,7 @@ export function WindowMeter(props: {
           </Text>
           <If when={chip() !== null}>
             <View
+              testID={`acct-chip-${key()}`}
               style={{
                 display: "flex",
                 flexDirection: "row",
@@ -140,15 +145,21 @@ export function WindowMeter(props: {
                 borderColor: props.onDark
                   ? "rgba(255, 255, 255, 0.16)"
                   : paletteToken("border_soft"),
-                flexShrink: 0,
+                // 胶囊先让位，截到还认得出是个数为止；再挤才由外层裁掉。
+                flexShrink: 1,
+                minWidth: CHIP_MIN_W,
               }}
             >
               <Text
                 style={{
+                  flexShrink: 1,
+                  minWidth: 0,
                   fontSize: 10,
                   fontWeight: "600",
                   fontVariant: "tabular-nums",
                   color: props.onDark ? "#e9eef7" : paletteToken("fg_muted"),
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
                 }}
               >
                 {chip() ?? ""}

@@ -222,6 +222,7 @@ pub fn read(roots: &PathRoots) -> AccountResult<Option<LocalCredential>> {
     // 上游（zai / bigmodel）是账号的一部分：导入时记下来，额度与切号都读它。
     let provider_state = Some(zcode::provider_state(&stored.provider));
     Ok(Some(LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: stored.tokens,
         identity: stored.identity,
         provider_state,

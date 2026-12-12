@@ -201,6 +201,7 @@ pub(crate) fn read_for(
     let account_id = read_non_empty(&connection, AUTH_ID_KEY)?
         .or_else(|| crate::identity::jwt_subject_tail(&access_token));
     Ok(Some(LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: crate::oauth::TokenSet {
             expires_at: crate::identity::jwt_exp(&access_token),
             access_token,

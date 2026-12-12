@@ -10,8 +10,9 @@ import {
   type JSX,
   type Signal,
 } from "nsh";
-import { IconSpin } from "../../chrome/feedback";
+import { IconPulse, IconSpin } from "../../chrome/feedback";
 import { Icon, type IconName } from "../../chrome/icons";
+import { motionEnabled } from "../../chrome/motion";
 import {
   glassDividerColor,
   glassSurface,
@@ -58,8 +59,14 @@ export interface QuotaPopoverPanelProps {
   capturing?: boolean;
   /** 展开的分组；传入时与另一块面板共用（弹出窗与后台截图窗），不传时面板自己记。 */
   expandedAgent?: Signal<string | null>;
-  /** 分享流程进行中：顶栏分享按钮转圈且不可再按。 */
+  /** 用户展开或折叠了一张卡（画面高度随之变化）：调用方据此挡住随后那次失焦，别把弹出窗收起。 */
+  onExpandedChange?: () => void;
+  /** 分享流程进行中（出图到分享面板关掉）：顶栏分享按钮不可再按。 */
   shareBusy?: boolean;
+  /** 出图并写剪贴板进行中：顶栏分享按钮呼吸（不转圈）。 */
+  shareWorking?: boolean;
+  /** 长截图已写进剪贴板：顶栏分享按钮换成勾，停一下再换回。 */
+  shareCopied?: boolean;
   /** 面板内的短提示（已复制到剪贴板 / 失败原因）；null 为无。 */
   notice?: { text: string; tone: "info" | "error" } | null;
   /**
@@ -172,6 +179,7 @@ export function QuotaPopoverPanel(props: QuotaPopoverPanelProps): JSX.Element {
     const next = isExpanded(agentId) ? null : agentId;
     if (props.expandedAgent !== undefined) props.expandedAgent.set(next);
     else ownExpanded.set(next);
+    props.onExpandedChange?.();
   };
 
   const renderGroupList = (): JSX.Element => (
@@ -392,9 +400,10 @@ export function QuotaPopoverPanel(props: QuotaPopoverPanelProps): JSX.Element {
               />
               <HeaderIconBtn
                 testID="quota-popover-share-shot"
-                icon={props.shareBusy === true ? "loader" : "share"}
+                icon="share"
                 tip={qt("quotaPopover.shareLongShot")}
-                spin={props.shareBusy === true}
+                pulse={props.shareWorking === true}
+                done={props.shareCopied === true}
                 disabled={props.shareBusy === true || !hasGroups()}
                 onPress={() => props.onShareLongShot?.()}
               />
@@ -505,17 +514,32 @@ function HeaderIconBtn(props: {
   icon: IconName;
   tip: string;
   active?: boolean;
+  /** 刷新类动作在途：字形转圈。 */
   spin?: boolean;
+  /** 非刷新类动作在途：字形不换，明暗呼吸。紧挨着刷新键，转圈读作刷新。 */
+  pulse?: boolean;
+  /** 动作成功的短确认：字形换成成功色的勾，压过呼吸；停多久由调用方定。 */
+  done?: boolean;
   disabled?: boolean;
   onPress: () => void;
 }): JSX.Element {
+  const done = (): boolean => props.done === true;
+  const busy = (): boolean => !done() && (props.spin === true || props.pulse === true);
+  const ink = (): string =>
+    props.active ? paletteToken("accent_fg") : paletteToken("fg_muted");
+  /**
+   * 字形自己在表态（在动，或是那枚勾）时按钮不按禁用置灰，置灰会把它们一起压暗。
+   * 降低动态效果下呼吸是静止的，照禁用的样子置灰。
+   */
+  const speaking = (): boolean =>
+    done() || (busy() && (props.spin === true || motionEnabled()));
   return (
     <View tooltip={<Tip text={props.tip} />}>
       <View
         testID={props.testID}
         role="button"
         accessibilityLabel={props.tip}
-        accessibilityState={{ disabled: props.disabled === true, busy: props.spin === true }}
+        accessibilityState={{ disabled: props.disabled === true, busy: busy() }}
         style={{
           display: "flex",
           alignItems: "center",
@@ -526,7 +550,7 @@ function HeaderIconBtn(props: {
           borderWidth: 1,
           borderColor: props.active ? paletteToken("accent_soft_edge") : "transparent",
           backgroundColor: props.active ? paletteToken("accent_soft") : "transparent",
-          opacity: props.disabled && !props.spin ? 0.45 : 1,
+          opacity: props.disabled && !speaking() ? 0.45 : 1,
           cursor: props.disabled ? "default" : "pointer",
         }}
         hoverStyle={
@@ -539,20 +563,42 @@ function HeaderIconBtn(props: {
         onPress={props.disabled ? undefined : props.onPress}
       >
         <If
-          when={props.spin !== undefined}
+          when={done()}
           else={
-            <Icon
-              name={props.icon}
-              size={14}
-              color={props.active ? paletteToken("accent_fg") : paletteToken("fg_muted")}
-            />
+            <If
+              when={props.spin === undefined}
+              else={
+                <IconSpin
+                  name={props.icon}
+                  size={14}
+                  color={ink()}
+                  spin={props.spin === true}
+                  testID={`${props.testID}-spin`}
+                />
+              }
+            >
+              <If
+                when={props.pulse === undefined}
+                else={
+                  <IconPulse
+                    name={props.icon}
+                    size={14}
+                    color={ink()}
+                    pulse={props.pulse === true}
+                    testID={`${props.testID}-pulse`}
+                  />
+                }
+              >
+                <Icon name={props.icon} size={14} color={ink()} />
+              </If>
+            </If>
           }
         >
-          <IconSpin
-            name={props.icon}
+          <Icon
+            testID={`${props.testID}-done`}
+            name="check"
             size={14}
-            color={props.active ? paletteToken("accent_fg") : paletteToken("fg_muted")}
-            spin={props.spin === true}
+            color={paletteToken("ok")}
           />
         </If>
       </View>

@@ -1,4 +1,5 @@
-// 全局账号额度下拉窗子部件：well 内单列窗口读数（与工作台卡片共用同一枚 WindowMeter）、点数行与重置卡行。
+// 全局账号额度下拉窗子部件：well 内单列窗口读数（与工作台卡片共用同一枚 WindowMeter）、点数行、
+// 金额读数行与重置卡行。
 // 重置卡那一行的读数与工作台卡片共用同一枚胶囊（resetCard.tsx look="pill"）：这家能花卡时它是
 // 花卡的入口，点了由外层把主窗拉到前面、在主窗的共享确认卡里问（确认卡只画在主窗）。
 
@@ -13,10 +14,13 @@ import {
   usageCardToken,
 } from "./brandBackdrop";
 import { formatCreditValue, hasQuota, resetCardCount, windowOrder } from "./logic";
+import { readingLabel, readingRows, readingValue } from "./money";
 import { ResetCardCount } from "./resetCard";
 import { useResetCardTip } from "./resetCardTip";
 import { WindowMeter } from "./usageMeter";
-import type { AccountView, Credits } from "./types";
+import type { AccountView, Credits, MoneyReading } from "./types";
+
+const NO_READINGS: readonly MoneyReading[] = [];
 
 export function CompactQuotaWell(props: {
   account: AccountView;
@@ -36,6 +40,8 @@ export function CompactQuotaWell(props: {
     return next;
   });
   const creditsOrLast = computed(() => credits() ?? lastCredits);
+  // 金额读数（钱包与花费的账号，如 DeepSeek）：没有窗口，一行一行读钱。
+  const readings = computed(() => (available() ? readingRows(usage()) : NO_READINGS));
   const hasWindows = computed(() => windows().length > 0);
   let lastResetCards: number | null = null;
   const resetCards = computed(() => {
@@ -52,7 +58,9 @@ export function CompactQuotaWell(props: {
     if (next !== null) lastResetTip = next;
     return next ?? lastResetTip;
   });
-  const hasAboveResetCards = computed(() => windows().length > 0 || credits() !== null);
+  const hasAboveResetCards = computed(
+    () => windows().length > 0 || credits() !== null || readings().length > 0,
+  );
 
   return (
     <View
@@ -110,6 +118,15 @@ export function CompactQuotaWell(props: {
             hasWindows={hasWindows()}
           />
         </If>
+        <Each of={readings()} key="index">
+          {(reading, row) => (
+            <CompactReadingLine
+              reading={reading}
+              row={row}
+              hasAbove={() => windows().length > 0 || credits() !== null || row() > 0}
+            />
+          )}
+        </Each>
         <If when={resetCards() !== null}>
           <CompactResetCardsLine
             count={resetCardsOrLast()!}
@@ -167,6 +184,55 @@ function CompactCreditsLine(props: {
         }}
       >
         {formatCreditValue(props.credits, t("accountsPage.unlimited"))}
+      </Text>
+    </View>
+  );
+}
+
+/** 金额读数那一行（钱包余额、累计消费、近 30 天花费与请求数）：行首叫法、行尾读数，上面垫着别的行时是分隔行。 */
+function CompactReadingLine(props: {
+  reading: () => MoneyReading;
+  row: () => number;
+  hasAbove: () => boolean;
+}): JSX.Element {
+  return (
+    <View
+      testID={`quota-reading-${props.row()}`}
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 6,
+        width: "100%",
+        paddingTop: props.hasAbove() ? 5 : 0,
+        borderTopWidth: props.hasAbove() ? 1 : 0,
+        borderTopColor: quotaWellDividerColor(),
+      }}
+    >
+      <Text
+        style={{
+          flexShrink: 1,
+          minWidth: 0,
+          numberOfLines: 1,
+          textOverflow: "ellipsis",
+          fontSize: 10,
+          fontWeight: "500",
+          color: usageCardToken("fg_muted"),
+        }}
+      >
+        {`${readingLabel(props.reading())}:`}
+      </Text>
+      <Text
+        style={{
+          flexShrink: 0,
+          fontSize: 10,
+          fontWeight: "700",
+          fontVariant: "tabular-nums",
+          color: usageCardToken("fg"),
+        }}
+      >
+        {readingValue(props.reading())}
       </Text>
     </View>
   );

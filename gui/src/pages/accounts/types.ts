@@ -1,6 +1,6 @@
 // 账号页 DTO 镜像 —— native/src/facades/accounts.rs 直传的 ss-accounts 视图
 // 与额度快照。两侧 serde 都是 camelCase（AccountView 在
-// crates/ss-accounts/src/lib.rs，UsageSnapshot/UsageWindow/Credits 在
+// crates/ss-accounts/src/lib.rs，UsageSnapshot/UsageWindow/Credits/MoneyReading 在
 // crates/ss-accounts/src/usage/snapshot.rs，CheckInState 在
 // crates/ss-accounts/src/checkin/mod.rs，LoginStart 在
 // crates/ss-accounts/src/oauth/session.rs）；
@@ -26,11 +26,16 @@ export interface StartLoginOptions {
   region?: string;
 }
 
+/** ss-accounts CredentialKind（serde 写死的两个名字）：这一行账号拿什么证明自己。 */
+export type CredentialKind = "oauth" | "api-key";
+
 /** 桥 Accounts.agents() 的一行（能力与本地凭据来源元数据）。 */
 export interface AgentRow {
   id: string;
   displayName: string;
   supportsOauth?: boolean;
+  /** 这家 agent 收 API key：收，添加弹窗的 Token / JSON 页就是粘贴 API key 的入口。 */
+  supportsApiKey?: boolean;
   localSource?: string;
   oauthModes?: OAuthModeOption[];
 }
@@ -62,6 +67,25 @@ export interface Credits {
   remaining?: number | null;
   unlimited: boolean;
   unit: UsageUnit;
+}
+
+/** ss-accounts MoneyAmount：一笔钱，币种的主单位（人民币的元、美元的元）。 */
+export interface MoneyAmount {
+  amount: number;
+  /** ISO 4217：`CNY`、`USD`。 */
+  currency: string;
+}
+
+/** ss-accounts MoneyReading：一行金额读数——上游记的是钱包与花费、不是周期窗口时（DeepSeek）。不是窗口：不会从头再来，所以没有百分比，也没有重置。 */
+export interface MoneyReading {
+  /** 稳定的 key，页面按它换叫法：`wallets` / `total_spend` / `recent_spend`。 */
+  key: string;
+  /** 上游自己的叫法；页面认得的 key 不用它。 */
+  label: string;
+  /** 这一行上的几笔钱，顺序由 key 定：钱包那一行先是充值余额，再是赠金余额。 */
+  amounts: MoneyAmount[];
+  /** 一段时间的花费背后有多少次请求；上游数了才有。 */
+  count?: number | null;
 }
 
 /** ss-accounts ResetCardKind：一类可用重置卡——重置的是哪个窗口、还剩几张、每张何时过期。 */
@@ -123,6 +147,8 @@ export interface UsageSnapshot {
   action?: UsageAction | null;
   /** 订阅到期时刻，Unix 秒：本期付到何时，照抄上游字段（自动续费的在这一刻续费）。上游不报套餐期限的 agent 没有这一项。 */
   subscriptionExpiresAt?: number | null;
+  /** 账户里的钱与花掉的钱（DeepSeek：充值余额 / 赠金余额、累计消费、近 30 天花费与请求数）。别的 agent 没有这一项。 */
+  moneyReadings?: MoneyReading[] | null;
 }
 
 /** ss-accounts CheckInOutcome（serde snake_case）：上一次签到怎么收的场。 */
@@ -169,6 +195,8 @@ export interface AccountView {
   autoCheckIn?: boolean;
   /** 上一次签到的答案；从没问过时为空。 */
   checkIn?: CheckInState | null;
+  /** 这一行拿什么证明自己（OpenCode 两种都有）。缺省是 OAuth：这一项出现之前的视图都是登录得来的。API key 的行不刷新、不过期，失效了只能重新粘贴，「重新授权」对它是重新粘贴。 */
+  credentialKind?: CredentialKind;
 }
 
 /** ss-accounts AgentLive：每个 agent 此刻在服务谁（读不到时 identity 为空）。 */

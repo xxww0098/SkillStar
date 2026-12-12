@@ -634,6 +634,20 @@
 - 后果：用户的账号多了一件点一下就不可逆的事，所以入口只在能花、手里还有卡的账号上出现，确认卡走警告形态，上面写明花哪一种、回满哪个额度、用掉不退。代价与没验证的部分：两家的请求与答复形状都取自官方客户端的静态取证（ZCode 4.2.0 的 `useCodingPlanReset`、Codex rust-v0.175.0 的 `consume_rate_limit_reset_credit`），**真实的「花掉」答复没有抓到过**——抓一次就要真花一张卡。解析按官方代码写、用合成的答复钉住；第一次真机花卡就是它的验证，形状有出入就按真实返回改解析并补 fixture。Antigravity 的接口形状只有官方 proto 为据，同样没有真实样本。这一版不在托盘下拉窗里直接花：点了先回主窗，确认卡只画在主窗；分享的长截图里那一枚只是读数。
 - 证据：`crates/ss-accounts/src/reset_card/{mod.rs,codex.rs,codex_tests.rs,zcode.rs,zcode_tests.rs,mod_tests.rs}`、`crates/ss-accounts/src/live_tokens.rs`、`crates/ss-accounts/src/agents.rs`、`gui/native/src/facades/accounts.rs`、`gui/src/pages/accounts/{resetCard.tsx,resetCardFlow.ts,resetCard.test.tsx,resetCard.test.host.tsx}`、[Usage](./features/usage/README.md#花掉一张重置卡use_reset_card)、[Accounts](./features/accounts/README.md#花掉一张重置卡)、[boundaries](./boundaries.md)。
 
+## D-136：账号的凭据种类记在账号记录上
+
+- 日期：2026-12-12
+- 状态：accepted
+- 背景：受管账号此前只有一种凭据——一套会过期的 OAuth 令牌，账号模型里没有「这一行拿什么证明自己」这一格。OpenCode 的官方客户端（`@opencode/cli` 2.5.1）在同一个 integration 下挂两种认证方式：设备授权的浏览器登录，与「API key (service account)」，两种存在同一张 `credential` 表里、争同一行「当前」。接 OpenCode 时要么把 API key 塞进令牌的位置并靠「有没有 refresh token」去猜，要么把种类明写出来；前者会让刷新、过期、失效后的去处（重新登录还是重新粘贴）都建立在推断上，而且每加一家这样的客户端都要再猜一遍。
+- 决策：
+  1. 凭据种类是账号记录上的一等字段（[`credential.rs`](../crates/ss-accounts/src/credential.rs) 的 `CredentialKind`：`oauth` / `api-key`），跟 `Account` → `IndexEntry` → `AccountView` 一起走，也是导入、额度读取与切号写回入参（`ImportedToken` / `LocalCredential` / `Credentials` / `SwitchRequest`）上的一格。缺省是 `oauth`：这个字段出现之前的每一条记录都是登录得来的，读旧账号库不需要迁移。两个拼写是账号库、桥与界面共用的契约（`api-key` 的短横线写死，不靠 kebab-case 的自动改名）。
+  2. 一个客户端有两种凭据时接成**一个 agent 加一格种类**，不拆成两个 agent：同一个客户端、同一张凭据表、同一行「当前」，拆开「当前在服务谁」就对不上。
+  3. API key 存在 access token 的位置上，没有 refresh token、没有过期时刻，刷新这一步对它什么都不做；被上游拒了是 `AuthRequired`，只能重新粘贴，界面不说「重新授权」。
+  4. 哪家收 API key 由注册表说（`AgentSpec.api_key`，桥下发 `AgentRow.supportsApiKey`），页面不按客户端 id 分支。入口复用添加弹窗已有的粘贴页：收 key 的那家，这一页改说 API key。今天只有 OpenCode 收，由测试点名。
+  5. OpenCode 的取证口径不变：请求与答复照官方客户端写；真机只验证过的那一部分照实写进文档，没走通的逐项登记（见 [Accounts](./features/accounts/README.md#验证)），fixture 由真实返回脱敏落盘，没有真实样本的注明是合成的。旧版本客户端留下的 `opencode-go` 那一族凭据只读不写。
+- 后果：刷新、过期与失效后的去处都读这一格，不再推断；后来再有「两种凭据」的客户端只需要在自己的注册项上标一格。代价：账号记录多一个字段（旧记录靠缺省值读通），全链路的入参多一格；界面上 API key 的行多一枚徽章。没验证的部分（2026-12-12）：OpenCode 的设备授权登录与刷新、切号写回后正在运行的客户端会不会立刻换过来，都只在静态取证的层面上成立；额度读取的两条路已在真实账号上走过，仍没走通的逐项以 [Accounts](./features/accounts/README.md#验证) 为准。
+- 证据：`crates/ss-accounts/src/credential.rs`、`record.rs`、`store.rs`、`token_import.rs`、`agents.rs`（`opencode_is_the_one_agent_with_an_api_key_leg`）、`oauth/agents/opencode.rs`、`usage/fetch/opencode.rs`、`switch/opencode.rs`、`gui/native/src/facades/accounts.rs`、`gui/src/pages/accounts/{addFlow.ts,card.tsx,credentialKind.test.tsx}`、[Accounts](./features/accounts/README.md#opencode一个-agent两种凭据)、[Usage](./features/usage/README.md#每家端点与解析)。
+
 ## 新增记录格式
 
 ```text

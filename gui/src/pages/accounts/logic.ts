@@ -14,6 +14,7 @@ import type {
   UsageSnapshot,
   UsageWindow,
 } from "./types";
+import { readingRows, readingsEqual } from "./money";
 
 /** hex + 两位 alpha：把 palette 的实色降到 x% 底（GPUI rgb().alpha() 对位）。 */
 export function withAlpha(hex: string, alpha: number): string {
@@ -44,7 +45,8 @@ export type PlanKind =
 /** 按档位从高到低匹配的词根；先命中的档位决定徽标颜色。 */
 const PLAN_LEVEL_WORDS: { kind: PlanKind; words: readonly string[] }[] = [
   { kind: "enterprise", words: ["enterprise"] },
-  { kind: "team", words: ["team", "business"] },
+  // `teams` 是复数（OpenCode 的 Go Teams）：只认 `team`，它会被 `go` 认成轻档。
+  { kind: "team", words: ["team", "teams", "business"] },
   // `promax` 是拼接词（Codex Pro Max），切词切不出 `max`，单独列出才归得了顶档。
   { kind: "ultra", words: ["ultra", "max", "heavy", "promax"] },
   { kind: "pro", words: ["pro", "prolite", "professional", "supergrok"] },
@@ -345,12 +347,13 @@ export function resetCardExpiry(usage: UsageSnapshot | null | undefined): number
   return Math.floor(raw);
 }
 
-/** 额度区是否有可画的窗口、credits 或重置卡（决定空态行）。 */
+/** 额度区是否有可画的窗口、credits、金额读数或重置卡（决定空态行）。 */
 export function hasQuota(usage: UsageSnapshot | null | undefined): boolean {
   if (usage === null || usage === undefined) return false;
   return (
     usage.windows.length > 0 ||
     (usage.credits !== null && usage.credits !== undefined) ||
+    readingRows(usage).length > 0 ||
     resetCardCount(usage) !== null
   );
 }
@@ -673,7 +676,8 @@ function usageEqual(a: UsageSnapshot | null | undefined, b: UsageSnapshot | null
     (a.resetCredits ?? null) !== (b.resetCredits ?? null) ||
     (a.resetCreditsExpiresAt ?? null) !== (b.resetCreditsExpiresAt ?? null) ||
     (a.subscriptionExpiresAt ?? null) !== (b.subscriptionExpiresAt ?? null) ||
-    !resetCardKindsEqual(a.resetCreditKinds, b.resetCreditKinds)
+    !resetCardKindsEqual(a.resetCreditKinds, b.resetCreditKinds) ||
+    !readingsEqual(a.moneyReadings, b.moneyReadings)
   ) {
     return false;
   }
@@ -743,9 +747,25 @@ export function accountViewEqual(a: AccountView, b: AccountView): boolean {
     (a.supportsResetCard === true) === (b.supportsResetCard === true) &&
     (a.supportsSwitch === false) === (b.supportsSwitch === false) &&
     (a.autoCheckIn === true) === (b.autoCheckIn === true) &&
+    isApiKey(a) === isApiKey(b) &&
     checkInStateEqual(a.checkIn, b.checkIn) &&
     usageEqual(a.usage, b.usage)
   );
+}
+
+/** 这一行是不是一枚 API key（不是，或没说，就是 OAuth 登录）。 */
+export function isApiKey(account: AccountView): boolean {
+  return account.credentialKind === "api-key";
+}
+
+/**
+ * 凭据失效时的两句：登录是「登录已失效 / 重新授权」，API key 是「API key 已失效 / 重新
+ * 粘贴」——key 不走浏览器授权，失效了只能再贴一枚。上下文菜单、卡片行、托盘窗共用。
+ */
+export function reauthCopyKeys(account: AccountView): { needed: string; action: string } {
+  return isApiKey(account)
+    ? { needed: "accountsPage.reauthNeededApiKey", action: "accountsPage.rePasteApiKey" }
+    : { needed: "accountsPage.reauthNeeded", action: "accountsPage.reauthorize" };
 }
 
 export function accountsEqual(a: AccountView[], b: AccountView[]): boolean {

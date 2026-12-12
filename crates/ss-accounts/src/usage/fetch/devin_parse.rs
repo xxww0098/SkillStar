@@ -272,6 +272,7 @@ pub(crate) fn snapshot_from(root: &Value, status: Option<&Value>, now: i64) -> U
         reset_credit_kinds: None,
         subscription_expires_at: None,
         action: None,
+        money_readings: Vec::new(),
     }
 }
 

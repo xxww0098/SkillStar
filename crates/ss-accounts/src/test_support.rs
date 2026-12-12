@@ -49,6 +49,10 @@ impl Sandbox {
             ("XDG_CONFIG_HOME", None),
             ("XDG_DATA_HOME", None),
             ("APPDATA", None),
+            // OpenCode 的凭据库覆盖：测试永远落在沙箱里，不读开发机的真库。
+            ("OPENCODE_DB", None),
+            // DeepSeek Harness 的主目录覆盖：同上，测试不写开发机真实的 ~/.dsh。
+            ("DSH_HOME", None),
             // Antigravity 的 OAuth client 与端点覆盖：测试永远用内置值。
             ("SKILLSTAR_ANTIGRAVITY_CLIENT_ID", None),
             ("SKILLSTAR_ANTIGRAVITY_CLIENT_SECRET", None),

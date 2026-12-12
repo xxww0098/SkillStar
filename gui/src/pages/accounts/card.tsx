@@ -16,6 +16,7 @@ import {
   accountName,
   accountTitleTip,
   canSwitch,
+  isApiKey,
   maskAccountText,
   nowSecs,
   planKind,
@@ -257,7 +258,13 @@ export function AccountCard(props: {
       </View>
 
       <If when={props.account.requiresReauth}>
-        <ReauthRow id={props.account.id} busy={props.busy} onReauth={props.onReauth} onDark />
+        <ReauthRow
+          id={props.account.id}
+          apiKey={isApiKey(props.account)}
+          busy={props.busy}
+          onReauth={props.onReauth}
+          onDark
+        />
       </If>
 
       <QuotaArea
@@ -357,7 +364,17 @@ function CardTop(props: {
         <QuotaErrorBadge id={props.account.id} error={props.account.usage?.error ?? ""} onDark />
       </If>
 
-      <View style={{ marginLeft: "auto", flexShrink: 0 }}>
+      <View
+        style={{
+          marginLeft: "auto",
+          flexShrink: 0,
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+        }}
+      >
+        <CredentialKindBadge id={props.account.id} account={props.account} onDark />
         <PlanBadge id={props.account.id} account={props.account} onDark />
       </View>
     </View>
@@ -442,6 +459,49 @@ export function ServingBadge(props: { id: string; compact?: boolean; onDark?: bo
   );
 }
 
+/**
+ * 凭据种类徽章：这一行是粘贴进来的 API key，不是浏览器登录得来的。只有 API key 的行才出
+ * （登录是常态，不标）。中性的灰白胶囊，不与套餐徽章的配色抢眼。
+ */
+export function CredentialKindBadge(props: {
+  id: string;
+  account: AccountView;
+  compact?: boolean;
+  onDark?: boolean;
+}): JSX.Element {
+  const apiKey = computed(() => isApiKey(props.account));
+  const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
+  return (
+    <If when={apiKey()}>
+      <View
+        testID={`acct-credential-${props.id}`}
+        tooltip={<Tip text={t("accountsPage.apiKeyBadgeTip")} />}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          paddingHorizontal: props.compact ? 5 : 6,
+          height: props.compact ? 17 : 18,
+          borderRadius: 999,
+          backgroundColor: "rgba(255, 255, 255, 0.10)",
+          flexShrink: 0,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 10,
+            fontWeight: "600",
+            letterSpacing: 0.3,
+            color: tok("fg_muted"),
+          }}
+        >
+          API key
+        </Text>
+      </View>
+    </If>
+  );
+}
+
 /** 套餐徽章：顶档（Max / Ultra / Heavy / Pro Max）、次顶（Ultra 5X / Pro+）、pro、plus、lite、team、enterprise、free 各上一色。 */
 export function PlanBadge(props: {
   id: string;
@@ -512,14 +572,23 @@ export function QuotaErrorBadge(props: { id: string; error: string; onDark?: boo
   );
 }
 
-/** 登录凭据失效提示与重新授权按钮。 */
+/**
+ * 登录凭据失效提示与重新授权按钮。API key 的行说的是「API key 已失效 / 重新粘贴」：key
+ * 不走浏览器授权，失效了只能再贴一枚（`state.reauth` 对它开的是粘贴页）。
+ */
 export function ReauthRow(props: {
   id: string;
+  /** 这一行是 API key：两句都换成粘贴的说法。 */
+  apiKey?: boolean;
   busy: boolean;
   onReauth: () => void;
   onDark?: boolean;
 }): JSX.Element {
   const tok = (key: UsageCardToken) => (props.onDark ? usageCardToken(key) : paletteToken(key));
+  const copy = () =>
+    props.apiKey === true
+      ? { needed: t("accountsPage.reauthNeededApiKey"), action: t("accountsPage.rePasteApiKey") }
+      : { needed: t("accountsPage.reauthNeeded"), action: t("accountsPage.reauthorize") };
   return (
     <View
       style={{
@@ -558,7 +627,7 @@ export function ReauthRow(props: {
             color: tok("danger_fg"),
           }}
         >
-          {t("accountsPage.reauthNeeded")}
+          {copy().needed}
         </Text>
       </View>
 
@@ -597,7 +666,7 @@ export function ReauthRow(props: {
             color: tok("danger_fg"),
           }}
         >
-          {t("accountsPage.reauthorize")}
+          {copy().action}
         </Text>
       </View>
     </View>

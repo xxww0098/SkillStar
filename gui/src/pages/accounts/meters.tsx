@@ -3,6 +3,8 @@
 // - 内部窗口进度行直接复用与托盘弹窗、列表视图统一的 WindowMeter（usageMeter.tsx），保证所有
 //   表面的进度条、高对比度倒计时胶囊、状态色点与百分比完全一致且 100% 等宽；
 // - 可用积分与重置卡收于内部矩形底部分隔行（同时存在时同排左右并置，保持横向名片紧凑比例）；
+// - 上游记的是钱包与花费的账号（DeepSeek）没有窗口：头一行的钱包余额用纯积分卡的大字，其余
+//   读数（累计消费、近 30 天花费与请求数）是它下面的分隔小字行，没有百分比；
 // - 无数据、纯积分或读取异常时在内部矩形内垂直居中。
 
 import { Text, View, computed, openUrl, type Accessor, type JSX } from "nsh";
@@ -21,10 +23,13 @@ import {
   resetCardCount,
   windowOrder,
 } from "./logic";
+import { readingLabel, readingRows, readingValue } from "./money";
 import { ResetCardCount } from "./resetCard";
 import { useResetCardTip } from "./resetCardTip";
 import { WindowMeter } from "./usageMeter";
-import type { Credits, UsageAction, UsageSnapshot } from "./types";
+import type { Credits, MoneyReading, UsageAction, UsageSnapshot } from "./types";
+
+const NO_READINGS: readonly MoneyReading[] = [];
 
 export function QuotaArea(props: {
   agentId?: string;
@@ -39,11 +44,13 @@ export function QuotaArea(props: {
   const available = computed(() => hasQuota(props.usage));
   const windows = computed(() => (available() ? windowOrder(props.usage?.windows ?? []) : []));
   const credits = () => props.usage?.credits ?? null;
+  const readings = computed(() => (available() ? readingRows(props.usage) : NO_READINGS));
   const resetCards = () => resetCardCount(props.usage);
   const resetTip = useResetCardTip(() => props.usage);
   const errorText = () => (props.usage?.error ?? "").trim().replace(/\s+/g, " ");
   const action = () => props.usage?.action ?? null;
-  const hasFooterRows = () => credits() !== null || resetCards() !== null;
+  const hasFooterRows = () =>
+    credits() !== null || readings().length > 0 || resetCards() !== null;
 
   return (
     <View
@@ -122,7 +129,12 @@ export function QuotaArea(props: {
 
           <If when={hasFooterRows()}>
             <If
-              when={windows().length > 0 && credits() !== null && resetCards() !== null}
+              when={
+                windows().length > 0 &&
+                credits() !== null &&
+                resetCards() !== null &&
+                readings().length === 0
+              }
               else={
                 <View
                   style={{
@@ -141,11 +153,25 @@ export function QuotaArea(props: {
                       prominent={windows().length === 0}
                     />
                   </If>
+                  <Each of={readings()} key="index">
+                    {(reading, row) => (
+                      <ReadingInlineRow
+                        reading={reading}
+                        row={row}
+                        divided={() =>
+                          windows().length > 0 || credits() !== null || row() > 0
+                        }
+                        prominent={() =>
+                          row() === 0 && windows().length === 0 && credits() === null
+                        }
+                      />
+                    )}
+                  </Each>
                   <If when={resetCards() !== null}>
                     <ResetCardsInlineRow
                       count={() => resetCards()!}
                       tip={resetTip}
-                      divided={windows().length > 0 || credits() !== null}
+                      divided={windows().length > 0 || credits() !== null || readings().length > 0}
                       onUse={props.onUseResetCard}
                       busy={props.busy}
                     />
@@ -312,6 +338,62 @@ function CreditsInlineRow(props: {
         }}
       >
         {formatCreditValue(props.credits(), t("accountsPage.unlimited"))}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * 内部矩形里的一行金额读数（钱包余额、累计消费、近 30 天花费与请求数）：上面垫着窗口、
+ * 积分或另一行读数时是分隔行；整个内框只有读数时，头一行用纯积分卡的大字。
+ */
+function ReadingInlineRow(props: {
+  reading: () => MoneyReading;
+  row: () => number;
+  divided: () => boolean;
+  prominent: () => boolean;
+}): JSX.Element {
+  const testID = () => `acct-reading-${props.row()}`;
+  return (
+    <View
+      testID={testID()}
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        width: "100%",
+        paddingTop: props.divided() ? 5 : 0,
+        paddingVertical: props.prominent() ? 2 : undefined,
+        borderTopWidth: props.divided() ? 1 : 0,
+        borderTopColor: quotaWellDividerColor(),
+      }}
+    >
+      <Text
+        style={{
+          flexShrink: 1,
+          minWidth: 0,
+          numberOfLines: 1,
+          textOverflow: "ellipsis",
+          fontSize: props.prominent() ? 11 : 10,
+          fontWeight: props.prominent() ? "600" : "500",
+          color: usageCardToken("fg_muted"),
+        }}
+      >
+        {`${readingLabel(props.reading())}:`}
+      </Text>
+      <Text
+        testID={`${testID()}-value`}
+        style={{
+          flexShrink: 0,
+          fontSize: props.prominent() ? 14 : 10,
+          fontWeight: "700",
+          fontVariant: "tabular-nums",
+          color: usageCardToken("fg"),
+        }}
+      >
+        {readingValue(props.reading())}
       </Text>
     </View>
   );

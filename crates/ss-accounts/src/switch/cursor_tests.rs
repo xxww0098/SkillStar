@@ -76,6 +76,7 @@ fn tokens(auth_id: &str) -> TokenSet {
 
 fn request<'a>(tokens: &'a TokenSet) -> SwitchRequest<'a> {
     SwitchRequest {
+        credential_kind: crate::CredentialKind::OAuth,
         agent: "cursor",
         tokens,
         provider_state: None,

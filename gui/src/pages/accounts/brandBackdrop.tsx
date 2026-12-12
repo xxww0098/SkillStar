@@ -1,4 +1,4 @@
-// 账号额度卡的 10 家专属品牌暗色温背景层与深色恒定表面原语：
+// 账号额度卡的各家专属品牌暗色温背景层与深色恒定表面原语：
 // 1. 每家受管 Agent 拥有独立设计的暗色温氛围渐变与半调点阵（设计矢量源文件见
 //    gui/assets/usage-backdrops/*.svg，运行时加载预渲染并内联的 data:image/jpeg;base64,…），
 //    兼顾单文件二进制零路径依赖与系统原生图片硬解（首帧直出、零卡顿）。
@@ -32,7 +32,7 @@ interface BrandCardAtmosphere {
   readonly borderServing: string;
 }
 
-/** 10 家受管智能体 + fallback 的专属暗色温表面氛围表。 */
+/** 每家受管智能体 + fallback 的专属暗色温表面氛围表。 */
 export const BRAND_CARD_ATMOSPHERES: Readonly<Record<BrandMarkKey, BrandCardAtmosphere>> = {
   codex: {
     cardBg: "#15161d",
@@ -94,6 +94,20 @@ export const BRAND_CARD_ATMOSPHERES: Readonly<Record<BrandMarkKey, BrandCardAtmo
     borderHover: "rgba(187, 247, 208, 0.34)",
     borderServing: "rgba(74, 222, 128, 0.48)",
   },
+  opencode: {
+    // 官方站是黑白两色，Zen 另有一个暖陶土色（#cf9c80）：近黑的暖炭底配陶土色的光。
+    cardBg: "#141110",
+    borderIdle: "rgba(236, 220, 208, 0.16)",
+    borderHover: "rgba(245, 232, 222, 0.28)",
+    borderServing: "rgba(207, 156, 128, 0.46)",
+  },
+  deepseek: {
+    // 官方的品牌蓝（#4D6BFE）：近黑的深蓝底配冷蓝的光。
+    cardBg: "#0c1229",
+    borderIdle: "rgba(165, 184, 255, 0.18)",
+    borderHover: "rgba(205, 216, 255, 0.32)",
+    borderServing: "rgba(99, 132, 255, 0.46)",
+  },
   fallback: {
     cardBg: "#161621",
     borderIdle: "rgba(199, 210, 254, 0.16)",
@@ -138,6 +152,12 @@ export function resolveBrandMarkKey(agentId: string): BrandMarkKey {
     case "qoder-cn":
     case "qoder":
       return "qoder-cn";
+    case "opencode":
+      return "opencode";
+    case "deepseek":
+    case "deepseek-harness":
+    case "dsh":
+      return "deepseek";
     default:
       return "fallback";
   }

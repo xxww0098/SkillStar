@@ -144,6 +144,7 @@ pub(crate) fn credential_in(root: &Value, source: &str) -> Option<LocalCredentia
         .as_ref()
         .map(|tier| serde_json::json!({ "plan": tier }));
     Some(LocalCredential {
+        credential_kind: crate::CredentialKind::OAuth,
         tokens: crate::oauth::TokenSet {
             expires_at: milliseconds_to_seconds(segment.get(EXPIRES_AT_FIELD))
                 .or_else(|| crate::identity::jwt_exp(&access_token)),
