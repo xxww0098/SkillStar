@@ -85,6 +85,43 @@ let lastTrayBounds: Bounds | null = null;
 let lastBlurDismissAt = 0;
 let lastTraySyncAt = 0;
 let residentBootScheduled = false;
+/**
+ * 这次呈现有没有拿键盘（应用在前台走 focus，应用在后台走 show）。只有拿键盘的呈现才把
+ * 失焦当成「用户离开」：后台 show() 的非激活面板本来就不是 key，按一下面板 AppKit 会
+ * 让它短暂成为 key 再辞去，那次失焦必须忽略——外点收起由 watchTrayPopoverOutsideClick
+ * 负责，回到 SkillStar 由 lifecycle 负责。
+ */
+let popoverTookFocus = false;
+
+/** 当前这次展开是不是带键盘的呈现（见 presentTrayQuotaPopover）。 */
+export function trayPopoverTookFocus(): boolean {
+  return popoverTookFocus;
+}
+
+/** 呈现方式是否要拿键盘：macOS 后台唤起只 show，其余平台与前台唤起都 focus。 */
+export function trayPopoverPresentationTakesFocus(
+  os: string,
+  appHasFocusedWindow: boolean,
+): boolean {
+  return os !== "macos" || appHasFocusedWindow;
+}
+
+/** 失焦要不要收起弹出窗：只有带键盘的呈现才把失焦当用户离开。 */
+export function trayPopoverBlurCloses(input: {
+  focused: boolean;
+  open: boolean;
+  tookFocus: boolean;
+  expandSettled: boolean;
+  pressGuardsBlur: boolean;
+}): boolean {
+  return (
+    !input.focused &&
+    input.open &&
+    input.tookFocus &&
+    input.expandSettled &&
+    !input.pressGuardsBlur
+  );
+}
 
 /** 启动时读取 gui_prefs.json 初始化后台运行开关（缺失或异常降级为 false）。 */
 export function seedBackgroundRunPrefs(
@@ -138,7 +175,11 @@ export function presentTrayQuotaPopover(): void {
   const win = popupWindowRef;
   if (win === null) return;
   win.setBounds({ origin: trayPopoverOrigin(), animated: false });
-  if (platform.os !== "macos" || focusedWindow() !== null) {
+  popoverTookFocus = trayPopoverPresentationTakesFocus(
+    platform.os,
+    focusedWindow() !== null,
+  );
+  if (popoverTookFocus) {
     win.focus();
   } else {
     win.show();
@@ -199,6 +240,7 @@ export function closeTrayQuotaPopover(fromBlur = false): void {
   if (trayPopoverOpen()) {
     trayPopoverOpen.set(false);
   }
+  popoverTookFocus = false;
   popupWindowRef?.hide();
 }
 

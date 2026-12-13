@@ -161,10 +161,10 @@
 
 ## 2026-12-07 - 额度下拉窗一点卡片就收起，拖不动顺序
 
-- Symptom: 额度弹出窗的卡片标题上有拖动手柄，按下去窗口立刻淡出收起；侧栏同一份顺序可以拖。展开 / 折叠卡片（尤其改窗高）时也会把整扇窗收起。
-- Root cause: 面板是不激活应用的 `NshPanel`（后台用 `show()`）。在它上面按下时 AppKit 会让它成为 key 再马上辞去，`Window.onFocusChange({ focused: false })` 把这次失焦当成「用户离开」收了面板。收起发生在失焦这条路上，无头测试里的 `app.drag` 看不出来。展开 / 折叠卡片会改窗高，窗高落地的那次失焦可能晚于按下的 400ms guard，指针仍停在面板里也会被当成离开。
-- Fix: `gui/native/src/popover_dismiss.rs` 的外点监听在判定「点在面板里」时记下这一下，随后约 400ms 内的失焦不再收起；`press_guards_blur()` 同时返回指针是否仍在面板内。`gui/src/shell/trayQuotaWindow.tsx` 另记住展开 / 折叠的时刻，之后 1s 内不因失焦收起；点面板外面、切回 SkillStar、Escape 照旧收起。
-- Self-check: `cargo test -p ss-gui-bridge --locked popover_dismiss`；`nsh test gui/src/pages/accounts/quotaPopover.test.tsx`。无头测试覆盖不了 `NSEvent` 监听和非激活面板的失焦，真机要把指针停在卡片上展开 / 折叠一次、再按住标题拖一次；改完没有在跑着的应用里复验过。不要把 macOS 后台呈现改回 `focus()`，也不要拿掉外点监听。
+- Symptom: 额度弹出窗的卡片标题上有拖动手柄，按下去窗口立刻淡出收起；侧栏同一份顺序可以拖。展开 / 折叠卡片（尤其改窗高）时也会把整扇窗收起。2026-12-13 复核：补了「按下后 400ms」「展开后 1s」两道 guard 之后，后台唤起的面板仍是鼠标左键一按就消失。
+- Root cause: 面板是不激活应用的 `NshPanel`（后台用 `show()`）。在它上面按下时 AppKit 会让它成为 key 再马上辞去，`Window.onFocusChange({ focused: false })` 把这次失焦当成「用户离开」收了面板——这条失焦路径对后台 `show()` 的呈现本来就不该接。之前的 guard 全押在「按在面板里」这个判定上：外点监听对非激活面板的按下不一定收得到本地事件，按下时刻可能根本没记上；`press_guards_blur()` 里「指针是否仍在面板内」的 `pointer_inside()` 又调了 `MainThreadMarker::new()`，而原生同步函数由 JS 线程（`nsh-engine`）调用，永远拿到 `None`、永远返回 `false`。于是失焦照旧收窗。无头测试里的 `app.drag` 走不到 AppKit 的失焦，看不出来。
+- Fix: `gui/src/shell/residentWindow.ts` 的 `presentTrayQuotaPopover()` 记下这次呈现有没有拿键盘（`trayPopoverTookFocus()`：macOS 前台 `focus()` 为真，后台 `show()` 为假）；`gui/src/shell/trayQuotaWindow.tsx` 的 `onFocusChange` 只在为真时才把失焦当用户离开，后台呈现的收起交给外点监听与 lifecycle。`gui/native/src/popover_dismiss.rs` 删掉引擎线程上调 `MainThreadMarker::new()` 的「指针是否仍在面板内」判定（它永远为假），`press_guards_blur()` 只剩主线程监听写下的按下时刻，引擎线程读原子量即可。
+- Self-check: `cargo test -p ss-gui-bridge --locked popover_dismiss`；`nsh test gui/src/shell/desktopShell.test.tsx`（`trayPopoverPresentationTakesFocus` 的四种组合、`a background tray popover never closes on a focus loss`）。无头测试覆盖不了 `NSEvent` 监听和非激活面板的失焦，真机要把指针停在卡片上展开 / 折叠一次、再按住标题拖一次，并用左键点面板空白、卡片标题与底栏菜单各一次；四种操作都不得收窗，点面板外必须收。不要把 macOS 后台呈现改回 `focus()`，也不要拿掉外点监听。
 
 ## 2026-12-07 - 长截图把弹出窗整个撑开又缩回，图里还带着账号身份：截图状态搬进一扇从不显示的后台窗
 
@@ -413,7 +413,7 @@ GUI 包过期时，外层 Cargo 持有构建目录锁并等待 `gui/host/build.r
 
 - Symptom: 在别的 App 里点菜单栏图标（或按 ⌥⇧Q）展开额度面板，SkillStar 的主窗口（本来只是压在别的 App 后面）跟着跳到最前面，菜单栏也变成 SkillStar 的。
 - Root cause: 面板用 `WindowRef.focus()` 呈现。`focus()` 即使窗口属性是 `activate: false`（AppKit 侧带 `NSNonactivatingPanel` 掩码）仍会 `makeKeyAndOrderFront`；应用不在最前时，AppKit 为了让这个窗口成为 key window 会激活整个应用，激活就把所有可见窗口带到其它 App 前面。`show()` 才是「orderFrontRegardless、不激活、不抢键盘」的那条路。
-- Fix: `presentTrayQuotaPopover()` 按「应用是否已在前台」分岔——`focusedWindow() !== null` 用 `focus()`，否则只 `show()`；非 macOS 平台没有全局应用激活副作用，统一 `focus()`。非激活呈现收不到失焦，外点收起由 `gui/native/src/popover_dismiss.rs` 在 `trayPopoverOpen()` 为 `true` 期间挂 macOS 全局与本地 `NSEvent` 鼠标按下监听处理。
+- Fix: `presentTrayQuotaPopover()` 按「应用是否已在前台」分岔——`focusedWindow() !== null` 用 `focus()`，否则只 `show()`；非 macOS 平台没有全局应用激活副作用，统一 `focus()`。非激活呈现收不到应用级失焦（应用切后台由 lifecycle 收），面板自身按下的那次假失焦由 `trayPopoverTookFocus()` 挡住（见 2026-12-07 一条）；外点收起由 `gui/native/src/popover_dismiss.rs` 在 `trayPopoverOpen()` 为 `true` 期间挂 macOS 全局与本地 `NSEvent` 鼠标按下监听处理。
 - Self-check: 真机上在别的 App 里按 ⌥⇧Q，同时采样最前面的 App（`lsappinfo info -only name "$(lsappinfo front)"`，每 0.1s 一次）：面板展开期间最前面的 App 必须仍然是原来那个。无头测试驱动不了窗口激活，这条只能真机验。不要将 macOS 后台唤起改回 `focus()`，也不要移除该外点监听。
 
 ## 2026-11-17 - 额度下拉窗的卡片列表被裁掉半张卡、滚轮无处可滚：滚动容器按组数阈值挂载

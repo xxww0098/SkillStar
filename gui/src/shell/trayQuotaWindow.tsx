@@ -29,8 +29,10 @@ import {
   bindPopupWindowRef,
   closeTrayQuotaPopover,
   focusWorkbenchFromTray,
+  trayPopoverBlurCloses,
   trayPopoverOpen,
   trayPopoverOrigin,
+  trayPopoverTookFocus,
   trayPopupWarm,
   watchTrayPopoverOutsideClick,
 } from "./residentWindow";
@@ -116,14 +118,18 @@ function TrayQuotaPopoverWindow(props: { expandedAgent: Signal<string | null> })
           }
         }}
         onFocusChange={(event) => {
-          // 点在面板上会让这扇非激活窗先变成 key 再立刻失焦。那一下不是「点外面」：
-          // 外点由 popover_dismiss 收，回到 SkillStar 由 lifecycle 收。按下后的一小段
-          // 失焦留着，否则卡片还没拖动窗口就没了；展开/折叠带着窗高一起变，等它落地。
+          // 只有「带键盘的呈现」（应用在前台、present 走 focus）才把失焦当成用户离开。
+          // 后台唤起走 show()，面板本来就不是 key：按一下面板 AppKit 会先让它成为 key
+          // 再立刻辞去，那一下不是「点外面」。那扇窗的收起由外点监听（其它 App / 桌面 /
+          // 主窗口）和 lifecycle（回到 SkillStar）负责，这里不再看失焦。
           if (
-            !event.focused &&
-            trayPopoverOpen() &&
-            expandToggleSettled() &&
-            !insidePressGuardsBlur()
+            trayPopoverBlurCloses({
+              focused: event.focused,
+              open: trayPopoverOpen(),
+              tookFocus: trayPopoverTookFocus(),
+              expandSettled: expandToggleSettled(),
+              pressGuardsBlur: insidePressGuardsBlur(),
+            })
           ) {
             closeTrayQuotaPopover(true);
           }

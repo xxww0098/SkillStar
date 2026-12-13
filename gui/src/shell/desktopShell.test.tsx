@@ -10,6 +10,8 @@ import {
   handleMainWindowClosePress,
   seedBackgroundRunPrefs,
   setBackgroundRunEnabled,
+  trayPopoverBlurCloses,
+  trayPopoverPresentationTakesFocus,
 } from "./residentWindow";
 import { currentPage, railMode } from "./nav";
 
@@ -180,6 +182,36 @@ test("backgroundRunEnabled seeds from prefs and controls closePress hide vs quit
     throw new Error("prefs unavailable");
   });
   expect(backgroundRunEnabled()).toBe(false);
+});
+
+test("tray popover presentation takes the keyboard only when macOS is not in the background", () => {
+  // 应用在前台、Windows 与 Linux：focus 呈现，失焦可以当用户离开。
+  expect(trayPopoverPresentationTakesFocus("macos", true)).toBe(true);
+  expect(trayPopoverPresentationTakesFocus("windows", false)).toBe(true);
+  expect(trayPopoverPresentationTakesFocus("linux", false)).toBe(true);
+  // macOS 后台 show() 的非激活面板按一下就短暂失焦，不能收窗。
+  expect(trayPopoverPresentationTakesFocus("macos", false)).toBe(false);
+});
+
+test("a background tray popover never closes on a focus loss", () => {
+  const base = {
+    focused: false,
+    open: true,
+    tookFocus: false,
+    expandSettled: true,
+    pressGuardsBlur: false,
+  };
+  // show() 的非激活面板：按一下面板的失焦不是「点外面」，任何 guard 状态都不收。
+  expect(trayPopoverBlurCloses(base)).toBe(false);
+  expect(trayPopoverBlurCloses({ ...base, pressGuardsBlur: true })).toBe(false);
+  expect(trayPopoverBlurCloses({ ...base, expandSettled: false })).toBe(false);
+  // focus() 的呈现：失焦照旧收起，但按下后的 guard 与展开后的 settle 仍可挡一下。
+  expect(trayPopoverBlurCloses({ ...base, tookFocus: true })).toBe(true);
+  expect(trayPopoverBlurCloses({ ...base, tookFocus: true, pressGuardsBlur: true })).toBe(false);
+  expect(trayPopoverBlurCloses({ ...base, tookFocus: true, expandSettled: false })).toBe(false);
+  // 拿到焦点、面板已关或本来就不是失焦：都不收。
+  expect(trayPopoverBlurCloses({ ...base, focused: true, tookFocus: true })).toBe(false);
+  expect(trayPopoverBlurCloses({ ...base, open: false, tookFocus: true })).toBe(false);
 });
 
 test("application reopen focuses the main window and ignores a missing one", () => {
