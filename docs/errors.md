@@ -4,6 +4,13 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。每条只留现象、根因、规则和自检；改动清单、变异验证与真机复核的逐轮过程不写进来（git 与测试是它们的出处），被后来的代码推翻的说法就地改掉或连条删掉。
 
+## 2026-12-17 - 开了后台运行再关主窗的界面用例，Linux / Windows 的 CI 红在 GPUI 测试窗口的 `not implemented`
+
+- Symptom: [`quit.rs`](../gui/kit/src/shell/quit.rs) 的 `background_run_close_hides_instead_of_quitting` 本机（macOS）绿，Linux CI 的 `cargo test` 红在 `gpui …/platform/test/window.rs` 的 `not implemented`（同一个测试程序 446 过 1 红）；Windows 走的是同一条路。
+- Root cause: 开了后台运行关主窗，macOS 走应用级隐藏，别的平台调 `window.minimize_window()`。GPUI 的测试窗口（`platform/test/window.rs`）对 `minimize`、`zoom`、`show_character_palette`、`show_window_menu`、`start_window_move` 不分平台一律 `unimplemented!()`，测试平台的 `hide` 也是。这条用例钉的是 macOS 的隐藏，只在 macOS 上跑过；本机门禁只跑 macOS，两个平台视图一个只查编译、一个只跑 clippy，都不执行别的平台的用例。
+- Fix: 用例限定在它验得了的平台（加 `#[cfg(target_os = "macos")]`）。别的平台的关窗路径无头验不了：不为它改生产代码，也不把用例改成绕开 `should_close_main`。
+- Self-check: 界面用例会走到最小化窗口、缩放、字符面板、窗口菜单、拖动窗口这几样时，先查 GPUI 测试窗口实现了没有。CI 红在 `platform/test/` 的 `not implemented`、本机却是绿的，就是这一类。
+
 ## 2026-12-17 - 开了后台运行后点菜单栏图标，额度窗弹出来时工作台主窗也被带回：`NSApp.hide` 是应用级隐藏，之后任何窗口置前都会被系统取消隐藏
 
 - Symptom: macOS 上打开「后台运行」，关掉主窗（代码调 `NSApp.hide`），再点菜单栏图标或按 ⌥⇧Q：额度下拉窗出现的同时，工作台主窗也回到屏幕上。无头测试驱动不了窗口排序，CI 全绿。和 2026-11-17「展开额度菜单却把主窗口一并带到前台」不是一回事：那条是前台 `focus()` 激活了应用，这条走的是不激活的 `orderFrontRegardless`。

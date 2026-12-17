@@ -226,6 +226,9 @@ mod tests {
         .expect("window");
     }
 
+    // 只有 macOS 走应用级隐藏；别的平台关窗是最小化，GPUI 的测试窗口没实现
+    // `minimize`，那条路无头验不了。
+    #[cfg(target_os = "macos")]
     #[gpui_kit::test]
     fn background_run_close_hides_instead_of_quitting(cx: &mut TestAppContext) {
         let (win, shell, skills) = mount(cx);
