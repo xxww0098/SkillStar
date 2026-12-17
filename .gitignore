@@ -83,3 +83,7 @@ test_parse
 .commandcode/
 .impeccable/
 .ignore
+
+# Python bytecode caches (scripts/internal/*.py run under the git hooks and
+# the release gates; their __pycache__ used to trip the gates' tree guard).
+__pycache__/
