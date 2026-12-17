@@ -162,6 +162,7 @@ pub(crate) fn weekly_window(period: Option<&CurrentPeriod>) -> Option<UsageWindo
         resets_at: period.end,
         starts_at: period.start,
         expiring: false,
+        disabled: false,
     })
 }
 

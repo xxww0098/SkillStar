@@ -227,6 +227,7 @@ fn balance_window(row: &Value, plans: &[Value], index: usize, now: i64) -> Optio
         resets_at,
         starts_at: timestamp(row, &["period_start"]),
         expiring,
+        disabled: false,
     })
 }
 
@@ -280,6 +281,7 @@ pub(crate) fn limit_windows(limits: &Value) -> Vec<UsageWindow> {
         resets_at: timestamp(doc, &["reset_at", "resetAt", "expires_at"]),
         starts_at: None,
         expiring: false,
+        disabled: false,
     }]
 }
 
@@ -363,6 +365,7 @@ fn limit_item_window(item: &Value, index: usize) -> Option<UsageWindow> {
         ),
         starts_at: None,
         expiring: false,
+        disabled: false,
     })
 }
 

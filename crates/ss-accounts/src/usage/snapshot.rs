@@ -46,9 +46,17 @@ pub struct UsageWindow {
     /// reads the plate as the expiry date. A window that resets leaves it out.
     #[serde(default, skip_serializing_if = "is_false")]
     pub expiring: bool,
+    /// 上游把这一窗口停用了，它此刻不计量：Antigravity 的周额度用尽后，5 小时那一桶
+    /// 带 `disabled: true`（"the 5-hour limit does not currently apply"）。这时
+    /// `remaining_percent` 是上游照给的占位份额（真机是 100），不是说还能用多少：界面
+    /// 不画条、匀速线与牌，只留一行「暂不适用」，综合配额也不算它。在计量的窗口不带
+    /// 这个字段（不序列化，旧快照读作 `false`）。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disabled: bool,
 }
 
-/// Keeps `expiring` out of the JSON for the windows that reset.
+/// Keeps `expiring` and `disabled` out of the JSON for the windows they do not describe:
+/// the ones that reset, and the ones that are in force.
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -216,6 +224,10 @@ mod tests {
             !snapshot.windows[0].expiring,
             "a window stored before expiring existed reads as one that resets"
         );
+        assert!(
+            !snapshot.windows[0].disabled,
+            "a window stored before disabled existed reads as one that is in force"
+        );
     }
 
     #[test]
@@ -230,6 +242,7 @@ mod tests {
             resets_at: Some(20),
             starts_at: Some(10),
             expiring: false,
+            disabled: false,
         };
         let json = serde_json::to_string(&window).expect("json");
         assert!(json.contains("\"resetsAt\":20"), "{json}");
@@ -237,6 +250,10 @@ mod tests {
         assert!(
             !json.contains("\"expiring\""),
             "a window that resets reads the same as before the flag existed: {json}"
+        );
+        assert!(
+            !json.contains("\"disabled\""),
+            "a window in force reads the same as before the flag existed: {json}"
         );
         let decoded: UsageWindow = serde_json::from_str(&json).expect("round trip");
         assert_eq!(decoded, window);
@@ -254,11 +271,38 @@ mod tests {
             resets_at: Some(1_827_627_514),
             starts_at: Some(1_796_091_543),
             expiring: true,
+            disabled: false,
         };
         let json = serde_json::to_string(&window).expect("json");
         assert!(
             json.contains("\"resetsAt\":1827627514,\"startsAt\":1796091543,\"expiring\":true"),
             "{json}"
+        );
+        let decoded: UsageWindow = serde_json::from_str(&json).expect("round trip");
+        assert_eq!(decoded, window);
+    }
+
+    #[test]
+    fn a_disabled_window_says_so_and_keeps_the_share_the_provider_gave() {
+        // 真机 2026-12-13（Ultra，周额度用尽）：上游照给 `remainingFraction: 1`，另加
+        // `disabled: true`。份额原样留着，由读的人看那一位决定画不画。
+        let window = UsageWindow {
+            key: "gemini-5h".to_string(),
+            label: "Gemini Models · 5h".to_string(),
+            remaining_percent: 100.0,
+            used: Some(0.0),
+            total: Some(100.0),
+            unit: UsageUnit::Percent,
+            resets_at: Some(1_797_134_259),
+            starts_at: None,
+            expiring: false,
+            disabled: true,
+        };
+        let json = serde_json::to_string(&window).expect("json");
+        assert!(json.contains("\"disabled\":true"), "{json}");
+        assert!(
+            !json.contains("\"expiring\""),
+            "being out of force is not expiring: {json}"
         );
         let decoded: UsageWindow = serde_json::from_str(&json).expect("round trip");
         assert_eq!(decoded, window);

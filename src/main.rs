@@ -2,7 +2,7 @@
 //!
 //! MCP serve runs before askpass and before any GUI or marketplace init.
 //! Unknown arguments fall through to the GUI so OS launchers can still
-//! start the app. `gui` opens the product shell (the nsh AppView host).
+//! start the app. `gui` opens the GPUI Kit desktop shell.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
 
@@ -41,14 +41,11 @@ fn main() {
     launch_gui();
 }
 
-/// Launches the product GUI: the nsh AppView host over the TSX bundle built
-/// from `gui/` (skills, marketplace, decks, projects, settings
-/// and the accounts workbench). The GPUI shell this replaced is deleted
-/// (D-110), so there is no second GUI path to fall back to.
+/// Launch the GPUI Kit workspace (D-137).
 fn launch_gui() {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        if let Err(err) = ss_gui_host::run(PRODUCT_VERSION) {
+        if let Err(err) = ss_gui_kit::run(PRODUCT_VERSION) {
             eprintln!("skillstar gui failed: {err}");
             std::process::exit(1);
         }
@@ -56,8 +53,8 @@ fn launch_gui() {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         eprintln!(
-            "skillstar gui: this build ships the macOS and Windows AppView hosts only; \
-             use the CLI, or wire the nsh host for this platform"
+            "skillstar gui: this build ships the macOS and Windows GPUI Kit host only; \
+             use the CLI for this platform"
         );
         std::process::exit(1);
     }

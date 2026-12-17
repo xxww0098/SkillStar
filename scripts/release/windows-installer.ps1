@@ -26,7 +26,7 @@ $AssetTemplate = "SkillStar-{version}-windows-x64-setup.exe"
 
 $ScriptDir = $PSScriptRoot
 $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $ScriptDir '..\..')).Path
-$Icon = Join-Path $RepoRoot 'gui\assets\icon.ico'
+$Icon = Join-Path $RepoRoot 'gui\kit\assets\brand\skillstar.ico'
 $License = Join-Path $RepoRoot 'LICENSE'
 $Script = Join-Path $ScriptDir 'windows-installer.iss'
 
@@ -66,7 +66,7 @@ function Assert-EmbeddedResources([string]$Path) {
       $resourceSize = [BitConverter]::ToUInt32($bytes, $entry + 16)
     }
   }
-  # The icon alone (gui/assets/icon.ico, ten sizes up to 256 px) is some
+  # The icon alone (gui/kit/assets/brand/skillstar.ico, ten sizes up to 256 px) is some
   # 75 KB; the version properties alone are under 1 KB.
   if ($resourceSize -lt 32768) {
     throw "windows-installer.ps1: $Path has no icon embedded (its resource section is $resourceSize bytes); see the 'cargo:warning' lines of the ss-bin build script"

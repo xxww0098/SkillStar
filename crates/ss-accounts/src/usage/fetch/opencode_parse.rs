@@ -106,6 +106,7 @@ fn go_window(entry: Option<&Value>, key: &str, label: &str) -> UsageResult<Optio
         // 上游只说什么时候重置，不说这一窗从什么时候起算：没有起点，匀速线画不出来。
         starts_at: None,
         expiring: false,
+        disabled: false,
     }))
 }
 

@@ -282,6 +282,8 @@ fn marketplace_client() -> Result<reqwest::Client> {
         .context("Failed to build marketplace HTTP client")
 }
 
+mod avatars;
+pub use avatars::{github_avatar, sanitize_github_owner};
 mod install_audit;
 mod leaderboard;
 mod publisher_repos;

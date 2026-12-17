@@ -203,6 +203,31 @@ fn link(target: &Path, link_path: &Path) {
     std::os::unix::fs::symlink(target, link_path).unwrap();
 }
 
+#[tokio::test]
+async fn changed_uninstall_preview_preserves_the_subscription_and_installed_skills() {
+    use ss_app::storage_maintenance::{
+        preview_force_delete_installed_skills, uninstall_previewed_skills,
+    };
+    let _sandbox = Sandbox::new();
+    install_hub_directory("writer");
+    save_lock_entries(&[("writer", CHANNEL_URL)]);
+    let preview = preview_force_delete_installed_skills().await.unwrap();
+    assert_eq!(preview, ["writer"]);
+    install_hub_directory("reader");
+    save_lock_entries(&[("writer", CHANNEL_URL), ("reader", CHANNEL_URL)]);
+    save_subscription(&["writer", "reader"]);
+    assert!(uninstall_previewed_skills(preview).await.unwrap().is_none());
+    assert!(is_channel_managed("writer") && is_channel_managed("reader"));
+    assert_eq!(
+        preview_force_delete_installed_skills().await.unwrap(),
+        ["reader", "writer"]
+    );
+    let current = preview_force_delete_installed_skills().await.unwrap();
+    let report = uninstall_previewed_skills(current).await.unwrap().unwrap();
+    assert_eq!(report.removed.len(), 2);
+    assert!(!is_channel_managed("writer") && !is_channel_managed("reader"));
+}
+
 /// An explicit hub reset may delete channel-owned Skills, but it must tell the
 /// subscription store — otherwise the store keeps claiming names with nothing
 /// behind them and they stay permanently immutable.

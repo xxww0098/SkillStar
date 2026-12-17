@@ -207,6 +207,17 @@ pub struct ActivateOutcome {
     pub client_restart: Option<RestartOffer>,
 }
 
+/// Account rows and the live identities from the same read of the clients.
+pub struct AccountSnapshot {
+    pub accounts: Vec<AccountView>,
+    pub live: Vec<AgentLive>,
+}
+
+/// Include untracked local identities alongside the supported accounts.
+pub fn list_with_live() -> AccountResult<AccountSnapshot> {
+    service::list_with_live()
+}
+
 /// Supported stored accounts, oldest first.
 pub fn list() -> AccountResult<Vec<AccountView>> {
     service::list()

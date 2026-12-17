@@ -328,6 +328,7 @@ fn create_locked(name: &str, content: Option<&str>) -> Result<Skill> {
         return Err(error);
     }
 
+    crate::installed_skill::invalidate_cache();
     let description = extract_skill_description(&skill_path);
     installed_local_skill(name, description)
 }

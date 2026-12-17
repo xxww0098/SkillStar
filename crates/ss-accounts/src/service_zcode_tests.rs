@@ -54,6 +54,7 @@ fn outcome(creds: &Credentials, windows: usize, error: Option<&str>) -> UsageOut
                     resets_at: None,
                     starts_at: None,
                     expiring: false,
+                    disabled: false,
                 })
                 .collect(),
             plan: Some("max".to_string()),

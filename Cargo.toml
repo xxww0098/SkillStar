@@ -27,12 +27,9 @@ ss-app = { path = "crates/ss-app" }
 ss-git = { path = "crates/ss-git" }
 ss-mcp = { path = "crates/ss-mcp" }
 
-# The product GUI: the nsh AppView host, where every page (accounts
-# included) now lives (D-110). The crate ships one host per desktop (AppKit
-# on macOS, Win32 on Windows); a Linux host joins when that platform crate is
-# wired, and the binary reports the gap until then.
+# The product GUI: the GPUI Kit shell (D-137) the product binary launches.
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-ss-gui-host = { path = "gui/host" }
+ss-gui-kit = { path = "gui/kit" }
 
 
 [workspace]
@@ -50,19 +47,15 @@ members = [
   "crates/ss-mcp",
   "crates/ss-mcp-hub",
   "crates/ss-skills",
-  # The nsh GUI: the bridge crate (`ss-gui-bridge`) the TSX imports, and the
-  # AppView host (`ss-gui-host`) the product binary launches (wave-7 收编, D-110).
-  "gui/host",
-  "gui/native",
+  "gui/kit",
 ]
 default-members = ["."]
 
 # All members inherit edition, MSRV and license. Domain crates also share the
-# placeholder version. The product binary and the two nsh GUI packages keep
-# their own package versions.
+# placeholder version. The product binary and GUI declare their own versions.
 [workspace.package]
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 version = "0.0.1"
 # Matches the Apache-2.0 LICENSE at the repo root. Stating it here is what
 # stops `cargo deny check licenses` reporting every member as `unlicensed`:
@@ -93,19 +86,17 @@ futures = "0.3"
 htmd = "0.5.5"
 junction = "2.0.0"
 machine-uid = "0.5"
-# nsh-core pins the CLI used by CI. The other nsh dependencies must match.
-# Trim unused default features (nsh-core/updater, websocket,
-# math/ratex, editor, plot, rich-editor, term, emoji-picker, webview, media)
-# so only the primitives, TextView highlight, and GPU `shader` (for the dark
-# deep-space backdrop) that SkillStar actually uses are linked (nsh-engine's
-# JS feature still pulls nsh-updater/zip on desktop).
-# Windows also names `webp`: since nsh 0.9 the runtime's WebP decoder is a
-# feature there (0.8 linked it unconditionally), and repo avatars
-# (`repo_avatars.rs`) hand the runtime the WebP files GitHub serves.
-nsh-base = { version = "=0.9.0", default-features = false, features = ["highlight"] }
-nsh-core = "=0.9.0"
-nsh-platform-macos = { version = "=0.9.0", default-features = false, features = ["js", "highlight", "svg", "zlib", "crypto", "shader"] }
-nsh-platform-windows = { version = "=0.9.0", default-features = false, features = ["js", "highlight", "svg", "net", "zlib", "crypto", "shader", "webp"] }
+gpui-kit = "1.0.0"
+global-hotkey = { version = "0.11.0", default-features = false }
+tray-icon = { version = "0.28.0", default-features = false }
+block2 = "0.6.2"
+objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSScreen", "NSWindow", "NSStatusItem", "NSStatusBarButton", "NSButton", "block2", "NSDockTile", "NSImage", "NSImageView", "NSCell", "NSControl", "NSView", "NSProgressIndicator", "NSResponder", "NSSharingService"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSArray", "NSData", "NSObject"] }
+raw-window-handle = { version = "0.6.2", default-features = false, features = ["std"] }
+windows = { version = "0.62.2", default-features = false, features = ["std", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi"] }
+image = "0.25.10"
+resvg = "0.49.0"
 r2d2 = "0.8.10"
 r2d2_sqlite = "0.36.0"
 rand = "0.10.0"
@@ -116,12 +107,8 @@ regex = "1.12"
 # `server_capabilities_omit_roots` is the smallest repro, 2026-10-12). Retest
 # the protocol_tests suite before lifting this pin. See docs/errors.md.
 rmcp = { version = "=3.4.0", default-features = false }
-# rmcp-macros names the version rmcp is pinned to, and ss-mcp depends on it
-# directly: rmcp 3.4.0 itself only asks for `^3.4.0`, and the bridge build nsh
-# runs (gui/.nsh/rust/hack) resolves without this lock, so a requirement that
-# is only transitive lets that build take the newest 3.x. 3.13.0 (2026-12-09)
-# does not compile against rmcp 3.4.0 (E0425 `reject_cursor`). Move the two
-# together. See docs/errors.md.
+# Keep the macros in sync with rmcp. Its semver range admits 3.13.0,
+# which requires reject_cursor and fails to compile with 3.4.0 (E0425).
 rmcp-macros = "=3.4.0"
 schemars = "1.2.1"
 # system-proxy: honor HTTP(S)_PROXY env vars and the macOS/Windows system proxy

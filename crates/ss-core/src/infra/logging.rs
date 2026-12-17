@@ -1,6 +1,6 @@
 //! Console logging for the SkillStar process entry points.
 //!
-//! The desktop GUI (`ss-gui-host`) calls [`init`]; the stdio MCP server
+//! The desktop GUI (`ss-gui-kit`) calls [`init`]; the stdio MCP server
 //! calls [`init_stderr`]. Keeping one formatter here ensures console output
 //! stays consistent while leaving the MCP stdout contract untouched.
 //!

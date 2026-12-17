@@ -4,10 +4,7 @@
 # caught at PR time instead of during a painful later refactor.
 #
 # Two thresholds, not one exemption. Production code is capped at `max_lines`
-# (1000, matching AGENTS.md). Test files used to be excluded as a whole class,
-# which made the four >800-line Rust test files and the 1808-line
-# SharedChannelsContent.test.tsx completely invisible to this guard — a test
-# file is still a file someone has to read. They now get their own, looser cap
+# (1000, matching AGENTS.md). Tests have a separate limit
 # (`max_test_lines`, 1500): deliberately generous, because table-driven test
 # modules legitimately run long, but bounded, so they can no longer grow
 # without limit. Test files between the two thresholds are reported as NOTE
@@ -40,11 +37,10 @@ is_baselined() { printf '%s\n' "$baseline" | grep -qxF "$1"; }
 
 EXTS=(rs ts tsx)
 
-# Build artefacts and hand-written IPC fixtures are not source we govern.
+# Build artefacts are not source we govern.
 is_excluded() {
   case "$1" in
     */target/*|*/node_modules/*|*/dist/*) return 0 ;;
-    */devMock.ts|*/devMockData.ts) return 0 ;;
     *) return 1 ;;
   esac
 }

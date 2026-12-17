@@ -392,10 +392,7 @@ pub struct ForceDeleteSkillsReport {
 pub async fn preview_force_delete_installed_skills() -> Result<Vec<String>, AppError> {
     tokio::task::spawn_blocking(|| {
         let targets = deletion_targets::installed_skill_deletion_targets()?;
-        let mut names = targets.all_names();
-        names.sort();
-        names.dedup();
-        Ok(names)
+        Ok(targets.all_names())
     })
     .await?
 }
@@ -410,46 +407,67 @@ pub async fn preview_force_delete_installed_skills() -> Result<Vec<String>, AppE
 /// entry in place and is reported in `failed`. An unreadable lock aborts
 /// before anything is deleted.
 pub async fn force_delete_installed_skills() -> Result<ForceDeleteSkillsReport, AppError> {
-    tokio::task::spawn_blocking(|| -> Result<ForceDeleteSkillsReport, AppError> {
+    tokio::task::spawn_blocking(|| {
         let _transaction_guard = ss_skills::skill_update::acquire_update_transaction_lock()?;
-        let targets = deletion_targets::installed_skill_deletion_targets()?;
-        let locked = targets.locked;
-        let local_links = targets.local_links;
-        let names = locked
-            .iter()
-            .chain(&local_links)
-            .cloned()
-            .collect::<Vec<_>>();
-
-        // An explicit reset may delete channel-owned Skills, but the channel
-        // registry has to learn about it — otherwise it keeps claiming names
-        // with nothing behind them, and those names can never be reinstalled
-        // or deleted again. Report first: a registry that cannot be updated
-        // aborts the reset instead of being orphaned by it.
-        ss_skills::skill_mutation::notify_bulk_skill_removal(&names)?;
-
-        let mut report = ForceDeleteSkillsReport::default();
-        for name in &locked {
-            match ss_skills::skill_install::uninstall_skill_locked_unchecked(name) {
-                Ok(()) => report.removed.push(name.clone()),
-                Err(error) => report.failed.push(format!("{name}: {error}")),
-            }
-        }
-        for name in &local_links {
-            match ss_skills::skill_install::release_local_hub_link(name) {
-                Ok(()) => report.removed.push(name.clone()),
-                Err(error) => report.failed.push(format!("{name}: {error:#}")),
-            }
-        }
-        report.kept = ss_skills::installer::installed_names()
-            .into_iter()
-            .filter(|name| !report.removed.contains(name))
-            .collect();
-        report.kept.sort();
-        ss_skills::installed_skill::invalidate_cache();
-        Ok(report)
+        uninstall_targets(deletion_targets::installed_skill_deletion_targets()?)
     })
     .await?
+}
+
+/// The settings dialog authorizes exactly the names in its preview. Return
+/// None on a stale preview before changing subscriptions or deployments.
+pub async fn uninstall_previewed_skills(
+    confirmed: Vec<String>,
+) -> Result<Option<ForceDeleteSkillsReport>, AppError> {
+    tokio::task::spawn_blocking(move || {
+        let _transaction_guard = ss_skills::skill_update::acquire_update_transaction_lock()?;
+        let targets = deletion_targets::installed_skill_deletion_targets()?;
+        if confirmed.is_empty() || targets.all_names() != confirmed {
+            return Ok(None);
+        }
+        uninstall_targets(targets).map(Some)
+    })
+    .await?
+}
+
+fn uninstall_targets(
+    targets: deletion_targets::InstalledSkillDeletionTargets,
+) -> Result<ForceDeleteSkillsReport, AppError> {
+    let locked = targets.locked;
+    let local_links = targets.local_links;
+    let names = locked
+        .iter()
+        .chain(&local_links)
+        .cloned()
+        .collect::<Vec<_>>();
+
+    // An explicit reset may delete channel-owned Skills, but the channel
+    // registry has to learn about it — otherwise it keeps claiming names
+    // with nothing behind them, and those names can never be reinstalled
+    // or deleted again. Report first: a registry that cannot be updated
+    // aborts the reset instead of being orphaned by it.
+    ss_skills::skill_mutation::notify_bulk_skill_removal(&names)?;
+
+    let mut report = ForceDeleteSkillsReport::default();
+    for name in &locked {
+        match ss_skills::skill_install::uninstall_skill_locked_unchecked(name) {
+            Ok(()) => report.removed.push(name.clone()),
+            Err(error) => report.failed.push(format!("{name}: {error}")),
+        }
+    }
+    for name in &local_links {
+        match ss_skills::skill_install::release_local_hub_link(name) {
+            Ok(()) => report.removed.push(name.clone()),
+            Err(error) => report.failed.push(format!("{name}: {error:#}")),
+        }
+    }
+    report.kept = ss_skills::installer::installed_names()
+        .into_iter()
+        .filter(|name| !report.removed.contains(name))
+        .collect();
+    report.kept.sort();
+    ss_skills::installed_skill::invalidate_cache();
+    Ok(report)
 }
 
 /// Force-delete all repo caches (including currently referenced ones).

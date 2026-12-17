@@ -6,17 +6,16 @@
 
 ## 交付面与组合根
 
-SkillStar 有一个产品二进制 `skillstar`（由仓库根 package `ss-bin` 产出，入口 `src/main.rs`）。进程先判断 `ss_mcp::is_mcp_serve` 并直接进入 `ss_mcp::serve()`（在 askpass 和市场快照初始化之前返回），再处理非 MCP 调用的 Git askpass，再把已知 CLI 子命令交给 `ss_app::cli::run`，其余启动 nsh GUI（由 `ss_gui_host::run` 加载 `gui` 产物并经 `ss-gui-bridge` 调用域 facade，没有 IPC 层）。
+SkillStar 有一个产品二进制 `skillstar`（由仓库根 package `ss-bin` 产出，入口 `src/main.rs`）。进程先判断 `ss_mcp::is_mcp_serve` 并直接进入 `ss_mcp::serve()`（在 askpass 和市场快照初始化之前返回），再处理非 MCP 调用的 Git askpass，再把已知 CLI 子命令交给 `ss_app::cli::run`，其余启动 GPUI Kit GUI（`ss_gui_kit::run`：`gui/kit` 直接调 `ss-*` 域 facade，没有 IPC 层）。GUI 初始化日志、调用 `ss_app::bootstrap::prepare_process`，并在应用生命周期内保持 Tokio 运行时，传入产品版本启动 `spawn_gui_background`。窗口线程进入该运行时，冷启动的市场和发布者快照在后台读取。
 
 ```mermaid
 flowchart LR
   BIN["ss-bin (skillstar)"] --> MCP["ss-mcp::serve()"]
   BIN --> ASKPASS["ss-git askpass"]
   BIN --> CLI["ss-app CLI"]
-  BIN --> HOST["ss-gui-host::run (nsh)"]
-  HOST --> BRIDGE["ss-gui-bridge (blocking pool)"]
-  BRIDGE --> APP["ss-app use cases"]
-  BRIDGE --> DOMAIN["domain crate facades"]
+  BIN --> KIT["ss-gui-kit::run (GPUI Kit shell)"]
+  KIT --> APP["ss-app use cases"]
+  KIT --> DOMAIN["domain crate facades"]
   CLI --> APP
   CLI --> DOMAIN
   MCP --> DOMAIN
@@ -44,7 +43,11 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 - 依赖审查：根 `deny.toml`。
 - CI 和发布：`.github/workflows/`。
 
-当前实现使用 nsh（TSX + AppView 宿主）、Rust/Tokio、SQLite（`rusqlite`）、JSON/TOML 配置、gitoxide/git 子进程，以及 HTTPS 传输。精确版本只从 manifest 读取。
+当前实现使用 GPUI Kit（Rust 界面，D-137）、Rust/Tokio、SQLite（`rusqlite`）、JSON/TOML 配置、gitoxide/git 子进程，以及 HTTPS 传输。精确版本只从 manifest 读取。
+
+托盘与全局快捷键使用主事件循环创建的 `tray-icon` 和 `global-hotkey` 句柄。偏好关闭或壳释放时撤销注册。macOS 与 Windows 的账号右键菜单复用 tray-icon 的系统菜单和事件入口，其他平台由 GPUI 在点击位置显示同一组操作。进入智能体设置时，后台先读取注册表和部署偏好，再按启用的全局目录去重读取托管状态。展开行会重新读取，共享目录的行共用最新结果和写入状态。写入使同一目录尚未返回的查询失效。关于页的工具探测和手动版本检查独立执行，均由设置页在后台发起。项目页首次激活时通过后台任务读取注册表。项目选择、副本检查和待批计划分别校验请求序号，切换项目后不接收旧项目的回包，保存或修改登记信息时也会使未完成的选择请求失效。
+
+账号页在后台调用 `ss_accounts::list_with_live`，用同一次本机登录状态读取生成首屏账号列表与各客户端的在役身份。智能体顺序和选中状态由界面保留，迟到的对账结果不能改写切号或导入已确认的身份。托盘入口开启时预建一个隐藏的 GPUI 窗口。展示时挂载账号页的额度视图，收起时解除挂载并停止窗口专有定时器和鼠标监听。偏好关闭后释放原生窗口。macOS 的本地和全局鼠标监听仅将外点信号交给主线程任务，不在系统回调内操作 GPUI。额度视图在布局后回报面板高度，仅独立托盘窗据此调整原生窗口。Windows 在任务栏上方弹出时通过 SetWindowPos 保持下沿位置。额度长图在隐藏窗口分段绘制，PNG 编码在后台执行。macOS 分享菜单和代理保留在主线程，随发起分享的窗口释放。
 
 ## 数据所有权
 
@@ -92,8 +95,8 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 - MCP serve（`ss_mcp::serve()`）在 askpass 和市场快照初始化之前返回。它不调用 `ss_app::bootstrap::prepare_process`。
 - Windows release 保持 `windows` subsystem，不调用 `AllocConsole`。MCP 继承父进程已经重定向的管道。
 - 顶级 CLI 命令与别名由 `ss-app::cli::Cli` 的 Clap 声明定义。进程分派查询同一声明，帮助与版本标志进入 CLI，显式 `gui` 进入桌面。
-- 未知参数落入 nsh GUI（`ss_gui_host::run`），这样系统启动器仍能打开应用（macOS 与 Windows 有 AppView 宿主；其它平台打印原因并提示使用 CLI）。深链注册本身没有移植。
-- 长任务的取消和进度属于域 session（经 `ss-gui-bridge` 的 `DomainJob` 与 `src/services/domainJob.ts` 衔接）。nsh 宿主没有深链或签名更新器；macOS 菜单栏状态图标（`assets/tray-icon.svg`）与 Windows 通知区托盘均已通过 `Tray.set` 接入独立额度弹出窗 `<Window id="quota-popover">`（`gui/src/shell/trayQuotaWindow.tsx`，macOS 经 `gui/native/src/popover_dismiss.rs` 监听窗外点击收起）。额度长截图不在这扇窗上出图：另有一扇按需挂载、从不显示的后台截图窗 `<Window id="quota-shot">`（`gui/src/shell/trayQuotaShotWindow.tsx`，与弹出窗共享同一份账号状态与展开分组），拍完即卸载，行为见 [Accounts](features/accounts/README.md)。主窗口关闭行为受「设置 → 常规」的「后台运行」开关（`gui_prefs.json` 的 `background_run`，默认关闭）控制：关闭时点击关窗走退出流程（经未完成任务确认后退出）；开启后点击关窗仅隐藏主窗口，进程、状态栏入口及后台唤醒继续运行（D-115）。
+- 未知参数落入 GPUI Kit GUI（`ss_gui_kit::run`），这样系统启动器仍能打开应用（其它平台打印原因并提示使用 CLI）。深链注册本身没有移植。
+- 「后台运行」由 `gui_prefs.json` 的 `background_run` 控制。托盘弹窗和按需创建的隐藏截图窗分别持有视图。后者只渲染强制脱敏的额度分组，图像在内存中生成，完成或失败均移除窗口。
 
 ### 文件和部署
 
@@ -114,7 +117,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 - 匿名 GitHub 族 HTTP（raw / codeload / objects / gist / 无凭据的 `api.github.com`）经 `github_http::get_anonymous` 走健康加速源链，失败回直连。带 `Authorization` 的请求禁止进入该入口。
 - GitHub mirror 影响单次 Git 命令与匿名 HTTP，不修改用户全局 Git 配置；连续失败熔断 20 分钟，保存配置重置；传输失败允许直接 GitHub fallback。
 - `ss-skills::github_auth` 的 GitHub App 用户登录使用设备授权流；access/refresh token 只经凭据抽象读写，设备码和已解析身份只保存在进程内。到期时间必须来自 GitHub 响应元数据，登出同时清除本地凭据、待处理授权与内存身份。
-- 私有 GitHub 仓库的扫描、克隆、检查和更新由 `ss-git` 的统一 Git operation session 执行。session 在开始时从认证 facade 取得短期 access token，只向规范化的 `github.com` HTTPS 操作注入临时 askpass 环境；它不得持久化凭据，并负责非交互、代理、取消、进度和敏感信息清洗。CLI 和 GUI（经 `ss-gui-bridge`）只适配该域入口。
+- 私有 GitHub 仓库的扫描、克隆、检查和更新由 `ss-git` 的统一 Git operation session 执行。session 在开始时从认证 facade 取得短期 access token，只向规范化的 `github.com` HTTPS 操作注入临时 askpass 环境；它不得持久化凭据，并负责非交互、代理、取消、进度和敏感信息清洗。CLI 与 GPUI Kit 界面复用同一域入口。
 - 组织私有共享频道的远程编排由 `ss-channels` 拥有（持久化注册表与类型契约在 `ss-skills::channel_registry`）。GitHub 数字 repository ID 是跨重命名稳定身份；本地版本化 registry 只保存非敏感描述符和创建状态。创建前校验 selected-repository 安装及 Administration/Contents write，由 App 用户身份创建仓库；远端创建后必须先持久化 pending，再只读校验 GitHub 自动授予的 App 仓库访问并转 active。GitHub App 用户令牌不得用于修改安装仓库范围。
 - 频道订阅是第二次、本地且显式的同意：GitHub invitation 只授予仓库访问，订阅 facade 重新验证最新不可变 Release，Git scanner 固定到 manifest commit 并核对所选 content roots/hashes，之后才通过 staged Skill installer 写入 hub。版本化 subscription store 保存选择、release target 与非敏感 provenance；未知 schema 只能投影为只读摘要。新增 Skill 不自动加入既有选择，订阅写盘失败必须回滚本次新安装。
 - 频道升级 facade 默认检查、显式应用，并以订阅 Skill 为隔离事务单元。它从最新已验证 Release 与每项已安装 release hash/provenance 推导频道状态；只把完整内容仍等于 baseline 的 updated Skill 切到目标 commit 的隔离 ref cache。分歧或失败项保留替换前的规范副本（升级前留下的隐藏副本，不重新拉取），成功项独立前进；新增项只通知、removed 项不隐式删除。每项事务复用统一分歧解决、update state、Agent/Project reconciliation 与回滚接缝，最近一次检查结果持久化以支持重启和离线展示。
@@ -168,10 +171,12 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 
 ## 壳运行模型
 
-- `ss-gui-host`（`gui/host`）内嵌 `nsh build` 产物 `bundle.js` 与 `ss-gui-bridge`（`gui/native`），`nsh-*` 宿主与桥接 crate 版本统一由根 `Cargo.toml` 的 `[workspace.dependencies]` 锁定；`gui/App.tsx` 挂载 `Shell`（`src/shell/Shell.tsx`）负责侧栏与页面路由。
-- `Shell` 对页面（`src/pages/*`）单次挂载并按 `display` 切换保活；页面间禁止互相 import，跨页跳转与数据失效事件走 `src/shell/events.ts`。桌面宿主能力集中在 `src/shell/residentWindow.ts`、`src/shell/trayQuotaWindow.tsx` 与 `src/shell/desktopShell.ts`（`nsh` 原生应用菜单与快捷键 `Menu.setApplicationMenu`、按 `background_run` 路由 `closePress` 隐藏或 `requestAppQuit()` 退出、macOS/Windows 状态栏/托盘与独立额度窗 `<Window id="quota-popover">`、全局额度窗快捷键 `GlobalShortcut`、前后台 `lifecycle()` 恢复对账与过期配额补刷，以及由 `jobBoard` 镜像的 Dock / 任务栏 `WindowProgress`）。
-- TSX 视图经 `#[native_module("skillstar-gui/native")]` 调用 `ss-gui-bridge`（除纯同步判定外一律走 tokio blocking 池）；长任务取消句柄 `DomainJob` 与 120ms 节流进度流由 `native/src/facades/bridge_task.rs` 与 `src/services/domainJob.ts` 配对实现，不另建全局状态库。
-- 应用文案在 `gui/src/services/translation.ts`，`en` 与 `zh-CN` 两套字典同步维护；主题配色经 `paletteToken()` 读取 `themeMode`（`current` / `paper`）与 `gui/theme.json`，并通过 `Scrollbar.setTheme` 同步全局滚动条外观。
+首次进入卡组页才在后台读取卡组、成员和智能体快照。离开后合并刷新请求，再次进入时读取最新数据。卡组编辑、导入和分享的状态由卡组页实体持有。壳从技能页传入初始成员，无需切页。编辑器的后台请求按草稿序号校验，卡组导入每次分配独立序号。后台任务结束时仅更新自己的状态。
+
+- 壳是 `gui/kit`（crate `ss-gui-kit`，D-137）。产品入口 `src/main.rs` 调 `ss_gui_kit::run`；`ShellView` 负责侧栏与页面路由。
+- `ShellView` 保留已打开的页面实体，跨页事件走 `crate::events`。同一数据目录的桌面实例由文件锁互斥，后续启动只唤醒主窗，抢锁在启动域服务前完成，CLI 与 MCP 进程不抢桌面锁。原生窗口和托盘由 `lib.rs`、`tray.rs` 与 `single_instance.rs` 管理。
+- 页面直接调用 `ss-*` 域 facade。长任务进度和取消操作使用 `desktop_shell::Job` 等 Rust 状态。主窗口在 GPUI 线程汇总跨页任务，将变化的进度交给 macOS Dock 或 Windows 任务栏。原生指示器不持有业务任务。
+- 应用文案在 `gui/kit/src/i18n_data.rs`，`en` 与 `zh-CN` 两套字典同步维护；主题经 `theme.rs` 的 `Token` 与 `gui/theme.json` 读取。
 
 ## 发布与验证
 

@@ -174,6 +174,7 @@ fn window_of(key: String, label: String, used_percent: f64, resets_at: Option<i6
         resets_at,
         starts_at: None,
         expiring: false,
+        disabled: false,
     }
 }
 

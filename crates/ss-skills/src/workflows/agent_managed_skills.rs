@@ -76,7 +76,7 @@ fn normalized_names(names: impl IntoIterator<Item = String>) -> Vec<String> {
 }
 
 fn global_profile(agent_id: &str) -> Result<AgentProfile> {
-    let profiles = crate::agents::list_profiles();
+    let profiles = crate::agents::list_profile_specs();
     let profile = crate::agents::find_profile(&profiles, agent_id)?;
     if !profile.has_global_skills() {
         anyhow::bail!(

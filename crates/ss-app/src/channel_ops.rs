@@ -1,7 +1,7 @@
 //! Production wiring and credential-free local readers for `ss-channels`.
 //!
 //! Exposes every shared-channel capability to `ss-app` CLI commands and
-//! `ss-gui-bridge` without adding a `ss-gui-bridge -> ss-channels` dependency edge.
+//! `ss-gui-kit` without adding a `ss-gui-kit -> ss-channels` dependency edge.
 
 use std::collections::HashMap;
 use std::path::Path;

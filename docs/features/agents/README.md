@@ -84,16 +84,16 @@ Antigravity 同样落在 `~/.gemini/` 下，但它是 Google Antigravity，与 G
   （见 `builtin_agent_fields_are_well_formed`）。
 - 两个 Agent 可以共享 home 根目录（如 Antigravity 与 Gemini CLI 都落在 `~/.gemini/` 下）；注册表只表达各自真实技能目标，不从共享根推断安装状态，更不能因为共享前缀就让一个 profile 顶替另一个产品。
 - 同一产品的多个安装状态**不拆成多个 Agent**，用镜像目录表达（见下一节）。
-- 加一行 builtin 时还要同步接入 `gui/assets/agents/<id>.svg` 与 `gui/native/src/agent_icons.rs` 的图标字节。漏掉时在运行测试/预览时回退到通用图标（且受管账号 Agent 会被桥接守卫拦截）。
+- 加一行 builtin 时还要同步接入 `gui/kit/assets/agents/<id>.svg` 与 `gui/kit/src/agent_icons.rs` 的图标字节。漏掉时在运行测试/预览时回退到通用图标（且受管账号 Agent 由界面测试检查）。
 - 路径一律正斜杠；Windows 反斜杠输入由后端归一化。
 
 其余全部自动生效：默认关闭与手动启用/禁用持久化（`profile_storage.rs`）、
 项目检测（`detect_project_agents`）、同步与软链（`sync.rs`）、CLI `--agent myagent`、
 设置页列表。
 
-Settings 的 Agent 列表自带搜索、状态筛选（全部 / 已启用 / 未启用）以及全局默认部署模式切换（`symlink` / `copy`）：搜索同时匹配显示名和 id；状态段的计数基于搜索结果；任一筛选生效时列表不再折叠成前 10 条，无匹配时给出重置入口。实现在 `gui/src/pages/settings/sections/agentConnections.tsx`（及状态文件 `agentConnectionsState.ts`），新增 Agent 不需要新的筛选组件。
+Settings 的 Agent 列表自带搜索、状态筛选（全部 / 已启用 / 未启用）以及全局默认部署模式切换（`symlink` / `copy`）：搜索同时匹配显示名和 id；状态段的计数基于搜索结果；任一筛选生效时列表不再折叠成前 10 条，无匹配时给出重置入口。实现在 `gui/kit/src/pages/settings/view/agents.rs`（及状态文件 `agent_connections_state.rs`），新增 Agent 不需要新的筛选组件。
 
-Agent 卡片展开后的已链接面板列出该物理 Global skills 目录当前链上的全部卡片（共享目录的所有 profile 看到同一份），并提供**单个 Agent 部署方式覆盖**（`跟随默认` / `软链` / `副本`，持久化于 `profiles.toml` 的 `default_deploy_mode` 与 `[deploy_modes]` 块，切换时自动调和存量受管部署）。Windows 上不兼容 junction 的 Agent（如 `antigravity`、`crush`）会在面板显示 `disallow_junction` 提示并回退到普通 symlink 或受管 copy；Copy 部署通过 `.skillstar-deploy.json` 校验 mtime 快路并在检测到用户本地修改时标注 `SkillStarModifiedCopy` 予以跳过保护（可在 My Skills 详情抽屉显式「吸收回 Hub」或「备份后覆盖」）；共享 `~/.agents/skills` 与双加载协调见 [Skills 生命周期与协调](../skills/README.md#部署所有权模式与共享协调)（涵盖 `cursor`、`gemini-cli`、`droid`、`opencode`）。每个 chip 可单独解绑；面板右上角的**一键清除**调用 `unlink_all_skills_from_agent`，一次清掉该目录里全部受管部署——非受管的真实目录/文件原样保留，不视为失败。操作按目录去重并复用受管技能的 pending 门闩（共享目录期间所有 profile 一起置灰），完成后重新读取该目录状态并以界面语言报告清除数量。结果走窗口的标准通知带（`gui/src/shell/notify.tsx`，见 [界面约定](../frontend/README.md#壳)），不在页面里留常驻文本：成功与普通错误自动消失；跳过项带「打开该目录」动作，动作会让该通知保持到用户关闭，关闭即表示接受跳过。GUI 侧实现见 `gui/src/pages/settings/sections/agentConnections.tsx` 与 `managedSkills.tsx`。
+Agent 卡片展开后的已链接面板列出该物理 Global skills 目录当前链上的全部卡片（共享目录的所有 profile 看到同一份），并提供**单个 Agent 部署方式覆盖**（`跟随默认` / `软链` / `副本`，持久化于 `profiles.toml` 的 `default_deploy_mode` 与 `[deploy_modes]` 块，切换时自动调和存量受管部署）。Windows 上不兼容 junction 的 Agent（如 `antigravity`、`crush`）会在面板显示 `disallow_junction` 提示并回退到普通 symlink 或受管 copy；Copy 部署通过 `.skillstar-deploy.json` 校验 mtime 快路并在检测到用户本地修改时标注 `SkillStarModifiedCopy` 予以跳过保护（可在 My Skills 详情抽屉显式「吸收回 Hub」或「备份后覆盖」）；共享 `~/.agents/skills` 与双加载协调见 [Skills 生命周期与协调](../skills/README.md#部署所有权模式与共享协调)（涵盖 `cursor`、`gemini-cli`、`droid`、`opencode`）。每个 chip 可单独解绑；面板右上角的**一键清除**调用 `unlink_all_skills_from_agent`，一次清掉该目录里全部受管部署——非受管的真实目录/文件原样保留，不视为失败。操作按目录去重并复用受管技能的 pending 门闩（共享目录期间所有 profile 一起置灰），完成后重新读取该目录状态并以界面语言报告清除数量。结果走窗口的标准通知带（见 [界面约定](../frontend/README.md#壳)），不在页面里留常驻文本：成功与普通错误自动消失；跳过项带「打开该目录」动作，动作会让该通知保持到用户关闭，关闭即表示接受跳过。GUI 侧实现见[智能体设置](../../../gui/kit/src/pages/settings/view/agents.rs)与[链接面板](../../../gui/kit/src/pages/settings/view/agents/links.rs)。
 
 #### 镜像目录：一个 profile，多份技能目录
 
@@ -118,7 +118,7 @@ Agent 卡片展开后的已链接面板列出该物理 Global skills 目录当�
 
 ### 2. 登记图标
 
-内置 Agent 图标保存在 [`gui/assets/agents/`](../../../gui/assets/agents/)（文件名 `<id>.svg`），由 [`gui/native/src/agent_icons.rs`](../../../gui/native/src/agent_icons.rs) 的 `agent_icon_svg` 按 id 嵌入（仅当技能 profile id 与文件名不一致时在 `normalize_agent_icon_id` 映射）。未知 id 回退到 `_fallback.svg`（但账号受管 Agent 会被桥接测试拦截）。新的单色标把要随主题变的笔画写成 `#e8eef8`（`DARK_MONO_INK`），`paper` 浅色主题在加载时自动替换为 `#18181b`（`PAPER_MONO_INK`）；自带品牌色的标保持原色。
+内置 Agent 图标保存在 [`gui/kit/assets/agents/`](../../../gui/kit/assets/agents/)（文件名 `<id>.svg`），由 [`gui/kit/src/agent_icons.rs`](../../../gui/kit/src/agent_icons.rs) 的 `agent_icon_svg` 按 id 嵌入（仅当技能 profile id 与文件名不一致时在 `normalize_agent_icon_id` 映射）。未知 id 回退到 `_fallback.svg`（但账号受管 Agent 有专门的图标测试）。新的单色标把要随主题变的笔画写成 `#e8eef8`（`DARK_MONO_INK`），`paper` 浅色主题在加载时自动替换为 `#18181b`（`PAPER_MONO_INK`）；自带品牌色的标保持原色。
 
 ### 3. 检查共享路径或无全局目录语义（如适用）
 
@@ -140,7 +140,7 @@ Agent 卡片展开后的已链接面板列出该物理 Global skills 目录当�
 
 Settings 的「当前受管技能」主开关不是 Agent 的启用开关，也不是 Hub 同步。它通过
 `get_agent_managed_skills_state` / `toggle_agent_managed_skills` 调用
-`ss-app::agent_managed_skills`：暂停前先把该物理 Global skills 目录的精确活动名字
+[`ss-skills::workflows::agent_managed_skills`](../../../crates/ss-skills/src/workflows/agent_managed_skills.rs)。读取单个目录时只查询档案能力和路径，无需为其他档案计算技能数量。暂停前先把该物理 Global skills 目录的精确活动名字
 原子写入 `profiles.toml`，随后仅临时移除这些名字；恢复只尝试 journal 中仍缺失的名字。
 失败、Hub 源已消失或未受管目录冲突的项会留在 journal，不得用 Hub 其他技能补齐。journal 按
 解析后的目录而非 Agent id 保存，因此共享目录的所有 profile 共同显示、共同 pending；它只记录
@@ -153,7 +153,7 @@ Settings 的「当前受管技能」主开关不是 Agent 的启用开关，也�
   builtin 字段守卫会自动校验新行）。
 - 若用户可见能力变化，更新根 README 的描述，但不要复制完整 Agent 清单或数量；
   特殊行为写入本文件或 [Skills 行为文档](../skills/README.md)。
-- 检索 [`gui/src/services/translation.ts`](../../../gui/src/services/translation.ts) 中 `zh-CN` 与 `en` 枚举 Agent 名字的提示文案（如有新增枚举），按需补充。
+- 检索 [`gui/kit/src/i18n_data.rs`](../../../gui/kit/src/i18n_data.rs) 中 `zh-CN` 与 `en` 枚举 Agent 名字的提示文案（如有新增枚举），按需补充。
 
 **冻结接口，勿动：** `AgentProfile` 是 8 字段冻结结构体
 （`registry.rs`）。没有 TypeScript 镜像，也不再跨 IPC ——
@@ -233,7 +233,7 @@ Cursor 桌面编辑器改名 Grok Build（2026-12 本机已是 `Grok Build.app`�
 
 profile id 不改：持久化状态（`desired_agents`、卡组链接、部署记录）都按 id 存，改名只动
 显示名。一个名字一个图标：图标归一在
-[`agent_icons.rs`](../../../gui/native/src/agent_icons.rs) 的 `normalize_agent_icon_id`，
+[`agent_icons.rs`](../../../gui/kit/src/agent_icons.rs) 的 `normalize_agent_icon_id`，
 页面按 id 取图标即可，别在页面里另配。
 
 ---
@@ -244,7 +244,7 @@ profile id 不改：持久化状态（`desired_agents`、卡组链接、部署�
 
 - 由 [`lib.rs`](../../../crates/ss-accounts/src/lib.rs) 的 `Agent` 枚举 + [`agents.rs`](../../../crates/ss-accounts/src/agents.rs) 的 `AgentSpec` 单一静态描述表统一派发 `oauth/agents`、`usage/fetch`、`switch` 三个子域。
 - 所有 HTTP 必须走 `usage::fetch::{http_get, http_post_json}`（底层使用 `ss_core::infra::http_client::probe_http_client`，遵守用户代理配置）。
-- 原生桥接（`Accounts::agents()`）与 GUI（[`gui/src/pages/accounts/`](../../../gui/src/pages/accounts/index.tsx)）完全由能力元数据（`id` / `displayName` / `supportsOauth` / `localSource`）零分支渲染，前端与桥接层无需改动。
+- 原生桥接（`Accounts::agents()`）与 GUI（[`gui/kit/src/pages/accounts/`](../../../gui/kit/src/pages/accounts/view.rs)）完全由能力元数据（`id` / `displayName` / `supportsOauth` / `localSource`）零分支渲染，前端与桥接层无需改动。
 - 完整的必改文件顺序表、模块签名、可复用原语（`ide_user_data_dir` + `switch::vscdb`、`immediate_auth_required` 等）与零改动边界见唯一配方：[Accounts 新增受管 Agent 统一配方](../accounts/README.md#新增受管-agent-统一配方recipe)。
 
 ---
@@ -254,17 +254,17 @@ profile id 不改：持久化状态（`desired_agents`、卡组链接、部署�
 ```text
 轴①（必做，Skills 分发）
   [ ] crates/ss-skills/src/agents/builtin.rs 的 BUILTIN_AGENT_DEFS +1 行
-  [ ] gui/assets/agents/<id>.svg 与 native/src/agent_icons.rs 嵌入图标
+  [ ] gui/kit/assets/agents/<id>.svg 与 kit/src/agent_icons.rs 嵌入图标
   [ ] cargo test -p ss-skills --locked 全绿
-  [ ] nsh check gui && nsh test gui 全绿
-  [ ] README.md 用户能力描述 / translation.ts 枚举文案（如涉及）
+  [ ] cargo test -p ss-gui-kit --locked 全绿
+  [ ] README.md 用户能力描述 / i18n_data.rs 枚举文案（如涉及）
   [ ] 特殊性质 → builtin.rs 守卫测试 + Agents/Skills 功能文档
 
 轴②（可选，Accounts 账号管理）
   [ ] 详单以 docs/features/accounts/README.md「新增受管 Agent 统一配方」为准：
       lib.rs (Agent + supported) → oauth/agents/<snake>.rs → usage/fetch/<snake>.rs
       → switch/{paths.rs, <snake>.rs} → agents.rs (spec + SUPPORTED_IDS)
-  [ ] cargo test -p ss-accounts --locked && cargo test -p ss-gui-bridge --locked 全绿
+  [ ] cargo test -p ss-accounts --locked && cargo test -p ss-gui-kit --locked 全绿
 ```
 
 按 Conventional Commits 提交，scope 用 `agents`（轴①）或 `accounts`（轴②），如 `feat(agents): add MyAgent builtin profile`、`feat(accounts): support MyAgent workbench`。

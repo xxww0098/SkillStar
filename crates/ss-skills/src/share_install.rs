@@ -337,7 +337,7 @@ pub struct ParsedShareCode {
 const SHARE_TTL_MS: f64 = 7.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 
 /// Pull `ags-` / `agd-` out of a pasted share message, then decode it.
-/// Same layout as `src/lib/shareCode.ts`: prefix, base64, version byte,
+/// Encoded fields: prefix, base64, version byte,
 /// compression flag, little-endian f64 timestamp, raw deflate or JSON.
 pub fn parse_share_code(text: &str) -> Result<ParsedShareCode, String> {
     let code = extract_share_code(text);

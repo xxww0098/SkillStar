@@ -6,7 +6,7 @@
 
 **面向多 Agent 开发者的桌面工作台与 CLI：统一管理 Skill 的发现、分发、项目编排、团队共享频道，以及多账号切换与额度监控。**
 
-[![GUI](https://img.shields.io/badge/GUI-nsh-6366F1)](./gui)
+[![GUI](https://img.shields.io/badge/GUI-GPUI%20Kit-6366F1)](./gui/kit)
 [![Rust](https://img.shields.io/badge/Rust-workspace-orange?logo=rust)](./Cargo.toml)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux%20(CLI)-informational)](#安装与桌面使用)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-green.svg)](./LICENSE)
@@ -17,7 +17,7 @@
 
 ## SkillStar 是什么
 
-SkillStar 将桌面 GUI（`nsh` 原生 AppView 宿主）与 CLI 收敛在同一个 `skillstar` 二进制中，围绕两大能力域提供高密度、可预测且本地优先的工作流：
+SkillStar 将桌面 GUI（GPUI Kit）与 CLI 收敛在同一个 `skillstar` 二进制中，围绕两大能力域提供高密度、可预测且本地优先的工作流：
 
 - **Skills 工作台（5 个子页 + 设置）**：
   - **我的技能（My Skills）**：按本机与 GitHub 共享频道管理已安装和自研 Skill，支持安全更新、`keep-local` 冲突保留、本地技能一键发布到 GitHub、外部工具技能收纳修复与备份恢复。
@@ -68,7 +68,7 @@ SkillStar 将桌面 GUI（`nsh` 原生 AppView 宿主）与 CLI 收敛在同一�
 | Linux x64（Debian / Ubuntu） | `skillstar_<版本>_amd64.deb` | `sudo apt install ./skillstar_<版本>_amd64.deb`（glibc 2.35 起：Ubuntu 22.04、Debian 12 及更新） |
 | Linux x64（Fedora / openSUSE） | `skillstar-<版本>-1.x86_64.rpm` | `sudo dnf install ./skillstar-<版本>-1.x86_64.rpm` |
 
-- **启动**：macOS 从「应用程序」、Windows 从开始菜单启动，或无参数运行 `skillstar`（`skillstar gui` 一样）。桌面 GUI 当前提供 **macOS AppKit** 与 **Windows Win32** 宿主；Linux 只有 CLI。
+- **启动**：macOS 从「应用程序」、Windows 从开始菜单启动，或无参数运行 `skillstar`（`skillstar gui` 一样）。桌面 GUI 支持 macOS 和 Windows。Linux 提供 CLI。
 - **命令行**：`skillstar <cmd>` 在同一程序内直接执行 CLI，也可作为本机 MCP Server 运行。macOS 的命令行在 `SkillStar.app/Contents/MacOS/skillstar`，要全局可用就建一个软链：`sudo ln -s /Applications/SkillStar.app/Contents/MacOS/skillstar /usr/local/bin/skillstar`。
 - **状态栏额度窗与后台运行**：macOS 菜单栏与 Windows 系统托盘支持常驻图标及快捷键（`⌥⇧Q` / `Alt+Shift+Q`）一键呼出独立额度速览窗；「设置 → 常规」的「后台运行」开关（默认关闭）开启后，关闭主窗口仅隐藏而不退出进程，后台检查与定时唤醒继续保持（macOS 点击 Dock 图标恢复，Windows 点击系统托盘图标或再次启动恢复；通过退出菜单或 `⌘Q` 彻底结束进程）。
 - **版本检查**：应用每日最多检查一次 GitHub Releases。有新版本时，「设置 → 关于」写出说明，并打开本机系统对应的安装包；安装由用户自己完成。
@@ -209,7 +209,7 @@ skillstar team used <skill-name>
 ### 环境要求
 
 - **Rust** 使用 rustup 读取仓库的工具链与组件配置。在仓库目录运行 `rustup show active-toolchain` 可核对当前版本。[rust-toolchain.toml](./rust-toolchain.toml)
-- **nsh CLI** 安装与 `workspace.dependencies.nsh-core` 精确版本相同的 CLI，用 `nsh --version` 核对；版本落后时 `nsh check` / `nsh test` 会报 `this app requires nsh >=x.y.z`。nsh 自身用 `nsh upgrade` 升级（0.8.x 上是最后一次 `nsh update`；0.9 起 `nsh update` 只更新应用自己的 nshm）。[根 Cargo.toml](./Cargo.toml)
+- **桌面界面** 使用 [GPUI Kit](./gui/kit)。Cargo 按仓库根目录的 [Cargo.lock](./Cargo.lock) 构建界面依赖。
 
 ### 启动开发环境
 
@@ -225,9 +225,8 @@ cp .env.example .env   # 可选：按需填写 SKILLSTAR_GITHUB_APP_CLIENT_ID �
 ### 验证与门禁
 
 ```bash
-# GUI（nsh TSX + 原生类型校验与测试）
-nsh check gui
-nsh test gui
+# GPUI Kit 组件与窗口交互测试
+cargo test -p ss-gui-kit --locked
 
 # Rust workspace 编译与测试
 cargo check --workspace --locked
@@ -238,6 +237,7 @@ bash scripts/internal/check_workspace_deps.sh
 bash scripts/internal/check_file_size.sh
 bash scripts/internal/check_error_strings.sh
 bash scripts/internal/check_no_orphan_modules.sh
+python3 -B scripts/internal/check_page_imports.py
 bash scripts/internal/check_dep_graph_doc.sh
 ```
 
@@ -250,7 +250,7 @@ bash scripts/internal/install_hooks.sh
 ```
 
 - `pre-commit`：检查 workspace 依赖归一化、单文件行数上限、错误字符串规范、孤儿模块以及依赖图文档同步。
-- `pre-push`：在 `pre-commit` 检查基础上运行 GUI 类型与页面导入检查、`cargo test --workspace --locked` 和 Clippy 棘轮。
+- `pre-push`：在 `pre-commit` 检查基础上运行 GPUI Kit 页面导入检查、`cargo test --workspace --locked` 和 Clippy 棘轮。
 
 ### 清理构建缓存
 

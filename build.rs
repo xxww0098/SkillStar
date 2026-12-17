@@ -58,14 +58,10 @@ fn cargo_var(name: &str) -> Option<String> {
     env::var(name).ok()
 }
 
-/// The product's icon and version properties, compiled into the `skillstar`
-/// binary only.
-///
-/// A failure here is a `cargo:warning`, not a failed build: the window and the
-/// tray icons come from the `.ico` the host writes at run time, so a machine
-/// without a resource compiler still builds a working app. The release
-/// workflow checks the shipped `.exe` for the resources before packaging it
-/// (`scripts/release/windows-installer.ps1`).
+const WINDOWS_ICON: &str = "gui/kit/assets/brand/skillstar.ico";
+
+/// A developer build may lack a resource compiler. The installer verifies
+/// the embedded icon and version before packaging the Windows executable.
 fn embed_windows_resources() {
     let Some(context) = ResourceContext::from_env() else {
         println!(
@@ -77,7 +73,7 @@ fn embed_windows_resources() {
     println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
     println!(
         "cargo:rerun-if-changed={}",
-        context.manifest_dir.join("gui/assets/icon.ico").display()
+        context.manifest_dir.join(WINDOWS_ICON).display()
     );
 
     let script = context.out_dir.join("skillstar.rc");
@@ -88,13 +84,12 @@ fn embed_windows_resources() {
         );
         return;
     }
-    if let Err(error) =
-        embed_resource::compile_for(&script, ["skillstar"], embed_resource::NONE)
-            .manifest_optional()
+    if let Err(error) = embed_resource::compile_for(&script, ["skillstar"], embed_resource::NONE)
+        .manifest_optional()
     {
         println!(
             "cargo:warning=could not embed the icon and the version in skillstar.exe: {error}; \
-             the window and the tray still show their icon, Explorer shows the default one"
+             Explorer will show the default icon"
         );
     }
 }
@@ -128,7 +123,7 @@ fn resource_script(context: &ResourceContext) -> String {
     // the start of an escape (`\U` of `\Users` to LLVM-RC).
     let icon = context
         .manifest_dir
-        .join("gui/assets/icon.ico")
+        .join(WINDOWS_ICON)
         .to_string_lossy()
         .replace('\\', "\\\\");
     let version = &context.version;

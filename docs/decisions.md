@@ -648,6 +648,21 @@
 - 后果：刷新、过期与失效后的去处都读这一格，不再推断；后来再有「两种凭据」的客户端只需要在自己的注册项上标一格。代价：账号记录多一个字段（旧记录靠缺省值读通），全链路的入参多一格；界面上 API key 的行多一枚徽章。没验证的部分（2026-12-12）：OpenCode 的设备授权登录与刷新、切号写回后正在运行的客户端会不会立刻换过来，都只在静态取证的层面上成立；额度读取的两条路已在真实账号上走过，仍没走通的逐项以 [Accounts](./features/accounts/README.md#验证) 为准。
 - 证据：`crates/ss-accounts/src/credential.rs`、`record.rs`、`store.rs`、`token_import.rs`、`agents.rs`（`opencode_is_the_one_agent_with_an_api_key_leg`）、`oauth/agents/opencode.rs`、`usage/fetch/opencode.rs`、`switch/opencode.rs`、`gui/native/src/facades/accounts.rs`、`gui/src/pages/accounts/{addFlow.ts,card.tsx,credentialKind.test.tsx}`、[Accounts](./features/accounts/README.md#opencode一个-agent两种凭据)、[Usage](./features/usage/README.md#每家端点与解析)。
 
+## D-137：桌面界面从 nsh 迁往 GPUI Kit
+
+- 日期：2026-12-15
+- 状态：accepted（2026-12-15 切换产品入口，2026-12-17 完成旧界面清理）
+- 背景：用户要求「nsh 迁移到 https://gpui-kit.com/」。今天的桌面界面是 nsh（[D-110](#d-110nsh-成为唯一桌面应用框架并下线所有历史原型壳)）：TSX 视图（`gui/src`）+ `ss-gui-bridge` 的 JSON 原生桥（`gui/native`）+ `ss-gui-host` 的 AppKit/Win32 宿主（`gui/host`）。GPUI Kit 1.0.0（gpui-base + gpui-component + gpui-kit-assets）是 GPUI 之上的纯 Rust 桌面 UI 框架：视图、状态、事件、测试都在 Rust 进程里，不需要 TSX 编译，也不需要 JSON 桥。
+- 决策：
+  1. 桌面界面改用 GPUI Kit：新建 `gui/kit`（crate `ss-gui-kit`）承载全部界面，直接调用 `ss-*` 的域 facade（不再有 `ss-gui-bridge` 那层 JSON 边界）；产品入口 `src/main.rs` 在切换时从 `ss_gui_host::run` 换成 `ss_gui_kit::run`。
+  2. 分阶段迁移、每阶段单独可回退：先新 crate 与空壳窗口，再壳与主题、再七个页面（按小到大）、再平台能力、最后切换。切换之前 nsh 界面仍是产品界面，各阶段门禁必须保持绿。
+  3. 工具链随之上调：`rust-toolchain.toml` 的 channel 升到 1.100.x、`workspace.package.rust-version` 升到 1.100 —— GPUI Kit 要求 Rust 1.100+（gpui-pre-macros 0.3.16 的 `str::trim_prefix`）。
+  4. 切换后删除 nsh 全套：`gui/src/**`、`gui/App.tsx`、`gui/native`、`gui/host`、`gui/nsh.json`、`gui/.nsh` 与 nsh-* 依赖；CI 与发布脚本不再装 nsh，界面测试从 `nsh test gui` 换成 GPUI Kit 的 `#[gpui_kit::test]`。
+  5. 切换第一步（2026-12-15 已做）：`src/main.rs` 的 `launch_gui` 已改调 `ss_gui_kit::run`，根 `Cargo.toml` 的 target 依赖从 `ss-gui-host` 换成 `ss-gui-kit`，`docs/boundaries.md` 与 `check_workspace_deps.py` 的边同步。
+  6. 2026-12-17 清理剩余的账号页与测试源码，移除旧框架的检查和例外配置。CI 通过 Rust workspace 测试界面，发布流程从根清单读取产品版本。
+- 后果：界面与域逻辑同在一门语言里（不再有 TSX↔Rust 的 JSON 边界），GPUI Kit 的组件与主题词汇直接可用；代价是一次大改（`gui/src` 约 10.6 万行 TSX，含 2.9 万行测试）、工具链与依赖全量上调（Cargo.lock 675 → 1058 个包）、CI 编译更重。GPUI Kit 没有系统托盘 API：托盘额度窗、常驻与单实例（[D-115](#d-115桌面宿主扩到-windows关闭窗口改为应用层隐藏两平台一致的常驻)）要在平台层自研或另找实现，迁移前先验证。没验证的部分以迁移工作稿的记录为准。
+- 证据见[产品入口](../src/main.rs)、[桌面界面](../gui/kit/src/lib.rs)、[构建检查](../tests/host_bundle_build.rs)和 [CI](../.github/workflows/ci.yml)。
+
 ## 新增记录格式
 
 ```text

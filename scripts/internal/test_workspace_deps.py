@@ -29,11 +29,8 @@ class WorkspaceBoundaries(unittest.TestCase):
             ("ss-app", "ss-mcp-hub"),
             ("ss-app", "ss-marketplace"),
             ("ss-app", "ss-accounts"),
-            ("ss-gui-bridge", "ss-accounts"),
-            ("ss-gui-bridge", "ss-mcp-hub"),
-            ("ss-gui-host", "ss-gui-bridge"),
             ("ss-bin", "ss-mcp"),
-            ("ss-bin", "ss-gui-host"),
+            ("ss-bin", "ss-gui-kit"),
         ]:
             edge(meta, source, target)
         edge(meta, "ss-mcp", "ss-git", kind="dev")
@@ -45,7 +42,6 @@ class WorkspaceBoundaries(unittest.TestCase):
             ("ss-skills", "ss-channels"), ("ss-mcp", "ss-app"),
             ("ss-mcp-hub", "ss-mcp"), ("ss-mcp-hub", "ss-skills"),
             ("ss-accounts", "ss-app"),
-            ("ss-gui-bridge", "ss-gui-host"),
         ]:
             for kind in [None, "dev", "build"]:
                 with self.subTest(source=source, target=target, kind=kind):
@@ -75,19 +71,19 @@ class WorkspaceBoundaries(unittest.TestCase):
             edge(meta, "ss-mcp", "ss-git", kind=kind)
             self.assertTrue(boundary_errors(meta))
 
-    def test_lockfile_checks_members_and_excludes_the_nsh_build_project(self):
+    def test_lockfile_checks_gui_and_crates_but_skips_nonmember_trees(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            host, bridge = root / "gui/host", root / "gui/native"
-            members = [root, host, bridge, root / "crates/ss-core"]
+            gui = root / "gui/kit"
+            members = [root, gui, root / "crates/ss-core"]
             self.assertEqual(lockfile_errors(root, members), ["missing root Cargo.lock"])
             (root / "Cargo.lock").touch()
-            for path in (host, bridge, root / "crates/old/nested", root / "gui/.nsh/rust"):
+            for path in (gui, gui / "nested", root / "crates/old/nested", root / "target/generated"):
                 path.mkdir(parents=True)
                 (path / "Cargo.lock").touch()
             self.assertEqual(set(lockfile_errors(root, members)), {
                 f"nested Cargo.lock: {path / 'Cargo.lock'}"
-                for path in map(Path, ["gui/host", "gui/native", "crates/old/nested"])
+                for path in map(Path, ["gui/kit", "gui/kit/nested", "crates/old/nested"])
             })
 
 

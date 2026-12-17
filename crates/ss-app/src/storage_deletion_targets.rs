@@ -20,11 +20,15 @@ pub(super) struct InstalledSkillDeletionTargets {
 
 impl InstalledSkillDeletionTargets {
     pub(super) fn all_names(&self) -> Vec<String> {
-        self.locked
+        let mut names = self
+            .locked
             .iter()
             .chain(&self.local_links)
             .cloned()
-            .collect()
+            .collect::<Vec<_>>();
+        names.sort();
+        names.dedup();
+        names
     }
 }
 

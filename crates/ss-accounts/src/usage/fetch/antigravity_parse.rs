@@ -27,6 +27,8 @@ pub(crate) struct BucketWindow {
     /// 剩余份额，0..=100（已四舍五入）。
     pub(crate) remaining_percent: f32,
     pub(crate) resets_at: Option<i64>,
+    /// 上游停用了这一桶，它此刻不计量（周额度用尽后的 5 小时那一桶）。
+    pub(crate) disabled: bool,
 }
 
 /// loadCodeAssist 一次响应里能读到的全部信息。
@@ -304,10 +306,17 @@ pub(crate) fn summary_windows(summary: &Value) -> Vec<BucketWindow> {
                 label,
                 remaining_percent: remaining_percent(fraction),
                 resets_at: reset_time(bucket.get("resetTime").or_else(|| bucket.get("reset_time"))),
+                disabled: is_disabled(bucket),
             });
         }
     }
     windows
+}
+
+/// 桶被上游停用：`disabled: true`（真机 2026-12-13，周额度用尽的 Ultra：5 小时那一桶带它，
+/// `remainingFraction` 照给 1）。只认布尔 `true`：别的写法没见过，当它在计量。
+fn is_disabled(bucket: &Value) -> bool {
+    matches!(bucket.get("disabled"), Some(Value::Bool(true)))
 }
 
 /// 桶的 id：重置卡靠它点名自己回满的是哪几个桶。
@@ -561,8 +570,10 @@ pub(crate) fn model_windows(models: &Value) -> Vec<BucketWindow> {
             label,
             remaining_percent: remaining_percent(fraction),
             resets_at: reset_time(quota.get("resetTime").or_else(|| quota.get("reset_time"))),
+            disabled: false,
         });
     }
+    windows.sort_by(|a, b| a.key.cmp(&b.key));
     windows
 }
 
@@ -627,6 +638,7 @@ fn reset_time(value: Option<&Value>) -> Option<i64> {
 }
 
 /// 一个窗口从桶/模型换算成快照里的窗口：remaining 与 used 互补。
+/// 被停用的桶份额照抄（上游给的是占位的满额），带上 `disabled` 交给界面不画条。
 pub(crate) fn usage_window(window: &BucketWindow) -> UsageWindow {
     let remaining = window.remaining_percent;
     UsageWindow {
@@ -639,6 +651,7 @@ pub(crate) fn usage_window(window: &BucketWindow) -> UsageWindow {
         resets_at: window.resets_at,
         starts_at: None,
         expiring: false,
+        disabled: window.disabled,
     }
 }
 

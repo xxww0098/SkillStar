@@ -8,8 +8,18 @@ use crate::usage::credentials::Credentials;
 use crate::usage::error::UsageError;
 use crate::usage::snapshot::UsageUnit;
 
+/// 真机响应的原样形状（2026-12-13，Google AI Ultra；只换了升级链接里的邮箱）。
+/// 付费档的 `availableCredits` 只有一类积分与「单次至少扣多少」，**没有 `creditAmount`**：
+/// 当天三个付费档（Ultra、Ultra Lite、Pro 试用）都是这个形状，所以卡上没有积分那一行。
 const LOAD_ASSIST: &str =
     include_str!("../../../tests/fixtures/antigravity/load_code_assist.json");
+/// 合成的，**不是真实返回**：账号自己的资源项目、当前档带 `usesGcpTos: false`，与几类
+/// 带余额的积分。真实回答里项目是占位项目 `aicode-consumers`、积分没有余额，这几条
+/// 分支只有它钉。积分那一块照官方客户端内嵌的服务定义（`Credits.credit_type` /
+/// `credit_amount` / `minimum_credit_amount_for_usage`）写；定义里 `CreditType` 只有
+/// `GOOGLE_ONE_AI` 一种，多条多类是照「重复字段」的可能形状留的，没有真实样本。
+const LOAD_ASSIST_SYNTHETIC: &str =
+    include_str!("../../../tests/fixtures/antigravity/load_code_assist_synthetic.json");
 pub(super) const LOAD_ASSIST_NO_PROJECT: &str =
     include_str!("../../../tests/fixtures/antigravity/load_code_assist_no_project.json");
 pub(super) const QUOTA_SUMMARY: &str =
@@ -17,6 +27,10 @@ pub(super) const QUOTA_SUMMARY: &str =
 /// 真机响应的原样形状（2026-12-06，Ultra 5X）：Gemini 组在前，第三方模型组在后。
 pub(super) const QUOTA_SUMMARY_TWO_GROUPS: &str =
     include_str!("../../../tests/fixtures/antigravity/quota_summary_two_groups.json");
+/// 真机响应的原样形状（2026-12-13，Google AI Ultra，周额度用尽）：5 小时那一桶带
+/// `disabled: true`，份额照给 1。
+pub(super) const QUOTA_SUMMARY_WEEKLY_EXHAUSTED: &str =
+    include_str!("../../../tests/fixtures/antigravity/quota_summary_weekly_exhausted.json");
 pub(super) const AVAILABLE_MODELS: &str =
     include_str!("../../../tests/fixtures/antigravity/available_models.json");
 /// 真机响应的原样形状（2026-12-08）。纯免费账号：`paidTier` 就是 `free-tier`
@@ -45,8 +59,31 @@ fn windows_of(body: &str) -> Vec<crate::usage::UsageWindow> {
 }
 
 #[test]
-fn load_code_assist_gives_the_plan_credits_and_project() {
+fn a_captured_load_code_assist_reports_the_paid_tier_and_no_credit_balance() {
+    // 真机 2026-12-13（Google AI Ultra）。
     let load = interpret_load(200, LOAD_ASSIST).expect("fixture must parse");
+    assert_eq!(load.plan.as_deref(), Some("g1-ultra-tier"), "paidTier.id wins");
+    assert_eq!(load.gcp_tos, None, "neither the current nor the default tier carries `usesGcpTos`");
+    assert_eq!(load.blocked, None, "the account holds a tier");
+    assert_eq!(
+        load.onboard_tier.as_deref(),
+        Some("free-tier"),
+        "the default allowed tier is the one to onboard with"
+    );
+    // 占位项目不是账号自己的资源项目，但额度端点要按它问。
+    assert_eq!(load.project, None);
+    assert_eq!(load.serving_project.as_deref(), Some("aicode-consumers"));
+    assert!(
+        load.credits.is_none(),
+        "the entry names the credit type and what one use costs at least, but carries no balance: {:?}",
+        load.credits
+    );
+}
+
+#[test]
+fn a_synthetic_answer_with_a_resource_project_and_credited_entries_parses() {
+    // 合成夹具：真实回答里没有资源项目，也没有带余额的积分（见常量的说明）。
+    let load = interpret_load(200, LOAD_ASSIST_SYNTHETIC).expect("fixture must parse");
     assert_eq!(load.plan.as_deref(), Some("PRO"), "paidTier.id wins and keeps its case");
     assert_eq!(load.gcp_tos, Some(false));
     assert_eq!(load.project.as_deref(), Some("projects/antigravity-demo"));
@@ -95,7 +132,7 @@ fn the_quota_is_asked_about_the_project_load_code_assist_named() {
     );
 
     // 一个账号自己的项目：两种读法给同一个答案。
-    let own = interpret_load(200, LOAD_ASSIST).expect("fixture must parse");
+    let own = interpret_load(200, LOAD_ASSIST_SYNTHETIC).expect("fixture must parse");
     assert_eq!(own.serving_project, own.project);
     assert_eq!(own.serving_project.as_deref(), Some("projects/antigravity-demo"));
 
@@ -353,6 +390,59 @@ fn a_captured_summary_keeps_the_gemini_group_ahead_of_the_third_party_one() {
 }
 
 #[test]
+fn a_captured_weekly_exhausted_summary_marks_the_five_hour_bucket_as_out_of_force() {
+    // 真机 2026-12-13（Google AI Ultra，周额度用尽）：上游照给 5 小时那一桶满额，另加
+    // `disabled: true`——它说的是「周额度用尽，5 小时限额此刻不适用」，不是说还能用。
+    let windows = windows_of(QUOTA_SUMMARY_WEEKLY_EXHAUSTED);
+    let labels: Vec<&str> = windows
+        .iter()
+        .map(|window| window.label.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        vec![
+            "Gemini Models · Weekly",
+            "Gemini Models · 5h",
+            "Claude and GPT models · Weekly",
+            "Claude and GPT models · 5h",
+        ]
+    );
+
+    let five_hour = &windows[1];
+    assert!(
+        five_hour.disabled,
+        "the bucket the provider disabled is a window that is out of force"
+    );
+    assert_eq!(
+        five_hour.remaining_percent, 100.0,
+        "the share is copied as given; the flag is what says not to draw it"
+    );
+    assert_eq!(five_hour.resets_at, Some(1_797_147_459), "2026-12-13T07:37:39Z");
+    assert_eq!(five_hour.key, "gemini-5h");
+
+    let weekly = &windows[0];
+    assert!(!weekly.disabled);
+    assert_eq!(weekly.remaining_percent, 0.0, "the weekly bucket is the one that ran out");
+    assert_eq!(weekly.resets_at, Some(1_797_398_779), "2026-12-16T05:26:19Z");
+    for in_force in [&windows[2], &windows[3]] {
+        assert!(!in_force.disabled, "{}", in_force.label);
+    }
+
+    // 别的写法没见过，不当停用：那一位只在真机上见过布尔 `true`。
+    for other in [json!("true"), json!(1), json!(null)] {
+        let payload = json!({
+            "groups": [{
+                "displayName": "Gemini Models",
+                "buckets": [{ "bucketId": "gemini-5h", "remainingFraction": 0.5, "disabled": other }]
+            }]
+        });
+        let parsed = parse_ag::usage_windows(&parse_ag::summary_windows(&payload));
+        assert_eq!(parsed.len(), 1, "{other}");
+        assert!(!parsed[0].disabled, "{other}");
+    }
+}
+
+#[test]
 fn a_name_that_is_only_a_status_word_is_kept() {
     let payload = json!({
         "groups": [{
@@ -586,7 +676,7 @@ fn quota_read_enriches_missing_identity_without_making_it_required() {
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
             let body = if line.contains(LOAD_CODE_ASSIST_PATH) {
-                LOAD_ASSIST
+                LOAD_ASSIST_SYNTHETIC
             } else {
                 assert!(line.contains(QUOTA_SUMMARY_PATH), "{line}");
                 QUOTA_SUMMARY

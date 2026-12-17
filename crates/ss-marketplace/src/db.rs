@@ -20,7 +20,30 @@ pub fn create_pool(db_path: &Path, max_size: u32) -> Result<DbPool> {
     });
 
     Pool::builder()
+        // Serialize the first WAL transition on a cold database. Subsequent
+        // checkouts can grow the pool up to max_size as usual.
+        .min_idle(Some(1))
         .max_size(max_size)
         .build(manager)
         .context("Failed to build r2d2 connection pool")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cold_pool_initializes_wal_before_expanding() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let pool = create_pool(&dir.path().join("marketplace.db"), 4)?;
+        assert_eq!(pool.state().connections, 1);
+        let connections = (0..4).map(|_| pool.get()).collect::<Result<Vec<_>, _>>()?;
+        for conn in &connections {
+            let mode: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+            let foreign_keys: bool = conn.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+            assert_eq!(mode, "wal");
+            assert!(foreign_keys);
+        }
+        Ok(())
+    }
 }

@@ -169,6 +169,7 @@ pub(crate) fn windows_of(usage: &Value, now: i64) -> Vec<UsageWindow> {
             resets_at: plan_resets_at,
             starts_at: None,
             expiring: false,
+            disabled: false,
         });
     }
     windows.extend(dedicated_windows(
@@ -226,6 +227,7 @@ fn pool_window(pool: Option<&Pool>, key: &str, label: &str) -> Option<UsageWindo
         resets_at: None,
         starts_at: None,
         expiring: false,
+        disabled: false,
     })
 }
 
@@ -287,19 +289,20 @@ fn package_title(item: &Value) -> Option<String> {
     let english = field(title, &["value_i18n", "valueI18n"])
         .and_then(Value::as_object)
         .and_then(|names| {
-            let pick = |matches: &dyn Fn(&str) -> bool| {
-                names
-                    .iter()
-                    .filter(|(key, _)| matches(key.trim()))
-                    .find_map(|(_, value)| parse::text(Some(value)))
-            };
-            pick(&|key| key.eq_ignore_ascii_case("en-us"))
-                .or_else(|| pick(&|key| key.to_ascii_lowercase().starts_with("en")))
-                .or_else(|| {
-                    names
-                        .values()
-                        .find_map(|value| parse::text(Some(value)))
+            names
+                .iter()
+                .filter_map(|(key, value)| {
+                    let text = parse::text(Some(value))?;
+                    let locale = key.trim().to_ascii_lowercase();
+                    let priority = match locale.as_str() {
+                        "en-us" => 0,
+                        lang if lang.starts_with("en") => 1,
+                        _ => 2,
+                    };
+                    Some(((priority, key), text))
                 })
+                .min_by_key(|(rank, _)| *rank)
+                .map(|(_, text)| text)
         });
     english.or_else(|| parse::text_in(title, &["value"]))
 }

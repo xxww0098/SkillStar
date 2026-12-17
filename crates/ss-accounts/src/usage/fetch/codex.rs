@@ -231,6 +231,7 @@ fn parse_window(raw: &Value, positional: (&'static str, &'static str)) -> Option
         resets_at: parse::epoch_seconds(raw.get("reset_at")),
         starts_at: None,
         expiring: false,
+        disabled: false,
     })
 }
 

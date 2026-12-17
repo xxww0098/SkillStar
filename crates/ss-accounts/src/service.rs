@@ -47,13 +47,18 @@ pub(crate) fn now_secs() -> i64 {
 /// their records are deleted instead of lingering as unreadable leftovers
 /// (D-119).
 pub fn list() -> AccountResult<Vec<AccountView>> {
+    Ok(list_with_live()?.accounts)
+}
+
+pub fn list_with_live() -> AccountResult<crate::AccountSnapshot> {
     let entries = store::index_supported()?;
-    let lives = reconcile::live_all_with(&entries);
-    Ok(entries
+    let live = reconcile::live_all_with(&entries);
+    let accounts = entries
         .iter()
         .filter(|entry| Agent::from_id(&entry.agent).is_ok())
-        .map(|entry| view_from_entry(entry, &lives))
-        .collect())
+        .map(|entry| view_from_entry(entry, &live))
+        .collect();
+    Ok(crate::AccountSnapshot { accounts, live })
 }
 
 /// Refresh one account's tokens and quota, then return its fresh view.

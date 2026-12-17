@@ -158,15 +158,16 @@ pub fn create_preserved_symlink(
 }
 
 pub fn is_link(path: &Path) -> bool {
-    if path.is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        if junction::exists(path).unwrap_or(false) {
-            return true;
-        }
-    }
+    path.is_symlink() || is_junction(path)
+}
+
+#[cfg(windows)]
+fn is_junction(path: &Path) -> bool {
+    junction::exists(path).unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn is_junction(_path: &Path) -> bool {
     false
 }
 

@@ -147,3 +147,36 @@ fn fingerprint_matching_uses_index_without_decrypting_records() {
     let matched = super::live_for_agent("claude-code").expect("claude-code live");
     assert_eq!(matched.account_id.as_deref(), Some(stored.id.as_str()));
 }
+
+#[test]
+fn snapshot_includes_untracked_clients_and_the_same_match_as_the_rows() {
+    let sandbox = Sandbox::new();
+    let path = sandbox.tool_path(&[".codex", "auth.json"]);
+    let auth = json!({ "tokens": { "access_token": "at-local", "account_id": "acc-local" } });
+    sandbox.write_file(&path, auth.to_string());
+    let untracked = crate::list_with_live().expect("local snapshot");
+    assert!(untracked.accounts.is_empty());
+    let client = untracked
+        .live
+        .iter()
+        .find(|row| row.agent == "codex")
+        .expect("client");
+    assert_eq!(client.identity.as_deref(), Some("acc-local"));
+    assert!(client.account_id.is_none());
+
+    let stored = store_account(
+        "codex",
+        codex_identity("acc-local"),
+        tokens("at-local", Some("rt-local")),
+    );
+    let tracked = crate::list_with_live().expect("tracked snapshot");
+    let client = tracked
+        .live
+        .iter()
+        .find(|row| row.agent == "codex")
+        .expect("client");
+    assert_eq!(client.account_id.as_deref(), Some(stored.id.as_str()));
+    assert_eq!(tracked.accounts.len(), 1);
+    assert_eq!(tracked.accounts[0].id, stored.id);
+    assert!(tracked.accounts[0].is_active);
+}

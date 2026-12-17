@@ -245,6 +245,7 @@ fn group_window(
             .and_then(|pack| pack.starts_at)
             .filter(|start| resets_at.is_none_or(|reset| *start < reset)),
         expiring,
+        disabled: false,
     })
 }
 
@@ -344,6 +345,7 @@ fn merged_window(summary: &Value) -> Option<UsageWindow> {
         resets_at: None,
         starts_at: None,
         expiring: false,
+        disabled: false,
     })
 }
 

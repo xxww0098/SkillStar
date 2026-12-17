@@ -2,8 +2,7 @@
 ; Inno Setup 6 (ISCC.exe), which passes AppVersion, Binary, Icon, LicenseFile
 ; and OutputBase as preprocessor defines.
 ;
-; The shape is nsh's own (`nsh package --target windows`, nsh-cli's
-; windows.rs): a per-user install without elevation in
+; Per-user installation without elevation in
 ; %LOCALAPPDATA%\Programs\SkillStar, a Start menu shortcut carrying the app id,
 ; an Installed apps entry, and an upgrade that closes the running app. The
 ; asset's name is what the About page's upgrade card looks for: ss-core's
@@ -54,7 +53,6 @@ PrivilegesRequired=lowest
 UsedUserAreasWarning=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; The lowest Windows nsh's runtime runs on.
 MinVersion=10.0.17763
 ; SkillStar stays resident with its window hidden, so a close request does not
 ; end it. An upgrade that finds it running closes it for the user after
@@ -90,10 +88,8 @@ AddToPath=Add SkillStar to the user PATH, so that "skillstar" runs from any term
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
-  // Where nsh registers the app's notifications: its AppUserModelID, and the
-  // COM class that hears a toast's press (nsh-core notifications.rs,
-  // windows_registry, both named by the app id). Left behind, Settings keeps
-  // listing the app and an old toast starts the removed executable.
+  // Clean up notification registrations from older installations so a
+  // queued toast cannot launch the removed executable.
   NotificationAppKey = 'Software\Classes\AppUserModelId\dev.skillstar.gui';
   NotificationClassKey = 'Software\Classes\CLSID\{85A19CC3-1554-42B0-865A-2B924F0B077F}';
 
@@ -153,7 +149,7 @@ begin
   Dir := ExpandConstant('{app}');
   RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, NotificationClassKey);
   RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, NotificationAppKey);
-  // The login item (nsh's login_item.rs) goes with the app, but only when it
+  // The login item goes with the app, but only when it
   // starts this installation's executable: a copy kept elsewhere keeps its own.
   if RegQueryStringValue(HKEY_CURRENT_USER, RunKey, '{#AppId}', Command) then
     if CompareText(ProgramOf(Command), Dir + '\{#AppExe}') = 0 then

@@ -120,6 +120,7 @@ fn window(
         resets_at,
         starts_at,
         expiring,
+        disabled: false,
     }
 }
 

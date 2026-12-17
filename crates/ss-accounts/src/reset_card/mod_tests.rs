@@ -96,6 +96,7 @@ fn fresh_usage() -> UsageSnapshot {
             resets_at: Some(9_604_800),
             starts_at: None,
             expiring: false,
+            disabled: false,
         }],
         reset_credits: Some(1),
         ..UsageSnapshot::default()
@@ -184,6 +185,7 @@ fn previous_usage() -> UsageSnapshot {
             resets_at: Some(6_048_000),
             starts_at: None,
             expiring: false,
+            disabled: false,
         }],
         reset_credits: Some(2),
         ..UsageSnapshot::default()

@@ -1,14 +1,28 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    reason = "a test stops at its first failed step; the floor protects production code"
+)]
 
-use std::{env, fs, path::Path, process::Command};
+use std::process::Command;
 
-fn compile(source: &Path, binary: &Path) {
-    let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let output = Command::new(rustc)
-        .arg("--edition=2024")
-        .arg(source)
-        .arg("-o")
-        .arg(binary)
+/// The desktop shell is built as a Rust library in the product's own Cargo
+/// graph. The workspace includes both the package and its library target.
+#[test]
+fn desktop_build_has_a_single_rust_gui() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = Command::new(env!("CARGO"))
+        .current_dir(manifest)
+        .args([
+            "metadata",
+            "--locked",
+            "--offline",
+            "--no-deps",
+            "--format-version",
+            "1",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -16,54 +30,31 @@ fn compile(source: &Path, binary: &Path) {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    let graph = String::from_utf8(output.stdout).unwrap();
+    let gui_crates: std::collections::BTreeSet<_> = graph
+        .split('"')
+        .filter(|name| name.starts_with("ss-gui-"))
+        .collect();
+    assert_eq!(gui_crates, ["ss-gui-kit"].into());
+    assert!(graph.contains(r#""name":"ss_gui_kit""#));
 }
 
 #[test]
-fn stale_bundle_rebuild_uses_separate_cargo_directories() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-    let host = root.join("gui/host");
-    fs::create_dir_all(&host).unwrap();
-    let driver = root.join(format!("host-build{}", env::consts::EXE_SUFFIX));
-    compile(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("gui/host/build.rs"),
-        &driver,
-    );
-    let fake = root.join("nsh.rs");
-    fs::write(
-        &fake,
-        r#"
-        use std::{env, fs, path::PathBuf};
-        fn main() {
-            assert_ne!(env::var_os("CARGO_BUILD_TARGET_DIR"), env::var_os("OUTER_DIR"));
-            for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
-                let dir = PathBuf::from(env::var_os(key).unwrap());
-                assert_ne!(dir, PathBuf::from(env::var_os("OUTER_DIR").unwrap()));
-            }
-            let output = PathBuf::from(env::args_os().nth(3).unwrap());
-            fs::create_dir_all(&output).unwrap();
-            fs::write(output.join("bundle.js"), "rebuilt").unwrap();
-        }
-    "#,
-    )
-    .unwrap();
-    compile(&fake, &root.join(format!("nsh{}", env::consts::EXE_SUFFIX)));
-    let outer = root.join("outer");
-    let mut path = vec![root.to_path_buf()];
-    path.extend(env::split_paths(&env::var_os("PATH").unwrap()));
-    let status = Command::new(driver)
-        .env("PATH", env::join_paths(path).unwrap())
-        .env("CARGO_MANIFEST_DIR", &host)
-        .env("OUTER_DIR", &outer)
-        .env("CARGO_BUILD_TARGET_DIR", &outer)
-        .env("CARGO_TARGET_DIR", &outer)
-        .env("CARGO_BUILD_BUILD_DIR", &outer)
-        .env("OUT_DIR", outer.join("debug/build/host/out"))
-        .status()
-        .unwrap();
-    assert!(status.success());
-    assert_eq!(
-        fs::read_to_string(host.join("gen/bundle.js")).unwrap(),
-        "rebuilt"
-    );
+fn desktop_packages_and_executable_use_the_migrated_brand_assets() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let ico = "gui/kit/assets/brand/skillstar.ico";
+    let png = "gui/kit/assets/brand/skillstar.png";
+    let windows = include_str!("../scripts/release/windows-installer.ps1").replace('\\', "/");
+    let macos = include_str!("../scripts/release/macos-dmg.sh");
+    assert!(windows.contains(&format!("Join-Path $RepoRoot '{ico}'")));
+    assert!(include_str!("../build.rs").contains(&format!("\"{ico}\"")));
+    assert!(macos.contains(&format!("ICON=\"$REPO_ROOT/{png}\"")));
+    let icon = std::fs::read(root.join(ico)).expect("Windows app icon");
+    assert!(icon.starts_with(&[0, 0, 1, 0]));
+    assert!(icon[4] > 1, "multi-resolution ICO required");
+    let logo = std::fs::read(root.join(png)).expect("macOS app icon");
+    assert!(logo.starts_with(b"\x89PNG\r\n\x1a\n"));
+    let width = u32::from_be_bytes(logo[16..20].try_into().unwrap());
+    assert!(width >= 512);
+    assert_eq!(logo[16..20], logo[20..24]);
 }

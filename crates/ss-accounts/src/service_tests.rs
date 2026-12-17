@@ -31,6 +31,7 @@ fn snapshot(remaining_percent: f32) -> UsageSnapshot {
             resets_at: None,
             starts_at: None,
             expiring: false,
+            disabled: false,
         }],
         plan: Some("max".to_string()),
         credits: None,
@@ -753,6 +754,7 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
         resets_at: None,
         starts_at: None,
         expiring: false,
+        disabled: false,
     };
     let weekly = UsageWindow {
         key: "week".to_string(),
@@ -764,6 +766,7 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
         resets_at: None,
         starts_at: None,
         expiring: false,
+        disabled: false,
     };
     let grok = store_account(
         "grok",
@@ -807,6 +810,7 @@ fn grok_views_drop_cached_legacy_monthly_window_while_keeping_other_agents_intac
                 resets_at: None,
                 starts_at: None,
                 expiring: false,
+                disabled: false,
             }],
             plan: Some("Pro".to_string()),
             credits: None,

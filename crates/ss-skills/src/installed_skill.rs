@@ -13,15 +13,36 @@ use ss_core::types::{
     extract_skill_description,
 };
 use std::collections::HashSet;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{LazyLock, RwLock};
 use tracing::warn;
 
-static SKILL_CACHE: LazyLock<RwLock<Option<Vec<Skill>>>> = LazyLock::new(|| RwLock::new(None));
+#[derive(Default)]
+struct SkillCache {
+    revision: u64,
+    skills: Option<Vec<Skill>>,
+}
+
+impl SkillCache {
+    fn invalidate(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.skills = None;
+    }
+
+    fn store(&mut self, revision: u64, skills: &[Skill]) {
+        // An install may have committed while the filesystem scan was in flight.
+        if revision == self.revision {
+            self.skills = Some(skills.to_vec());
+        }
+    }
+}
+
+static SKILL_CACHE: LazyLock<RwLock<SkillCache>> = LazyLock::new(RwLock::default);
 
 pub fn invalidate_cache() {
-    if let Ok(mut cache) = SKILL_CACHE.write() {
-        *cache = None;
-    }
+    SKILL_CACHE
+        .write()
+        .unwrap_or_else(|err| err.into_inner())
+        .invalidate();
 }
 
 pub fn installed_snapshot_markers() -> HashSet<String> {
@@ -78,27 +99,33 @@ fn apply_cached_update_states(mut skills: Vec<Skill>) -> Vec<Skill> {
 }
 
 pub async fn list_installed_skills() -> Result<Vec<Skill>> {
-    if let Ok(cache) = SKILL_CACHE.read()
-        && let Some(skills) = &*cache
-    {
-        return Ok(apply_cached_update_states(skills.clone()));
-    }
+    let revision = {
+        let cache = SKILL_CACHE.read().unwrap_or_else(|err| err.into_inner());
+        if let Some(skills) = &cache.skills {
+            let result = skills.clone();
+            drop(cache);
+            return Ok(apply_cached_update_states(result));
+        }
+        cache.revision
+    };
 
     let lock = skill_lock::load();
-    let profiles: Arc<[AgentProfile]> = Arc::from(agent_profile::list_profiles());
+    let profiles = agent_profile::list_profile_specs();
+    let links = AgentLinkReader::new(&profiles);
     let names = crate::installer::installed_names();
 
     let built: Vec<Skill> = names
         .iter()
-        .map(|name| build_installed_skill(name, lock.skills.get(name), &profiles))
+        .map(|name| build_installed_skill(name, lock.skills.get(name), &links))
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut skills = apply_cached_update_states(built);
     skills.sort_by(|left, right| left.name.cmp(&right.name));
 
-    if let Ok(mut cache) = SKILL_CACHE.write() {
-        *cache = Some(skills.clone());
-    }
+    SKILL_CACHE
+        .write()
+        .unwrap_or_else(|err| err.into_inner())
+        .store(revision, &skills);
 
     Ok(skills)
 }
@@ -205,11 +232,11 @@ fn dir_mtime_rfc3339(dir: &std::path::Path) -> Option<String> {
 fn build_installed_skill(
     name: &str,
     entry: Option<&skill_lock::SkillLockEntry>,
-    profiles: &[AgentProfile],
+    links: &AgentLinkReader<'_>,
 ) -> Result<Skill> {
     let dir = ss_core::infra::paths::agents_skill_dir(name);
     let description = extract_skill_description(&dir);
-    let agent_links = detect_agent_links(name, profiles);
+    let agent_links = links.for_skill(name);
     let is_local = local_skill::is_local_skill(name)
         || entry.is_some_and(|entry| matches!(entry.source_type, skill_lock::SourceType::Local));
     Ok(Skill {
@@ -260,40 +287,82 @@ fn build_installed_skill(
 /// A freshly installed `Skill` carries no links yet, so callers that deploy and
 /// then return the Skill must re-read them here instead of guessing.
 pub fn agent_links_for(skill_name: &str) -> Vec<String> {
-    detect_agent_links(skill_name, &agent_profile::list_profiles())
+    AgentLinkReader::new(&agent_profile::list_profile_specs()).for_skill(skill_name)
 }
 
-/// Display names of the Agents that see `skill_name`: those holding a
-/// SkillStar deployment of it, plus Agents that read the canonical root
-/// directly while the canonical folder exists (served by the root itself; their
-/// toggle reports `canonical_root_agent` instead of unlinking).
-fn detect_agent_links(skill_name: &str, profiles: &[AgentProfile]) -> Vec<String> {
-    let mut links = Vec::with_capacity(2); // most skills link to 1-2 agents
-    let canonical_present = ss_core::infra::paths::agents_skills_root()
-        .join(skill_name)
-        .exists();
-    let lib = crate::library::load();
-    for profile in profiles {
-        if !profile.has_global_skills() {
-            continue;
-        }
-        let visible = if crate::deployment::targets_canonical_root(&profile.global_skills_dir) {
-            canonical_present
-        } else {
-            crate::deployment::shared_coord::is_skill_visible_for_profile(
-                profile, skill_name, &lib, profiles,
-            )
-        };
-        if visible {
-            links.push(profile.display_name.clone());
+/// One consistent set of deployment records per list or deck refresh.
+pub struct AgentLinkReader<'a> {
+    profiles: &'a [AgentProfile],
+    library: crate::library::SkillLibrary,
+}
+impl<'a> AgentLinkReader<'a> {
+    pub fn new(profiles: &'a [AgentProfile]) -> Self {
+        Self {
+            profiles,
+            library: crate::library::load(),
         }
     }
-    links
+    /// Display names of the Agents that see `skill_name`: those holding a
+    /// SkillStar deployment of it, plus Agents that read the canonical root
+    /// directly while the canonical folder exists (served by the root itself; their
+    /// toggle reports `canonical_root_agent` instead of unlinking).
+    pub fn for_skill(&self, skill_name: &str) -> Vec<String> {
+        let mut links = Vec::with_capacity(2); // most skills link to 1-2 agents
+        let canonical_present = ss_core::infra::paths::agents_skills_root()
+            .join(skill_name)
+            .exists();
+        let profiles = self.profiles;
+        for profile in profiles {
+            if !profile.has_global_skills() {
+                continue;
+            }
+            let visible = if crate::deployment::targets_canonical_root(&profile.global_skills_dir) {
+                canonical_present
+            } else {
+                crate::deployment::shared_coord::is_skill_visible_for_profile(
+                    profile,
+                    skill_name,
+                    &self.library,
+                    profiles,
+                )
+            };
+            if visible {
+                links.push(profile.display_name.clone());
+            }
+        }
+        links
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn earlier_scan_cannot_repopulate_an_invalidated_snapshot() {
+        let mut cache = SkillCache::default();
+        let before = cache.revision;
+        cache.invalidate();
+        cache.store(before, &[]);
+        assert!(cache.skills.is_none());
+        cache.store(cache.revision, &[]);
+        assert!(cache.skills.is_some());
+    }
+
+    #[tokio::test]
+    async fn local_creation_reaches_the_next_deck_picker_after_a_cached_read() {
+        let _sandbox = crate::test_sandbox::Sandbox::new();
+        invalidate_cache();
+        assert!(list_installed_skills().await.unwrap().is_empty());
+        crate::local_skill::create("deck-candidate", None).unwrap();
+        let candidates = list_installed_skills().await.unwrap();
+        assert!(
+            candidates
+                .iter()
+                .any(|skill| skill.name == "deck-candidate")
+        );
+        invalidate_cache();
+    }
 
     #[test]
     fn listed_skills_carry_the_recorded_update_state() {

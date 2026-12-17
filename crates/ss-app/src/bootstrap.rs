@@ -1,4 +1,4 @@
-//! Startup shared by the CLI and the nsh host.
+//! Startup shared by the CLI and the desktop shell.
 //!
 //! skillstar mcp serve must not call this. Marketplace snapshot init opens
 //! SQLite and is not part of the stdio handshake.

@@ -1,5 +1,5 @@
 name: Set up SkillStar build tools
-description: Install the workspace's Rust and nsh versions and restore the Cargo cache.
+description: Install the workspace's Rust version and restore the Cargo cache.
 inputs:
   target:
     description: Additional Rust compilation target for a release build.
@@ -24,51 +24,9 @@ runs:
         components: ${{ steps.pins.outputs.components }}
         targets: ${{ inputs.target }}
 
-    # nsh compiles the app's Rust bridge with Cargo too, and left alone it
-    # keeps that build in gui/target: outside the directory the cache below
-    # restores, so every job compiled it from nothing (6 min on a Linux
-    # runner, 15 on Windows; measured 2026-12-08). nsh respects the variable —
-    # gui/host/build.rs points its own call elsewhere the same way — and the
-    # workspace's own builds already use this directory, so nothing moves for
-    # them. What the cache then carries is the bridge's dependencies: with
-    # them cached the build took 193 s where it took 374 s cold on the same
-    # Linux runner. The workspace's own crates are still compiled every time;
-    # the cache action drops them before it saves.
-    #
-    # It is set before the cache runs on purpose. The cache action hashes
-    # every variable whose name begins with CARGO into its key, and a key
-    # that exists is never rewritten. Set after the cache, this would change
-    # nothing: every job would keep restoring the snapshot saved before the
-    # bridge moved and never save one that has it. Set before, the key changes
-    # once, and the job saves a cache that carries the dependencies. That
-    # first run is cold everywhere: the restore key carries the environment
-    # hash too, so nothing saved earlier matches (measured 2026-12-08: no
-    # cache found in any job, on main as on a branch). Exact hits from then on.
-    - name: Keep the nsh bridge build in the cached target directory
+    # Set the target directory before rust-cache hashes the Cargo environment.
+    - name: Use the workspace Cargo target directory
       shell: bash
       run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
 
     - uses: Swatinem/rust-cache@v2
-
-    - name: Install nsh on Unix
-      if: runner.os != 'Windows'
-      shell: bash
-      env:
-        NSH_VERSION: ${{ steps.pins.outputs.nsh }}
-      run: |
-        set -euo pipefail
-        curl -fsSL https://nsh.dev/install.sh | sh
-        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-        echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-
-    - name: Install nsh on Windows
-      if: runner.os == 'Windows'
-      shell: pwsh
-      env:
-        NSH_VERSION: ${{ steps.pins.outputs.nsh }}
-      run: |
-        $ErrorActionPreference = 'Stop'
-        irm https://nsh.dev/install.ps1 | iex
-        Add-Content -Path $env:GITHUB_PATH -Value "$env:LOCALAPPDATA\nsh"
-        Add-Content -Path $env:GITHUB_PATH -Value "$env:LOCALAPPDATA\nsh\bin"
-        Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.nsh\bin"

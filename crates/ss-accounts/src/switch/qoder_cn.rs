@@ -76,7 +76,7 @@ pub fn write(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResult<Sw
     let login = login_of(request, now_ms)?;
 
     let existing = read_json_file(&path)?;
-    let root = materialize(existing.as_ref(), &path, &login, now_ms)?;
+    let mut root = materialize(existing.as_ref(), &path, &login, now_ms)?;
     // 合成出来的条目必须过官方读取代码的校验，否则 CLI 里表现为「没登录」。
     if !official_accounts(&root, &path)?.contains_key(REGION) {
         return Err(AccountError::Client(
@@ -85,6 +85,8 @@ pub fn write(roots: &PathRoots, request: &SwitchRequest<'_>) -> AccountResult<Sw
         ));
     }
     // 官方写的是两格缩进加一个换行。
+    // Keep the same wire format with or without serde_json/preserve_order.
+    root.sort_all_objects();
     let mut body = serde_json::to_vec_pretty(&root)?;
     body.push(b'\n');
     write_restricted(&path, &body)?;

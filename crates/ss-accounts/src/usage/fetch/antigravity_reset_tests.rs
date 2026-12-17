@@ -9,7 +9,9 @@
 
 use serde_json::{Value, json};
 
-use super::antigravity_tests::{QUOTA_SUMMARY, QUOTA_SUMMARY_STARTER, QUOTA_SUMMARY_TWO_GROUPS};
+use super::antigravity_tests::{
+    QUOTA_SUMMARY, QUOTA_SUMMARY_STARTER, QUOTA_SUMMARY_TWO_GROUPS, QUOTA_SUMMARY_WEEKLY_EXHAUSTED,
+};
 use super::*;
 use crate::usage::snapshot::ResetCardKind;
 
@@ -91,8 +93,13 @@ fn cards_are_counted_by_what_they_refill_and_dated_one_by_one() {
 
 #[test]
 fn a_read_summary_without_banked_resets_says_there_are_none() {
-    // 三个真实账号的汇总：键不出现就是一张都没有，不是没读到。
-    for body in [QUOTA_SUMMARY_TWO_GROUPS, QUOTA_SUMMARY_STARTER, QUOTA_SUMMARY] {
+    // 四个真实账号的汇总：键不出现就是一张都没有，不是没读到。
+    for body in [
+        QUOTA_SUMMARY_TWO_GROUPS,
+        QUOTA_SUMMARY_STARTER,
+        QUOTA_SUMMARY,
+        QUOTA_SUMMARY_WEEKLY_EXHAUSTED,
+    ] {
         let cards = parse_ag::banked_resets(&json_of(body), NOW);
         assert_eq!(cards.count, 0, "{body}");
         assert_eq!(cards.expires_at, None, "{body}");

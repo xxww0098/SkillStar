@@ -91,6 +91,7 @@ fn window(
         resets_at,
         starts_at: None,
         expiring: false,
+        disabled: false,
     }
 }
 

@@ -305,7 +305,7 @@ gate check_no_orphan_modules.sh
 gate check_dep_graph_doc.sh
 
 if [ -f scripts/internal/check_page_imports.py ]; then
-  step "nsh check gui and page imports" nsh python3 scripts/internal/check_page_imports.py
+  step "GPUI Kit page imports" python3 python3 -B scripts/internal/check_page_imports.py
 fi
 step "cargo test --workspace --locked" cargo cargo test --workspace --locked
 gate check_clippy_ratchet.sh

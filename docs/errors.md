@@ -4,6 +4,17 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。每条只留现象、根因、规则和自检；改动清单、变异验证与真机复核的逐轮过程不写进来（git 与测试是它们的出处），被后来的代码推翻的说法就地改掉或连条删掉。
 
+## 2026-12-17 - 从托盘「需关注」定位账号后，末尾那张卡被卡在视口外半截：落位按各行的天然高度算，画完才向最高行看齐
+
+- Symptom: 账号页网格视图没勾选任何账号时（选择栏不出现，视口比常驻时高 54 pt），点额度下拉窗的「需关注」跳到末尾的问题账号，那张卡只露出上半截，下半截在视口外（`attention_opens_the_problem_account_and_dismisses_quota` 断言卡片中心落在 `acct-scroll` 里，红）。视口矮几十 pt 时余量够，一直看不出来。
+- Root cause: 落位（[`list.rs`](../gui/kit/src/pages/accounts/view/list.rs) 的 `account_rows`）发 `scroll_to` 的那一轮，网格各行还是各自的天然高度（带重授权条的行比普通行高），gpui 列表据此把目标行摆到视口底；这一轮画完后「行向最高行看齐」（`min_h(tallest)`）才生效，普通行长高，内容整体下移而滚动锚点不动，末行滑出视口。旧逻辑只在下一帧无条件重落一次，那一帧行高还没变；行高变了之后再没有人重落。首帧还有第二个变量：宽度没测到，列数先按默认值算，下一帧才对。
+- Fix: 落位记下发出那一轮的列数与行高（`Landing { columns, height }`），每轮渲染先比这两样：变了就按新条件重落并再排一轮，都没变算落定、清掉。落定必须清：否则以后任何一张卡长高都会把列表拉回旧目标，而且「重落 → 通知 → 再渲染」停不下来。换了一组账号、或目标已不在可见集合里，也清。
+- Self-check: 定位末尾账号后断言整张卡的角都在 `acct-scroll` 里（不只是中心点），再滚回顶部、把别的卡改高，断言列表还停在顶部（`revealed_account_lands_fully_inside_the_viewport_and_the_landing_settles`）。两个变异各自必红：落位只比列数不比行高，第一步红；落位永不清掉，第二步红且用例死循环挂住。写这类「等下一轮再判断」的逻辑，落定条件就是终止条件。
+
+## 2026-12-16 - GUI 与账号域一起编译后 JSON 顺序变化
+
+单独运行账号测试时，JSON 对象通常按键排序。整个工作区启用 GPUI 依赖的 `serde_json/preserve_order` 后，对象改按插入顺序遍历。依赖原顺序的模型额度、语言回退、Qoder CN 文件输出必须显式排序。用 `cargo test --workspace --locked` 覆盖依赖特性合并后的行为。
+
 ## 2026-12-13 - 切到紧凑视图后断言「各行卡片等高」读到中间态：头几帧里最高的那张卡也只有骨架那么高
 
 - Symptom: CI 的 macOS 运行器上，[`accountGrid.test.tsx`](../gui/src/pages/accounts/accountGrid.test.tsx) 的「cards across all rows share the tallest card height…」红在紧凑视图那一段：刚等到 26 号卡和 30 号卡等高，下一条断言却是 `expected 100 to be 114`，而与 26 号卡同一行的 27 号卡已经是 114。本机门禁两遍、Linux CI 都绿，本机怎么跑都复现不了。
@@ -96,13 +107,21 @@
 - Files: `gui/src/pages/my_skills/{githubSignInSlot,importModalSlot}.tsx`、`gui/src/pages/my_skills/{githubSignIn,importModalSlot}.test.tsx`、`gui/src/pages/skill_cards/{createGroup.test.tsx,createGroup.test.host.tsx,skillCardsPage.test.tsx}`、`gui/src/shell/desktopShell.{test,test.host}.tsx`、`gui/src/pages/mcp/mcp.test.tsx`。
 - Self-check: 见到 `X is covered: a press there reaches Y`，先看 Y 是谁：是目标的子元素（卡片）就把落点挪到没被盖住的部分；是模态盖住了装置按钮就改走 host 通道；是别的浮层就调顺序。落点挪到哪儿都命中同一段文本时，盖着的是一张没有 testID、铺满屏幕的容器，给它写 `pointerEvents: "box-none"`。改完做一次变异验证：把被测的 `onPress` 换成空操作，用例必须变红——这几条在 0.8.1 下是绿的，却什么都拦不住。
 
+## 2026-12-17 - 图标迁移后 Windows 构建成功却缺少程序图标和版本
+
+根构建脚本在资源嵌入失败时只告警。旧图标路径失效后，`cargo check` 仍然成功，打包时才会因文件缺失或版本校验失败而退出。构建脚本和两端安装脚本共用 GPUI Kit 品牌目录。运行 `cargo test -p ss-bin --test host_bundle_build --locked` 检查引用，再查看 Windows 构建日志中是否出现 `could not embed`。
+
+## 2026-12-17 - Windows 构建找不到托盘的模板图标接口
+
+在 macOS 上编译通过的 `TrayIconBuilder::with_icon_templated` 只存在于 AppKit 后端。`if cfg!(...)` 的两个分支都要通过类型检查。托盘图标的生成与设置均用 `#[cfg]` 分开编译。修改平台代码后还要对照 Windows 目标检查，Linux 镜像不会编译托盘。已配置 MSVC SDK 的 macOS 可用 `cargo xwin check --locked -p ss-gui-kit --target x86_64-pc-windows-msvc`。
+
 ## 2026-12-08 - 平台门后面的代码，本机 clippy 看不见：零基线第一次在 Linux 上才遇上它们
 
 - Symptom: 推上去的提交本地门禁全绿，Linux CI 红在 clippy 棘轮：`crates/ss-accounts/src/switch/client_restart.rs` 的 `#[cfg_attr(not(target_os = "macos"), allow(dead_code))]` 报 `allow` attribute without specifying a reason。clippy 在第一个出错的 crate 就停了，照着这一处修完再推，Linux 上还会接着红三次：`gui/native/src/quota_shot.rs` 有三处同样的放行；`workbuddy_build_tests.rs` 顶部有一个只有 macOS-only 测试在用的 `use std::path::Path`，在 Linux 上是 unused import；`gui/host/src/lib.rs` 里桌面宿主专用的八个常量与函数，在 Linux 上全是 dead code（那个平台只剩替身 `run`）。
 - Root cause: 这些属性和代码都在平台门后面。`not(target_os = "macos")` 的属性在 macOS 上不生效，只有 macOS 用到的东西在 Linux 上没人用；本地门禁跑在 macOS 上，clippy 对它们视而不见，而整个仓库里跑 clippy 的只有 Linux CI（`ci.yml` 的 `test-linux`）。以前棘轮基线是 153，这些警告一直被基线吞着；D-132 把基线降到 0 时只在 macOS 上量过，Linux 视图下的这些是第一次被数。
 - Fix: 四处放行都带上 `reason`（`zcode_store.rs` 里只在别的系统上才生效的那一处一并补上，规则是每个 `allow` 都带）；测试里的 `Path` 改成就地写全路径；`gui/host/src/lib.rs` 顶上加一条只在「既不是 macOS 也不是 Windows」时生效的 `allow(dead_code)`，写明理由。
 - Files: `crates/ss-accounts/src/switch/{client_restart.rs,workbuddy_build_tests.rs,zcode_store.rs}`、`gui/native/src/quota_shot.rs`、`gui/host/src/lib.rs`。
-- Self-check: 动过平台门后面的代码，或动过 clippy 基线，别拿二十分钟的 CI 去试，在 Linux 视图下本地再跑一遍：`git worktree add --detach /tmp/ss-linux-view HEAD`，把没提交的改动拷进去；用脚本把所有 `.rs` 里的 `target_os = "macos"` 换成一个不存在的系统名、`target_os = "linux"` 换成 `"macos"`（两步要经过一个占位符，连着替换会换回去）；往 `gui/host/gen/bundle.js` 写一行非空内容再 `touch` 它（宿主的 build 脚本见到新鲜的 bundle 就不去调 nsh）；在镜像里跑 `cargo clippy --workspace --all-targets --locked`，依赖走共享缓存，一分钟内出结果。镜像里 `unexpected cfg condition value` 是翻判定带出来的，`unused dependency` 是本机 cargo fork 自己的检查（CI 的日志里没有），这两类不算；其余每一条在 Linux 上都是真的。`cfg(windows)` 门后面的代码没有任何 CI 跑 clippy，这份镜像也看不到。完事 `git worktree remove --force /tmp/ss-linux-view`。
+- Self-check: 动过平台门后面的代码，或动过 clippy 基线，别拿二十分钟的 CI 去试，在 Linux 视图下本地再跑一遍：拷一份不带 `.git` 和 `target` 的当前工作树（`rsync -a --exclude=target --exclude=.git . /tmp/ss-linux-view/`，改动、删除和新目录一起带过去）；把所有 `.rs` 里的 `target_os = "macos"` 换成一个不存在的系统名、`target_os = "linux"` 换成 `"macos"`（两步要经过一个占位符，连着替换会换回去）；在镜像里跑 `cargo clippy --workspace --all-targets --locked`，依赖走共享缓存，一分钟内出结果（2026-12-17 在 GPUI Kit 的树上 16 秒）。`gui/kit` 里 `#[cfg(target_os = "macos")]` / `"windows"` 后面的托盘、菜单、窗口控件在镜像里和 Linux 上一样不编，只有这些分支才用到的东西会在这里报 dead code；gpui-kit 自己在 Linux 后端上的接口差异镜像看不到。镜像里 `unexpected cfg condition value` 是翻判定带出来的，`unused dependency` 是本机 cargo fork 自己的检查（CI 的日志里没有），这两类不算；其余每一条在 Linux 上都是真的。`cfg(windows)` 门后面的代码没有任何 CI 跑 clippy，这份镜像也看不到；Windows 目标的编译用上面 2026-12-17 那条的 `cargo xwin check`。完事 `rm -rf /tmp/ss-linux-view`。
 
 ## 2026-12-08 - Windows 安装器脚本的两处「差一点」：带语言前缀的自定义消息、被补齐空格的版本信息
 
@@ -635,3 +654,34 @@ GUI 包过期时，外层 Cargo 持有构建目录锁并等待 `gui/host/build.r
 - Fix: 完整仓库扫描清单由 `git ls-tree` 权威产出；发现器对遍历目录树与 `SKILL.md` 本身使用 `symlink_metadata` 拒绝外部符号链接，并强制单文件大小上限（1 MiB）。
 - Files: `crates/ss-skills/src/discovery/`。
 - Self-check: `cargo test -p ss-skills --locked`。
+
+
+## 空数据目录打开市场时缺少 Tokio reactor
+
+热缓存只读 SQLite，首次启动却会触发远端播种。单独的 `futures::executor::block_on` 不提供网络和定时器运行环境。GUI 入口持有域运行时，冷启动与发布者读取交给后台任务。回归时使用隔离的空数据目录，纯导航测试不触发真实网络。
+
+## macOS 从终端启动时市场停在首帧
+
+被其他窗口完全遮挡时，系统可能暂停 GPUI 帧回调。此时快照读取已完成，窗口仍显示第一帧的骨架。首次打开主窗后与再次启动一样激活主窗。用隔离环境从终端启动市场，检查无需再次启动或点击窗口就能显示快照。后台刷新和隐藏截图窗口不主动抢焦点。
+
+## 市场缓存冷启动偶发 database is locked
+
+新的 SQLite 文件第一次切换 WAL 需要独占锁。r2d2 默认同时预热到连接上限，多个初始化回调会争抢这把锁，重试期间拖慢首屏。[`create_pool`](../crates/ss-marketplace/src/db.rs) 先预热一个连接，完成切换后按需扩容。复查时用新的临时数据库，确认连接池能同时借满，所有连接都开启 WAL 和外键检查。已有缓存无法稳定复现。
+
+## 2026-12-17 - 滚动后点全选会漏掉浮条下方的一行
+
+GPUI 中绝对定位的浮条可以盖住列表，但绘制顺序不能阻止下层行同时收到点击。点「全选」后，指针下的行会再次切换勾选。给有底色的操作条容器调用 `.occlude()`，保留两侧透明区域的列表交互。用 [MCP 长列表测试](../gui/kit/tests/mcp_wiring/library.rs)先滚动再点击全选，核对筛选前后的成员集合和操作条位置。
+
+### 项目卡片选中时窗口退出
+
+GPUI 的同一个元素只能注册一次 `.hover()`。基础样式和选中分支各注册一次会在首次绘制选中卡片时触发 `hover style already set`。把颜色分支放进同一份悬停样式。[项目列表测试](../gui/kit/tests/projects_page.rs) 必须在点击后再绘制一帧，单看选中状态无法覆盖这个问题。
+
+### 市场打开带 Git 地址的技能时退出
+
+GPUI Kit 注册 `.test_support()` 时会检查当前元素自身的 ID。子链接有 ID，外层容器不会继承。给无 ID 的容器注册测试支持会在真实窗口触发 `test_support requires an existing ElementId`。仅给需要定位的链接注册，详情测试同时传入 Git URL 和来源，并在加载中、加载完成后都绘制窗口。[市场回归测试](../gui/kit/tests/marketplace_page.rs) · [发布者回归测试](../gui/kit/tests/publisher_page.rs)
+
+## 2026-12-17 - 发布者页搜索后从详情安装，卡片仍显示未安装
+
+- 复现方法：在发布者的仓库里打开技能，输入不匹配的检索词，在保留的详情列点安装，再清空检索词。
+- 原因：父页面在渲染期把仓库快照写回子页面。GPUI 的观察回调可能在这一步之后才读子页面，此时刚写入的安装状态已被父页面旧值覆盖。
+- 修复与自检：选择和安装结果在发生时随事件交给父页面，搜索只改变可见行索引。运行 `cargo test -p ss-gui-kit --locked --test publisher_page repository_search` 验证无匹配项时仍能操作选中技能，恢复列表后安装状态正确。

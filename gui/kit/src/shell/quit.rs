@@ -1,0 +1,227 @@
+//! Main-window close and explicit Quit share a single cancellable-task prompt.
+use super::*;
+use crate::{
+    desktop_shell::{Job, quit_confirm_copy},
+    dialog::Confirm,
+    single_instance::MainWindow,
+};
+use gpui_kit::component::WindowExt as _;
+
+impl ShellView {
+    pub(crate) fn dismiss_quota(&self, cx: &mut Context<Self>) {
+        if let Some(page) = &self.accounts_page
+            && page.read(cx).quota_popover_open
+        {
+            page.update(cx, |page, cx| page.close_quota_popover(cx));
+        }
+    }
+
+    pub(super) fn cancellable_jobs(&self, cx: &App) -> Vec<Job> {
+        [
+            self.my_skills_page
+                .as_ref()
+                .and_then(|p| p.read(cx).import_job()),
+            self.accounts_page
+                .as_ref()
+                .and_then(|p| p.read(cx).refresh_job()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    pub(super) fn sync_quit_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.quit_prompt
+            && self.cancellable_jobs(cx).is_empty()
+        {
+            self.quit_prompt = None;
+            window.close_dialog_by_id(id, cx);
+        }
+    }
+
+    pub(crate) fn should_close_main(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.dismiss_quota(cx);
+        if self.background_run(cx) {
+            if cfg!(target_os = "macos") {
+                cx.hide();
+            } else {
+                window.minimize_window();
+            }
+            return false;
+        }
+        self.allow_quit(window, cx)
+    }
+
+    pub(crate) fn request_quit(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_quota(cx);
+        if self.cancellable_jobs(cx).is_empty() {
+            cx.quit();
+            return;
+        }
+        let Some(main) = cx.try_global::<MainWindow>().map(|m| m.0) else {
+            return;
+        };
+        let shell = cx.weak_entity();
+        cx.defer(move |cx| {
+            // App-menu events can be dispatched while the main window is borrowed.
+            if let Err(err) = main.update(cx, |_, window, cx| {
+                if let Some(shell) = shell.upgrade() {
+                    shell.update(cx, |shell, cx| shell.allow_quit(window, cx));
+                }
+            }) {
+                eprintln!("Show quit confirmation: {err}");
+            }
+        });
+    }
+
+    fn allow_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let jobs = self.cancellable_jobs(cx);
+        if jobs.is_empty() {
+            return true;
+        }
+        cx.activate(true);
+        window.activate_window();
+        if window.has_active_dialog(cx) {
+            return false;
+        }
+        let copy = quit_confirm_copy(&jobs, self.locale.tag());
+        self.quit_prompt = Some(
+            Confirm {
+                title: copy.title,
+                body: copy.body,
+                ok: copy.ok_text,
+            }
+            .show(self.locale, self.mode, window, cx, Self::cancel_and_quit),
+        );
+        false
+    }
+
+    fn cancel_and_quit(&mut self, cx: &mut Context<Self>) {
+        self.quit_prompt = None;
+        if self.cancellable_jobs(cx).is_empty() {
+            return;
+        }
+        if let Some(page) = &self.my_skills_page
+            && page.read(cx).import_job().is_some()
+        {
+            page.update(cx, MySkillsPage::close_import);
+        }
+        if let Some(page) = &self.accounts_page
+            && page.read(cx).refresh_job().is_some()
+        {
+            page.update(cx, AccountsPage::cancel_refresh);
+        }
+        cx.quit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AccountsPage, MainWindow, MySkillsPage, ShellView};
+    use crate::pages::my_skills::import_modal_state::Phase;
+    use gpui_kit::{AppContext, Entity, TestAppContext, WindowHandle, component::WindowExt};
+    use gpui_kit::{base::Root, test::TestWindowExt as _};
+
+    fn mount(
+        cx: &mut TestAppContext,
+    ) -> (WindowHandle<Root>, Entity<ShellView>, Entity<MySkillsPage>) {
+        cx.update(gpui_kit::init);
+        let shell = cx.new(|cx| {
+            let shell = ShellView::new(cx);
+            super::super::menu::install(cx);
+            shell
+        });
+        let skills = cx.update(|cx| shell.read(cx).my_skills_page.clone().expect("skills"));
+        cx.update(|cx| {
+            skills.update(cx, |p, cx| {
+                p.import_modal = Some(Phase::Scanning);
+                p.import_flow.parked = true;
+                cx.notify();
+            })
+        });
+        let win = cx.add_window(|w, cx| {
+            cx.set_global(MainWindow(w.window_handle()));
+            Root::new(shell.clone(), w, cx)
+        });
+        (win, shell, skills)
+    }
+
+    #[gpui_kit::test]
+    fn repeat_close_and_finished_import_leave_workspace_running(cx: &mut TestAppContext) {
+        let (win, shell, skills) = mount(cx);
+        cx.update_window(win.into(), |_, w, cx| {
+            w.render_frame(cx);
+            for _ in 0..2 {
+                assert!(!shell.update(cx, |s, cx| s.should_close_main(w, cx)));
+                w.render_frame(cx);
+            }
+            assert_eq!(
+                w.find("confirm-title").label(),
+                Some("取消进行中的任务并退出？")
+            );
+            w.click("confirm-cancel", cx);
+            w.render_frame(cx);
+            assert!(!w.has_active_dialog(cx));
+            assert!(skills.read(cx).import_flow.parked);
+            assert!(!shell.update(cx, |s, cx| s.should_close_main(w, cx)));
+            w.render_frame(cx);
+            assert!(w.has_active_dialog(cx));
+            skills.update(cx, |p, cx| {
+                p.import_modal = Some(Phase::Select);
+                p.import_flow.parked = false;
+                cx.notify();
+            });
+            w.render_frame(cx);
+            w.render_frame(cx);
+            assert!(!w.has_active_dialog(cx));
+            assert!(shell.update(cx, |s, cx| s.should_close_main(w, cx)));
+            assert_eq!(skills.read(cx).import_modal, Some(Phase::Select));
+        })
+        .expect("window");
+    }
+
+    #[gpui_kit::test]
+    fn explicit_quit_confirms_even_with_background_mode(cx: &mut TestAppContext) {
+        let (win, shell, skills) = mount(cx);
+        cx.update_window(win.into(), |_, w, cx| {
+            let prefs = shell.read(cx).settings_page.clone().expect("prefs");
+            prefs.update(cx, |p, cx| {
+                p.state.prefs.background_run = true;
+                cx.notify();
+            });
+            shell.update(cx, |s, cx| {
+                s.accounts_page
+                    .as_ref()
+                    .expect("accounts")
+                    .update(cx, AccountsPage::open_quota_popover);
+                assert!(s.background_run(cx));
+            });
+            assert!(!w.has_active_dialog(cx));
+        })
+        .expect("window");
+        cx.dispatch_action(win.into(), super::super::menu::Quit);
+        cx.run_until_parked();
+        cx.update_window(win.into(), |_, w, cx| {
+            w.render_frame(cx);
+            assert!(w.has_active_dialog(cx));
+            assert!(
+                !shell
+                    .read(cx)
+                    .accounts_page
+                    .as_ref()
+                    .expect("accounts")
+                    .read(cx)
+                    .quota_popover_open
+            );
+            w.click("confirm-ok", cx);
+            w.render_frame(cx);
+            assert!(!w.has_active_dialog(cx));
+            assert!(skills.read(cx).import_modal.is_none());
+        })
+        .expect("window");
+    }
+}

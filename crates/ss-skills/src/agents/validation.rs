@@ -1,9 +1,6 @@
 //! Validation for custom agents' skill directories.
 //!
-//! This is the single source of truth for the project-skills-rel format. It is
-//! equivalent to the frontend regex literal `^\.[a-zA-Z0-9_-]+/skills$` in
-//! `src/features/settings/components/AddCustomAgentDialog.tsx` — keep the two in
-//! sync (the frontend regex is a UX pre-check; this function is authoritative).
+//! The project skill directory must match `^\.[a-zA-Z0-9_-]+/skills$`.
 
 use anyhow::{Result, anyhow};
 use std::path::Path;

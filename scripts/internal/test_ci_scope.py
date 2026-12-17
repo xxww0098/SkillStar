@@ -96,7 +96,7 @@ class CiScope(unittest.TestCase):
                          {"product": "false", "packaging": "true"})
 
     def test_anything_else_runs_in_full(self):
-        for path in ("crates/ss-core/src/lib.rs", "gui/nsh.json", "Cargo.lock",
+        for path in ("crates/ss-core/src/lib.rs", "gui/kit/src/shell.rs", "gui/theme.json", "Cargo.lock",
                      ".github/workflows/ci.yml", ".github/actions/setup-toolchain/action.yml",
                      "scripts/internal/ci_scope.sh", "assets/diagram.png"):
             with self.subTest(path=path):

@@ -3,7 +3,7 @@
 //! Probes the SkillStar proxy, direct GitHub, each configured accelerator,
 //! and skills.sh. Recommendations are machine
 //! keys; the UI maps them through i18n. HTTP stays in this module so the
-//! GUI facade (`ss-gui-bridge`) remains a thin adapter (command-boundary ratchet).
+//! GUI facade (`ss-gui-kit`) remains a thin adapter (command-boundary ratchet).
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};

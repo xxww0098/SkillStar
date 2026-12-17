@@ -19,9 +19,8 @@ name: Windows CI
 #
 # 4. Do not re-add `--exclude skillstar`. The old src-tauri test exe died
 #    on GitHub Windows runners with 0xc0000139 because it linked WebView2.
-#    The current skillstar binary uses the native nsh Win32 AppView host
-#    (ss-gui-host) and does not link WebView2, so the workspace test includes
-#    it. Re-excluding it would hide Windows GUI compile failures.
+#    Keep the GPUI Kit shell in the workspace tests to catch native
+#    Windows GUI compile failures.
 #
 # 5. Channel content-hash fixtures must pin `core.autocrlf=false` and
 #    `core.eol=lf` (and treat files as `-text`). Windows runners default
@@ -109,17 +108,6 @@ jobs:
 
       - uses: ./.github/actions/setup-toolchain
         if: needs.scope.outputs.product == 'true'
-
-      - name: Check, test, and build nsh GUI
-        if: needs.scope.outputs.product == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          nsh --version
-          nsh check gui
-          nsh test gui
-          nsh build -o gui/host/gen gui
-          test -s gui/host/gen/bundle.js || { echo "::error::gui/host/gen/bundle.js is missing or empty"; exit 1; }
 
       # `--no-fail-fast`: one red run lists every failing test binary instead
       # of stopping at the first. The exit status is unchanged.

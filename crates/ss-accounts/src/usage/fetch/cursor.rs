@@ -243,6 +243,7 @@ fn total_window(node: &Value, cycle: BillingCycle) -> Option<UsageWindow> {
             resets_at: cycle.resets_at,
             starts_at: cycle.starts_at,
             expiring: false,
+            disabled: false,
         });
     }
     // Older payloads carry only the cap (breakdown.total), so the spend has to
@@ -259,6 +260,7 @@ fn total_window(node: &Value, cycle: BillingCycle) -> Option<UsageWindow> {
             resets_at: cycle.resets_at,
             starts_at: cycle.starts_at,
             expiring: false,
+            disabled: false,
         });
     }
     percent_used.map(|used_percent| percent_window(TOTAL_KEY, TOTAL_LABEL, used_percent, cycle))
@@ -276,6 +278,7 @@ fn percent_window(key: &str, label: &str, used_percent: f64, cycle: BillingCycle
         resets_at: cycle.resets_at,
         starts_at: cycle.starts_at,
         expiring: false,
+        disabled: false,
     }
 }
 

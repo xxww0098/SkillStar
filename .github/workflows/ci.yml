@@ -1,7 +1,7 @@
 name: CI
 
-# Cross-platform quality gate: nsh frontend checks/tests/bundle build, Rust
-# tests, and the remaining structural ratchets (file size, stringly-typed
+# Cross-platform quality gate for workspace tests (including the GUI)
+# and structural ratchets (file size, stringly-typed
 # errors, orphan modules, dependency graph, clippy) on every PR and every push
 # to main. Complements windows-ci.yml, which catches Windows-specific path and
 # shell regressions. The React/Bun gates left with the Tauri shell (D-091).
@@ -14,13 +14,8 @@ name: CI
 #
 # ## Failure lessons (from Actions history — do not re-learn the hard way)
 #
-# 1. Do not skip the frontend check/test/bundle build in CI. Release v0.0.3
-#    burned on TypeScript that only `tauri-action` compiled. Tauri/React/Bun are
-#    retired (D-091), and the current UI in `gui/` (`nsh`) is embedded into
-#    `ss-gui-host` via `gui/host/gen/bundle.js`. CI must install the pinned
-#    `nsh` CLI and run `nsh check gui`, `nsh test gui`, and
-#    `nsh build -o gui/host/gen gui` before `cargo test --workspace --locked`
-#    (which `release.yml` verifies rather than repeats for tests).
+# 1. Keep the desktop crate in the workspace test gate. Release builds
+#    rely on CI to exercise the same GUI code before packaging.
 #
 # 2. Tests must not depend on the runner's real $HOME / host machine state.
 #    Observed failures:
@@ -37,7 +32,7 @@ name: CI
 #    Fixed via the SKILLSTAR_SSH_CONFIG override (ssh::system_config): ssh
 #    tests point it at a fixture file and never mutate HOME/USERPROFILE.
 #
-# 3. `cargo test --workspace` compiles `ss-bin`, `ss-gui-bridge`, and `nsh-core`,
+# 3. `cargo test --workspace` compiles `ss-bin` and `ss-gui-kit`,
 #    so Linux needs pkg-config, libxkbcommon-dev, libwayland-dev, libvulkan-dev,
 #    and the font stack (libfontconfig1-dev, libfreetype6-dev) for
 #    yeslogic-fontconfig-sys. Do not put webkit2gtk or GTK back; that linker
@@ -111,9 +106,7 @@ name: CI
 #       without the rule a docs push on top of an unchecked product push goes
 #       green, and require-green-ci hands that green to the release.
 #     - A gate that needs the toolchain is skipped with the product, not kept
-#       for every push. The page import guard reads its file graph through
-#       `nsh check gui`: as an always-running step it built the bridge on a
-#       push that changed no page (9 min cold) and forced the toolchain in.
+#       for every push. The page import guard reads Rust source directly.
 on:
   push:
     branches: [main]
@@ -147,19 +140,15 @@ jobs:
         with:
           workflow: ci.yml
 
-  # Runs on every push. The steps that compile, test and lint the product run
-  # when `product` is true — the page import guard among them, since it reads
-  # the file graph through nsh; when only the release packaging scripts changed
-  # (`packaging`), the one Rust test that reads them runs on its own. Every
-  # other step is a guard over manifests, docs or sources that takes seconds,
-  # and needs neither the toolchain nor nsh.
+  # Packaging-only changes run the test that reads the packaging scripts.
+  # The full Rust suite runs for product changes.
   test-linux:
     needs: scope
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # System libraries needed to compile ss-bin and nsh workspace crates on
+      # System libraries needed to compile the Rust workspace on
       # Linux. This job does not produce an installer.
       - name: Install Linux build dependencies
         if: needs.scope.outputs.product == 'true' || needs.scope.outputs.packaging == 'true'
@@ -175,22 +164,10 @@ jobs:
             libfontconfig1-dev \
             libfreetype6-dev
 
-      # Only a gate that compiles needs the toolchain, nsh and the Cargo cache.
+      # Only a gate that compiles needs the toolchain and the Cargo cache.
       # On the fast path nothing does, and none of it is installed.
       - uses: ./.github/actions/setup-toolchain
         if: needs.scope.outputs.product == 'true' || needs.scope.outputs.packaging == 'true'
-
-      - name: Check, test, and build nsh GUI
-        if: needs.scope.outputs.product == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          nsh --version
-          python3 -B scripts/internal/test_page_imports.py
-          python3 scripts/internal/check_page_imports.py
-          nsh test gui
-          nsh build -o gui/host/gen gui
-          test -s gui/host/gen/bundle.js || { echo "::error::gui/host/gen/bundle.js is missing or empty"; exit 1; }
 
       # python3, not python: on the fast path this runs without the toolchain
       # action, and the runner's own Python has no `python`.
@@ -199,6 +176,12 @@ jobs:
           python3 -B scripts/internal/test_workspace_manifests.py
           python3 -B .github/actions/setup-toolchain/test_pins.py
           python3 -B scripts/internal/test_ci_scope.py
+
+      - name: Check GPUI Kit page dependencies
+        if: needs.scope.outputs.product == 'true'
+        run: |
+          python3 -B scripts/internal/test_page_imports.py
+          python3 -B scripts/internal/check_page_imports.py
 
       - name: Workspace dependency and lockfile guard
         run: scripts/internal/check_workspace_deps.sh
@@ -252,18 +235,7 @@ jobs:
       # exit 0 — verified locally on this commit:
       #   `advisories ok, bans ok, licenses ok, sources ok`
       #
-      #   advisories  anyhow (unsound), quick-xml (2 vulns, via a plist
-      #               1.8->1.10 bump) and a yanked crypto-bigint were fixed by
-      #               upgrading. The remaining 10 are allowlisted in deny.toml,
-      #               each with its own reason and re-evaluation trigger: 9
-      #               are `unmaintained` (what is left of Tauri's archived
-      #               Linux GTK3 stack, async-openai's backoff, tauri-utils'
-      #               parsing helpers), and the single live vulnerability is
-      #               RUSTSEC-2023-0071 (rsa Marvin attack) reached via russh,
-      #               which has no fixed version upstream at all. Ten gtk-rs
-      #               GTK3 entries were deleted on 2026-09-22: the advisory-db
-      #               withdrew them on 2026-08-14, and an ignore that matches
-      #               nothing (`advisory-not-detected`) fails the check.
+      #   advisories  See deny.toml for current exceptions and review triggers.
       #   bans        ok. `cargo tree --duplicates` noise stays a warning here;
       #               duplicate-version findings are not build-breaking.
       #   sources     ok — crates.io only.
@@ -276,11 +248,6 @@ jobs:
       #               CDLA-Permissive-2.0 are explicitly allowed as low-risk
       #               permissive licences.
       #
-      # 2026-11-25: first run since the nsh migration, against a fresh
-      #              advisory-db — 12 errors. What was fixed by upgrading and
-      #              what is allowlisted (with its reason) is recorded at the
-      #              top of deny.toml; that file is the list, so do not
-      #              duplicate it here.
       #
       # If this step ever goes red, fix the dependency — do not re-add
       # continue-on-error and do not widen deny.toml's allow list to make a
@@ -300,16 +267,6 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/setup-toolchain
-
-      - name: Check, test, and build nsh GUI
-        shell: bash
-        run: |
-          set -euo pipefail
-          nsh --version
-          nsh check gui
-          nsh test gui
-          nsh build -o gui/host/gen gui
-          test -s gui/host/gen/bundle.js || { echo "::error::gui/host/gen/bundle.js is missing or empty"; exit 1; }
 
       # No separate `cargo check --workspace` step here either — same reasoning
       # and same measurements as test-linux above. Note the difference: this

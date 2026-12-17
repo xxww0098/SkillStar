@@ -31,12 +31,15 @@
 
 ## 窗口、Tray 与后台运行
 
-- 主窗口关闭行为受 `gui_prefs.json` 的 `background_run`（「设置 → 常规」的「后台运行」开关，默认关闭）控制：`gui/nsh.json` 的 `window.closeOnPress: false` 先把关闭事件转给应用，`gui/src/shell/residentWindow.ts` 接到 `closePress` 后，当 `background_run` 开启时仅 `hide()` 主窗口保活，`run_app` 事件循环、桥接、域运行时和下面的周期唤醒均继续运行，且同一窗口恢复时界面状态不重建（D-115）；当 `background_run` 关闭时则调用 `requestAppQuit()` 走退出确认流程结束应用。`gui/nsh.json` 同时声明 `window.restoreBounds: true`、`window.minSize: { width: 960, height: 600 }`（并由 `gui/host/src/lib.rs` 注入宿主），主窗在两种主题下均使用不透明背景。
-- **状态栏 / 托盘额度下拉窗与常驻入口**：默认开启 `gui_prefs.json` 的 `tray_quota_enabled`（可在「设置 → 常规」切换）。启用时，macOS 右上角菜单栏与 Windows 通知区托盘统一通过 `Tray.set` 常驻图标（macOS 使用无底板单色系统模板矢量图标 `assets/tray-icon.svg` 自动跟随系统菜单栏明暗文字色渲染，仅显示图标、不附带百分比数值；Windows 使用应用 `.ico` 图标），并注册系统级全局快捷键 `GlobalShortcut`（`alt+shift+q`，macOS `⌥⇧Q` / Windows `Alt+Shift+Q`）一键呼出或收起面板：应用启动后先装载本地快照、对账在役状态并静默预热无边框透明弹出窗 `<Window id="quota-popover" kind="popup" frame="none" transparent backdrop="none" shadow>`（常驻保活，失焦或按 `Escape` 时仅调用 `WindowRef.hide()` 隐藏而非销毁重建，规避新建窗口首帧 250ms 等待；透明窗保留面板四角的轮廓，内部配色跟随[应用主题](../frontend/README.md#色彩系统与排版)，并由系统按透明轮廓绘制阴影，`taskbar: false`，与主窗口账号页共用 `QuotaPopoverPanel` 与同一份 `AccountsState` 信号；macOS 展开期间由 `gui/native/src/popover_dismiss.rs` 监听点击窗外自动收起），随后自动静默补刷过期配额并运行全 Agent 错峰自动轮询（默认 5 分钟周期，显式关闭写 `null` 保留）；当应用从后台/失焦重新切回前台（`lifecycle() === "active"`）时，自动再次对账客户端在役凭据并静默补刷过期配额；左键点击图标（或按 ⌥⇧Q）先按 `TrayClickEvent.bounds` 与当前显示器 `visibleBounds` 零延迟 `setBounds` + 呈现 `QuotaPopoverPanel`（`presentTrayQuotaPopover()`：应用已在最前才 `focus()`，否则只 `show()`——`focus()` 会让 AppKit 为给面板键盘而激活整个应用，把主窗口一并带到前台；即「只展开菜单，不激活应用」），再于下一帧异步触发在役对账与过期配额补刷；右键点击打开原生菜单（「显示 SkillStar」「打开账号工作台」「刷新全部配额」「退出 SkillStar」）。若关闭 `tray_quota_enabled`，同时注销全局快捷键并卸载预热弹出窗，macOS 移除状态栏图标（仅靠点击 Dock 图标恢复主窗口：nsh 0.7 把这次点击报成 `Application` 的 `reopen`，`residentWindow.ts` 对主窗口 `focus()`，宿主不再自行把窗口带到前台），Windows 退回仅含「显示 / 退出」的基础常驻托盘（辅以 `"singleInstance": true`：二次启动同样先到 `reopen`，由同一处理把隐藏窗口聚焦回来）。
-- **原生应用菜单与任务栏进度（`shell/desktopShell.ts`）**：桌面端（`nsh/desktop` `isAvailable`）挂载响应式 `Menu.setApplicationMenu`，提供标准编辑角色（Undo/Redo/Cut/Copy/Paste/SelectAll）、页面快速跳转（`⌘/Ctrl+1..6` 与 `⌘/Ctrl+,`）、额度速览窗（`⇧⌘U` / `Ctrl+Shift+U`）、侧栏折叠（`⌘/Ctrl+B`）与深浅主题切换（`⇧⌘L` / `Ctrl+Shift+L`）；同时将 `jobBoard` 活跃后台长任务实时映射为 `WindowRef.set({ progress })`（Dock 图标与 Windows 任务栏进度条）。菜单「退出」/ `⌘Q`（Windows 用托盘菜单；隐藏标题栏后不显示窗口菜单栏，快捷键仍生效）才结束进程。
-- 窗口在 macOS 和 Windows 都是沉浸式：两个宿主都用 `nsh.json` 的 `titleBar: { style: hidden, height: 44 }`，平台把窗口控件画在应用上方。macOS 红绿灯在左上，左侧栏顶部保留 36pt 留白；Windows 的三个 caption 按钮（46pt 一个）在右上，两处页面工具栏带按 `titleBar().right` 把右内边距推到按钮左侧（`gui/src/shell/caption.ts` 的 `trafficLightLane` / `bandPadRight`），左侧留白在 Windows 归零。窗口边框仍是系统的，可以拖动边缘改变大小；拖动窗口走 `desktop={{ windowDrag: true }}` 区域。
+- 「设置 → 常规 → 后台运行」默认关闭。关闭主窗时按退出流程处理。打开此偏好后，关闭主窗会在 macOS 隐藏应用，在其他桌面平台最小化窗口，保留后台任务。再次启动同一数据目录下的应用可唤醒主窗。
+- 退出应用前若仍有可取消的后台任务，主窗会要求确认。关闭主窗和菜单中的退出命令共用这项检查。明确选择退出时不受后台运行开关影响。
+- 右键点击托盘图标可以显示主窗、打开账号工作台、刷新所有智能体的账号配额或退出 SkillStar。菜单跟随界面语言，没有账号时禁用刷新。关闭额度入口后，Windows 保留显示主窗与退出两个命令。
+- 「设置 → 常规」可切换托盘额度入口，默认开启。点击 macOS 菜单栏或 Windows 托盘图标、按 Alt+Shift+Q 可切换独立额度窗。点窗外或按 Esc 收起，自动刷新菜单展开时第一次 Esc 先收起菜单。macOS 后台唤起保留当前应用的键盘焦点，见[额度下拉窗](../accounts/README.md#全局额度下拉窗状态栏--托盘)。如果系统快捷键已被占用或无法注册，应用记录原因，启动时不弹出警告。托盘和应用内快捷键仍可使用。分享长截图时保留当前分组的展开状态，强制脱敏，省略工具栏和通知，仅在用户触发后写入剪贴板。
+- 应用内组合键见[界面](../frontend/README.md#壳)。
+- 主窗标题栏和窗口控件由 [GPUI Kit 入口](../../../gui/kit/src/lib.rs) 配置。
+- Dock 图标：在 `SkillStar.app` 里沿用包里的 ICNS。不在应用包里运行时（`./dev.sh`、`cargo run` 起的裸可执行文件），入口启动时把同一张品牌图设为应用图标（[app_icon.rs](../../../gui/kit/src/app_icon.rs)），Dock 里不再是通用的 exec 图标；名字仍是可执行文件名 `skillstar`。
 - GUI 进程存活期间通过 `ss-app` 运行四路周期唤醒——频道到期自动升级（`channel_wake`）、通用技能自动更新（`skill_wake`，是否开启由 Settings 的「技能更新」偏好决定）、应用版本检查（`release_check_wake`，24 小时至多一次）和账号自动签到（`checkin_wake`，每 60 秒问一次账号域，只有打开了自动签到、且上一份答案已过期的账号才会被问；见 [Accounts](../accounts/README.md#签到每日签到)）。
-- 确认类弹窗与警示浮层统一经 `gui/src/chrome/dialog.tsx` 与 `gui/src/chrome/alerts.tsx` 渲染，必须提供「取消」与对应语义动作按钮（卸载/删除/移除用 `danger`，其余提交用 `accent` 主动作）。
+- 模态窗口拦截底层工作区的输入，关闭后保留原页面。
 
 ## CI
 
@@ -45,22 +48,22 @@
 - 只有 `Cargo.lock`。不要恢复 `bun.lock` 或 `package-lock.json`。
 - workflow 顶部 `Failure lessons` 记录真实路径沙箱与构建教训。修改 workflow 前先阅读。
 - 结构棘轮采用 shrink-only baseline：历史债告警，新债失败。看门脚本是 workspace 依赖、文件大小、错误字符串、孤儿模块和依赖图文档。
-- 快路径（[D-134](../../decisions.md)）：往 main 的 push 只改了没有任何门读的文件时，跳过编译、测试和 lint 那几步，运行照样以 `success` 结束（Release 的门要的就是它）。三个条件同时成立才走：是往 main 的 push；本 workflow 最近一次成功运行的提交是本次提交的祖先（被这次 push 取消的那次不算，所以叠在没检查过的产品改动上的文档提交照样全量）；两者之间只改了 `docs/`、`*.md`、`.github/workflows/release.yml`，或只有 `scripts/release/` 变了（这时 Linux 另跑读它的那一个测试，`asset_templates_match_the_packaging_scripts`）。读清单和文档的结构守卫每次都跑，它们只靠 runner 上现成的工具（缺的工具链 rustup 会按需补上），所以快路径上不装工具链、nsh 和 Cargo 缓存；页面导入守卫靠 `nsh check` 取文件图，跟产品门一起跳过。在干净的 runner 上实测：只改文档 59 秒出绿，只改打包脚本 1 分 45 秒。判定在 `scripts/internal/ci_scope.sh`，用例在同目录的 `test_ci_scope.py`；PR、手动触发和别的分支没有快路径。
-- nsh 的桥构建在工作区的 `target/` 里（工具链动作设 `CARGO_TARGET_DIR`），桥的依赖随 rust-cache 一起存取，编过一次就不再编：Linux 运行器上这一步的构建从 374 秒降到 193 秒。工作区自己的 crate 每次照编，缓存不留它们。这个设置排在恢复缓存之前：rust-cache 的键算进了以 `CARGO` 开头的环境变量，键已存在就不会重写，挪动构建目录之后键得变一次，新快照才存得进去；键变化的那一轮每个任务都从冷的起。
+- 快路径（[D-134](../../decisions.md)）：往 main 的 push 只改了没有任何门读的文件时，跳过编译、测试和 lint 那几步，运行照样以 `success` 结束（Release 的门要的就是它）。三个条件同时成立才走：是往 main 的 push；本 workflow 最近一次成功运行的提交是本次提交的祖先（被这次 push 取消的那次不算，所以叠在没检查过的产品改动上的文档提交照样全量）；两者之间只改了 `docs/`、`*.md`、`.github/workflows/release.yml`，或只有 `scripts/release/` 变了（这时 Linux 另跑读它的那一个测试，`asset_templates_match_the_packaging_scripts`）。读清单和文档的结构守卫每次都跑，它们只靠 runner 上现成的工具（缺的工具链 rustup 会按需补上），所以快路径跳过完整工具链安装和 Cargo 缓存恢复。判定在 `scripts/internal/ci_scope.sh`，用例在同目录的 `test_ci_scope.py`；PR、手动触发和别的分支没有快路径。
+- GPUI Kit 窗口测试随 workspace 执行。单独验证界面可运行 `cargo test -p ss-gui-kit --locked`。
 
 ## Updater 与发布
 
 - 没有 updater endpoint，也没有签名私钥；不设自动更新器，也不生成 `latest.json`。
 - 版本检查是 check-only（D-103）：域逻辑在 `ss-core::infra::release_check`，经匿名 GitHub 链路请求 `api.github.com` 的 `/releases/latest`，与产品版本（根 `Cargo.toml` `[package]` 的 `CARGO_PKG_VERSION`，由 `skillstar` 二进制启动时传入 GUI）做严格 `MAJOR.MINOR.PATCH` 比较。解析不了的 tag、草稿和预发布一律不当作可升级版本。比当前新时，记录里留下发布标题、说明摘录、发布时间，以及和本机系统对应的那一个安装包地址。结果持久化到 `state/app/release_check.json`；GUI 每小时评估一次、24 小时至多实际检查一次，共享 GitHub API 冷却（`state/skills/github_api_cooldown.json`，与技能更新检查同一份）期间跳过。设置 → 关于 可手动检查；有新版本时在版本卡下方给出升级说明，用系统浏览器打开本机对应的安装包，没有对应包时打开 Releases 页。安装包按文件名找（`release_asset_name`，清单是 `RELEASE_ASSETS`，与 `scripts/release/` 里的文件名模板由测试钉在一起）；安装由用户自己完成，应用不下载、不安装。
 - `v*` tag 触发 `.github/workflows/release.yml`，只上传三个系统的安装包，不上传裸二进制（[D-133](../../decisions.md)）：macOS 的 Apple Silicon 与 Intel 各一个 `.dmg`、Windows x64 的 Inno Setup 安装器（`-setup.exe`）、Linux x64 的 `.deb` 与 `.rpm`（这条腿只有 CLI）。不发其它平台。
-- 打包脚本在 `scripts/release/`，一个系统一个脚本，workflow 只是调用它们。安装包都不签名（仓库没有证书）。Windows 的 `skillstar.exe` 由根 `build.rs` 嵌入图标和版本信息，`windows-installer.ps1` 打包前核对；嵌入不了时 `build.rs` 只告警。
+- 打包脚本在 `scripts/release/`，一个系统一个脚本，workflow 只是调用它们。安装包都不签名（仓库没有证书）。macOS 应用包从品牌目录的 `skillstar.png` 生成 ICNS，Windows 安装器和程序共用同目录的 `skillstar.ico`。Windows 的 `skillstar.exe` 由根 `build.rs` 嵌入图标和版本信息，`windows-installer.ps1` 打包前核对；嵌入不了时 `build.rs` 只告警。
 - 改过打包脚本或 workflow 先空跑再打 tag：在 main 上手动触发 Release（`publish` 不勾），安装包挂到那次 workflow run 上，不进 Release。产物保留 14 天。
 - tag 打在空跑过的那个提交上时，Release 不再构建：`reuse-dry-run` 找同一提交上成功的手动运行，四份 `installers-*` 产物齐全、没过期，下载后按种类和版本核对，挂到草稿上，四条构建腿跳过。找不到可用的空跑（没空跑过、产物不全或过期、之后又推了提交）就照旧在 tag 上构建；`reuse-dry-run` 不为这个判红。逻辑在 [`scripts/release/reuse-dry-run.sh`](../../../scripts/release/reuse-dry-run.sh)，不带 `--upload` 可以在本机对一次真实的空跑试到核对为止；带 `--upload` 要有一个当靶子的草稿 Release（`gh release create <临时 tag> --draft`），用完删掉。
 - GitHub `/releases/latest` 只看到已发布 release。draft 上传完成后由维护者人工发布；发布后客户端最迟 24 小时内（或手动检查时）发现新版本，但只提示，不自动下载。
 
 发布前：
 
-1. 产品版本改两处并保持一致：根 `Cargo.toml` 的 `[package] version` 和 `gui/nsh.json` 的 `version`（`prepare-release` 核对 tag 与这两处）。`gui/native/src/lib.rs` 的 `root_version_came_from_the_repository_root` 把这个版本号钉在断言里，一起改，否则测试红。
+1. 产品版本只改根 `Cargo.toml` 的 `[package].version`，用 `cargo metadata --offline` 同步 `Cargo.lock`。`prepare-release` 将 tag 与根版本核对。
 2. 动过 `scripts/release/` 或 release workflow 的，push 到 main 后先空跑一次（`workflow_dispatch`，不勾 `publish`），等四条腿的 `installers-*` 产物都在。空跑成不成看产物，不看绿勾：腿被跳过的空跑也是绿的（[release.yml](../../../.github/workflows/release.yml) 的 `Failure lessons` 第 11 条）。
 3. 等 `ci.yml` 和 `windows-ci.yml` 在要打 tag 的提交上全绿。
 4. 打 `vX.Y.Z` tag，打在第 2 步空跑过的那个提交上（Release 直接用空跑的安装包，几分钟；没有可用的空跑才等四条构建腿）。

@@ -14,14 +14,14 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-ICON="$REPO_ROOT/gui/assets/icon.png"
+ICON="$REPO_ROOT/gui/kit/assets/brand/skillstar.png"
 
 APP_NAME="SkillStar"
-# gui/nsh.json "id": the identity nsh keeps the app's storage under.
+# Keep the desktop identity used by gui/kit/src/single_instance.rs.
 BUNDLE_ID="dev.skillstar.gui"
 EXECUTABLE="skillstar"
 HOMEPAGE="https://github.com/xxww0098/SkillStar"
-# The lowest macOS nsh's runtime runs on.
+# Preserve the supported macOS minimum.
 MIN_MACOS="14.0"
 # The release asset's name for each processor; `{version}` is the product
 # version. The About page's upgrade card looks for these names (see above).
