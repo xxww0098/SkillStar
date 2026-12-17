@@ -149,7 +149,10 @@ jobs:
       - uses: actions/checkout@v4
 
       # System libraries needed to compile the Rust workspace on
-      # Linux. This job does not produce an installer.
+      # Linux. This job does not produce an installer. The xcb and
+      # xkbcommon-x11 dev packages are what GPUI's X11 backend links
+      # when the ss-gui-kit test binaries are linked (they are test-only:
+      # the Linux release build does not compile ss-gui-kit).
       - name: Install Linux build dependencies
         if: needs.scope.outputs.product == 'true' || needs.scope.outputs.packaging == 'true'
         run: |
@@ -159,6 +162,12 @@ jobs:
             build-essential \
             libssl-dev \
             libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxcb-xkb-dev \
             libwayland-dev \
             libvulkan-dev \
             libfontconfig1-dev \
