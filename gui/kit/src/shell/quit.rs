@@ -46,11 +46,12 @@ impl ShellView {
     ) -> bool {
         self.dismiss_quota(cx);
         if self.background_run(cx) {
-            if cfg!(target_os = "macos") {
-                cx.hide();
-            } else {
-                window.minimize_window();
-            }
+            // 应用级隐藏会把焦点还给上一个应用。从隐藏态弹额度窗时主窗不被带回，
+            // 由托盘在置前前处理（`Tray::present`）。
+            #[cfg(target_os = "macos")]
+            crate::background::hide_app(cx);
+            #[cfg(not(target_os = "macos"))]
+            window.minimize_window();
             return false;
         }
         self.allow_quit(window, cx)
@@ -223,5 +224,25 @@ mod tests {
             assert!(skills.read(cx).import_modal.is_none());
         })
         .expect("window");
+    }
+
+    #[gpui_kit::test]
+    fn background_run_close_hides_instead_of_quitting(cx: &mut TestAppContext) {
+        let (win, shell, skills) = mount(cx);
+        cx.update_window(win.into(), |_, w, cx| {
+            let prefs = shell.read(cx).settings_page.clone().expect("prefs");
+            prefs.update(cx, |p, cx| {
+                p.state.prefs.background_run = true;
+                cx.notify();
+            });
+            w.render_frame(cx);
+            // 导入还在进行也只藏到后台：后台运行下关窗不问退出。
+            assert!(!shell.update(cx, |s, cx| s.should_close_main(w, cx)));
+            w.render_frame(cx);
+            assert!(!w.has_active_dialog(cx));
+            assert!(skills.read(cx).import_modal.is_some());
+        })
+        .expect("window");
+        assert_eq!(cx.update(|cx| cx.windows().len()), 1);
     }
 }

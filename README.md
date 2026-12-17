@@ -70,8 +70,8 @@ SkillStar 将桌面 GUI（GPUI Kit）与 CLI 收敛在同一个 `skillstar` 二�
 
 - **启动**：macOS 从「应用程序」、Windows 从开始菜单启动，或无参数运行 `skillstar`（`skillstar gui` 一样）。桌面 GUI 支持 macOS 和 Windows。Linux 提供 CLI。
 - **命令行**：`skillstar <cmd>` 在同一程序内直接执行 CLI，也可作为本机 MCP Server 运行。macOS 的命令行在 `SkillStar.app/Contents/MacOS/skillstar`，要全局可用就建一个软链：`sudo ln -s /Applications/SkillStar.app/Contents/MacOS/skillstar /usr/local/bin/skillstar`。
-- **状态栏额度窗与后台运行**：macOS 菜单栏与 Windows 系统托盘支持常驻图标及快捷键（`⌥⇧Q` / `Alt+Shift+Q`）一键呼出独立额度速览窗；「设置 → 常规」的「后台运行」开关（默认关闭）开启后，关闭主窗口仅隐藏而不退出进程，后台检查与定时唤醒继续保持（macOS 点击 Dock 图标恢复，Windows 点击系统托盘图标或再次启动恢复；通过退出菜单或 `⌘Q` 彻底结束进程）。
-- **版本检查**：应用每日最多检查一次 GitHub Releases。有新版本时，「设置 → 关于」写出说明，并打开本机系统对应的安装包；安装由用户自己完成。
+- **状态栏额度窗与后台运行**：macOS 菜单栏与 Windows 系统托盘支持常驻图标及快捷键（`⌥⇧Q` / `Alt+Shift+Q`）一键呼出独立额度速览窗，呼出它不会把已收起的主窗口带回；「设置 → 常规」的「后台运行」开关（默认关闭）开启后，关闭主窗口仅隐藏而不退出进程，后台检查与定时唤醒继续保持（macOS 点击 Dock 或菜单栏图标恢复，Windows 点击系统托盘图标或再次启动恢复；通过退出菜单或 `⌘Q` 彻底结束进程）。macOS 还可以在同一处关掉「Dock 图标」：SkillStar 不进 Dock 与 `⌘Tab`，只在菜单栏留图标。
+- **版本检查与应用内升级**：应用每日最多检查一次 GitHub Releases。有新版本时，「设置 → 关于」写出说明，安装包同时开始在后台静默下载（不打开浏览器），下载完点「安装并重启」即可，应用会自己换包并重新打开。只有从「应用程序」里打开的 macOS 版和 Windows 版支持；直接运行可执行文件或 Linux 版照旧打开发布页，由你自己安装。
 
 ---
 

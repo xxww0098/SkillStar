@@ -154,9 +154,7 @@ pub fn origin_panel(page: &MySkillsPage, cx: &mut Context<MySkillsPage>) -> impl
                 .cursor_pointer()
                 .hover(move |el| el.bg(bg.color(mode)))
                 .aria_label(text.clone())
-                .tooltip(move |window, cx| {
-                    component::tooltip::Tooltip::new(text.clone()).build(window, cx)
-                })
+                .tooltip(crate::chrome::tip(text.clone()))
         };
         let tip = if page.state.favorites_locked {
             "toolbar.favoriteSourceLocked"
@@ -175,9 +173,7 @@ pub fn origin_panel(page: &MySkillsPage, cx: &mut Context<MySkillsPage>) -> impl
                         .min_w(px(0.))
                         .truncate()
                         .child(repo.clone())
-                        .tooltip(move |window, cx| {
-                            component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                        })
+                        .tooltip(crate::chrome::tip(tooltip.clone()))
                         .test_support(),
                 )
                 .child(

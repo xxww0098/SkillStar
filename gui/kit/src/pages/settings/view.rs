@@ -116,6 +116,13 @@ pub struct SettingsPage {
     storage_skeleton: bool,
     pub(super) about_requested: bool,
     pub(super) about_pending: bool,
+    /// 壳的事件总线（产品入口由 `ShellView::new` 注入）；「安装并重启」经它交给壳。
+    bus: Option<Entity<crate::events::ShellEventBus>>,
+    /// 打开关于页后，后台下载的状态已经从 `release_update::subscribe` 到过：
+    /// 之后才返回的环境快照不再用旧状态盖掉它。
+    pub(super) about_update_seen: bool,
+    /// 已经在跟 `release_update::subscribe`。
+    pub(super) about_update_following: bool,
     copied_command: Option<String>,
     pub(super) doctor_delay: Option<Task<()>>,
     focus_search: std::cell::Cell<bool>,
@@ -161,6 +168,18 @@ impl SettingsPage {
     /// `bridge::attach_settings_bridge(page)` 注入）。
     pub fn set_bridge(&mut self, bridge: Rc<dyn SettingsBridge>) {
         self.bridge = Some(bridge);
+    }
+
+    /// 接上壳的事件总线（`ShellView::new`）。
+    pub fn set_bus(&mut self, bus: Entity<crate::events::ShellEventBus>) {
+        self.bus = Some(bus);
+    }
+
+    /// 「安装并重启」交给壳：弹窗、退出和重新拉起都由壳做。
+    pub(super) fn request_update_restart(&self, cx: &mut Context<Self>) {
+        if let Some(bus) = &self.bus {
+            bus.update(cx, |_, cx| cx.emit(crate::events::ShellEvent::RestartForUpdate));
+        }
     }
 
     fn editor(

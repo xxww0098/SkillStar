@@ -226,6 +226,29 @@ pub fn probe_http_client_for_url(url: &str, timeout: Duration) -> Result<reqwest
     Ok(rebuilt)
 }
 
+/// How long one read of a long body may stall before the transfer counts as dead.
+pub const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Shared client for a long body, such as a release installer: the same proxy
+/// settings and connect budget as [`probe_http_client`], but no total
+/// deadline. [`probe_http_client`]'s `timeout` covers the whole exchange, so a
+/// 30 MB download on a slow link would be cut off; here only a
+/// [`STREAM_READ_TIMEOUT`] stall fails the transfer. Loopback URLs bypass
+/// proxies, as in [`probe_http_client_for_url`]. Built per call: long bodies
+/// are rare, and one client per call keeps the proxy cache above untouched.
+pub fn probe_http_client_streaming(url: &str) -> Result<reqwest::Client> {
+    let builder = pooled(reqwest::Client::builder().read_timeout(STREAM_READ_TIMEOUT));
+    if is_loopback_url(url) {
+        return builder
+            .no_proxy()
+            .build()
+            .context("Failed to build loopback HTTP client");
+    }
+    apply_proxy(builder, &current_proxy_fingerprint())?
+        .build()
+        .context("Failed to build HTTP client")
+}
+
 /// Drop the cached shared HTTP client so the next request rebuilds it and
 /// re-reads proxy settings.
 pub fn invalidate_probe_http_client() {

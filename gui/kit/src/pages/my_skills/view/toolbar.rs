@@ -274,9 +274,7 @@ impl MySkillsPage {
             root = root.child(crate::chrome::dropdown(
                 div()
                     .id("my-skills-origin-trigger")
-                    .tooltip(move |window, cx| {
-                        component::tooltip::Tooltip::new(origin_tip.clone()).build(window, cx)
-                    })
+                    .tooltip(crate::chrome::tip(origin_tip.clone()))
                     .flex()
                     .items_center()
                     .gap(px(6.0))

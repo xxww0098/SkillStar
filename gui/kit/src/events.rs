@@ -271,6 +271,8 @@ pub enum ShellEvent {
     RequestCreateGroup(CreateGroupRequest),
     /// `requestChannelsScope`
     RequestChannelsScope,
+    /// 关于页「安装并重启」：壳先看有没有可取消的后台任务，再暂存更新并退出。
+    RestartForUpdate,
 }
 
 /// `impl EventEmitter<ShellEvent>` 的空 Entity：ShellView 用 `cx.subscribe` 听它。

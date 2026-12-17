@@ -144,6 +144,19 @@ fn settings_click_writes_gui_prefs_to_disk(cx: &mut TestAppContext) {
         wait_json(&dir.config_file("gui_prefs.json"))["tray_quota_enabled"],
         false
     );
+    // Dock 图标那一行只在 macOS 的常规设置里。
+    #[cfg(target_os = "macos")]
+    {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.click("dock-icon-toggle", cx);
+        })
+        .unwrap();
+        assert_eq!(
+            wait_json(&dir.config_file("gui_prefs.json"))["dock_icon"],
+            false
+        );
+    }
 
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
@@ -153,6 +166,12 @@ fn settings_click_writes_gui_prefs_to_disk(cx: &mut TestAppContext) {
     assert_eq!(
         wait_json(&dir.config_file("gui_prefs.json"))["background_style"],
         "paper"
+    );
+    // 外观走的是整份基础字段写，不能把刚关掉的 Dock 图标写回开。
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        wait_json(&dir.config_file("gui_prefs.json"))["dock_icon"],
+        false
     );
     cx.update(|cx| assert_eq!(view.read(cx).mode, ThemeMode::Paper));
 }
@@ -324,12 +343,12 @@ fn load_settings_state_reads_saved_settings() {
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
     std::fs::write(
         dir.config_file("gui_prefs.json"),
-        r#"{"language":"en","background_style":"paper","background_run":true,"tray_quota_enabled":false}"#,
+        r#"{"language":"en","background_style":"paper","background_run":true,"tray_quota_enabled":false,"dock_icon":false}"#,
     )
     .unwrap();
     std::fs::write(
         dir.config_file("skill_updates.json"),
-        r#"{"auto_update":true,"interval_minutes":30}"#,
+        r#"{"auto_update":true,"interval_minutes":30}"#
     )
     .unwrap();
     std::fs::write(
@@ -344,10 +363,27 @@ fn load_settings_state_reads_saved_settings() {
     assert_eq!(state.prefs.background_style, "paper");
     assert!(state.prefs.background_run);
     assert!(!state.prefs.tray_quota_enabled);
+    assert!(!state.prefs.dock_icon);
     assert!(state.skill_updates.auto_update);
     assert_eq!(state.skill_updates.interval_minutes, 30.0);
     assert!(!state.translation.translate_descriptions);
     assert_eq!(state.proxy_form.port, state.proxy.port.to_string());
+}
+
+#[test]
+fn dock_icon_reads_as_shown_unless_the_key_says_false() {
+    let dir = TestDataDir::new("dock-icon");
+    let _guard = enter(&dir);
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    let prefs = |raw: &str| {
+        std::fs::write(dir.config_file("gui_prefs.json"), raw).unwrap();
+        bridge::load_gui_prefs().dock_icon
+    };
+    // 升级上来的配置里没有这个键；类型不对也不该把图标藏起来。
+    assert!(prefs(r#"{"language":"zh-CN"}"#));
+    assert!(prefs(r#"{"dock_icon":"no"}"#));
+    assert!(!prefs(r#"{"dock_icon":false}"#));
+    assert!(prefs(r#"{"dock_icon":true}"#));
 }
 #[gpui_kit::test]
 fn expanded_agent_controls_manage_only_the_directory_snapshot(cx: &mut TestAppContext) {

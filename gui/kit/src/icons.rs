@@ -109,6 +109,7 @@ pub fn by_name(name: &str) -> IconName {
         "moon" => IconName::Moon,
         "panelLeftOpen" => IconName::PanelLeftOpen,
         "panelLeftClose" => IconName::PanelLeftClose,
+        "dock" => IconName::Dock,
         _ => IconName::CircleAlert,
     }
 }

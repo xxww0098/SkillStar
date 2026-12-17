@@ -9,11 +9,9 @@ use crate::pages::accounts::{
 use block2::RcBlock;
 use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSScreen, NSView,
-    NSWindow,
+    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSScreen, NSWindow,
 };
 use objc2_foundation::{NSPoint, NSRect};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{cell::Cell, ptr::NonNull, rc::Rc, time::Instant};
 
 pub(super) fn takes_focus() -> bool {
@@ -22,6 +20,19 @@ pub(super) fn takes_focus() -> bool {
         app.isActive() && app.keyWindow().is_some()
     });
     tray_popover_presentation_takes_focus("macos", front)
+}
+
+/// 置前面的准备。应用被隐藏时（后台运行或 ⌘H），置前会让系统取消隐藏并带回隐藏时在屏
+/// 的主窗：先把主窗摘出名单。返回收起额度窗后要不要把应用再藏回去。
+pub(super) fn prepare_presentation(cx: &mut App) -> bool {
+    crate::background::stash_hidden_main_window(cx)
+}
+
+/// 额度窗收起后的收尾：应用是因为这次展开才被系统取消隐藏的，稍后藏回去。
+pub(super) fn restore_hidden(needed: bool, cx: &mut App) {
+    if needed {
+        crate::background::hide_app_after_popover(cx);
+    }
 }
 
 pub(super) struct Position {
@@ -68,15 +79,9 @@ pub(super) struct Panel(Retained<NSWindow>);
 
 impl Panel {
     pub(super) fn get(window: &Window) -> anyhow::Result<Self> {
-        let RawWindowHandle::AppKit(raw) = HasWindowHandle::window_handle(window)?.as_raw() else {
-            anyhow::bail!("No AppKit view for quota window");
-        };
-        // SAFETY: GPUI 在本次更新中持有有效 NSView，window() 返回独立保留的 NSWindow。
-        let view = unsafe { raw.ns_view.cast::<NSView>().as_ref() };
-        Ok(Self(
-            view.window()
-                .ok_or_else(|| anyhow::anyhow!("Detached quota window"))?,
-        ))
+        Ok(Self(crate::background::native_window(window).ok_or_else(|| {
+            anyhow::anyhow!("No AppKit window for quota popover")
+        })?))
     }
 
     pub(super) fn show(&self, at: &Position, focus: bool) -> anyhow::Result<()> {

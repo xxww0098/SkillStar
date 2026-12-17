@@ -187,6 +187,13 @@ pub fn cache_dir() -> PathBuf {
     data_root().join("cache")
 }
 
+/// `cache/app-updates/` — the verified installer of a newer SkillStar release,
+/// under its release file name, and the `.part` of a download in flight
+/// (D-138). Rebuildable: a missing one is fetched again.
+pub fn app_update_cache_dir() -> PathBuf {
+    cache_dir().join("app-updates")
+}
+
 /// Rebuildable partial Git checkouts for skill imports.
 pub fn skill_import_cache_dir() -> PathBuf {
     cache_dir().join("skill-imports")
@@ -286,6 +293,14 @@ pub fn github_api_cooldown_path() -> PathBuf {
 /// network.
 pub fn app_release_check_state_path() -> PathBuf {
     state_dir().join("app").join("release_check.json")
+}
+
+/// `state/app/release_update.json` — the installer of the newest release the
+/// updater has fetched for this machine, or the failure of its last attempt
+/// (D-138). Written by `infra::release_update`; the About section reads it to
+/// know whether an upgrade is ready to install.
+pub fn app_release_update_state_path() -> PathBuf {
+    state_dir().join("app").join("release_update.json")
 }
 
 /// `data/skills/install_baselines.json` — legacy v3 baseline file path (migrated into `library.json`).
@@ -413,6 +428,13 @@ pub fn usage_refresh_locks_dir() -> PathBuf {
 /// removed when it ends; a leftover means SkillStar died mid-restart.
 pub fn client_restart_runtime_dir() -> PathBuf {
     runtime_dir().join("client-restart")
+}
+
+/// `runtime/app-update/` — the swap script, its log and the mount point of a
+/// SkillStar self-update in flight (D-138). One subdirectory per update,
+/// named for the process that started it; removed when it ends.
+pub fn app_update_runtime_dir() -> PathBuf {
+    runtime_dir().join("app-update")
 }
 
 /// `cache/sessions/index.json` — Agent session parsing checkpoint index.

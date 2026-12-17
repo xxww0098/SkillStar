@@ -1,7 +1,7 @@
 //! 界面词典使用点分键（如 `sidebar.skills`），两列依次为 zh-CN 和 en。查表见 [i18n](super::i18n)。
 
 /// 按 key 排序的 (key, zh-CN, en) 表。
-pub(super) static MESSAGES: [(&str, &str, &str); 731] = [
+pub(super) static MESSAGES: [(&str, &str, &str); 745] = [
     ("accountsPage.addAccount", "添加账号", "Add account"),
     ("accountsPage.added", "已添加账号", "Account added"),
     ("accountsPage.allCount", "全部 {{count}}", "All {{count}}"),
@@ -416,6 +416,8 @@ pub(super) static MESSAGES: [(&str, &str, &str); 731] = [
     ("settings.confirmForceDelete", "会从磁盘永久删除这些文件，无法恢复。", "This permanently deletes these files from disk. You cannot undo this."),
     ("settings.confirmForceDeleteHub", "将卸载这些技能：{{names}}。包括安装锁里来源可识别的条目（npx skills 写进同一把锁的也算）和指向本地技能的链接，并移除 SkillStar 部署到 Agent 和项目的链接或副本。本地技能原文件、没有锁条目的文件夹、Agent 目录里你自己的文件夹都会保留。无法恢复。", "This will uninstall these skills: {{names}}. That includes install-lock entries whose source SkillStar recognizes, including entries npx skills wrote into the same lock, and links to your local skills. SkillStar also removes the links or copies it deployed to Agents and projects. Your local skill files, folders with no lock entry, and your own folders in Agent directories stay. You cannot undo this."),
     ("settings.connectionFailed", "连接失败：{{error}}", "Connection failed: {{error}}"),
+    ("settings.dockIcon", "Dock 图标", "Dock Icon"),
+    ("settings.dockIconHint", "关闭后 SkillStar 不进 Dock 与 ⌘Tab，只留菜单栏图标（额度入口关着时也保留）；要看主窗口，右键菜单栏图标选「显示 SkillStar」，或再次启动 SkillStar。", "Turn off to keep SkillStar out of the Dock and ⌘Tab, leaving only the menu bar icon (kept even when the quota popover is off). To open the main window, right-click the menu bar icon and choose Show SkillStar, or launch SkillStar again."),
     ("settings.filterAgentsAll", "全部", "All"),
     ("settings.filterAgentsDisabled", "未启用", "Not enabled"),
     ("settings.filterAgentsEnabled", "已启用", "Enabled"),
@@ -601,8 +603,20 @@ pub(super) static MESSAGES: [(&str, &str, &str); 731] = [
     ("settings.updateAvailableTitle", "{{version}} 可以升级", "{{version}} is ready"),
     ("settings.updateCheckFailed", "检查更新失败", "Update check failed"),
     ("settings.updateDownload", "下载此版本", "Download this version"),
+    ("settings.updateDownloadNow", "后台下载", "Download in the background"),
+    ("settings.updateDownloading", "正在后台下载 {{percent}}%", "Downloading in the background {{percent}}%"),
+    ("settings.updateDownloadingUnknown", "正在后台下载…", "Downloading in the background…"),
+    ("settings.updateFailed", "下载失败：{{reason}}", "Download failed: {{reason}}"),
+    ("settings.updateInstall", "安装并重启", "Install and restart"),
     ("settings.updateNoAsset", "这次发布没有当前系统的安装包。请到发布页下载 Windows、macOS 或 Linux 的可执行文件。", "This release has no build for this system. Open the release page for the Windows, macOS, or Linux binary."),
+    ("settings.updateNotInstalled", "新版本没有装上：{{error}}。可以再试一次，或从发布页下载安装包。", "The new version was not installed: {{error}}. Try again, or download the installer from the release page."),
+    ("settings.updateNotInstalledRefused", "新版本没有装上：系统不允许 SkillStar 替换自己。请在系统询问时点「允许」（或稍后到「系统设置 › 隐私与安全性」里放开），然后再试一次。", "The new version was not installed: macOS would not let SkillStar replace itself. Allow it when macOS asks (or later under System Settings › Privacy & Security), then try again."),
+    ("settings.updatePreparing", "正在准备安装更新…", "Preparing the update…"),
     ("settings.updatePublished", "{{date}} 发布", "Published {{date}}"),
+    ("settings.updateReady", "安装包已下载并校验，安装并重启后生效。", "The installer is downloaded and verified. Install and restart to upgrade."),
+    ("settings.updateReadyToast", "新版本 {{version}} 已下载", "Version {{version}} is downloaded"),
+    ("settings.updateRetry", "重试下载", "Try the download again"),
+    ("settings.updateSize", "{{received}} / {{total}}", "{{received}} / {{total}}"),
     ("settings.updateViewRelease", "查看发布说明", "Release notes"),
     ("settings.viewPathStructure", "查看路径结构", "View Path Structure"),
     ("shareCodeImport.alreadyDetected", "检测到已有 {{count}} 个技能已安装，安装时会自动跳过。", "{{count}} of these skills are already installed and will be skipped."),

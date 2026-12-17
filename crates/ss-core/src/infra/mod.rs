@@ -10,3 +10,4 @@ pub mod migration;
 pub mod path_env;
 pub mod paths;
 pub mod release_check;
+pub mod release_update;

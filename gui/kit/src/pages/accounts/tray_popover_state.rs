@@ -72,6 +72,12 @@ pub fn tray_popover_presentation_takes_focus(os: &str, app_has_focused_window: b
     os != "macos" || app_has_focused_window
 }
 
+/// 额度入口关着时菜单栏 / 托盘图标还要不要留：Windows 一律留；macOS 没有 Dock 图标时也留，
+/// 否则桌面上找不到任何打开主窗或退出的入口。
+pub fn tray_icon_stays_without_quotas(os: &str, dock_icon: bool) -> bool {
+    os == "windows" || !dock_icon
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TrayBlurInput {
     pub focused: bool,
@@ -161,5 +167,13 @@ mod tests {
             handle_main_window_close_press(false),
             MainWindowCloseOutcome::Quit
         );
+    }
+
+    #[test]
+    fn tray_icon_stays_without_quotas_only_where_it_is_the_only_way_in() {
+        assert!(!tray_icon_stays_without_quotas("macos", true));
+        assert!(tray_icon_stays_without_quotas("macos", false));
+        assert!(tray_icon_stays_without_quotas("windows", true));
+        assert!(tray_icon_stays_without_quotas("windows", false));
     }
 }

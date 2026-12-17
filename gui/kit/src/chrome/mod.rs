@@ -9,11 +9,26 @@ pub(crate) mod source;
 use crate::theme::{ThemeMode, Token};
 use gpui_kit::*;
 
+/// 提示条文字的最大宽度。更长的文字在断行点换行，一行放不下的长串在字素处硬断。
+const TIP_MAX_WIDTH: f32 = 320.0;
+/// 提示条与窗口两侧共让出的宽度：kit 提示条自带的 12 pt 外边距，加上定位器的 4 pt 窗口边距。
+const TIP_VIEWPORT_INSET: f32 = 32.0;
+
+/// 应用里提示条的唯一出口：页面不自己 new kit 的 `Tooltip`，长文案才会处处换行。
 pub(crate) fn tip(
     label: impl Into<SharedString>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let label = label.into();
-    move |window, cx| component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+    move |window, cx| {
+        component::tooltip::Tooltip::new(label.clone())
+            .max_w(tip_max_width(window.viewport_size().width))
+            .build(window, cx)
+    }
+}
+
+/// 提示条的最大宽度：到不了 [`TIP_MAX_WIDTH`] 就让到窗口以内，托盘额度窗这类窄窗口里也不出界。
+fn tip_max_width(viewport_width: Pixels) -> Pixels {
+    px(TIP_MAX_WIDTH).min((viewport_width - px(TIP_VIEWPORT_INSET)).max(px(0.)))
 }
 
 /// Workspaces share the same border and outer geometry, including empty states.
@@ -171,4 +186,60 @@ fn alert(
         )
         .test_support()
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    // 不用 `use super::*`：它会把 gpui 的 `test` 属性宏带进来，抢在内置 `#[test]` 前面。
+    use super::{TIP_MAX_WIDTH, tip_max_width};
+    use gpui_kit::px;
+
+    #[test]
+    fn tip_width_caps_at_the_limit_on_wide_windows() {
+        assert_eq!(
+            tip_max_width(px(crate::layout::WINDOW_MIN_W)),
+            px(TIP_MAX_WIDTH)
+        );
+    }
+
+    #[test]
+    fn tip_width_yields_to_narrower_windows() {
+        // 托盘额度窗宽 340 pt。
+        assert_eq!(tip_max_width(px(340.)), px(308.));
+        // 窄到放不下两侧留白的窗口也不给出负宽度。
+        assert_eq!(tip_max_width(px(20.)), px(0.));
+    }
+
+    /// 提示条只有 `tip` 这一个出口：页面里另起 kit 的 `Tooltip` 会丢掉宽度上限，长文案又横着铺开。
+    #[test]
+    fn tooltips_are_only_built_by_the_factory() {
+        fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("readable source directory") {
+                let path = entry.expect("readable directory entry").path();
+                if path.is_dir() {
+                    sources(&path, found);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut found = Vec::new();
+        sources(&root, &mut found);
+        found.sort();
+        let factory = root.join("chrome").join("mod.rs");
+        let raw: Vec<_> = found
+            .iter()
+            .filter(|path| **path != factory)
+            .filter(|path| {
+                std::fs::read_to_string(*path)
+                    .expect("readable source file")
+                    .contains("Tooltip::new(")
+            })
+            .collect();
+        assert!(
+            raw.is_empty(),
+            "build tooltips with chrome::tip; raw Tooltip::new in {raw:#?}"
+        );
+    }
 }

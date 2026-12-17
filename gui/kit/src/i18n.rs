@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn catalog_is_sorted_and_agrees() {
-        assert_eq!(MESSAGES.len(), 731);
+        assert_eq!(MESSAGES.len(), 745);
         for pair in MESSAGES.windows(2) {
             assert_eq!(pair[0].0.cmp(pair[1].0), Ordering::Less, "sorted by key");
         }

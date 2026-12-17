@@ -32,6 +32,8 @@ pub(crate) struct Tray {
     opening: bool,
     state: TrayPopoverState,
     enabled: bool,
+    /// 这次展开把隐藏中的应用带了回来（系统取消隐藏才显示得了额度窗）；收起时要再藏回去。
+    unhidden: bool,
 }
 
 struct Shortcut(GlobalHotKeyManager, HotKey);
@@ -61,6 +63,8 @@ struct MenuState {
     locale: Locale,
     quotas: bool,
     has_rows: bool,
+    /// 额度入口关着时图标仍要留着（`tray_icon_stays_without_quotas`）。
+    resident: bool,
 }
 
 impl MenuState {
@@ -194,6 +198,7 @@ impl Tray {
     pub(crate) fn configure(
         &mut self,
         enabled: bool,
+        resident: bool,
         locale: Locale,
         has_rows: bool,
         cx: &mut Context<ShellView>,
@@ -202,6 +207,7 @@ impl Tray {
             locale,
             quotas: enabled,
             has_rows: enabled && has_rows,
+            resident,
         };
         if self.menu == Some(menu) {
             return;
@@ -224,7 +230,9 @@ impl Tray {
                 self.shortcut = None;
             }
         }
-        if !enabled && !cfg!(target_os = "windows") {
+        // 入口关着、又没有别的理由留图标：撤掉状态项。Windows 与没有 Dock 图标的 macOS
+        // 留着「显示主窗 / 退出」两项。
+        if !enabled && !resident {
             self.icon = None;
             return;
         }
@@ -259,6 +267,7 @@ impl Tray {
         if let Some(window) = &mut self.window {
             window.hide(cx);
         }
+        native::restore_hidden(std::mem::take(&mut self.unhidden), cx);
     }
 
     pub(crate) fn opened(
@@ -295,6 +304,8 @@ impl Tray {
             && let Some(panel) = page.read(cx).quota_popover.clone()
         {
             self.state.took_focus = native::takes_focus();
+            // 要赶在额度窗置前之前：应用藏着时，置前会让系统取消隐藏并带回主窗。
+            self.unhidden = native::prepare_presentation(cx);
             window.show(panel, page, self.icon.as_ref(), self.state.took_focus, cx);
         }
     }

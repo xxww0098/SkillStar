@@ -8,7 +8,7 @@ fn rail_button(button: Stateful<Div>, label: &'static str, mode: ThemeMode) -> S
         .aria_label(label.to_string())
         .hover(move |el| el.bg(Token::PanelHover.color(mode)))
         .active(move |el| el.bg(Token::PanelActive.color(mode)))
-        .tooltip(move |window, cx| component::tooltip::Tooltip::new(label).build(window, cx))
+        .tooltip(crate::chrome::tip(label))
 }
 
 impl ShellView {
@@ -61,9 +61,7 @@ impl ShellView {
                     .id("sidebar-brand-mark")
                     .cursor_pointer()
                     .aria_label(brand_tip.to_owned())
-                    .tooltip(move |window, cx| {
-                        component::tooltip::Tooltip::new(brand_tip).build(window, cx)
-                    })
+                    .tooltip(crate::chrome::tip(brand_tip))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| {
                         cx.stop_propagation();
@@ -145,11 +143,7 @@ impl ShellView {
                     Token::FgMuted.color(mode)
                 })
                 .cursor_pointer()
-                .when(collapsed, |el| {
-                    el.tooltip(move |window, cx| {
-                        component::tooltip::Tooltip::new(label).build(window, cx)
-                    })
-                })
+                .when(collapsed, |el| el.tooltip(crate::chrome::tip(label)))
                 .child(crate::icons::icon(
                     if target == RailMode::Skills {
                         "layoutGrid"
@@ -270,9 +264,7 @@ impl ShellView {
                 .cursor_pointer()
                 .when(!collapsed, |el| el.gap(px(10.)).px(px(10.)))
                 .when(collapsed, |el| {
-                    el.justify_center().tooltip(move |window, cx| {
-                        component::tooltip::Tooltip::new(label).build(window, cx)
-                    })
+                    el.justify_center().tooltip(crate::chrome::tip(label))
                 })
                 .rounded(px(8.0))
                 .text_size(px(13.0))

@@ -223,6 +223,19 @@ fn general_options_toggle_by_keyboard_without_reflow(cx: &mut TestAppContext) {
             assert_eq!(w.find(id).checked(), Some(expected));
             assert_eq!(w.find(id).bounds(), b.bounds());
         }
+        // Dock 图标开关排在托盘额度之后，只在 macOS 画。
+        #[cfg(target_os = "macos")]
+        {
+            key(w, cx, "tab");
+            let b = w.find("dock-icon-toggle");
+            assert_eq!(b.role(), Some(Role::Switch));
+            assert_eq!(b.checked(), Some(true));
+            key(w, cx, "enter");
+            assert_eq!(w.find("dock-icon-toggle").checked(), Some(false));
+            assert_eq!(w.find("dock-icon-toggle").bounds(), b.bounds());
+            assert!(!page.read(cx).state.prefs.dock_icon);
+        }
+        // 跨到「技能更新」的分段选择器上。
         tabs(w, cx, 2);
         key(w, cx, "space");
         assert!(page.read(cx).state.skill_updates.auto_update);

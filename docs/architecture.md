@@ -45,7 +45,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 
 当前实现使用 GPUI Kit（Rust 界面，D-137）、Rust/Tokio、SQLite（`rusqlite`）、JSON/TOML 配置、gitoxide/git 子进程，以及 HTTPS 传输。精确版本只从 manifest 读取。
 
-托盘与全局快捷键使用主事件循环创建的 `tray-icon` 和 `global-hotkey` 句柄。偏好关闭或壳释放时撤销注册。macOS 与 Windows 的账号右键菜单复用 tray-icon 的系统菜单和事件入口，其他平台由 GPUI 在点击位置显示同一组操作。进入智能体设置时，后台先读取注册表和部署偏好，再按启用的全局目录去重读取托管状态。展开行会重新读取，共享目录的行共用最新结果和写入状态。写入使同一目录尚未返回的查询失效。关于页的工具探测和手动版本检查独立执行，均由设置页在后台发起。项目页首次激活时通过后台任务读取注册表。项目选择、副本检查和待批计划分别校验请求序号，切换项目后不接收旧项目的回包，保存或修改登记信息时也会使未完成的选择请求失效。
+托盘与全局快捷键使用主事件循环创建的 `tray-icon` 和 `global-hotkey` 句柄。偏好关闭或壳释放时撤销注册。macOS 与 Windows 的账号右键菜单复用 tray-icon 的系统菜单和事件入口，其他平台由 GPUI 在点击位置显示同一组操作。进入智能体设置时，后台先读取注册表和部署偏好，再按启用的全局目录去重读取托管状态。展开行会重新读取，共享目录的行共用最新结果和写入状态。写入使同一目录尚未返回的查询失效。关于页的工具探测和手动版本检查独立执行，均由设置页在后台发起；检查到新版本的同时在后台开始下载安装包，关于页的升级卡跟随下载状态（[D-138](./decisions.md#d-138应用更新在后台静默下载用户点了才安装并重启)）。项目页首次激活时通过后台任务读取注册表。项目选择、副本检查和待批计划分别校验请求序号，切换项目后不接收旧项目的回包，保存或修改登记信息时也会使未完成的选择请求失效。
 
 账号页在后台调用 `ss_accounts::list_with_live`，用同一次本机登录状态读取生成首屏账号列表与各客户端的在役身份。智能体顺序和选中状态由界面保留，迟到的对账结果不能改写切号或导入已确认的身份。托盘入口开启时预建一个隐藏的 GPUI 窗口。展示时挂载账号页的额度视图，收起时解除挂载并停止窗口专有定时器和鼠标监听。偏好关闭后释放原生窗口。macOS 的本地和全局鼠标监听仅将外点信号交给主线程任务，不在系统回调内操作 GPUI。额度视图在布局后回报面板高度，仅独立托盘窗据此调整原生窗口。Windows 在任务栏上方弹出时通过 SetWindowPos 保持下沿位置。额度长图在隐藏窗口分段绘制，PNG 编码在后台执行。macOS 分享菜单和代理保留在主线程，随发起分享的窗口释放。
 
@@ -70,6 +70,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 | 技能安装内容基线 | 已并入 `~/.skillstar/data/skills/library.json`（`baselineHash`，向下兼容读取旧 `install_baselines.json`） | `ss-skills::install_baseline`；排除运行产物后的内容 hash，供自动更新与手动修改备份判断 |
 | 本机仓库收藏与导入历史 | `~/.skillstar/data/skills/favorites.json` 与 `~/.skillstar/data/skills/repo_history.json` | `ss-skills::repo_favorites` 与 `ss-git::repo_history` |
 | GitHub API 限流冷却与 ETag 缓存 | `~/.skillstar/state/skills/github_api_cooldown.json` 与 `~/.skillstar/cache/github-trees/` | `ss-skills::update_check` 与 `ss-skills::update_api`；ETag 304 条件响应不消耗 GitHub API 配额 |
+| 应用更新的暂存安装包与记录 | `~/.skillstar/cache/app-updates/<资产名>` 与 `~/.skillstar/state/app/release_update.json`；版本检查记录 `state/app/release_check.json`；换包脚本、日志与挂载点 `runtime/app-update/<pid>/` | `ss-core::infra::release_update`：下载、按 Release 登记的字节数与 SHA-256 摘要校验、暂存、换包脚本。安装包只在记录说本机能装、且比运行中的版本新时留着，新版本不再可装就清掉；换包只在用户点了「安装并重启」之后、在这个进程退出之后发生（[D-138](./decisions.md#d-138应用更新在后台静默下载用户点了才安装并重启)） |
 | 本机团队智能（learnings / usage / recall / friction） | `~/.skillstar/state/team.json` | `ss-skills::team`；schema v1，未来版本 fail-closed。不是已删除的 `learning/` 教程树 |
 | Agent profile、部署模式偏好与临时技能恢复 journal；可消费的技能部署 | `~/.skillstar/config/profiles.toml`；Agent 用户级目录或项目内 `.agents/skills`/专属目录 | `ss-skills::agents` 持有启用状态、全局默认及逐 Agent `symlink \| copy` 模式与恢复 journal；`deployment::shared_coord` 协调 `~/.agents/skills` 引用计数与双加载去重；Windows 下 `antigravity` / `crush` 禁用 junction 回退直转 Copy |
 | 账号记录与登录令牌（令牌字段加密，整体按秘密保护） | `~/.skillstar/secrets/accounts/accounts.json`（索引）+ `secrets/accounts/records/<id>.json`（单条记录）；写锁在 `runtime/locks/accounts/storage.lock` | `ss-accounts`：记录、加密存储、切号写回、对账 |
@@ -96,7 +97,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 - Windows release 保持 `windows` subsystem，不调用 `AllocConsole`。MCP 继承父进程已经重定向的管道。
 - 顶级 CLI 命令与别名由 `ss-app::cli::Cli` 的 Clap 声明定义。进程分派查询同一声明，帮助与版本标志进入 CLI，显式 `gui` 进入桌面。
 - 未知参数落入 GPUI Kit GUI（`ss_gui_kit::run`），这样系统启动器仍能打开应用（其它平台打印原因并提示使用 CLI）。深链注册本身没有移植。
-- 「后台运行」由 `gui_prefs.json` 的 `background_run` 控制。托盘弹窗和按需创建的隐藏截图窗分别持有视图。后者只渲染强制脱敏的额度分组，图像在内存中生成，完成或失败均移除窗口。
+- 「后台运行」由 `gui_prefs.json` 的 `background_run` 控制。托盘弹窗和按需创建的隐藏截图窗分别持有视图。后者只渲染强制脱敏的额度分组，图像在内存中生成，完成或失败均移除窗口。macOS 上后台运行用应用级隐藏（`NSApp.hide`）。应用被隐藏时（后台运行或 ⌘H）把额度窗置前，系统会取消隐藏并带回隐藏时在屏的窗口：托盘在置前前先把主窗 `orderOut` 摘出名单，收起后再把应用藏回去，主窗只由「显示主窗」这类动作带回（见 [errors](./errors.md)）。Dock 图标由同一份文件的 `dock_icon` 决定激活策略（关 = `Accessory`），启动时在开主窗之前定下。两者都在 [background.rs](../gui/kit/src/background.rs)。
 
 ### 文件和部署
 
@@ -113,7 +114,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 
 ### 网络
 
-- HTTP 请求（包括短探测与不允许重定向的公开审计查询）统一走 `ss-core::infra::http_client` 的 `probe_http_client` / `probe_http_client_no_redirect`，共享同一份 `proxy.json` 指纹缓存（按 `(fingerprint, timeout)` 缓存，连接超时 10s）。不另读一套代理；SOCKS5 出网使用 `socks5h`（远端 DNS）；bypass 列表进入 client fingerprint。
+- HTTP 请求（包括短探测与不允许重定向的公开审计查询）统一走 `ss-core::infra::http_client` 的 `probe_http_client` / `probe_http_client_no_redirect`，共享同一份 `proxy.json` 指纹缓存（按 `(fingerprint, timeout)` 缓存，连接超时 10s）。不另读一套代理；SOCKS5 出网使用 `socks5h`（远端 DNS）；bypass 列表进入 client fingerprint。大文件的流式下载（应用更新的安装包）走同一处的 `probe_http_client_streaming`：同一份代理设置与连接预算，但没有总时限，只有一次读停 60s 才算断；它每次调用新建 client，不动上面的缓存。下载与版本检查一样自带 `User-Agent: skillstar/<运行中的版本>`。
 - 匿名 GitHub 族 HTTP（raw / codeload / objects / gist / 无凭据的 `api.github.com`）经 `github_http::get_anonymous` 走健康加速源链，失败回直连。带 `Authorization` 的请求禁止进入该入口。
 - GitHub mirror 影响单次 Git 命令与匿名 HTTP，不修改用户全局 Git 配置；连续失败熔断 20 分钟，保存配置重置；传输失败允许直接 GitHub fallback。
 - `ss-skills::github_auth` 的 GitHub App 用户登录使用设备授权流；access/refresh token 只经凭据抽象读写，设备码和已解析身份只保存在进程内。到期时间必须来自 GitHub 响应元数据，登出同时清除本地凭据、待处理授权与内存身份。

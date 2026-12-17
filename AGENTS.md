@@ -21,6 +21,7 @@ SkillStar 的界面在 `gui/kit`（基于 **GPUI Kit**，crate `ss-gui-kit`）�
 - 长期架构选择：`docs/decisions.md`。
 - 根因不直观、可能复发的故障：`docs/errors.md`。
 - 用户安装、能力或 CLI 用法：`README.md`。
+- **技术文档统一存放在 `docs/tech-docs/` 下**：`docs/tech-docs/readme.md` 内要做好文档引用树，技术文档的新增、删除、修改、查询（增删改查）都要同步维护 `docs/tech-docs/readme.md`。
 - 文档与代码同一变更序列完成。
 
 可枚举清单和计数以代码注册表及其测试为准。文档写规则并链接代码。
@@ -90,6 +91,7 @@ bash scripts/internal/check_dep_graph_doc.sh
 | [docs/errors.md](./docs/errors.md) | 可复发故障、根因和自检 |
 | [docs/features/](./docs/features/) | 随实现变化的行为、契约和 UX |
 | [docs/storage-layout.md](./docs/storage-layout.md) | `~/.skillstar` 存储分类、默认位置与迁移（[D-087](./docs/decisions.md)） |
+| [docs/tech-docs/readme.md](./docs/tech-docs/readme.md) | 技术文档的统一入口和文档引用树 |
 
 功能入口：
 

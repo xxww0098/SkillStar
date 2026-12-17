@@ -6,6 +6,7 @@ mod menu;
 mod progress;
 mod quit;
 mod sidebar;
+mod update;
 mod workspace;
 use crate::icons::brand_icon_image;
 use std::cell::RefCell;
@@ -62,6 +63,8 @@ pub struct ShellView {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     progress: progress::Indicator,
     quit_prompt: Option<gpui_kit::component::dialog::DialogId>,
+    /// 「安装并重启」已经在暂存更新：重复的点击不再起一轮。
+    updating: bool,
     sky: Option<Entity<backdrop::Sky>>,
     workspace_drawn: bool,
     accounts_visible: bool,
@@ -189,6 +192,7 @@ impl ShellView {
             }
         }
         this.sync_pages(cx);
+        this.follow_update(cx);
         if let Some(page) = &this.accounts_page {
             let warmup = this.tray_quota_enabled(cx) || this.state.current_page == PageId::Accounts;
             page.update(cx, |page, cx| page.load_initial(warmup, cx));
@@ -309,6 +313,7 @@ impl ShellView {
                 cx.notify();
             }
             ShellEvent::RequestChannelsScope => this.open_channels(cx),
+            ShellEvent::RestartForUpdate => this.request_update_restart(cx),
             ShellEvent::RequestCreateGroup(request) => {
                 if let Some(page) = &this.skill_cards_page {
                     page.update(cx, |page, cx| {
@@ -413,6 +418,9 @@ impl ShellView {
             });
         }
         this.market_jobs = Some(jobs);
+        if let (Some(settings), Some(bus)) = (&this.settings_page, &this.bus) {
+            settings.update(cx, |page, _| page.set_bus(bus.clone()));
+        }
         if let Some(settings) = this.settings_page.as_ref() {
             let mut revision = settings.read(cx).translation_revision;
             let mut agent_revision = settings.read(cx).agent_revision;

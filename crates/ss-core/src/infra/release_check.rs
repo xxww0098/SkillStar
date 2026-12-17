@@ -1,15 +1,15 @@
-//! Check-only SkillStar release detection against GitHub Releases (D-103).
+//! SkillStar release detection against GitHub Releases (D-103).
 //!
-//! The app never downloads or replaces itself: the installers are unsigned
-//! and the signed updater was retired with D-091. This module answers whether
-//! a published release is newer than `current`, and when it is, keeps the
-//! title, a short notes excerpt, and the download URL of the Windows, macOS,
-//! or Linux installer that matches this machine (D-133). The request goes
-//! through the anonymous GitHub chain (accelerators first, direct fallback)
-//! so the check still works where github.com is slow. Results persist to
-//! `state/app/release_check.json`; the About section shows the last record
-//! and can run a manual check, and a background wake re-checks at most once
-//! every 24 h.
+//! This module answers whether a published release is newer than `current`,
+//! and when it is, keeps the title, a short notes excerpt, and the installer
+//! of the Windows, macOS, or Linux build that matches this machine (D-133):
+//! its download URL, size, and the SHA-256 digest GitHub lists for it. The
+//! check itself downloads nothing; fetching and installing that installer is
+//! [`super::release_update`] (D-138). The request goes through the anonymous
+//! GitHub chain (accelerators first, direct fallback) so the check still works
+//! where github.com is slow. Results persist to `state/app/release_check.json`;
+//! the About section shows the last record and can run a manual check, and a
+//! background wake re-checks at most once every 24 h.
 
 use std::time::Duration;
 
@@ -61,6 +61,14 @@ pub enum ReleaseCheckOutcome {
         /// `browser_download_url` for `asset_name`. Empty when there is no match.
         #[serde(default)]
         asset_url: String,
+        /// GitHub `size` of the asset in bytes. `0` when there is no match or
+        /// GitHub listed none.
+        #[serde(default)]
+        asset_size: u64,
+        /// GitHub `digest` of the asset, `sha256:<hex>`. Empty when there is
+        /// no match or GitHub listed no SHA-256 digest.
+        #[serde(default)]
+        asset_sha256: String,
     },
     Failed {
         reason: String,
@@ -146,7 +154,7 @@ fn evaluate_body(current: &str, body: &str, os: &str, arch: &str) -> ReleaseChec
         .and_then(|url| url.as_str())
         .filter(|url| !url.is_empty())
         .unwrap_or(RELEASES_PAGE_URL);
-    let (asset_name, asset_url) = match_asset(
+    let asset = match_asset(
         value.get("assets"),
         os,
         arch,
@@ -168,24 +176,41 @@ fn evaluate_body(current: &str, body: &str, os: &str, arch: &str) -> ReleaseChec
             .unwrap_or("")
             .trim()
             .to_string(),
-        asset_name,
-        asset_url,
+        asset_name: asset.name,
+        asset_url: asset.url,
+        asset_size: asset.size,
+        asset_sha256: asset.sha256,
+    }
+}
+
+/// The installer of a release as GitHub lists it.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct MatchedAsset {
+    name: String,
+    url: String,
+    size: u64,
+    sha256: String,
+}
+
+impl MatchedAsset {
+    fn none() -> Self {
+        Self::default()
     }
 }
 
 /// The installer named for this machine among a release's `assets`, by the
-/// version its tag carries.
+/// version its tag carries. All fields are empty when there is no match.
 fn match_asset(
     assets: Option<&serde_json::Value>,
     os: &str,
     arch: &str,
     version: &str,
-) -> (String, String) {
+) -> MatchedAsset {
     let Some(want) = release_asset_name(os, arch, version) else {
-        return (String::new(), String::new());
+        return MatchedAsset::none();
     };
     let Some(list) = assets.and_then(|assets| assets.as_array()) else {
-        return (String::new(), String::new());
+        return MatchedAsset::none();
     };
     for asset in list {
         let name = asset.get("name").and_then(|name| name.as_str()).unwrap_or("");
@@ -197,11 +222,37 @@ fn match_asset(
             .and_then(|url| url.as_str())
             .unwrap_or("");
         if url.is_empty() {
-            return (String::new(), String::new());
+            return MatchedAsset::none();
         }
-        return (name.to_string(), url.to_string());
+        return MatchedAsset {
+            name: name.to_string(),
+            url: url.to_string(),
+            size: asset
+                .get("size")
+                .and_then(|size| size.as_u64())
+                .unwrap_or(0),
+            sha256: asset_sha256_digest(asset.get("digest")),
+        };
     }
-    (String::new(), String::new())
+    MatchedAsset::none()
+}
+
+/// GitHub writes an asset digest as `sha256:<64 hex digits>`. Anything else
+/// (another algorithm, a malformed value) is kept out: a digest the updater
+/// cannot check must not look like one it can.
+fn asset_sha256_digest(digest: Option<&serde_json::Value>) -> String {
+    let Some(digest) = digest.and_then(|digest| digest.as_str()) else {
+        return String::new();
+    };
+    let Some(hex) = digest.strip_prefix("sha256:") else {
+        return String::new();
+    };
+    let well_formed = hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if well_formed {
+        digest.to_ascii_lowercase()
+    } else {
+        String::new()
+    }
 }
 
 /// First four lines, capped at [`NOTES_MAX_CHARS`]. A cut body ends with an
@@ -289,19 +340,31 @@ pub async fn run_check(current: &str) -> ReleaseCheckOutcome {
     outcome
 }
 
-/// The last persisted check result, shown by the About section on open.
+/// The last persisted check result, whichever version wrote it.
 pub fn last_record() -> Option<ReleaseCheckRecord> {
     std::fs::read_to_string(paths::app_release_check_state_path())
         .ok()
         .and_then(|content| serde_json::from_str(&content).ok())
 }
 
-/// Whether the background wake should check now: no record yet, or the last
-/// check is older than 24 h. Manual checks ignore this.
-pub fn should_auto_check(now: u64) -> bool {
+/// The last persisted check result when it speaks for `current`: a record
+/// written by another version describes an upgrade that version saw, not one
+/// this one does (right after an upgrade it would still name the release that
+/// was just installed).
+pub fn last_record_for(current: &str) -> Option<ReleaseCheckRecord> {
+    last_record().filter(|record| record.current_version == current)
+}
+
+/// Whether the background wake should check now: no record yet, the last
+/// check is older than 24 h, or the record was written by another version.
+/// Manual checks ignore this.
+pub fn should_auto_check(now: u64, current: &str) -> bool {
     match last_record() {
         None => true,
-        Some(record) => now.saturating_sub(record.last_checked_unix) >= AUTO_CHECK_INTERVAL_SECS,
+        Some(record) => {
+            record.current_version != current
+                || now.saturating_sub(record.last_checked_unix) >= AUTO_CHECK_INTERVAL_SECS
+        }
     }
 }
 

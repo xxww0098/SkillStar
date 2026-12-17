@@ -8,6 +8,8 @@ mod common;
 
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, TestAppContext, px, size};
+#[cfg(target_os = "macos")]
+use gpui_kit::Role;
 use ss_gui_kit::pages::settings::sections::SettingsSectionId;
 use ss_gui_kit::pages::settings::view::{SettingsPage, SettingsPageState};
 
@@ -111,6 +113,34 @@ fn settings_general_section_controls_toggle_prefs(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.update(|cx| assert!(!view.read(cx).state.prefs.tray_quota_enabled));
+}
+
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn settings_general_section_toggles_the_dock_icon_after_the_tray_entry(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let state = SettingsPageState {
+        active_section: SettingsSectionId::General,
+        ..Default::default()
+    };
+    let (handle, view) = common::open_window(cx, Some(size(px(1286.), px(800.))), |_, cx| {
+        cx.new(|_| SettingsPage::new(state))
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let toggle = window.find("dock-icon-toggle");
+        assert!(toggle.visible());
+        assert_eq!(toggle.role(), Some(Role::Switch));
+        assert_eq!(toggle.checked(), Some(true));
+        assert!(
+            toggle.bounds().origin.y > window.find("tray-quota-toggle").bounds().origin.y
+        );
+        window.click("dock-icon-toggle", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("dock-icon-toggle").checked(), Some(false));
+    })
+    .unwrap();
+    cx.update(|cx| assert!(!view.read(cx).state.prefs.dock_icon));
 }
 
 #[gpui_kit::test]
@@ -367,6 +397,8 @@ fn settings_about_section_shows_its_actions(cx: &mut TestAppContext) {
                     published_at: "2026-12-01T00:00:00Z".into(),
                     asset_name: String::new(),
                     asset_url: String::new(),
+                    asset_size: 0,
+                    asset_sha256: String::new(),
                 },
             }),
             ..Default::default()

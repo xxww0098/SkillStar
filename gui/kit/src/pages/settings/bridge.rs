@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::pages::settings::about_state::{
     AboutSnapshot, GitStatus as AboutGitStatus, InstallInstruction, ReleaseOutcome, ReleaseRecord,
+    UpdateState,
 };
 mod agents;
 use crate::pages::settings::gh_mirror_state::{MirrorConfigDto, MirrorPresetDto};
@@ -46,7 +47,7 @@ pub trait SettingsBridge {
     fn worker(&self) -> Option<Box<dyn SettingsBridge + Send>> {
         None
     }
-    /// `gui_prefs.json` 的三个基础字段（language / background_style / background_run）。
+    /// `gui_prefs.json` 的四个基础字段（language / background_style / background_run / dock_icon）。
     fn save_prefs(&self, prefs: &PrefsDto) -> Result<(), String>;
     /// `gui_prefs.json` 的 `tray_quota_enabled`（不动基础字段）。
     fn save_tray_quota_enabled(&self, enabled: bool) -> Result<(), String>;
@@ -94,7 +95,18 @@ pub trait SettingsBridge {
     /// 关于抽屉的环境快照。
     fn about_snapshot(&self) -> Result<AboutSnapshot, String>;
     /// `ss_core::infra::release_check::run_check`：手动检查更新（真网）。
+    /// 查到有更新的版本就直接开始后台下载。
     fn run_release_check(&self) -> Result<ReleaseRecord, String>;
+    /// `ss_core::infra::release_update::spawn_download_now`：现在就开始（或
+    /// 接着）后台下载，不等它完成；进展经 `release_update::subscribe` 回来。
+    /// 没注入时什么都不做。
+    fn start_update_download(&self, _current: &str) {}
+    /// `ss_core::infra::release_update::prepare_restart`：再校验一遍暂存的
+    /// 安装包、暂存新版本、启动换包脚本。返回 `Ok` 后调用方立刻退出，脚本
+    /// 等这个进程退了再换。`Err` 是给用户看的原因。
+    fn prepare_update_restart(&self, _current: &str) -> Result<(), String> {
+        Err("this copy of SkillStar cannot update itself".to_string())
+    }
     /// `ss_core::config::network_doctor::diagnose_network`。
     fn diagnose_network(&self) -> Result<DiagnosisDto, String>;
     /// `ss_core::translation::save_api_key`（空串即清除）。
@@ -126,6 +138,7 @@ impl SettingsBridge for RealSettingsBridge {
             "background_run".to_string(),
             Value::Bool(prefs.background_run),
         );
+        map.insert("dock_icon".to_string(), Value::Bool(prefs.dock_icon));
         write_gui_prefs_map(&map)
     }
 
@@ -292,17 +305,22 @@ impl SettingsBridge for RealSettingsBridge {
 
     fn about_snapshot(&self) -> Result<AboutSnapshot, String> {
         let git_status = ss_skills::git::gh_manager::check_git_status();
+        let version = product_version();
         Ok(AboutSnapshot {
-            version: product_version(),
             data_root: ss_core::infra::paths::data_root()
                 .to_string_lossy()
                 .to_string(),
             gh_installed: ss_skills::git::gh_manager::is_gh_installed(),
             gh_install_command: gh_install_command(),
             git_status: Some(about_git_status_of(&git_status)),
-            release_check: ss_core::infra::release_check::last_record()
+            // 只认这份运行中的版本自己的检查结果：升级刚装完时旧版本的记录
+            // 还写着「可以升级」。
+            release_check: ss_core::infra::release_check::last_record_for(&version)
                 .as_ref()
                 .map(release_record_of),
+            update: update_state_of(&ss_core::infra::release_update::state(&version)),
+            update_supported: ss_core::infra::release_update::in_app_update_supported(),
+            version,
         })
     }
 
@@ -311,10 +329,26 @@ impl SettingsBridge for RealSettingsBridge {
         let outcome = block_on_tokio(ss_core::infra::release_check::run_check(&current));
         let record = ss_core::infra::release_check::ReleaseCheckRecord {
             last_checked_unix: ss_core::infra::github_api_cooldown::now_unix(),
-            current_version: current,
+            current_version: current.clone(),
             outcome,
         };
+        // 检查到更新的版本就悄悄下载：升级卡跟着显示进度，不用再点。
+        if matches!(
+            record.outcome,
+            ss_core::infra::release_check::ReleaseCheckOutcome::Available { .. }
+        ) {
+            ss_core::infra::release_update::spawn_ensure(&current);
+        }
         Ok(release_record_of(&record))
+    }
+
+    fn start_update_download(&self, current: &str) {
+        ss_core::infra::release_update::spawn_download_now(current);
+    }
+
+    fn prepare_update_restart(&self, current: &str) -> Result<(), String> {
+        // `{:#}` 带上整条链：是哪一步、系统说了什么。
+        ss_core::infra::release_update::prepare_restart(current).map_err(|error| format!("{error:#}"))
     }
 
     fn diagnose_network(&self) -> Result<DiagnosisDto, String> {
@@ -398,6 +432,8 @@ fn release_record_of(record: &ss_core::infra::release_check::ReleaseCheckRecord)
             published_at,
             asset_name,
             asset_url,
+            asset_size,
+            asset_sha256,
         } => ReleaseOutcome::Available {
             tag: tag.clone(),
             url: url.clone(),
@@ -406,6 +442,8 @@ fn release_record_of(record: &ss_core::infra::release_check::ReleaseCheckRecord)
             published_at: published_at.clone(),
             asset_name: asset_name.clone(),
             asset_url: asset_url.clone(),
+            asset_size: *asset_size,
+            asset_sha256: asset_sha256.clone(),
         },
         ss_core::infra::release_check::ReleaseCheckOutcome::Failed { reason } => {
             ReleaseOutcome::Failed {
@@ -417,6 +455,31 @@ fn release_record_of(record: &ss_core::infra::release_check::ReleaseCheckRecord)
         last_checked_unix: record.last_checked_unix as i64,
         current_version: record.current_version.clone(),
         outcome,
+    }
+}
+
+pub(crate) fn update_state_of(state: &ss_core::infra::release_update::UpdateState) -> UpdateState {
+    use ss_core::infra::release_update::UpdateState as Domain;
+    match state {
+        Domain::Idle => UpdateState::Idle,
+        Domain::Downloading { tag, received, total } => UpdateState::Downloading {
+            tag: tag.clone(),
+            received: *received,
+            total: *total,
+        },
+        Domain::Ready {
+            tag,
+            version,
+            asset_name,
+        } => UpdateState::Ready {
+            tag: tag.clone(),
+            version: version.clone(),
+            asset_name: asset_name.clone(),
+        },
+        Domain::Failed { tag, reason } => UpdateState::Failed {
+            tag: tag.clone(),
+            reason: reason.clone(),
+        },
     }
 }
 
@@ -504,7 +567,7 @@ fn write_gui_prefs_map(map: &Map<String, Value>) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// `gui_prefs.json` 的界面三字段 + tray_quota_enabled。
+/// `gui_prefs.json` 的界面四字段 + tray_quota_enabled。
 pub fn load_gui_prefs() -> PrefsDto {
     let map = read_gui_prefs_map();
     PrefsDto {
@@ -526,6 +589,11 @@ pub fn load_gui_prefs() -> PrefsDto {
             map.get("tray_quota_enabled").and_then(Value::as_bool),
         )
         .enabled,
+        // 缺键或类型不对都按「显示 Dock 图标」读，升级上来的用户看到的和从前一样。
+        dock_icon: map
+            .get("dock_icon")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
     }
 }
 

@@ -2,9 +2,10 @@
 use super::*;
 use crate::icons::{brand_icon_image, icon, spin};
 use crate::pages::settings::{
-    about_state::{self, GH_INSTALL_PAGE_URL, GitStatus, RELEASES_PAGE_URL, ReleaseOutcome},
+    about_state::{self, GH_INSTALL_PAGE_URL, GitStatus, RELEASES_PAGE_URL, ReleaseOutcome, UpdateState},
     actions,
     parts::StatusTone,
+    storage_state::fmt_bytes,
 };
 
 fn row(gap: f32) -> Div {
@@ -239,7 +240,7 @@ impl SettingsPage {
             )
     }
 
-    fn update_panel(&self, outcome: &ReleaseOutcome) -> Option<AnyElement> {
+    fn update_panel(&self, outcome: &ReleaseOutcome, cx: &Context<Self>) -> Option<AnyElement> {
         let (l, m) = (self.locale, self.mode);
         let ReleaseOutcome::Available {
             tag,
@@ -249,6 +250,7 @@ impl SettingsPage {
             published_at,
             asset_name,
             asset_url,
+            ..
         } = outcome
         else {
             return None;
@@ -265,6 +267,10 @@ impl SettingsPage {
             metadata.push(stf(l, "settings.updateAsset", &[("name", asset_name)]));
         }
         let has_asset = asset_url.starts_with("https://");
+        // 能自己更新的那份 SkillStar：安装包在后台悄悄下载，卡片跟进度、
+        // 下载完给「安装并重启」。不能的（裸可执行文件、Linux）照旧给链接。
+        let in_app = has_asset && self.state.about.update_supported;
+        let update = &self.state.about.update;
         let info = metadata.join(" · ");
         Some(
             self.reveal_group(
@@ -314,10 +320,12 @@ impl SettingsPage {
                                 .test_support(),
                         )
                     })
+                    .children(self.update_progress(update).filter(|_| in_app))
                     .child(
                         row(8.)
                             .flex_wrap()
-                            .when(has_asset, |s| {
+                            .when(in_app, |s| s.children(self.update_actions(update, cx)))
+                            .when(has_asset && !in_app, |s| {
                                 s.child(self.external_button(
                                     "about-download",
                                     "settings.updateDownload",
@@ -343,6 +351,142 @@ impl SettingsPage {
                     }),
             )
             .into_any_element(),
+        )
+    }
+
+    /// 升级卡上跟随后台下载的那一行：进度条，或者已就绪 / 失败的说明。
+    fn update_progress(&self, update: &UpdateState) -> Option<AnyElement> {
+        let (l, m) = (self.locale, self.mode);
+        match update {
+            UpdateState::Idle => None,
+            UpdateState::Downloading { received, total, .. } => {
+                let fraction = total
+                    .filter(|total| *total > 0)
+                    .map(|total| (*received as f32 / total as f32).clamp(0., 1.));
+                let percent = fraction.map(|fraction| (fraction * 100.).floor() as u32);
+                let caption = match percent {
+                    Some(percent) => stf(
+                        l,
+                        "settings.updateDownloading",
+                        &[("percent", &percent.to_string())],
+                    ),
+                    None => st(l, "settings.updateDownloadingUnknown"),
+                };
+                let size = match total {
+                    Some(total) => stf(
+                        l,
+                        "settings.updateSize",
+                        &[
+                            ("received", &fmt_bytes(*received as f64)),
+                            ("total", &fmt_bytes(*total as f64)),
+                        ],
+                    ),
+                    None => fmt_bytes(*received as f64),
+                };
+                Some(
+                    column(6.)
+                        .id("about-update-progress")
+                        .w_full()
+                        .test_support()
+                        .when_some(fraction, |s, fraction| {
+                            s.child(
+                                div()
+                                    .w_full()
+                                    .h(px(4.))
+                                    .rounded_full()
+                                    .overflow_hidden()
+                                    .bg(Token::Well.color(m))
+                                    .child(
+                                        div()
+                                            .id("about-update-bar")
+                                            .h_full()
+                                            .w(relative(fraction))
+                                            .rounded_full()
+                                            .bg(Token::Accent.color(m))
+                                            .test_support(),
+                                    ),
+                            )
+                        })
+                        .child(
+                            row(6.)
+                                .justify_between()
+                                .text_size(px(11.))
+                                .line_height(px(14.))
+                                .child(
+                                    muted(m)
+                                        .id("about-update-status")
+                                        .aria_label(caption.clone())
+                                        .child(caption)
+                                        .test_support(),
+                                )
+                                .child(
+                                    muted(m)
+                                        .id("about-update-size")
+                                        .aria_label(size.clone())
+                                        .child(size)
+                                        .test_support(),
+                                ),
+                        )
+                        .into_any_element(),
+                )
+            }
+            UpdateState::Ready { .. } => {
+                let line = st(l, "settings.updateReady");
+                Some(
+                    muted(m)
+                        .id("about-update-ready")
+                        .aria_label(line.clone())
+                        .child(line)
+                        .test_support()
+                        .into_any_element(),
+                )
+            }
+            UpdateState::Failed { reason, .. } => Some(
+                div()
+                    .id("about-update-failed")
+                    .text_size(px(11.))
+                    .line_height(px(14.))
+                    .text_color(Token::Danger.color(m))
+                    .line_clamp(2)
+                    .overflow_hidden()
+                    .aria_label(stf(l, "settings.updateFailed", &[("reason", reason)]))
+                    .tooltip(crate::chrome::tip(reason.clone()))
+                    .child(stf(l, "settings.updateFailed", &[("reason", reason)]))
+                    .test_support()
+                    .into_any_element(),
+            ),
+        }
+    }
+
+    /// 升级卡的主按钮，随下载状态：还没开始是「后台下载」，下完了是
+    /// 「安装并重启」，失败是「重试下载」；下载中不给按钮。
+    fn update_actions(&self, update: &UpdateState, cx: &Context<Self>) -> Option<AnyElement> {
+        if matches!(update, UpdateState::Downloading { .. }) {
+            return None;
+        }
+        let (id, key, restart) = match update {
+            UpdateState::Ready { .. } => ("about-update-install", "settings.updateInstall", true),
+            UpdateState::Failed { .. } => ("about-update-retry", "settings.updateRetry", false),
+            _ => ("about-update-download", "settings.updateDownloadNow", false),
+        };
+        Some(
+            self.about_button(id, key, true)
+                .child(icon(
+                    if restart { "refresh" } else { "download" },
+                    13.,
+                    Token::AccentFg.color(self.mode),
+                ))
+                .child(st(self.locale, key))
+                .on_click(cx.listener(move |page, _, _, cx| {
+                    if restart {
+                        actions::install_update(page, cx);
+                    } else {
+                        actions::start_update_download(page, cx);
+                    }
+                    cx.notify();
+                }))
+                .test_support()
+                .into_any_element(),
         )
     }
 
@@ -628,7 +772,7 @@ impl SettingsPage {
                         .child(self.release_controls(cx)),
                 ),
             )
-            .children(outcome.and_then(|o| self.update_panel(o)))
+            .children(outcome.and_then(|o| self.update_panel(o, cx)))
             .when_some(error, |s, e| {
                 s.child(
                     muted(mode)

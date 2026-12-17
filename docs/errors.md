@@ -4,6 +4,21 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。每条只留现象、根因、规则和自检；改动清单、变异验证与真机复核的逐轮过程不写进来（git 与测试是它们的出处），被后来的代码推翻的说法就地改掉或连条删掉。
 
+## 2026-12-17 - 开了后台运行后点菜单栏图标，额度窗弹出来时工作台主窗也被带回：`NSApp.hide` 是应用级隐藏，之后任何窗口置前都会被系统取消隐藏
+
+- Symptom: macOS 上打开「后台运行」，关掉主窗（代码调 `NSApp.hide`），再点菜单栏图标或按 ⌥⇧Q：额度下拉窗出现的同时，工作台主窗也回到屏幕上。无头测试驱动不了窗口排序，CI 全绿。和 2026-11-17「展开额度菜单却把主窗口一并带到前台」不是一回事：那条是前台 `focus()` 激活了应用，这条走的是不激活的 `orderFrontRegardless`。
+- Root cause: `NSApp.hide` 隐藏的是整个应用，并记下隐藏时在屏的窗口，等取消隐藏时一并放回。之后只要把本应用的**任何一扇**窗口置前，系统就异步取消隐藏，把主窗也带回。它异步生效：置前后立刻读 `NSApp.isHidden` 还是真、主窗 `isVisible` 还是假，过一轮事件循环才翻过来——探针读早了，会得出「只有 `makeKeyAndOrderFront` 才带回主窗」的相反结论。主窗单独 `orderOut` 没有这份名单，之后两种置前都不带回它。
+- Fix: 关主窗仍然用应用级隐藏（`cx.hide()`）：焦点交还、Dock 图标变暗、`⌘Tab` 不列都靠它。修的是弹额度窗这一步（[`background.rs`](../gui/kit/src/background.rs)、`Tray::present` / `Tray::dismiss`）。应用被隐藏时（后台运行或 ⌘H），置前额度窗之前先把主窗显式 `orderOut`（`stash_hidden_main_window`）：隐藏期间被显式收起的窗口不在带回名单里，系统取消隐藏时主窗不会闪一下。额度窗收起后隔 400 毫秒把应用藏回去（`hide_app_after_popover`），回到隐藏的稳态。不能当场藏：从额度窗跳进工作台（显示主窗、打开账号页、带任务的退出确认）都是先收额度窗、下一步才把主窗带回屏上，而紧跟在 `NSApp.hide` 后面的激活会被系统吃掉——真机上主窗回来了，应用却还是非激活态，键盘留在别的应用里。所以延后一点再看：主窗已经回到屏上，或用户已经切到本应用，就不藏。Dock 图标开关切的是激活策略（`Accessory`），与隐藏无关。
+- 走不通的路: 把关主窗改成「只 `orderOut` 主窗，再 `NSApp.deactivate()`」。真机上 `deactivate` 之后应用仍是激活态（`NSApp.isActive` 为真）却没有窗口，键盘焦点悬空，用户原来的应用拿不回焦点；应用也没隐藏，`⌘Tab` 会列出一个没有窗口的 SkillStar。应用级隐藏没有这两个问题，别绕开它。
+- Self-check: 真机上：开后台运行 → 关主窗 → 点菜单栏图标，只弹额度窗，键盘焦点仍在原来的应用；收起额度窗后应用回到隐藏；从额度窗跳进工作台，主窗回到屏幕且应用是激活态；⌘H 之后再呼出一次，同样只弹额度窗。无头测试只能钉住决策（`background_run_close_hides_instead_of_quitting`、`tray_icon_stays_without_quotas_only_where_it_is_the_only_way_in`）。用探针核对 AppKit 的隐藏 / 置前 / 激活语义时，每个动作之后隔半秒再读状态：取消隐藏是异步的，`hide` 之后紧跟的激活是否生效也要隔一轮才看得出。
+
+## 2026-12-17 - 给界面 crate 加单元测试，`#[test]` 报 `recursion limit reached while expanding #[test]`
+
+- Symptom: 在 [`chrome/mod.rs`](../gui/kit/src/chrome/mod.rs) 末尾加 `mod tests { use super::*; … }`，里面写再简单的 `#[test]` 也编不过：`cargo test -p ss-gui-kit --locked` 报 `recursion limit reached while expanding `#[test]``，位置指向测试函数本身；删掉这个模块就绿。
+- Root cause: 模块顶部的 `use gpui_kit::*` 把 gpui 的 `test` 属性宏（`#[gpui::test]`）一并引进了作用域，`use super::*` 又把它带进 `tests`。按名解析时 glob 引进的宏压过内置的 `#[test]`，于是写下的 `#[test]` 用的是 gpui 的测试宏；它展开出的函数再挂 `#[test]`，在同一个作用域里又解析回 gpui 的宏，一直展开到上限。
+- Fix: 测试模块不 glob 父模块，只列用到的名字（`use super::{…};` 加上需要的 `gpui_kit::px` 之类），`#[test]` 落回内置宏。要 GPUI 的测试上下文就显式写 `#[gpui_kit::test]`。`tests/` 下的集成测试没有这层 glob，不受影响。
+- Self-check: 见到这条报错，看测试模块能不能顺着 `use super::*` 摸到一个 `use gpui_kit::*` 的祖先：能就是它。把 glob 换成逐个导入后编过，即可确认。
+
 ## 2026-12-17 - 从托盘「需关注」定位账号后，末尾那张卡被卡在视口外半截：落位按各行的天然高度算，画完才向最高行看齐
 
 - Symptom: 账号页网格视图没勾选任何账号时（选择栏不出现，视口比常驻时高 54 pt），点额度下拉窗的「需关注」跳到末尾的问题账号，那张卡只露出上半截，下半截在视口外（`attention_opens_the_problem_account_and_dismisses_quota` 断言卡片中心落在 `acct-scroll` 里，红）。视口矮几十 pt 时余量够，一直看不出来。
@@ -685,3 +700,9 @@ GPUI Kit 注册 `.test_support()` 时会检查当前元素自身的 ID。子链�
 - 复现方法：在发布者的仓库里打开技能，输入不匹配的检索词，在保留的详情列点安装，再清空检索词。
 - 原因：父页面在渲染期把仓库快照写回子页面。GPUI 的观察回调可能在这一步之后才读子页面，此时刚写入的安装状态已被父页面旧值覆盖。
 - 修复与自检：选择和安装结果在发生时随事件交给父页面，搜索只改变可见行索引。运行 `cargo test -p ss-gui-kit --locked --test publisher_page repository_search` 验证无匹配项时仍能操作选中技能，恢复列表后安装状态正确。
+
+## 2026-12-17 - 真机验证应用内升级时，关于卡总说「没有当前系统的安装包」
+
+- Symptom: 预置 `state/app/release_check.json`、让隔离实例从本机回环服务器下载安装包来验应用内升级：后台唤醒确实把包下好了（`state/app/release_update.json` 是 ready），提示条也给「安装并重启」，但关于卡走的是「这次发布没有当前系统的安装包」那一支，按钮只有「查看发布说明」。
+- Root cause: 关于卡判定「本机有安装包」沿用 `asset_url` 以 `https://` 开头（那是给「用浏览器打开」用的），回环地址是 `http://`；域层的下载与安装不看协议，同一条记录两边判断不一致。真实发布里地址永远是 GitHub 的 https，线上走不到这一步。
+- Self-check: 真机验证分两段。下载这一段照常用回环服务器；安装这一段把记录里的地址换成 `https://github.com/…/releases/download/<tag>/<资产名>`，再把已下好的包和 ready 记录直接放进 `cache/app-updates/` 与 `state/app/release_update.json`（域层重启后读到已下好的包，只复核摘要、不再下载）。记录里的版本要比运行中的程序新，否则不当作可装的更新；镜像根上的应用包必须叫 `SkillStar.app`。

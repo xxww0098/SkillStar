@@ -42,6 +42,8 @@ pub struct PrefsDto {
     pub background_style: String,
     pub background_run: bool,
     pub tray_quota_enabled: bool,
+    /// 只在 macOS 有效：关掉后应用不进 Dock 与 ⌘Tab，只留菜单栏图标。
+    pub dock_icon: bool,
 }
 
 impl Default for PrefsDto {
@@ -51,6 +53,7 @@ impl Default for PrefsDto {
             background_style: "current".to_string(),
             background_run: false,
             tray_quota_enabled: true,
+            dock_icon: true,
         }
     }
 }

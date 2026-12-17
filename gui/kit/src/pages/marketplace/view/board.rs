@@ -351,10 +351,7 @@ impl MarketplacePage {
                                         })
                                 })
                                 .child(source.clone())
-                                .tooltip(move |window, cx| {
-                                    component::tooltip::Tooltip::new(source.clone())
-                                        .build(window, cx)
-                                })
+                                .tooltip(crate::chrome::tip(source.clone()))
                                 .test_support(),
                         )
                     })

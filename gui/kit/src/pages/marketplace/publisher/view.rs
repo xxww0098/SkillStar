@@ -191,9 +191,7 @@ impl PublisherPage {
                         .color(self.mode),
                     )
                     .child(div().min_w(px(0.)).truncate().child(name.clone()))
-                    .tooltip(move |window, cx| {
-                        component::tooltip::Tooltip::new(name.clone()).build(window, cx)
-                    })
+                    .tooltip(crate::chrome::tip(name.clone()))
                     .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
                     .test_support(),
             );
@@ -214,9 +212,7 @@ impl PublisherPage {
                         .min_w(px(0.))
                         .truncate()
                         .font_family(component::Theme::global(cx).mono_font_family.clone())
-                        .tooltip(move |window, cx| {
-                            component::tooltip::Tooltip::new(repo.clone()).build(window, cx)
-                        })
+                        .tooltip(crate::chrome::tip(repo.clone()))
                         .test_support(),
                 );
         }
@@ -247,9 +243,7 @@ impl PublisherPage {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .aria_label(refresh_hint.clone())
-                .tooltip(move |window, cx| {
-                    component::tooltip::Tooltip::new(refresh_hint.clone()).build(window, cx)
-                })
+                .tooltip(crate::chrome::tip(refresh_hint.clone()))
                 .flex()
                 .items_center()
                 .justify_center()

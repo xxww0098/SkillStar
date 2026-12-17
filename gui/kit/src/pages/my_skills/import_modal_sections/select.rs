@@ -197,10 +197,7 @@ pub(super) fn import_select_body(
                             14.,
                             Token::FgMuted.color(mode),
                         ))
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(hint.clone())
-                                .build(window, cx)
-                        })
+                        .tooltip(crate::chrome::tip(hint.clone()))
                         .h(px(28.))
                         .child(label(if page.import_flow.full_depth {
                             "githubImportModal.rescanFullDepth"

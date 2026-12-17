@@ -303,7 +303,7 @@
 ## D-103：应用版本检查为 check-only，共享 GitHub API 冷却
 
 - 日期：2026-10-08
-- 状态：accepted
+- 状态：accepted；「应用永不下载或替换二进制」这一句自 2026-12-17 起由 [D-138](#d-138应用更新在后台静默下载用户点了才安装并重启) 修订（安装包后台下载、用户点了才安装），检查与冷却部分不变
 - 决策：应用发布版为未内置签名的桌面可执行程序，因此版本检查（`ss-core::infra::release_check` + `ss-app::release_check_wake`）严格为 check-only：匿名请求 `/releases/latest` 做 `MAJOR.MINOR.PATCH` 比较，每 24 小时评估一次并与技能更新检查共用 `state/skills/github_api_cooldown.json` 限流冷却；仅在「设置 → 关于」展示新版本、说明摘录，并用系统浏览器打开 Windows / macOS / Linux 里对应当前系统的安装包（没有对应包时打开 Releases 页面）。应用永不下载或替换二进制。
 - 后果：避免自动替换未签名二进制的安全风险，同时避免多处后台唤醒抢占匿名 GitHub 配额。
 - 证据：`crates/ss-core/src/infra/{release_check,github_api_cooldown}.rs`、`crates/ss-app/src/release_check_wake.rs`。
@@ -594,7 +594,7 @@
   3. **形状照 nsh 自己的 `nsh package`**（nsh-cli 的 `windows.rs`）：按当前用户安装、不需要管理员权限，Windows 装进 `%LOCALAPPDATA%\Programs\SkillStar`，AppId 用 `gui/nsh.json` 的 `id`，升级时关掉常驻中的应用再覆盖，卸载时带走登录项和通知注册、不动用户数据。
   4. **`skillstar.exe` 带图标和版本信息**：根 `build.rs` 用 `embed-resource` 嵌入；嵌不了只告警、不挡构建（没有资源编译器的机器照样能编译），`windows-installer.ps1` 打包前核对，缺了就不出安装器。
   5. **资产名和产品代码共用一张表**：「关于」页的升级卡片按文件名打开本机系统的安装包（`ss-core::infra::release_check` 的 `RELEASE_ASSETS`），测试 `asset_templates_match_the_packaging_scripts` 盯住脚本里的文件名模板和这张表。
-  6. **都不签名**：仓库没有证书。版本检查仍然只提示、不下载（D-103 不变）。
+  6. **都不签名**：仓库没有证书。版本检查不另设签名清单；安装包的完整性靠 GitHub Release 给每个资产登记的字节数与 SHA-256 摘要核对，后台下载与应用内安装见 [D-138](#d-138应用更新在后台静默下载用户点了才安装并重启)。
 - 后果：
   - 用户拿到能装、能卸、能覆盖升级的程序。未签名的代价写进了 README：macOS 首次打开要在「系统设置 → 隐私与安全性」放行，Windows 有 SmartScreen 提示，Linux 的包没签名。
   - macOS 的命令行在 `SkillStar.app/Contents/MacOS/skillstar`，要全局可用得自己建软链；Windows 安装器默认把安装目录加进用户 PATH；Linux 这条腿只有 CLI。
@@ -662,6 +662,18 @@
   6. 2026-12-17 清理剩余的账号页与测试源码，移除旧框架的检查和例外配置。CI 通过 Rust workspace 测试界面，发布流程从根清单读取产品版本。
 - 后果：界面与域逻辑同在一门语言里（不再有 TSX↔Rust 的 JSON 边界），GPUI Kit 的组件与主题词汇直接可用；代价是一次大改（`gui/src` 约 10.6 万行 TSX，含 2.9 万行测试）、工具链与依赖全量上调（Cargo.lock 675 → 1058 个包）、CI 编译更重。GPUI Kit 没有系统托盘 API：托盘额度窗、常驻与单实例（[D-115](#d-115桌面宿主扩到-windows关闭窗口改为应用层隐藏两平台一致的常驻)）要在平台层自研或另找实现，迁移前先验证。没验证的部分以迁移工作稿的记录为准。
 - 证据见[产品入口](../src/main.rs)、[桌面界面](../gui/kit/src/lib.rs)、[构建检查](../tests/host_bundle_build.rs)和 [CI](../.github/workflows/ci.yml)。
+
+## D-138：应用更新在后台静默下载，用户点了才安装并重启
+
+- 日期：2026-12-17
+- 状态：accepted（修订 [D-103](#d-103应用版本检查为-check-only共享-github-api-冷却) 里「应用永不下载或替换二进制」；检查与冷却部分不变）
+- 背景：用户要求「升级模式要是后台静默下载，不是跳转 github 下载」。按 D-103，版本检查只提示，再用系统浏览器打开安装包：要离开应用、等下载、自己装。Release 只发安装包（[D-133](#d-133release-只发三平台安装包不发裸二进制)），而 GitHub 给每个资产登记着字节数和 SHA-256 摘要，拿它就能核对下载到的安装包，不需要另设签名清单或 updater endpoint。
+- 决策：
+  1. 检查到本机能装的新版本，安装包就由应用在后台从 GitHub 下载（`ss-core::infra::release_update`）：直连资产的 `browser_download_url`、断点续传、按 Release 登记的字节数与摘要核对，落在 `cache/app-updates/`。下载不经加速源，用户的代理配置照常生效。
+  2. 下载不等于安装：安装由用户在关于页或提示条上点「安装并重启」触发。域层复核暂存的安装包，在运行中的那份旁边展开并核对（macOS 读 `SkillStar.app` 的版本号、验 ad hoc 签名；Windows 运行 Inno Setup），然后启动一个脱离应用的脚本并退出；脚本等这个进程退出后换包、拉起新版本。退出之后换包失败时，脚本把原来的应用拉回来，并把原因留给下次启动去说。
+  3. 只有能替换自己的那份才这么升级：从 `.app` 里运行的 macOS（Gatekeeper 的转置副本不算）和 Windows。裸可执行文件和 Linux 照旧给发布页链接。
+- 后果：升级不再离开应用；代价是多一套后台下载和两份换包脚本要维护，失败路径各自兜底。安装包不签名，安全性整个落在摘要核对上：本地的检查记录被改写，等同于本地已被攻破，和二进制被替换是同一级的事。macOS 27.2 上实测过（2026-12-17，ad hoc 签名的 `.app` 放在 `/Applications`）：系统没有拦「应用替换自己」，换包、清掉旧版本、拉起新版本都成；别的系统版本上如果被「应用管理」保护拦下，脚本会拉回原应用，提示条指引用户放开后重试。Windows 这条路径只过了编译，没在真机上走过。
+- 证据：`crates/ss-core/src/infra/release_update/`（`tests.rs` 里有回环下载和 macOS 真实换包的用例）、`crates/ss-app/src/release_check_wake.rs`、`gui/kit/src/shell/update.rs`、`gui/kit/tests/settings_update.rs`。
 
 ## 新增记录格式
 

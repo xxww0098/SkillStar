@@ -24,6 +24,7 @@ SkillStar/
 │   └── ss-app/           # 跨域 use case、CLI 解析、进程启动与周期唤醒
 ├── gui/kit/                    # 唯一 GUI：GPUI Kit 壳（crate ss-gui-kit，D-137）；界面已归一到 Rust
 ├── docs/                        # 架构边界、关键决策与领域功能活文档
+│   └── tech-docs/               # 技术文档（入口与文档引用树：docs/tech-docs/readme.md）
 ├── scripts/release/             # 三平台安装包的打包脚本（macOS .dmg、Windows Inno Setup、Linux deb/rpm）和把空跑产物挂到 Release 上的脚本；release.yml 调用，本机也能手跑
 ├── scripts/internal/            # CI 棘轮、一致性检查和 CI 快路径的判定
 └── Cargo.toml / Cargo.lock / deny.toml
@@ -167,7 +168,7 @@ Cargo 的依赖锁归仓库根所有。门禁通过 metadata 找到 workspace �
 | 账号自动签到 | 判读、领取、留档与按账号的开关归 `ss-accounts::checkin`（账号域里会改上游日常状态的两种请求之一，[D-129](./decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)），周期唤醒归 `ss-app::checkin_wake`；壳不按客户端 id 分支，只读 `AccountView` 上的签到行 | `crates/ss-accounts/src/checkin/`、`crates/ss-app/src/checkin_wake.rs` |
 | 花掉一张重置卡 | 编排（续令牌、回绝不重读、花掉后重读）、各家接口与判读归 `ss-accounts::reset_card`（账号域里会改上游日常状态的另一种请求，[D-135](./decisions.md#d-135重置卡可以在账号页花掉一张只打官方客户端自己的那一个接口确认之后才发)）；只在用户点了并确认之后发，没有唤醒、没有定时；壳只读 `AccountView.supports_reset_card`，入口是卡上的「N 张」读数（`reset_card.rs` / `reset_card_actions.rs`），确认卡与花卡落地复用账号页现有的共享确认卡与唯一写口 | `crates/ss-accounts/src/reset_card/`、`gui/kit/src/pages/accounts/reset_card.rs`、`gui/kit/src/pages/accounts/reset_card_actions.rs` |
 | 项目复制同步与恢复 | `ss-skills::projects` 的私有 upkeep 模块在同一锁快照读取 manifest、规则与部署状态，刷新副本及清理跟踪记录；`gui/kit/src/pages/projects/` 展示状态、重试和路径重关联 | `crates/ss-skills/src/projects/upkeep.rs`、`crates/ss-skills/src/projects/refresh.rs`、`gui/kit/src/pages/projects/` |
-| 应用版本检查 | 检测归 `ss-core::infra::release_check`（check-only，不下载），周期唤醒归 `ss-app`，产品版本由根 `Cargo.toml` 的 `[package]`（`ss-bin`）传入（D-103） | `crates/ss-core/src/infra/release_check.rs` |
+| 应用版本检查与应用内升级 | 检测归 `ss-core::infra::release_check`；安装包的后台下载、校验、暂存与换包脚本归 `ss-core::infra::release_update`（[D-138](./decisions.md#d-138应用更新在后台静默下载用户点了才安装并重启)）；周期唤醒归 `ss-app`（每次唤醒都续传下载）；产品版本由根 `Cargo.toml` 的 `[package]`（`ss-bin`）传入；壳的「安装并重启」与下载完的提示条在 `gui/kit/src/shell/update.rs`，关于页的升级卡在 `pages/settings/view/about.rs` | `crates/ss-core/src/infra/release_check.rs`、`crates/ss-core/src/infra/release_update/`、`gui/kit/src/shell/update.rs` |
 | 项目技能 MCP | 本机 stdio 服务、项目技能推荐、批准编排与 CLI `mcp approve` 入口在 `ss-mcp`（`ss_mcp::serve` / `run_approve`）；桌面 `Projects` 页经 `ss_app::project_skill_approval`（`pending_project_skill_plan` / `approve_project_skill_plan`）与 `projects/real_bridge.rs` 展示待批准计划并触发批准。工具参数在 `ss_mcp::protocol`，不接收批准字段。`rmcp` 只加入 `ss-mcp` | `crates/ss-mcp/src/`、`crates/ss-app/src/project_skill_approval.rs`、`gui/kit/src/pages/projects/pending_plan.rs` |
 | 外部 MCP 管理 | 外部 MCP Server 无损管理、多格式配置同步、客户端适配与内置 MCP 商店在 `ss-mcp-hub`，不依赖 `rmcp` 与 `ss-skills` | `crates/ss-mcp-hub/src/`、`docs/features/mcp/README.md` |
 | MCP 路由与调用监控 | 环回路由器在 `ss-mcp-hub::router`，调用日志与活动视图在 `ss-mcp-hub::calls`，开关/端口在 `ss-core::config::mcp_router`，GUI 守护在 `ss-app::mcp_router`，前台入口在 `skillstar mcp route`；同步层只在开关与服务 `route` 同时成立时写路由器端点，SSE 与 `claude-desktop` 永远直连（D-124） | `crates/ss-mcp-hub/src/{router,calls}/`、`crates/ss-app/src/mcp_router.rs`、`docs/features/mcp-router/README.md` |

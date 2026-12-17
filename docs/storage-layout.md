@@ -33,14 +33,16 @@
 │   ├── github-trees/                # GitHub Trees/Commits ETag 条件请求缓存
 │   ├── skill-publish/               # GitHub 发布本地 Git 暂存缓存
 │   ├── avatars/                     # 仓库与发布者头像缓存
+│   ├── app-updates/                 # 应用更新的暂存安装包（按 Release 的字节数与 SHA-256 摘要校验过，D-138）
 │   └── translations/                # 描述与 SKILL.md 译文缓存（entries.json）
 ├── state/                           # 仅本机运行投影（删除仅丢失徽标与检查时间戳，不丢核心资产）
 │   ├── skill_updates.json           # 更新可用状态与同源新技能发现（由 skill_update_states.json 迁入）
 │   ├── skills/github_api_cooldown.json # GitHub API 限流截止时间
-│   └── app/release_check.json       # 应用版本检查最后结果（D-103）
+│   └── app/                         # release_check.json：应用版本检查最后结果（D-103）；release_update.json：暂存安装包的记录与失败退避（D-138）
 ├── runtime/                         # 跨进程互斥与临时协作文件；不参与备份
 │   ├── locks/                       # 统一锁目录（skills/、projects/、channels/、accounts/、skill-imports/、mcp/）
-│   └── client-restart/              # 一键重启客户端的放行标记与脚本输出，一次重启一个子目录、结束即删（D-131）
+│   ├── client-restart/              # 一键重启客户端的放行标记与脚本输出，一次重启一个子目录、结束即删（D-131）
+│   └── app-update/                  # 应用换包的脚本、日志与挂载点，一次安装一个 <pid>/ 子目录；换包失败时留 install-failed 等下次启动读取（D-138）
 └── logs/                            # 日志，按大小/时间轮转
 ```
 
@@ -69,13 +71,15 @@
 
 技能描述和 SKILL.md 的译文是可重建缓存：`cache/translations/entries.json`（`translation_cache_path`）。引擎、描述和 SKILL.md 两个开关、主题、大模型端点 `llm_base_url` 与模型 id 在 `config/translation.json`（`translation_config_path`）。两个开关默认开（新装即翻译描述与 SKILL.md）；关掉只是不再显示、不再新译，缓存文件还在。大模型翻译不从 Accounts 读取账户密钥，而在「设置 → 翻译」直接手填并保存到 `secrets/translation/api_key`（`translation_api_key_path`，Unix `0600`），旧配置遗留的 `llm_account_id` / `llm_account_catalog` 字段读取时忽略、下次保存即消失，密钥也不进缓存键（[D-126](./decisions.md#d-126翻译大模型只用手填接口与密钥不接账号-oauth)）。
 
-界面偏好（语言、背景风格、后台运行等）在 `config/gui_prefs.json`，由 `Settings` facade（`gui/kit/src/pages/settings/bridge.rs`）读写：`background_style` 决定 `current` 深色 / `paper` 浅色，`background_run` 控制关闭主窗口时是否隐藏到后台继续运行（默认 `false`），`accounts_auto_refresh_ms` 是账号页的自动刷新周期（缺键即关闭），`accounts_agent_order` 是侧栏与额度下拉窗共用的 Agent 顺序（缺键则用注册表顺序）。设置页与账号页都写这份文件，两边都是「先读整张表、只替换自己的键」。
+界面偏好（语言、背景风格、后台运行等）在 `config/gui_prefs.json`，由 `Settings` facade（`gui/kit/src/pages/settings/bridge.rs`）读写：`background_style` 决定 `current` 深色 / `paper` 浅色，`background_run` 控制关闭主窗口时是否隐藏到后台继续运行（默认 `false`），`dock_icon` 是 macOS 要不要显示 Dock 图标（缺键即显示），`accounts_auto_refresh_ms` 是账号页的自动刷新周期（缺键即关闭），`accounts_agent_order` 是侧栏与额度下拉窗共用的 Agent 顺序（缺键则用注册表顺序）。设置页与账号页都写这份文件，两边都是「先读整张表、只替换自己的键」。
 
 导入 Git 缓存位于 `cache/skill-imports/`（`paths::skill_import_cache_dir`），进程锁位于 `runtime/locks/skill-imports/`（`paths::skill_import_locks_dir`）。清理 checkout 不删除锁文件。缓存可含私有仓库内容，Unix 目录权限为 0700。
 
 切号后一键重启客户端（[D-131](./decisions.md#d-131切号后给一键重启客户端重启是一段独立脚本修订-d-121)）是一次性的两个进程之间的握手：SkillStar 与它拉起的重启脚本用 `runtime/client-restart/<一次重启>/` 里的放行标记与脚本输出互相知会（`paths::client_restart_runtime_dir`），不进锁目录。一次重启结束就删掉自己的子目录；整个目录可以随时删，留下的子目录只说明有一次重启没走到头。
 
 桌面单实例锁是 `runtime/locks/gui/instance.lock`，再次启动时写入同目录的 `reopen` 唤醒标记，主窗收到后移除标记。
+
+应用更新（[D-138](./decisions.md#d-138应用更新在后台静默下载用户点了才安装并重启)）分三处：下载到一半和下载完的安装包在 `cache/app-updates/`（`paths::app_update_cache_dir`，是可重建缓存，「清理缓存」不碰它，由更新模块自己清——新版本不再可装时删掉暂存的包）；哪一份安装包暂存着、上次失败的原因和下次可重试的时刻在 `state/app/release_update.json`（`paths::app_release_update_state_path`）；换包脚本、它的日志、镜像挂载点和退出后失败的原因 `install-failed` 在 `runtime/app-update/<pid>/`（`paths::app_update_runtime_dir`），下一次安装开始时整个目录清空重来，失败原因被下次启动读走即删。
 
 技能事务锁是 `runtime/locks/skills/update.lock`，安装锁与统一管理清单写锁是 `runtime/locks/skills/skill-lock.lock`，共享频道锁统一收口至 `runtime/locks/channels/`。规范副本旁边的 `.skillstar-*` 暂存与 `.preserve-staging/` 不进入用户列表，退出清理规则见 [Skills 生命周期](./features/skills/README.md#生命周期)。
 

@@ -734,14 +734,25 @@ impl ShellView {
         }
     }
 
+    /// 只在 macOS 有意义：别的平台既没有 Dock，也不读它。
+    fn dock_icon_enabled(&self, cx: &App) -> bool {
+        self.settings_page
+            .as_ref()
+            .is_some_and(|page| page.read(cx).state.prefs.dock_icon)
+    }
+
     pub(crate) fn sync_tray(&mut self, cx: &mut Context<Self>) {
         let enabled = self.tray_quota_enabled(cx);
+        let resident = crate::pages::accounts::tray_popover_state::tray_icon_stays_without_quotas(
+            std::env::consts::OS,
+            self.dock_icon_enabled(cx),
+        );
         if let Some(tray) = &mut self.tray {
             let has_rows = self
                 .accounts_page
                 .as_ref()
                 .is_some_and(|p| !p.read(cx).state.accounts.is_empty());
-            tray.configure(enabled, self.locale, has_rows, cx);
+            tray.configure(enabled, resident, self.locale, has_rows, cx);
             if !enabled
                 && let Some(page) = &self.accounts_page
                 && page.read(cx).native_quota

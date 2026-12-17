@@ -6,6 +6,8 @@ use gpui_kit::Context;
 
 use crate::i18n;
 pub(super) mod agents;
+use crate::pages::settings::about_state::UpdateState;
+use crate::pages::settings::bridge::update_state_of;
 use crate::pages::settings::gh_mirror_state::mirror_order;
 use crate::pages::settings::settings_state::{ProxyPatch, ProxyScheme, commit_proxy};
 use crate::pages::settings::view::SettingsPage;
@@ -60,6 +62,19 @@ pub fn set_tray_quota_enabled(page: &mut SettingsPage, enabled: bool) {
     {
         report_save_error(error);
     }
+}
+
+/// Dock 图标开关（dock-icon-toggle）：写 gui_prefs.json 的 dock_icon，并当场换激活策略，
+/// 不必重启。
+#[cfg(target_os = "macos")]
+pub fn set_dock_icon(page: &mut SettingsPage, enabled: bool, cx: &mut Context<SettingsPage>) {
+    page.state.prefs.dock_icon = enabled;
+    if let Some(bridge) = page.bridge.clone()
+        && let Err(error) = bridge.save_prefs(&page.state.prefs)
+    {
+        report_save_error(error);
+    }
+    crate::background::set_dock_icon(enabled, cx);
 }
 
 /// 技能更新模式（skill-update-mode-manual / skill-update-mode-auto）。
@@ -268,6 +283,8 @@ fn background<T: Send + 'static>(
 pub(super) fn load_about(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     page.about_requested = true;
     page.about_pending = true;
+    // 先跟上后台下载，再读快照：两者之间到的进展由 seen 标记留住。
+    follow_update(page, cx);
     page.file_job(
         cx,
         |worker| worker.about_snapshot(),
@@ -279,12 +296,58 @@ pub(super) fn load_about(page: &mut SettingsPage, cx: &mut Context<SettingsPage>
                     if let Some(record) = page.state.about.release_check.take() {
                         snapshot.release_check = Some(record);
                     }
+                    if page.about_update_seen {
+                        snapshot.update = page.state.about.update.clone();
+                    }
                     page.state.about = snapshot;
                 }
                 Err(error) => crate::events::toast(error, crate::events::ToastTone::Error),
             }
         },
     );
+}
+
+/// 跟上安装包的后台下载：状态一变就把它记进快照。只接一次。
+fn follow_update(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
+    if page.about_update_following {
+        return;
+    }
+    page.about_update_following = true;
+    let mut updates = ss_core::infra::release_update::subscribe();
+    cx.spawn(async move |page, cx| {
+        loop {
+            if updates.changed().await.is_err() {
+                return;
+            }
+            let update = update_state_of(&updates.borrow_and_update());
+            let followed = page
+                .update(cx, |page, cx| {
+                    page.about_update_seen = true;
+                    page.state.about.update = update.clone();
+                    cx.notify();
+                })
+                .is_ok();
+            if !followed {
+                return;
+            }
+        }
+    })
+    .detach();
+}
+
+/// 升级卡的「后台下载」：这份 SkillStar 能自己更新、而下载还没开始时给。
+pub fn start_update_download(page: &mut SettingsPage, _cx: &mut Context<SettingsPage>) {
+    if let Some(bridge) = page.bridge.clone() {
+        bridge.start_update_download(&super::bridge::product_version());
+    }
+}
+
+/// 升级卡的「安装并重启」：安装包已校验并暂存在本机时给。
+pub fn install_update(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
+    if !matches!(page.state.about.update, UpdateState::Ready { .. }) {
+        return;
+    }
+    page.request_update_restart(cx);
 }
 
 pub fn check_update(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {

@@ -33,8 +33,35 @@ pub enum ReleaseOutcome {
         published_at: String,
         asset_name: String,
         asset_url: String,
+        /// GitHub 给这个安装包的大小（字节）；没给是 0。
+        asset_size: u64,
+        /// GitHub 给这个安装包的摘要 `sha256:<hex>`；没给是空串。
+        asset_sha256: String,
     },
     Failed { reason: String },
+}
+
+/// 安装包的后台下载与安装进展（`ss_core::infra::release_update::UpdateState`
+/// 的页面形状）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum UpdateState {
+    /// 没有在途的更新：没有更新的版本，或者这份 SkillStar 不能自己替换自己。
+    #[default]
+    Idle,
+    /// 正在后台下载：`received` / `total` 字节，总长未知时 `total` 为空。
+    Downloading {
+        tag: String,
+        received: u64,
+        total: Option<u64>,
+    },
+    /// 校验过的安装包已在本机，等用户重启安装。
+    Ready {
+        tag: String,
+        version: String,
+        asset_name: String,
+    },
+    /// 上一次下载失败；到点会自己重试，也可以手动重试。
+    Failed { tag: String, reason: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +79,10 @@ pub struct AboutSnapshot {
     pub gh_install_command: Option<String>,
     pub git_status: Option<GitStatus>,
     pub release_check: Option<ReleaseRecord>,
+    pub update: UpdateState,
+    /// 这份 SkillStar 能否自己替换自己（在应用包 / 安装目录里运行）；不能时
+    /// 升级卡只给发布页链接。
+    pub update_supported: bool,
 }
 
 fn str_of(value: Option<&Value>) -> String {
@@ -94,6 +125,8 @@ fn parse_outcome(raw: &Value) -> Option<ReleaseOutcome> {
             published_at: str_of(raw.get("published_at")),
             asset_name: str_of(raw.get("asset_name")),
             asset_url: str_of(raw.get("asset_url")),
+            asset_size: raw.get("asset_size").and_then(Value::as_u64).unwrap_or(0),
+            asset_sha256: str_of(raw.get("asset_sha256")),
         }),
         Some("failed") => Some(ReleaseOutcome::Failed { reason: str_of(raw.get("reason")) }),
         Some("up_to_date") => Some(ReleaseOutcome::UpToDate),
@@ -123,6 +156,8 @@ pub fn as_snapshot(value: &Value) -> AboutSnapshot {
         gh_install_command: value.get("gh_install_command").and_then(Value::as_str).map(str::to_string),
         git_status,
         release_check,
+        update: UpdateState::Idle,
+        update_supported: false,
     }
 }
 

@@ -52,45 +52,76 @@ pub struct QuitConfirmCopy {
 
 /// 退出确认弹窗的双语文案；preview 最多 3 项。
 pub fn quit_confirm_copy(jobs: &[Job], lang: &str) -> QuitConfirmCopy {
+    interrupt_copy(jobs, lang, &QUIT)
+}
+
+/// 「安装并重启」前的同一张确认卡：中断的是同样的任务，之后是重启，不是退出。
+pub fn restart_confirm_copy(jobs: &[Job], lang: &str) -> QuitConfirmCopy {
+    interrupt_copy(jobs, lang, &RESTART)
+}
+
+/// 一张「中断任务」确认卡的说法：正文首行、标题（一项 / 多项，`{}` 是项数）、确认键。
+struct InterruptCopy {
+    zh: [&'static str; 4],
+    en: [&'static str; 4],
+}
+
+const QUIT: InterruptCopy = InterruptCopy {
+    zh: [
+        "立即退出将会中断以下正在执行的任务：",
+        "取消进行中的任务并退出？",
+        "取消 {} 项进行中的任务并退出？",
+        "中止并退出",
+    ],
+    en: [
+        "Quitting now will cancel the ongoing tasks below:",
+        "Cancel active task and quit?",
+        "Cancel {} active tasks and quit?",
+        "Cancel & Quit",
+    ],
+};
+
+const RESTART: InterruptCopy = InterruptCopy {
+    zh: [
+        "立即重启将会中断以下正在执行的任务：",
+        "取消进行中的任务并重启？",
+        "取消 {} 项进行中的任务并重启？",
+        "中止并重启",
+    ],
+    en: [
+        "Restarting now will cancel the ongoing tasks below:",
+        "Cancel active task and restart?",
+        "Cancel {} active tasks and restart?",
+        "Cancel & Restart",
+    ],
+};
+
+fn interrupt_copy(jobs: &[Job], lang: &str, copy: &InterruptCopy) -> QuitConfirmCopy {
+    let en = lang == "en";
+    let words = if en { copy.en } else { copy.zh };
     let mut preview: Vec<String> = jobs.iter().take(3).map(|job| format!("· {}", job.title)).collect();
     if jobs.len() > 3 {
-        if lang == "en" {
+        if en {
             preview.push(format!("· …and {} more", jobs.len() - 3));
         } else {
             preview.push(format!("· ……等共 {} 项任务", jobs.len()));
         }
     }
-    let mut body = if lang == "en" {
-        String::from("Quitting now will cancel the ongoing tasks below:\n")
-    } else {
-        String::from("立即退出将会中断以下正在执行的任务：\n")
-    };
+    let mut body = format!("{}\n", words[0]);
     for (index, line) in preview.iter().enumerate() {
         if index > 0 {
             body.push('\n');
         }
         let _ = write!(body, "{line}");
     }
-    if lang == "en" {
-        QuitConfirmCopy {
-            title: if jobs.len() == 1 {
-                String::from("Cancel active task and quit?")
-            } else {
-                format!("Cancel {} active tasks and quit?", jobs.len())
-            },
-            body,
-            ok_text: String::from("Cancel & Quit"),
-        }
-    } else {
-        QuitConfirmCopy {
-            title: if jobs.len() == 1 {
-                String::from("取消进行中的任务并退出？")
-            } else {
-                format!("取消 {} 项进行中的任务并退出？", jobs.len())
-            },
-            body,
-            ok_text: String::from("中止并退出"),
-        }
+    QuitConfirmCopy {
+        title: if jobs.len() == 1 {
+            words[1].to_string()
+        } else {
+            words[2].replace("{}", &jobs.len().to_string())
+        },
+        body,
+        ok_text: words[3].to_string(),
     }
 }
 

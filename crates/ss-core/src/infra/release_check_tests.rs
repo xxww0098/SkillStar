@@ -68,6 +68,8 @@ fn available(tag: &str, url: &str) -> ReleaseCheckOutcome {
         published_at: String::new(),
         asset_name: String::new(),
         asset_url: String::new(),
+        asset_size: 0,
+        asset_sha256: String::new(),
     }
 }
 
@@ -120,42 +122,61 @@ fn evaluate_body_keeps_notes_and_the_installer_for_this_os() {
             {"name": "SkillStar-0.0.4-macos-x86_64.dmg", "browser_download_url": "https://example.com/mac-intel"},
             {"name": "skillstar-0.0.4-1.x86_64.rpm", "browser_download_url": "https://example.com/linux-rpm"},
             {"name": "skillstar_0.0.4_amd64.deb", "browser_download_url": "https://example.com/linux-deb"},
-            {"name": "SkillStar-0.0.4-windows-x64-setup.exe", "browser_download_url": "https://example.com/windows"},
+            {"name": "SkillStar-0.0.4-windows-x64-setup.exe", "browser_download_url": "https://example.com/windows", "size": 21760068, "digest": "sha256:7dfbf1ee0f67b55ba82fb52a31aacf7a9931edd641ce5a5ca13f363f7ad6f92e"},
             {"name": "checksums.txt", "browser_download_url": "https://example.com/checksums"}
         ]
     }"#;
-    let offer = |asset_name: &str, asset_url: &str| ReleaseCheckOutcome::Available {
-        tag: "v0.0.4".into(),
-        url: "https://github.com/xxww0098/SkillStar/releases/tag/v0.0.4".into(),
-        name: "SkillStar v0.0.4".into(),
-        notes: "Installers for Windows, macOS, and Linux.\nSecond line.".into(),
-        published_at: "2026-12-08T01:02:03Z".into(),
-        asset_name: asset_name.into(),
-        asset_url: asset_url.into(),
+    const WINDOWS_DIGEST: &str =
+        "sha256:7dfbf1ee0f67b55ba82fb52a31aacf7a9931edd641ce5a5ca13f363f7ad6f92e";
+    // `listed` is the size and digest GitHub publishes for the asset, if any.
+    let offer = |asset_name: &str, asset_url: &str, listed: Option<(u64, &str)>| {
+        ReleaseCheckOutcome::Available {
+            tag: "v0.0.4".into(),
+            url: "https://github.com/xxww0098/SkillStar/releases/tag/v0.0.4".into(),
+            name: "SkillStar v0.0.4".into(),
+            notes: "Installers for Windows, macOS, and Linux.\nSecond line.".into(),
+            published_at: "2026-12-08T01:02:03Z".into(),
+            asset_name: asset_name.into(),
+            asset_url: asset_url.into(),
+            asset_size: listed.map_or(0, |(size, _)| size),
+            asset_sha256: listed.map_or_else(String::new, |(_, digest)| digest.to_string()),
+        }
     };
+    // Only the Windows asset lists a size and a digest; the others carry none.
     assert_eq!(
         evaluate_body("0.0.3", body, "windows", "x86_64"),
         offer(
             "SkillStar-0.0.4-windows-x64-setup.exe",
-            "https://example.com/windows"
+            "https://example.com/windows",
+            Some((21_760_068, WINDOWS_DIGEST)),
         )
     );
     assert_eq!(
         evaluate_body("0.0.3", body, "macos", "aarch64"),
-        offer("SkillStar-0.0.4-macos-arm64.dmg", "https://example.com/mac-arm")
+        offer("SkillStar-0.0.4-macos-arm64.dmg", "https://example.com/mac-arm", None)
     );
     assert_eq!(
         evaluate_body("0.0.3", body, "macos", "x86_64"),
         offer(
             "SkillStar-0.0.4-macos-x86_64.dmg",
-            "https://example.com/mac-intel"
+            "https://example.com/mac-intel",
+            None
         )
     );
     // Linux gets the Debian package; the RPM sits beside it on the page.
     assert_eq!(
         evaluate_body("0.0.3", body, "linux", "x86_64"),
-        offer("skillstar_0.0.4_amd64.deb", "https://example.com/linux-deb")
+        offer("skillstar_0.0.4_amd64.deb", "https://example.com/linux-deb", None)
     );
+
+    // An asset without a size or a digest offers neither: nothing is invented.
+    match evaluate_body("0.0.3", body, "macos", "aarch64") {
+        ReleaseCheckOutcome::Available { asset_size, asset_sha256, .. } => {
+            assert_eq!(asset_size, 0);
+            assert_eq!(asset_sha256, "");
+        }
+        other => panic!("expected an offer, got {other:?}"),
+    }
     match evaluate_body("0.0.3", body, "linux", "aarch64") {
         ReleaseCheckOutcome::Available {
             asset_name,
@@ -256,6 +277,30 @@ fn asset_templates_match_the_packaging_scripts() {
     }
 }
 
+/// Only a well-formed SHA-256 is kept as a digest: one the updater cannot
+/// check must not look like one it can.
+#[test]
+fn an_asset_digest_is_kept_only_when_it_is_a_sha256() {
+    let body = |digest: &str| {
+        format!(
+            r#"{{"tag_name":"v0.0.4","assets":[{{"name":"SkillStar-0.0.4-windows-x64-setup.exe","browser_download_url":"https://example.com/w","digest":{digest}}}]}}"#
+        )
+    };
+    let digest_of = |raw: &str| match evaluate_body("0.0.3", raw, "windows", "x86_64") {
+        ReleaseCheckOutcome::Available { asset_sha256, .. } => asset_sha256,
+        other => panic!("expected an offer, got {other:?}"),
+    };
+    assert_eq!(
+        digest_of(&body(r#""sha256:7DFBF1EE0F67B55BA82FB52A31AACF7A9931EDD641CE5A5CA13F363F7AD6F92E""#)),
+        "sha256:7dfbf1ee0f67b55ba82fb52a31aacf7a9931edd641ce5a5ca13f363f7ad6f92e"
+    );
+    assert_eq!(digest_of(&body(r#""sha512:abcd""#)), "");
+    assert_eq!(digest_of(&body(r#""sha256:abcd""#)), "");
+    assert_eq!(digest_of(&body(r#""md5:abcd""#)), "");
+    assert_eq!(digest_of(&body("17")), "");
+    assert_eq!(digest_of(&body(r#""sha256:7dfbf1ee0f67b55ba82fb52a31aacf7a9931edd641ce5a5ca13f363f7ad6f92""#)), "");
+}
+
 #[test]
 fn drafts_and_prereleases_are_not_upgrades() {
     let draft = r#"{"tag_name":"v9.0.0","draft":true,"html_url":"https://example.com/draft"}"#;
@@ -294,12 +339,28 @@ fn records_roundtrip_and_gate_the_auto_check() {
     let _sandbox = Sandbox::new();
 
     assert_eq!(last_record(), None);
-    assert!(should_auto_check(1_000));
+
+    assert!(should_auto_check(1_000, "0.0.1"));
 
     persist_record("0.0.1", available("v0.0.2", RELEASES_PAGE_URL));
     let record = last_record().expect("record persisted");
     assert_eq!(record.current_version, "0.0.1");
     assert_eq!(record.outcome, available("v0.0.2", RELEASES_PAGE_URL));
-    assert!(!should_auto_check(record.last_checked_unix + 60));
-    assert!(should_auto_check(record.last_checked_unix + 24 * 60 * 60));
+    assert_eq!(last_record_for("0.0.1"), Some(record.clone()));
+    assert!(!should_auto_check(record.last_checked_unix + 60, "0.0.1"));
+    assert!(should_auto_check(record.last_checked_unix + 24 * 60 * 60, "0.0.1"));
+}
+
+/// A record written by another version does not speak for this one: right
+/// after an upgrade it still names the release that was just installed. It is
+/// not shown, and the next wake checks again.
+#[test]
+fn a_record_of_another_version_is_not_shown_and_lets_the_wake_check_again() {
+    let _sandbox = Sandbox::new();
+    persist_record("0.0.1", available("v0.0.2", RELEASES_PAGE_URL));
+    let now = last_record().unwrap().last_checked_unix + 60;
+
+    assert_eq!(last_record_for("0.0.2"), None);
+    assert!(should_auto_check(now, "0.0.2"));
+    assert_eq!(last_record_for("0.0.1").unwrap().current_version, "0.0.1");
 }

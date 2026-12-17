@@ -103,6 +103,30 @@ impl SettingsPage {
                     .test_support(),
                 ),
             );
+        #[cfg(target_os = "macos")]
+        {
+            runtime = runtime.child(
+                self.preference_row(
+                    "settings.dockIcon",
+                    "settings.dockIconHint",
+                    "dock",
+                    StatusTone::Info,
+                    true,
+                )
+                .child(
+                    self.setting_switch(
+                        "dock-icon-toggle",
+                        "settings.dockIcon",
+                        self.state.prefs.dock_icon,
+                    )
+                    .on_click(cx.listener(|page, _, _, cx| {
+                        actions::set_dock_icon(page, !page.state.prefs.dock_icon, cx);
+                        cx.notify();
+                    }))
+                    .test_support(),
+                ),
+            );
+        }
         let updates = &self.state.skill_updates;
         let policy = self
             .preference_row(

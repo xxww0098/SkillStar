@@ -19,6 +19,14 @@ pub(super) fn takes_focus() -> bool {
     true
 }
 
+/// 置前面的准备。Windows 上收起主窗只是最小化，置前额度窗不会把它带回来。
+pub(super) fn prepare_presentation(_: &mut App) -> bool {
+    false
+}
+
+/// 没有应用级隐藏，也就没有要藏回去的东西。
+pub(super) fn restore_hidden(_: bool, _: &mut App) {}
+
 pub(super) struct Position {
     x: f32,
     y: f32,

@@ -14,11 +14,12 @@ const AGENTS_ENTRIES: [&[&str]; 2] = [
     &["defaultDeployMode", "defaultDeployModeHint", "deployModeSymlink", "deployModeCopy"],
     &["agentConnections", "searchAgentsPlaceholder", "agentDeployMode"],
 ];
-const GENERAL_ENTRIES: [&[&str]; 5] = [
+const GENERAL_ENTRIES: [&[&str]; 6] = [
     &["backgroundStyle", "appearanceHint", "group.appearance", "backgroundPaper", "backgroundCurrent"],
     &["language", "languageHint"],
     &["backgroundRun", "backgroundRunHint"],
     &["trayQuota", "trayQuotaHint"],
+    &["dockIcon", "dockIconHint"],
     &["skillUpdates", "skillUpdatesHint", "skillUpdatesAuto", "skillUpdatesInterval"],
 ];
 const NETWORK_ENTRIES: [&[&str]; 3] = [
@@ -39,7 +40,7 @@ const STORAGE_ENTRIES: [&[&str]; 4] = [
     &["backupsTitle", "backupsSubtitle", "backupsRestore"],
 ];
 const ABOUT_ENTRIES: [&[&str]; 2] = [
-    &["checkUpdate", "updateAvailableTitle", "updateDownload", "updateViewRelease", "sub.about"],
+    &["checkUpdate", "updateAvailableTitle", "updateDownload", "updateInstall", "updateViewRelease", "sub.about"],
     &["group.toolchain", "gitInstall", "ghInstall"],
 ];
 
@@ -71,6 +72,10 @@ pub fn search_settings(locale: Locale, query: &str) -> Vec<SettingsMatch> {
             continue;
         }
         for group in entries_for(section.id) {
+            // Dock 图标那一行只在 macOS 的常规设置里画。
+            if group[0] == "dockIcon" && !cfg!(target_os = "macos") {
+                continue;
+            }
             let title = group[0];
             let mut parts = vec![section_name.clone()];
             for key in group.iter() {
@@ -100,5 +105,16 @@ mod tests {
         assert!(hits.iter().any(|m| m.key == "settings.defaultDeployMode"));
         let none = search_settings(Locale::En, "zzzzzz-no-such-setting");
         assert!(none.is_empty());
+    }
+
+    #[test]
+    fn dock_icon_is_searchable_only_where_the_row_is_drawn() {
+        let hits = search_settings(Locale::En, "dock");
+        if cfg!(target_os = "macos") {
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].key, "settings.dockIcon");
+        } else {
+            assert!(hits.is_empty());
+        }
     }
 }

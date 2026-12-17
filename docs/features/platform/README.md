@@ -27,18 +27,19 @@
 - Settings 的加速源列表按拖动排序，手感即[界面的拖动排序约定](../frontend/README.md#拖动排序)；松手按落点写入 `order` 并保存，点一行仍是把它选到首位。清单以 [`builtin_presets()`](../../../crates/ss-core/src/config/github_mirror.rs) 为准。内置源下架后，旧配置里的这个 id 在读取时丢弃，其余保持相对顺序；它原来排首位时，用户顺序里的下一位接任首选。
 - SOCKS5 出网使用 `socks5h`（远端 DNS）。新建代理配置带国内 LLM 默认 bypass，已有 `proxy.json` 不自动改写。
 - Settings 网络诊断探测代理、直连 GitHub、各加速源和 skills.sh。
-- 没有应用内更新器：版本检查只提示不下载，也不再生成 `latest.json`。加速源不得用来下载安装包。见 [Updater 与发布](#updater-与发布)。
+- 加速源不碰安装包：版本检查照旧直连 GitHub，应用内升级的安装包也由应用直接从 GitHub 下载，GitHub 族 URL 改写不作用于它；也不再生成 `latest.json`。见 [Updater 与发布](#updater-与发布)。
 
 ## 窗口、Tray 与后台运行
 
-- 「设置 → 常规 → 后台运行」默认关闭。关闭主窗时按退出流程处理。打开此偏好后，关闭主窗会在 macOS 隐藏应用，在其他桌面平台最小化窗口，保留后台任务。再次启动同一数据目录下的应用可唤醒主窗。
+- 「设置 → 常规 → 后台运行」默认关闭。关闭主窗时按退出流程处理。打开此偏好后，关闭主窗藏到后台、保留后台任务：macOS 隐藏整个应用（系统把键盘交还给用户原来的应用，Dock 图标变暗、`⌘Tab` 不列），其他桌面平台最小化窗口。应用藏着时呼出额度窗只弹额度窗、不带回主窗：应用级隐藏之后，把本应用的任何窗口置前都会被系统取消隐藏、带回隐藏时在屏的窗口，所以置前额度窗之前先把主窗摘出带回名单，额度窗收起后再把应用藏回去；用 ⌘H 手动隐藏应用后呼出额度窗同理（[errors.md](../../errors.md)）。再次启动同一数据目录下的应用可唤醒主窗。
 - 退出应用前若仍有可取消的后台任务，主窗会要求确认。关闭主窗和菜单中的退出命令共用这项检查。明确选择退出时不受后台运行开关影响。
-- 右键点击托盘图标可以显示主窗、打开账号工作台、刷新所有智能体的账号配额或退出 SkillStar。菜单跟随界面语言，没有账号时禁用刷新。关闭额度入口后，Windows 保留显示主窗与退出两个命令。
-- 「设置 → 常规」可切换托盘额度入口，默认开启。点击 macOS 菜单栏或 Windows 托盘图标、按 Alt+Shift+Q 可切换独立额度窗。点窗外或按 Esc 收起，自动刷新菜单展开时第一次 Esc 先收起菜单。macOS 后台唤起保留当前应用的键盘焦点，见[额度下拉窗](../accounts/README.md#全局额度下拉窗状态栏--托盘)。如果系统快捷键已被占用或无法注册，应用记录原因，启动时不弹出警告。托盘和应用内快捷键仍可使用。分享长截图时保留当前分组的展开状态，强制脱敏，省略工具栏和通知，仅在用户触发后写入剪贴板。
+- 右键点击托盘图标可以显示主窗、打开账号工作台、刷新所有智能体的账号配额或退出 SkillStar。菜单跟随界面语言，没有账号时禁用刷新。关闭额度入口后，Windows 与关掉了 Dock 图标的 macOS 保留图标与显示主窗、退出两个命令（左键直接显示主窗）；后者若也撤掉图标，桌面上就没有任何打开主窗或退出的入口。
+- 「设置 → 常规」可切换托盘额度入口，默认开启。点击 macOS 菜单栏或 Windows 托盘图标、按 Alt+Shift+Q 可切换独立额度窗。点窗外或按 Esc 收起，自动刷新菜单展开时第一次 Esc 先收起菜单。macOS 后台唤起只把额度窗置前：保留当前应用的键盘焦点，也不带回主窗，见[额度下拉窗](../accounts/README.md#全局额度下拉窗状态栏--托盘)。如果系统快捷键已被占用或无法注册，应用记录原因，启动时不弹出警告。托盘和应用内快捷键仍可使用。分享长截图时保留当前分组的展开状态，强制脱敏，省略工具栏和通知，仅在用户触发后写入剪贴板。
 - 应用内组合键见[界面](../frontend/README.md#壳)。
 - 主窗标题栏和窗口控件由 [GPUI Kit 入口](../../../gui/kit/src/lib.rs) 配置。
 - Dock 图标：在 `SkillStar.app` 里沿用包里的 ICNS。不在应用包里运行时（`./dev.sh`、`cargo run` 起的裸可执行文件），入口启动时把同一张品牌图设为应用图标（[app_icon.rs](../../../gui/kit/src/app_icon.rs)），Dock 里不再是通用的 exec 图标；名字仍是可执行文件名 `skillstar`。
-- GUI 进程存活期间通过 `ss-app` 运行四路周期唤醒——频道到期自动升级（`channel_wake`）、通用技能自动更新（`skill_wake`，是否开启由 Settings 的「技能更新」偏好决定）、应用版本检查（`release_check_wake`，24 小时至多一次）和账号自动签到（`checkin_wake`，每 60 秒问一次账号域，只有打开了自动签到、且上一份答案已过期的账号才会被问；见 [Accounts](../accounts/README.md#签到每日签到)）。
+- 「设置 → 常规 → Dock 图标」只在 macOS 出现，默认开启。关掉后 SkillStar 不进 Dock 与 ⌘Tab，只在菜单栏留图标，当场生效，重启后保持（`gui_prefs.json` 的 `dock_icon`，缺键按开启读）。开关切的是激活策略：启动时就按已存的偏好定下，Dock 里不会先闪一下图标（[background.rs](../../../gui/kit/src/background.rs)）；启动仍然打开主窗口，之后从菜单栏图标的右键菜单「显示 SkillStar」或再次启动应用找回它。
+- GUI 进程存活期间通过 `ss-app` 运行四路周期唤醒——频道到期自动升级（`channel_wake`）、通用技能自动更新（`skill_wake`，是否开启由 Settings 的「技能更新」偏好决定）、应用版本检查（`release_check_wake`，每小时醒一次，检查 24 小时至多一次，每次都接着下载或续传已发现的更新，见 [Updater 与发布](#updater-与发布)）和账号自动签到（`checkin_wake`，每 60 秒问一次账号域，只有打开了自动签到、且上一份答案已过期的账号才会被问；见 [Accounts](../accounts/README.md#签到每日签到)）。
 - 模态窗口拦截底层工作区的输入，关闭后保留原页面。
 
 ## CI
@@ -53,13 +54,15 @@
 
 ## Updater 与发布
 
-- 没有 updater endpoint，也没有签名私钥；不设自动更新器，也不生成 `latest.json`。
-- 版本检查是 check-only（D-103）：域逻辑在 `ss-core::infra::release_check`，经匿名 GitHub 链路请求 `api.github.com` 的 `/releases/latest`，与产品版本（根 `Cargo.toml` `[package]` 的 `CARGO_PKG_VERSION`，由 `skillstar` 二进制启动时传入 GUI）做严格 `MAJOR.MINOR.PATCH` 比较。解析不了的 tag、草稿和预发布一律不当作可升级版本。比当前新时，记录里留下发布标题、说明摘录、发布时间，以及和本机系统对应的那一个安装包地址。结果持久化到 `state/app/release_check.json`；GUI 每小时评估一次、24 小时至多实际检查一次，共享 GitHub API 冷却（`state/skills/github_api_cooldown.json`，与技能更新检查同一份）期间跳过。设置 → 关于 可手动检查；有新版本时在版本卡下方给出升级说明，用系统浏览器打开本机对应的安装包，没有对应包时打开 Releases 页。安装包按文件名找（`release_asset_name`，清单是 `RELEASE_ASSETS`，与 `scripts/release/` 里的文件名模板由测试钉在一起）；安装由用户自己完成，应用不下载、不安装。
+- 没有 updater endpoint，也没有签名私钥，不生成 `latest.json`。应用内升级以 GitHub Release 的资产为准：完整性靠 Release 给每个资产登记的大小与 SHA-256 摘要核对，不另设清单（[D-138](../../decisions.md)）。
+- 版本检查沿用 check-only 的那一半（D-103）：域逻辑在 `ss-core::infra::release_check`，经匿名 GitHub 链路请求 `api.github.com` 的 `/releases/latest`，与产品版本（根 `Cargo.toml` `[package]` 的 `CARGO_PKG_VERSION`，由 `skillstar` 二进制启动时传入 GUI）做严格 `MAJOR.MINOR.PATCH` 比较。解析不了的 tag、草稿和预发布一律不当作可升级版本。比当前新时，记录里留下发布标题、说明摘录、发布时间，以及和本机系统对应的那一个安装包的地址、字节数和 SHA-256 摘要（GitHub 资产的 `size` 与 `digest`；`digest` 只在是 `sha256:` 加 64 位十六进制时保留，否则留空、只按字节数核对）。结果持久化到 `state/app/release_check.json`；GUI 每小时评估一次、24 小时至多实际检查一次，共享 GitHub API 冷却（`state/skills/github_api_cooldown.json`，与技能更新检查同一份）期间跳过。安装包按文件名找（`release_asset_name`，清单是 `RELEASE_ASSETS`，与 `scripts/release/` 里的文件名模板由测试钉在一起）。
+- 应用内升级（[D-138](../../decisions.md)）：检查到本机能装的新版本后，安装包在后台静默下载，不打开浏览器。域逻辑在 `ss-core::infra::release_update`：周期唤醒和手动检查之后都问一次「有没有下好的更新」，没有就从 GitHub 下载安装包（跟随 302 到 release-assets），支持断点续传（`Range`），下完按记录里的字节数和摘要核对，不过就整包重来。安装包落在 `cache/app-updates/`，记录落在 `state/app/release_update.json`；重启后读到已下好的包，不再下载。一次失败后按 1 小时起、逐次翻倍、上限 24 小时的退避再试，关于页的「重试下载」和手动检查不等退避。新版本不再可装（检查说已是最新、没有本机的包）时，暂存的包和记录一并清掉。能这样升级的只有从 `.app` 里运行的 macOS（Gatekeeper 的转置副本不算）和 Windows；裸可执行文件（`./dev.sh`、`cargo run`）和 Linux 没有可以替换的安装，关于页照旧给打开发布页的链接。用户的代理配置（`proxy.json`）对下载照常生效。
+- 安装由用户点「安装并重启」触发（关于页的按钮，或下载完成那次提示条上的同一个动作），不自动安装：域层先复核暂存的安装包（字节数和摘要），再把它展开到正在运行的那份旁边核对——macOS 挂载镜像，读 `SkillStar.app` 的版本号与记录比对，再 `codesign --verify --strict --deep`；Windows 直接运行 Inno Setup 安装器。然后启动一个脱离应用的脚本并退出，脚本等这个进程退出后再换包、拉起新版本：macOS 把旧的 `.app` 挪开、把新的挪进原位、删掉旧的再 `open`；Windows 静默运行安装器（`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`）后再启动。脚本、日志和挂载点在 `runtime/app-update/<pid>/`。退出之后换包失败时，脚本把原来的应用拉回来，并把原因写进 `runtime/app-update/<pid>/install-failed`：下次启动的提示条说明原因，安装包还在，可以重试。
 - `v*` tag 触发 `.github/workflows/release.yml`，只上传三个系统的安装包，不上传裸二进制（[D-133](../../decisions.md)）：macOS 的 Apple Silicon 与 Intel 各一个 `.dmg`、Windows x64 的 Inno Setup 安装器（`-setup.exe`）、Linux x64 的 `.deb` 与 `.rpm`（这条腿只有 CLI）。不发其它平台。
 - 打包脚本在 `scripts/release/`，一个系统一个脚本，workflow 只是调用它们。安装包都不签名（仓库没有证书）。macOS 应用包从品牌目录的 `skillstar.png` 生成 ICNS，Windows 安装器和程序共用同目录的 `skillstar.ico`。Windows 的 `skillstar.exe` 由根 `build.rs` 嵌入图标和版本信息，`windows-installer.ps1` 打包前核对；嵌入不了时 `build.rs` 只告警。
 - 改过打包脚本或 workflow 先空跑再打 tag：在 main 上手动触发 Release（`publish` 不勾），安装包挂到那次 workflow run 上，不进 Release。产物保留 14 天。
 - tag 打在空跑过的那个提交上时，Release 不再构建：`reuse-dry-run` 找同一提交上成功的手动运行，四份 `installers-*` 产物齐全、没过期，下载后按种类和版本核对，挂到草稿上，四条构建腿跳过。找不到可用的空跑（没空跑过、产物不全或过期、之后又推了提交）就照旧在 tag 上构建；`reuse-dry-run` 不为这个判红。逻辑在 [`scripts/release/reuse-dry-run.sh`](../../../scripts/release/reuse-dry-run.sh)，不带 `--upload` 可以在本机对一次真实的空跑试到核对为止；带 `--upload` 要有一个当靶子的草稿 Release（`gh release create <临时 tag> --draft`），用完删掉。
-- GitHub `/releases/latest` 只看到已发布 release。draft 上传完成后由维护者人工发布；发布后客户端最迟 24 小时内（或手动检查时）发现新版本，但只提示，不自动下载。
+- GitHub `/releases/latest` 只看到已发布 release。draft 上传完成后由维护者人工发布；发布后客户端最迟 24 小时内（或手动检查时）发现新版本，随后在后台下载安装包，下载完在提示条上给「安装并重启」。安装始终等用户点了才做。
 
 发布前：
 

@@ -3,6 +3,8 @@
 pub mod agent_icons;
 #[cfg(target_os = "macos")]
 mod app_icon;
+#[cfg(target_os = "macos")]
+mod background;
 pub mod caption;
 pub mod card_shell;
 mod chrome;
@@ -81,7 +83,18 @@ pub fn run(product_version: &'static str) -> anyhow::Result<()> {
         .build()?;
     let _domain = runtime.enter();
     ss_app::bootstrap::spawn_gui_background(runtime.handle(), product_version);
+    #[cfg(not(target_os = "macos"))]
     let app = application().with_assets(assets::AllAssets);
+    #[cfg(target_os = "macos")]
+    let app = {
+        let app = application().with_assets(assets::AllAssets);
+        // 没有 Dock 图标时，激活策略要赶在主窗打开之前定下。
+        if background::starts_without_dock_icon() {
+            app.with_windowing(WindowingRequest::Headless)
+        } else {
+            app
+        }
+    };
     app.on_reopen(single_instance::focus_main);
     app.run(move |cx| {
         instance.listen(cx);
