@@ -46,12 +46,17 @@ fn period_at(tokens: &[String]) -> Option<i64> {
     while end > 0 && STATUS_WORDS.contains(&tokens[end - 1].as_str()) {
         end -= 1;
     }
-    let spans: [(&str, i64); 5] = [
+    // 周期词分开写与连着写都认：Antigravity 的桶把数字和单位连着写（key `gemini-5h`、
+    // 名称「Gemini Models · 5h」），只认 `5 h` 的话它的 5 小时窗口就没有匀速线。
+    let spans: [(&str, i64); 8] = [
         ("5 h", 5 * HOUR),
+        ("5h", 5 * HOUR),
         ("w", 7 * DAY),
         ("7 d", 7 * DAY),
+        ("7d", 7 * DAY),
         ("mo", 30 * DAY),
         ("30 d", 30 * DAY),
+        ("30d", 30 * DAY),
     ];
     for (name, span) in spans {
         let parts: Vec<&str> = name.split(' ').collect();
@@ -196,6 +201,22 @@ mod tests {
         let g = window("bucket", "Gemini · Weekly", 1_000_000);
         assert_eq!(window_span_secs(&g), Some(7 * DAY));
         assert_eq!(window_span_secs(&window("x", "y", 10)), None);
+    }
+
+    #[test]
+    fn a_period_written_together_still_names_the_span() {
+        // 真机 2026-12-18（Antigravity Ultra）：key `gemini-5h`、名称「Gemini Models · 5h」，
+        // 数字和单位连着写；周窗口的 key `3p-weekly` 照旧认得出。
+        let five_hour = window("gemini-5h", "Gemini Models · 5h", 5 * HOUR);
+        assert_eq!(window_span_secs(&five_hour), Some(5 * HOUR));
+        assert_eq!(time_line_percent(&five_hour, 2 * HOUR), Some(60.0));
+        let by_label = window("bucket", "Claude and GPT models · 5h", 5 * HOUR);
+        assert_eq!(window_span_secs(&by_label), Some(5 * HOUR));
+        let week = window("3p-weekly", "Claude and GPT models · Weekly", 7 * DAY);
+        assert_eq!(window_span_secs(&week), Some(7 * DAY));
+        // 连写的也不是周期词就不认：光一个数字成不了时长。
+        let not_a_period = window("gpt-5", "GPT-5", 10);
+        assert_eq!(window_span_secs(&not_a_period), None);
     }
 
     #[test]

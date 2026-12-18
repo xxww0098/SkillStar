@@ -72,10 +72,11 @@ pub fn tray_popover_presentation_takes_focus(os: &str, app_has_focused_window: b
     os != "macos" || app_has_focused_window
 }
 
-/// 额度入口关着时菜单栏 / 托盘图标还要不要留：Windows 一律留；macOS 没有 Dock 图标时也留，
-/// 否则桌面上找不到任何打开主窗或退出的入口。
-pub fn tray_icon_stays_without_quotas(os: &str, dock_icon: bool) -> bool {
-    os == "windows" || !dock_icon
+/// 额度入口关着时菜单栏 / 托盘图标还要不要留：Windows 一律留；macOS 此刻没有 Dock 图标时也留
+/// （开关关着，或开着后台运行、主窗收在后台而图标摘掉了），否则桌面上找不到任何打开主窗
+/// 或退出的入口。
+pub fn tray_icon_stays_without_quotas(os: &str, dock_icon_shown: bool) -> bool {
+    os == "windows" || !dock_icon_shown
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

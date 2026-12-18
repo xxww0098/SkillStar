@@ -162,7 +162,8 @@ impl Render for AccountsPage {
                         || usage
                             .windows
                             .iter()
-                            .any(|window| !window.disabled && window.resets_at.is_some())
+                            // 停用的窗口也画牌与匀速线，一样要按分钟重画。
+                            .any(|window| window.resets_at.is_some())
                 })
         }) {
             self.minute_clock

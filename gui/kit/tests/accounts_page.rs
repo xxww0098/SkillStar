@@ -182,6 +182,7 @@ fn accounts_page_usage_window_meter_ids(cx: &mut TestAppContext) {
                         key: "week".into(),
                         label: "Weekly".into(),
                         remaining_percent: 80.0,
+                        resets_at: Some(36000),
                         disabled: true,
                         ..Default::default()
                     },
@@ -207,8 +208,29 @@ fn accounts_page_usage_window_meter_ids(cx: &mut TestAppContext) {
         assert!(window.find("acct-pace-five_hour").visible());
         assert!(window.find("acct-plate-five_hour").visible());
         assert!(window.find("acct-countdown-five_hour").visible());
-        assert!(window.find("acct-win-suspended-week").visible());
-        assert!(window.find("acct-suspended-week").visible());
+        // 上游停用的窗口照画整行：窗口名、牌、百分比、条与匀速线都在，行高与在计量的
+        // 行一致；整行是禁用形态，不写「暂不适用」。
+        let disabled_row = window.find("acct-window-week");
+        assert!(disabled_row.visible());
+        assert_eq!(disabled_row.disabled(), Some(true));
+        assert_ne!(
+            window.find("acct-window-five_hour").disabled(),
+            Some(true),
+            "a window in force is not marked disabled"
+        );
+        assert!(window.find("acct-win-label-week").visible());
+        assert!(window.find("acct-pct-week").visible());
+        assert!(window.find("acct-plate-week").visible());
+        assert!(window.find("acct-countdown-week").visible());
+        assert!(window.find("acct-meter-week").visible());
+        assert!(window.find("acct-meter-week-fill").visible());
+        assert!(window.find("acct-pace-week").visible());
+        assert!(window.try_find("acct-suspended-week").is_none());
+        assert!(window.try_find("acct-win-suspended-week").is_none());
+        assert_eq!(
+            disabled_row.bounds().size.height,
+            window.find("acct-window-five_hour").bounds().size.height
+        );
         let meter = window.find("acct-meter-five_hour").bounds();
         let fill = window.find("acct-meter-five_hour-fill").bounds();
         let pace = window.find("acct-pace-five_hour").bounds();
@@ -216,11 +238,16 @@ fn accounts_page_usage_window_meter_ids(cx: &mut TestAppContext) {
         assert!(fill.size.width > px(0.0) && fill.size.width < meter.size.width);
         assert!(pace.size.height > meter.size.height);
         assert!((f32::from(fill.size.width) * 2.0 - f32::from(meter.size.width)).abs() < 1.1);
-        assert!(window.try_find("acct-meter-week").is_none());
         window.click("acct-view-list", cx);
         window.render_frame(cx);
         let row_meter = window.find("acct-meter-five_hour").bounds();
         let row_fill = window.find("acct-meter-five_hour-fill").bounds();
+        assert!(window.find("acct-meter-week").visible());
+        assert_eq!(
+            window.find("acct-window-week").disabled(),
+            Some(true),
+            "the list row keeps the disabled form"
+        );
         assert!((px(180.)..=px(260.)).contains(&row_meter.size.width));
         assert_eq!(
             window.find("acct-list-quota").bounds().origin.x,

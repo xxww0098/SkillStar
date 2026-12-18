@@ -4,6 +4,16 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。每条只留现象、根因、规则和自检；改动清单、变异验证与真机复核的逐轮过程不写进来（git 与测试是它们的出处），被后来的代码推翻的说法就地改掉或连条删掉。
 
+## 2026-12-18 - 开了后台运行、关掉主窗，Dock 图标还在：隐藏不动 Dock 图标；摘掉再放回的两个坑
+
+- Symptom: 0.3.1 里打开「后台运行」、点红色关闭按钮，主窗不见了、`⌘Tab` 也不列，Dock 里的图标却一直留着。文档当时写的是「Dock 图标变暗」，macOS 27 上量像素是隐与不隐完全一样。
+- Root cause: 后台运行的「藏」是应用级隐藏（`NSApp.hide`），它只管焦点和 `⌘Tab`。Dock 图标由激活策略决定，与隐藏无关；「Dock 图标」开关切的是策略，0.3.1 里只在启动和改开关时动它。
+- Fix: 关主窗藏起应用之后另切到 `Accessory`，记在 [`background.rs`](../gui/kit/src/background.rs) 的 `StowedDockIcon` 全局里；把主窗带回屏上的入口（再次启动与 Dock 点击汇合的 `focus_main`、带任务的退出确认、主窗被激活）先放回图标再激活。菜单栏图标留不留按「此刻有没有 Dock 图标」算（`ShellView::dock_icon_shown`）：额度入口关着、图标又被摘掉时，菜单栏图标顶上来当入口，图标放回时再撤。
+- 坑一：生产里 `window.root::<ShellView>()` 是空的。GPUI Kit 的 `open_window` 把内容再包一层 `base::Root`，窗口的根是 `Root`，壳在它里面。无头测试的 `mount` 自己写 `Root::new(shell)`，只看得出这一层，按壳找根视图在真机上会静默跳过托盘重算。要 `window.root::<base::Root>()` 再 downcast。
+- 坑二：裸可执行文件（`./dev.sh`、`cargo run`）的图标格回来时是通用的 exec 图。启动时 `setApplicationIconImage` 设的图（[app_icon.rs](../gui/kit/src/app_icon.rs)）不跟 Dock 重建的图标格走，切回 `Regular` 之后要再设一次；在应用包里那一步是空操作，包里的 ICNS 本来就在。
+- 已知边界: 系统取消隐藏而不激活（「显示全部」）时主窗回到屏上、图标仍摘着，相当于「Dock 图标」开关关着的样子，菜单栏图标留着当入口；点进主窗才放回。
+- Self-check: 真机上开后台运行 → 关主窗：Dock 里没有图标；再次启动、托盘菜单「显示 SkillStar」、额度窗里跳进工作台：图标回来且是品牌图；额度入口关着时再做一遍，关窗后菜单栏图标出现、主窗回来后消失。无头测试只钉得住标记的进出与托盘的去留规则（`Tray` 在测试里是 `None`），托盘重算对不对只能上真机。探针里「取消隐藏」「激活」之后隔半秒再读状态，与上一条同理。
+
 ## 2026-12-17 - 开了后台运行再关主窗的界面用例，Linux / Windows 的 CI 红在 GPUI 测试窗口的 `not implemented`
 
 - Symptom: [`quit.rs`](../gui/kit/src/shell/quit.rs) 的 `background_run_close_hides_instead_of_quitting` 本机（macOS）绿，Linux CI 的 `cargo test` 红在 `gpui …/platform/test/window.rs` 的 `not implemented`（同一个测试程序 446 过 1 红）；Windows 走的是同一条路。
@@ -15,7 +25,7 @@
 
 - Symptom: macOS 上打开「后台运行」，关掉主窗（代码调 `NSApp.hide`），再点菜单栏图标或按 ⌥⇧Q：额度下拉窗出现的同时，工作台主窗也回到屏幕上。无头测试驱动不了窗口排序，CI 全绿。和 2026-11-17「展开额度菜单却把主窗口一并带到前台」不是一回事：那条是前台 `focus()` 激活了应用，这条走的是不激活的 `orderFrontRegardless`。
 - Root cause: `NSApp.hide` 隐藏的是整个应用，并记下隐藏时在屏的窗口，等取消隐藏时一并放回。之后只要把本应用的**任何一扇**窗口置前，系统就异步取消隐藏，把主窗也带回。它异步生效：置前后立刻读 `NSApp.isHidden` 还是真、主窗 `isVisible` 还是假，过一轮事件循环才翻过来——探针读早了，会得出「只有 `makeKeyAndOrderFront` 才带回主窗」的相反结论。主窗单独 `orderOut` 没有这份名单，之后两种置前都不带回它。
-- Fix: 关主窗仍然用应用级隐藏（`cx.hide()`）：焦点交还、Dock 图标变暗、`⌘Tab` 不列都靠它。修的是弹额度窗这一步（[`background.rs`](../gui/kit/src/background.rs)、`Tray::present` / `Tray::dismiss`）。应用被隐藏时（后台运行或 ⌘H），置前额度窗之前先把主窗显式 `orderOut`（`stash_hidden_main_window`）：隐藏期间被显式收起的窗口不在带回名单里，系统取消隐藏时主窗不会闪一下。额度窗收起后隔 400 毫秒把应用藏回去（`hide_app_after_popover`），回到隐藏的稳态。不能当场藏：从额度窗跳进工作台（显示主窗、打开账号页、带任务的退出确认）都是先收额度窗、下一步才把主窗带回屏上，而紧跟在 `NSApp.hide` 后面的激活会被系统吃掉——真机上主窗回来了，应用却还是非激活态，键盘留在别的应用里。所以延后一点再看：主窗已经回到屏上，或用户已经切到本应用，就不藏。Dock 图标开关切的是激活策略（`Accessory`），与隐藏无关。
+- Fix: 关主窗仍然用应用级隐藏（`cx.hide()`）：焦点交还、`⌘Tab` 不列都靠它；它不动 Dock 图标（macOS 27 上也不变暗），图标是另切到 `Accessory` 才摘掉的，见 2026-12-18 那条。修的是弹额度窗这一步（[`background.rs`](../gui/kit/src/background.rs)、`Tray::present` / `Tray::dismiss`）。应用被隐藏时（后台运行或 ⌘H），置前额度窗之前先把主窗显式 `orderOut`（`stash_hidden_main_window`）：隐藏期间被显式收起的窗口不在带回名单里，系统取消隐藏时主窗不会闪一下。额度窗收起后隔 400 毫秒把应用藏回去（`hide_app_after_popover`），回到隐藏的稳态。不能当场藏：从额度窗跳进工作台（显示主窗、打开账号页、带任务的退出确认）都是先收额度窗、下一步才把主窗带回屏上，而紧跟在 `NSApp.hide` 后面的激活会被系统吃掉——真机上主窗回来了，应用却还是非激活态，键盘留在别的应用里。所以延后一点再看：主窗已经回到屏上，或用户已经切到本应用，就不藏。Dock 图标开关切的是激活策略（`Accessory`），与隐藏无关。
 - 走不通的路: 把关主窗改成「只 `orderOut` 主窗，再 `NSApp.deactivate()`」。真机上 `deactivate` 之后应用仍是激活态（`NSApp.isActive` 为真）却没有窗口，键盘焦点悬空，用户原来的应用拿不回焦点；应用也没隐藏，`⌘Tab` 会列出一个没有窗口的 SkillStar。应用级隐藏没有这两个问题，别绕开它。
 - Self-check: 真机上：开后台运行 → 关主窗 → 点菜单栏图标，只弹额度窗，键盘焦点仍在原来的应用；收起额度窗后应用回到隐藏；从额度窗跳进工作台，主窗回到屏幕且应用是激活态；⌘H 之后再呼出一次，同样只弹额度窗。无头测试只能钉住决策（`background_run_close_hides_instead_of_quitting`、`tray_icon_stays_without_quotas_only_where_it_is_the_only_way_in`）。用探针核对 AppKit 的隐藏 / 置前 / 激活语义时，每个动作之后隔半秒再读状态：取消隐藏是异步的，`hide` 之后紧跟的激活是否生效也要隔一轮才看得出。
 

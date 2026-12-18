@@ -71,6 +71,7 @@ pub fn search_settings(locale: Locale, query: &str) -> Vec<SettingsMatch> {
             matches.push(SettingsMatch { section: section.id, key: section.label_key.to_string() });
             continue;
         }
+        let mut section_matches = Vec::new();
         for group in entries_for(section.id) {
             // Dock 图标那一行只在 macOS 的常规设置里画。
             if group[0] == "dockIcon" && !cfg!(target_os = "macos") {
@@ -85,9 +86,23 @@ pub fn search_settings(locale: Locale, query: &str) -> Vec<SettingsMatch> {
                 parts.push(st(locale, &format!("settings.{key}")));
             }
             if contains(&parts) {
-                matches.push(SettingsMatch { section: section.id, key: format!("settings.{title}") });
+                // 标题就带着关键词的排在只有提示文字命中的前面：搜「dock」先给「Dock 图标」，
+                // 再给提示里提到 Dock 的「后台运行」。回车选的是第一条。
+                let titled = contains(&[
+                    section_name.clone(),
+                    st(locale, &format!("settings.{title}")),
+                ]);
+                section_matches.push((
+                    titled,
+                    SettingsMatch {
+                        section: section.id,
+                        key: format!("settings.{title}"),
+                    },
+                ));
             }
         }
+        section_matches.sort_by_key(|(titled, _)| !*titled);
+        matches.extend(section_matches.into_iter().map(|(_, hit)| hit));
     }
     matches
 }
@@ -111,10 +126,23 @@ mod tests {
     fn dock_icon_is_searchable_only_where_the_row_is_drawn() {
         let hits = search_settings(Locale::En, "dock");
         if cfg!(target_os = "macos") {
-            assert_eq!(hits.len(), 1);
+            // 「后台运行」的提示里也讲到 Dock：标题带关键词的那一行排在前面，回车选的是它。
+            assert_eq!(hits.len(), 2);
             assert_eq!(hits[0].key, "settings.dockIcon");
+            assert_eq!(hits[1].key, "settings.backgroundRun");
         } else {
-            assert!(hits.is_empty());
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].key, "settings.backgroundRun");
         }
+    }
+
+    #[test]
+    fn a_title_match_outranks_a_hint_match_in_the_same_section() {
+        let hits = search_settings(Locale::En, "language");
+        assert_eq!(hits[0].key, "settings.language");
+        // 「后台运行」的提示里写着「技能更新」，条目顺序又在前面：带标题的「技能更新」仍排第一。
+        let hits = search_settings(Locale::ZhCn, "更新");
+        let position = |key: &str| hits.iter().position(|m| m.key == key).expect(key);
+        assert!(position("settings.skillUpdates") < position("settings.backgroundRun"));
     }
 }

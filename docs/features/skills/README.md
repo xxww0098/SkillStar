@@ -387,7 +387,7 @@ flowchart TD
 
 - 原 `patrol` 巡检循环已删除（历史路径 `~/.skillstar/state/patrol/status.json` 仅在存储重置白名单保留识别）；GUI 存活期间的后台检查统一由 `ss-app` 周期唤醒（`channel_wake`、`skill_wake`、`release_check_wake`）调度。
 - Ghost（已缓存仓库上游新技能）检测已随 [D-081](../../decisions.md#d-081技能安装锁与更新整体同步-vercel-labsskills删除自研管线) 移除。
-- 「关闭窗口转为后台」由 [GPUI Kit 窗口入口](../../../gui/kit/src/lib.rs)负责（macOS 通过 Dock 图标恢复，Windows 通过系统托盘恢复，见 [平台：窗口、Tray 与后台运行](../platform/README.md#窗口tray-与后台运行)），页面组件不写窗口关闭逻辑。
+- 「关闭窗口转为后台」由 [GPUI Kit 窗口入口](../../../gui/kit/src/lib.rs)负责（macOS 通过菜单栏图标或再次启动恢复，关窗后 Dock 里没有图标；Windows 通过系统托盘恢复，见 [平台：窗口、Tray 与后台运行](../platform/README.md#窗口tray-与后台运行)），页面组件不写窗口关闭逻辑。
 - My Skills 管理本地 hub，同时通过 `ScopeSwitch` 切换到共享频道 scope；两者共用统一的页面框架，而不伪造一个能力完全一致的数据接口。
 - My Skills 本地 scope 的「来源」筛选除按 Hub/Local 类型与仓库过滤外，每个仓库来源行提供移除入口：确认后批量卸载该 `source` 下全部已安装技能（走既有 uninstall），并在当前筛选指向该来源时清空筛选。选择栏批量卸载、来源行移除、详情抽屉单卡卸载，以及市场榜单卡、发布者技能卡和两侧详情列的卸载，共用同一个确认框：标题写清数量或技能名，正文说明会从本机库删除并移除已同步链接，按钮是「取消」和「卸载」。取消不改已安装内容。市场的「安装」仍直接安装。位置与按钮规则见 [平台窗口](../platform/README.md)。
 - 每个 GitHub 仓库来源行在移除按钮左侧提供「重新安装」入口：重新扫描当前仓库的全深度 Skill 清单，并只将这一仓库发现的全部 Skill 覆盖式重装（[D-081](../../decisions.md#d-081技能安装锁与更新整体同步-vercel-labsskills删除自研管线) 语义，同名即覆盖）；执行期间该行的重新安装按钮显示加载状态，不影响其他仓库。频道托管的 Skill 仍由 mutation gate 拒绝。

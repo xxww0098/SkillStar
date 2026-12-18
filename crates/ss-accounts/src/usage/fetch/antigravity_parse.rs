@@ -314,7 +314,8 @@ pub(crate) fn summary_windows(summary: &Value) -> Vec<BucketWindow> {
 }
 
 /// 桶被上游停用：`disabled: true`（真机 2026-12-13，周额度用尽的 Ultra：5 小时那一桶带它，
-/// `remainingFraction` 照给 1）。只认布尔 `true`：别的写法没见过，当它在计量。
+/// `remainingFraction` 照给 1；12-18 同一情形的本机快照里份额是 99%）。只认布尔 `true`：
+/// 别的写法没见过，当它在计量。
 fn is_disabled(bucket: &Value) -> bool {
     matches!(bucket.get("disabled"), Some(Value::Bool(true)))
 }
@@ -638,7 +639,7 @@ fn reset_time(value: Option<&Value>) -> Option<i64> {
 }
 
 /// 一个窗口从桶/模型换算成快照里的窗口：remaining 与 used 互补。
-/// 被停用的桶份额照抄（上游给的是占位的满额），带上 `disabled` 交给界面不画条。
+/// 被停用的桶份额照抄（上游照给多少是多少，不恒为满额），带上 `disabled` 交给界面画成禁用的行。
 pub(crate) fn usage_window(window: &BucketWindow) -> UsageWindow {
     let remaining = window.remaining_percent;
     UsageWindow {

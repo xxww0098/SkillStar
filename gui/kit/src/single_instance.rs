@@ -79,6 +79,9 @@ pub(crate) struct MainWindow(pub(crate) gpui_kit::AnyWindowHandle);
 impl gpui_kit::Global for MainWindow {}
 
 pub(crate) fn focus_main(cx: &mut gpui_kit::App) {
+    // 主窗若是收在后台，Dock 图标已摘掉：先放回去再激活，免得主窗在屏上却没有图标。
+    #[cfg(target_os = "macos")]
+    crate::background::reveal_stowed_main(cx);
     cx.activate(true);
     if let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) {
         // A reopen may arrive while the main window is being released.

@@ -129,6 +129,10 @@ pub fn run(product_version: &'static str) -> anyhow::Result<()> {
             shell.update(cx, |_, cx| {
                 cx.observe_window_activation(window, |shell, window, cx| {
                     if window.is_window_active() {
+                        // 主窗被激活时还标着「收在后台」，是被系统的「显示全部」带回来的：
+                        // 图标放回去。
+                        #[cfg(target_os = "macos")]
+                        shell.reveal_main(cx);
                         shell.resume_usage(cx);
                     }
                 })

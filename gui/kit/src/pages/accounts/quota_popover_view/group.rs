@@ -1,4 +1,6 @@
-use super::super::usage_section_view::{MeterHost, credit_label, value_line, window_meter};
+use super::super::usage_section_view::{
+    MeterHost, credit_label, credit_line, value_line, window_meter,
+};
 use super::super::{equality::is_api_key, types::AccountView};
 use super::super::{quota_popover::compact_identity, usage_backdrop};
 use super::*;
@@ -366,9 +368,9 @@ impl QuotaPopoverView {
                 }
                 let has_windows = !usage.windows.is_empty();
                 if let Some(credits) = usage.credits.as_ref() {
-                    well = well.child(value_line(
+                    well = well.child(credit_line(
                         "quota-credits".into(),
-                        credit_label(self.locale, credits),
+                        format!("{}:", credit_label(self.locale, credits)),
                         format_credit_value(credits, t(self.locale, "accountsPage.unlimited")),
                         false,
                         has_windows,

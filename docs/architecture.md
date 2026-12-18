@@ -97,7 +97,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 - Windows release 保持 `windows` subsystem，不调用 `AllocConsole`。MCP 继承父进程已经重定向的管道。
 - 顶级 CLI 命令与别名由 `ss-app::cli::Cli` 的 Clap 声明定义。进程分派查询同一声明，帮助与版本标志进入 CLI，显式 `gui` 进入桌面。
 - 未知参数落入 GPUI Kit GUI（`ss_gui_kit::run`），这样系统启动器仍能打开应用（其它平台打印原因并提示使用 CLI）。深链注册本身没有移植。
-- 「后台运行」由 `gui_prefs.json` 的 `background_run` 控制。托盘弹窗和按需创建的隐藏截图窗分别持有视图。后者只渲染强制脱敏的额度分组，图像在内存中生成，完成或失败均移除窗口。macOS 上后台运行用应用级隐藏（`NSApp.hide`）。应用被隐藏时（后台运行或 ⌘H）把额度窗置前，系统会取消隐藏并带回隐藏时在屏的窗口：托盘在置前前先把主窗 `orderOut` 摘出名单，收起后再把应用藏回去，主窗只由「显示主窗」这类动作带回（见 [errors](./errors.md)）。Dock 图标由同一份文件的 `dock_icon` 决定激活策略（关 = `Accessory`），启动时在开主窗之前定下。两者都在 [background.rs](../gui/kit/src/background.rs)。
+- 「后台运行」由 `gui_prefs.json` 的 `background_run` 控制。托盘弹窗和按需创建的隐藏截图窗分别持有视图。后者只渲染强制脱敏的额度分组，图像在内存中生成，完成或失败均移除窗口。macOS 上后台运行用应用级隐藏（`NSApp.hide`）。应用被隐藏时（后台运行或 ⌘H）把额度窗置前，系统会取消隐藏并带回隐藏时在屏的窗口：托盘在置前前先把主窗 `orderOut` 摘出名单，收起后再把应用藏回去，主窗只由「显示主窗」这类动作带回（见 [errors](./errors.md)）。Dock 图标由同一份文件的 `dock_icon` 决定：关 = 一直是 `Accessory`；开 = 主窗在屏上时 `Regular`，后台运行把主窗收起后切到 `Accessory`（标记是全局的 `StowedDockIcon`），带回主窗的入口统一先放回。启动时在开主窗之前按开关定下。两者都在 [background.rs](../gui/kit/src/background.rs)，壳这一侧的接线（托盘命令、菜单栏图标留不留、收起 / 带回）在 [shell/tray_glue.rs](../gui/kit/src/shell/tray_glue.rs)。
 
 ### 文件和部署
 

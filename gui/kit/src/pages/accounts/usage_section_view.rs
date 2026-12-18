@@ -140,6 +140,21 @@ pub(super) fn value_line(
         )
 }
 
+/// 可用积分这一行：数值紧跟标签的冒号，靠左排成一句。标签与数值隔着半行会被读成
+/// 两个互不相干的读数，和重置卡胶囊同排时数值还会被顶到行中间。
+pub(super) fn credit_line(
+    id: String,
+    label: String,
+    value: String,
+    prominent: bool,
+    divided: bool,
+    mode: ThemeMode,
+) -> Div {
+    value_line(id, label, value, prominent, divided, mode)
+        .gap(px(5.))
+        .justify_start()
+}
+
 pub fn usage_section(
     account: &AccountView,
     view: AccountViewMode,
@@ -410,7 +425,7 @@ pub fn usage_section(
     let mut combined = None;
     if let Some(credits) = usage.credits.as_ref() {
         let combine = has_windows && usage.reset_credits.is_some() && rows.is_empty();
-        let line = value_line(
+        let line = credit_line(
             "acct-credits".into(),
             format!("{}:", credit_label(locale, credits)),
             format_credit_value(credits, crate::i18n::t(locale, "accountsPage.unlimited")),
@@ -504,6 +519,9 @@ static TABULAR_NUMBERS: std::sync::LazyLock<FontFeatures> =
     std::sync::LazyLock::new(|| FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])));
 
 /// The tray has the list's type scale and the card's dark surface.
+///
+/// 上游停用的窗口（`disabled`）也走这里：整行照画，行高与在计量的行一致，只取应用里
+/// 禁用控件的同一形态（整行 0.45 不透明度），不另画一种条，也不写文案。
 pub(super) fn window_meter(
     window: &UsageWindow,
     locale: Locale,
@@ -511,41 +529,12 @@ pub(super) fn window_meter(
     now: i64,
     host: MeterHost,
 ) -> AnyElement {
+    use gpui_kit::base::A11yDisabledExt as _;
     let compact = host != MeterHost::Card;
     let on_dark = host != MeterHost::List;
     let gap = px(if compact { 4. } else { 5. });
     let badge_height = px(if compact { 15. } else { 16. });
     let key = window.key.clone();
-    if window.disabled {
-        return div()
-            .id(format!("acct-win-suspended-{key}"))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .child(
-                div()
-                    .size(px(5.))
-                    .rounded_full()
-                    .bg(Token::FgFaint.color(mode)),
-            )
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(Token::FgMuted.color(mode))
-                    .child(window_label(window))
-                    .flex_1(),
-            )
-            .child(
-                div()
-                    .id(format!("acct-suspended-{key}"))
-                    .text_size(px(11.0))
-                    .text_color(Token::FgFaint.color(mode))
-                    .child(crate::i18n::t(locale, "accountsPage.windowNotInForce"))
-                    .test_support(),
-            )
-            .test_support()
-            .into_any_element();
-    }
     let chip = window_chip(window);
     let tone = meter_tone(window);
     let pct = clamp_percent(window.remaining_percent) as f32;
@@ -764,7 +753,9 @@ pub(super) fn window_meter(
         .w_full()
         .child(top.test_support())
         .child(meter.test_support())
+        .when(window.disabled, |el| el.opacity(0.45))
         .test_support()
+        .a11y_disabled(window.disabled)
         .into_any_element()
 }
 

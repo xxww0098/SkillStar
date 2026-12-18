@@ -313,6 +313,14 @@ fn quota_popover_view_credits_notice_and_restart(cx: &mut TestAppContext) {
         assert!(window.find("quota-reset-cards").visible());
         assert!(window.find("quota-reset-cards-count").visible());
         assert!(window.find("quota-credits").visible());
+        // 可用积分的数值紧跟标签的冒号，不甩到行尾。
+        assert_eq!(
+            window.find("quota-credits-label").label(),
+            Some("可用积分:")
+        );
+        let label = window.find("quota-credits-label").bounds();
+        let value = window.find("quota-credits").bounds();
+        assert!((value.left() - label.right() - px(5.)).abs() <= px(1.));
         assert!(window.find("quota-popover-notice").visible());
         assert!(window.find("quota-popover-notice-text").visible());
         assert!(window.find("quota-popover-restart").visible());

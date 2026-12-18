@@ -1,7 +1,7 @@
 //! 界面词典使用点分键（如 `sidebar.skills`），两列依次为 zh-CN 和 en。查表见 [i18n](super::i18n)。
 
 /// 按 key 排序的 (key, zh-CN, en) 表。
-pub(super) static MESSAGES: [(&str, &str, &str); 745] = [
+pub(super) static MESSAGES: [(&str, &str, &str); 744] = [
     ("accountsPage.addAccount", "添加账号", "Add account"),
     ("accountsPage.added", "已添加账号", "Account added"),
     ("accountsPage.allCount", "全部 {{count}}", "All {{count}}"),
@@ -141,7 +141,6 @@ pub(super) static MESSAGES: [(&str, &str, &str); 745] = [
     ("accountsPage.waiting", "等待授权…", "Waiting for authorization…"),
     ("accountsPage.waitingHint", "完成授权后账号会自动添加", "The account is added automatically once you finish"),
     ("accountsPage.windowExpired", "已过期", "Expired"),
-    ("accountsPage.windowNotInForce", "暂不适用", "Not in effect"),
     ("common.back", "返回", "Back"),
     ("common.cancel", "取消", "Cancel"),
     ("common.clear", "清除", "Clear"),
@@ -401,7 +400,7 @@ pub(super) static MESSAGES: [(&str, &str, &str); 745] = [
     ("settings.backgroundCurrent", "深色", "Dark"),
     ("settings.backgroundPaper", "浅色", "Light"),
     ("settings.backgroundRun", "后台运行", "Background Running"),
-    ("settings.backgroundRunHint", "关闭主窗口时进程留在后台；技能更新策略见「技能更新」（默认仅检查、手动应用）。", "Keep the process running after the window closes. Update behavior lives in Skill updates (check-only and manual by default)."),
+    ("settings.backgroundRunHint", "关闭主窗口时进程留在后台，macOS 上收起后不占 Dock 与 ⌘Tab，打开主窗口时图标再出现；技能更新策略见「技能更新」（默认仅检查、手动应用）。", "Keep the process running after the window closes. On macOS it also leaves the Dock and ⌘Tab while closed, and the icon returns when the window opens. Update behavior lives in Skill updates (check-only and manual by default)."),
     ("settings.backgroundStyle", "背景样式", "Background Style"),
     ("settings.cacheCleanDone", "已清理 {{count}} 项缓存", "Cleaned {{count}} cached item(s)"),
     ("settings.cacheCleanFailed", "无法清理缓存，请重试。", "Couldn't clean the cache. Try again."),
@@ -417,7 +416,7 @@ pub(super) static MESSAGES: [(&str, &str, &str); 745] = [
     ("settings.confirmForceDeleteHub", "将卸载这些技能：{{names}}。包括安装锁里来源可识别的条目（npx skills 写进同一把锁的也算）和指向本地技能的链接，并移除 SkillStar 部署到 Agent 和项目的链接或副本。本地技能原文件、没有锁条目的文件夹、Agent 目录里你自己的文件夹都会保留。无法恢复。", "This will uninstall these skills: {{names}}. That includes install-lock entries whose source SkillStar recognizes, including entries npx skills wrote into the same lock, and links to your local skills. SkillStar also removes the links or copies it deployed to Agents and projects. Your local skill files, folders with no lock entry, and your own folders in Agent directories stay. You cannot undo this."),
     ("settings.connectionFailed", "连接失败：{{error}}", "Connection failed: {{error}}"),
     ("settings.dockIcon", "Dock 图标", "Dock Icon"),
-    ("settings.dockIconHint", "关闭后 SkillStar 不进 Dock 与 ⌘Tab，只留菜单栏图标（额度入口关着时也保留）；要看主窗口，右键菜单栏图标选「显示 SkillStar」，或再次启动 SkillStar。", "Turn off to keep SkillStar out of the Dock and ⌘Tab, leaving only the menu bar icon (kept even when the quota popover is off). To open the main window, right-click the menu bar icon and choose Show SkillStar, or launch SkillStar again."),
+    ("settings.dockIconHint", "关掉后 SkillStar 始终不进 Dock 与 ⌘Tab，主窗口打开时也不进，只留菜单栏图标（额度入口关着时也保留）；要看主窗口，右键菜单栏图标选「显示 SkillStar」，或再次启动 SkillStar。", "Turn off to keep SkillStar out of the Dock and ⌘Tab even while the window is open, leaving only the menu bar icon (kept even when the quota popover is off). To open the main window, right-click the menu bar icon and choose Show SkillStar, or launch SkillStar again."),
     ("settings.filterAgentsAll", "全部", "All"),
     ("settings.filterAgentsDisabled", "未启用", "Not enabled"),
     ("settings.filterAgentsEnabled", "已启用", "Enabled"),

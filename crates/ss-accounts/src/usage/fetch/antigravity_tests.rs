@@ -415,7 +415,7 @@ fn a_captured_weekly_exhausted_summary_marks_the_five_hour_bucket_as_out_of_forc
     );
     assert_eq!(
         five_hour.remaining_percent, 100.0,
-        "the share is copied as given; the flag is what says not to draw it"
+        "the share is copied as given; the flag is what makes the row disabled"
     );
     assert_eq!(five_hour.resets_at, Some(1_797_147_459), "2026-12-13T07:37:39Z");
     assert_eq!(five_hour.key, "gemini-5h");

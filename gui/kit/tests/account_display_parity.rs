@@ -129,6 +129,50 @@ fn grid_credits_share_the_footer_only_without_money(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn grid_credits_value_follows_the_label_in_every_form(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (handle, view) = common::open_window(cx, Some(size(px(1286.), px(800.))), |_, cx| {
+        cx.new(|_| AccountsPage {
+            state: state(vec![sample("a")]),
+            ..Default::default()
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        let follows = |window: &mut gpui_kit::Window| {
+            let label = window.find("acct-credits-label").bounds();
+            let value = window.find("acct-credits").bounds();
+            assert!((value.left() - label.right() - px(5.)).abs() <= px(1.), "{label:?} {value:?}");
+            assert!((value.center().y - label.center().y).abs() <= px(1.));
+            value
+        };
+        // 与重置卡胶囊同排：数值紧跟冒号，胶囊照旧贴右。
+        window.render_frame(cx);
+        let value = follows(window);
+        let reset = window.find("acct-reset-cards").bounds();
+        assert!((reset.center().y - value.center().y).abs() <= px(1.));
+        assert!(value.right() < reset.left());
+        let well = window.find("acct-usage-a").bounds();
+        assert!(well.right() - reset.right() <= px(12.), "{well:?} {reset:?}");
+        // 有窗口、没有重置卡：带分隔线的小字行。
+        view.update(cx, |page, cx| {
+            page.state.accounts[0].usage.as_mut().unwrap().reset_credits = None;
+            cx.notify();
+        });
+        window.render_frame(cx);
+        follows(window);
+        assert!(window.try_find("acct-reset-cards").is_none());
+        // 没有窗口：大字行。
+        view.update(cx, |page, cx| {
+            page.state.accounts[0].usage.as_mut().unwrap().windows.clear();
+            cx.notify();
+        });
+        window.render_frame(cx);
+        follows(window);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn tray_separates_alternates_and_preserves_reading_priority(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let mut a = sample("a");

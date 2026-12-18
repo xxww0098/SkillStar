@@ -48,9 +48,9 @@ pub struct UsageWindow {
     pub expiring: bool,
     /// 上游把这一窗口停用了，它此刻不计量：Antigravity 的周额度用尽后，5 小时那一桶
     /// 带 `disabled: true`（"the 5-hour limit does not currently apply"）。这时
-    /// `remaining_percent` 是上游照给的占位份额（真机是 100），不是说还能用多少：界面
-    /// 不画条、匀速线与牌，只留一行「暂不适用」，综合配额也不算它。在计量的窗口不带
-    /// 这个字段（不序列化，旧快照读作 `false`）。
+    /// `remaining_percent` 是上游照给的份额（真机见过 100 与 99），不是说还能用多少：界面
+    /// 照画这一行、整行取禁用形态，综合配额不算它。在计量的窗口不带这个字段
+    /// （不序列化，旧快照读作 `false`）。
     #[serde(default, skip_serializing_if = "is_false")]
     pub disabled: bool,
 }
@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn a_disabled_window_says_so_and_keeps_the_share_the_provider_gave() {
         // 真机 2026-12-13（Ultra，周额度用尽）：上游照给 `remainingFraction: 1`，另加
-        // `disabled: true`。份额原样留着，由读的人看那一位决定画不画。
+        // `disabled: true`。份额原样留着，由读的人看那一位决定这一行怎么画。
         let window = UsageWindow {
             key: "gemini-5h".to_string(),
             label: "Gemini Models · 5h".to_string(),

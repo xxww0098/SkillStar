@@ -6,6 +6,8 @@ mod menu;
 mod progress;
 mod quit;
 mod sidebar;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod tray_glue;
 mod update;
 mod workspace;
 use crate::icons::brand_icon_image;

@@ -47,9 +47,9 @@ impl ShellView {
         self.dismiss_quota(cx);
         if self.background_run(cx) {
             // 应用级隐藏会把焦点还给上一个应用。从隐藏态弹额度窗时主窗不被带回，
-            // 由托盘在置前前处理（`Tray::present`）。
+            // 由托盘在置前前处理（`Tray::present`）。macOS 另把 Dock 图标收走。
             #[cfg(target_os = "macos")]
-            crate::background::hide_app(cx);
+            self.stow_main_window(cx);
             #[cfg(not(target_os = "macos"))]
             window.minimize_window();
             return false;
@@ -84,6 +84,9 @@ impl ShellView {
         if jobs.is_empty() {
             return true;
         }
+        // 确认框要主窗：主窗若是收在后台，先带回来，Dock 图标一并放回。
+        #[cfg(target_os = "macos")]
+        self.reveal_main(cx);
         cx.activate(true);
         window.activate_window();
         if window.has_active_dialog(cx) {
@@ -244,8 +247,50 @@ mod tests {
             w.render_frame(cx);
             assert!(!w.has_active_dialog(cx));
             assert!(skills.read(cx).import_modal.is_some());
+            // 收到后台就不再占 Dock：图标摘掉了，托盘按「没有 Dock 图标」重算入口。
+            assert!(crate::background::dock_icon_stowed(cx));
         })
         .expect("window");
         assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    }
+
+    // 摘掉的 Dock 图标跟着主窗走：主窗回来就放回，应用级的入口（再次启动、Dock 点击走
+    // `focus_main`）和壳这一侧的入口（带任务的退出确认）都一样。「Dock 图标」开关关着时
+    // 本来就没有图标，不算摘。
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn stowed_dock_icon_comes_back_with_the_main_window(cx: &mut TestAppContext) {
+        let (win, shell, _) = mount(cx);
+        let stowed = |cx: &mut TestAppContext| {
+            cx.update(|cx| crate::background::dock_icon_stowed(cx))
+        };
+        cx.update_window(win.into(), |_, w, cx| {
+            let prefs = shell.read(cx).settings_page.clone().expect("prefs");
+            prefs.update(cx, |p, cx| {
+                p.state.prefs.background_run = true;
+                cx.notify();
+            });
+            assert!(!shell.update(cx, |s, cx| s.should_close_main(w, cx)));
+        })
+        .expect("window");
+        assert!(stowed(cx));
+        // 窗口的根是 GPUI Kit 的 `base::Root`，壳包在里面：应用级入口也得找得到它。
+        cx.update(crate::single_instance::focus_main);
+        assert!(!stowed(cx));
+        cx.update_window(win.into(), |_, w, cx| {
+            // 再关一次照样摘；壳这一侧的入口放回去。
+            assert!(!shell.update(cx, |s, cx| s.should_close_main(w, cx)));
+            assert!(crate::background::dock_icon_stowed(cx));
+            shell.update(cx, |s, cx| s.reveal_main(cx));
+            assert!(!crate::background::dock_icon_stowed(cx));
+            let prefs = shell.read(cx).settings_page.clone().expect("prefs");
+            prefs.update(cx, |p, cx| {
+                p.state.prefs.dock_icon = false;
+                cx.notify();
+            });
+            assert!(!shell.update(cx, |s, cx| s.should_close_main(w, cx)));
+            assert!(!crate::background::dock_icon_stowed(cx));
+        })
+        .expect("window");
     }
 }
