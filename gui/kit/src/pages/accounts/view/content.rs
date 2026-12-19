@@ -228,6 +228,14 @@ impl AccountsPage {
         }
         let rows = self.agent_rows();
         let visible = self.visible_rows();
+        // 空态与无匹配态撑满面板后居中。上方没有横幅时去掉内容列的顶部内边距，
+        // 整组才落在面板正中，而不是偏下半个内边距。
+        if (rows.is_empty() || visible.is_empty())
+            && self.state.error.is_none()
+            && self.state.banner.is_none()
+        {
+            inner = inner.pt(px(0.0));
+        }
         if rows.is_empty() {
             let agent_id = self.state.selected.clone().unwrap_or_default();
             let agent_name = self
@@ -237,14 +245,8 @@ impl AccountsPage {
                 .find(|row| row.id == agent_id)
                 .map(|row| row.display_name.clone())
                 .unwrap_or_else(|| agent_id.clone());
-            let mut empty = div()
-                .id("acct-empty")
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(6.0))
-                .p(px(24.0))
+            let mode = self.mode;
+            let mut empty = centered_state("acct-empty")
                 .child(
                     div()
                         .id(format!("acct-empty-icon-{agent_id}"))
@@ -281,13 +283,25 @@ impl AccountsPage {
                 empty = empty.child(
                     div()
                         .id(format!("acct-add-{agent_id}"))
+                        .flex()
+                        .items_center()
+                        .justify_center()
                         .h(px(30.0))
                         .px(px(10.0))
                         .rounded(px(6.0))
-                        .bg(Token::Accent.color(self.mode))
-                        .text_color(Token::AccentFg.color(self.mode))
+                        .bg(Token::Accent.color(mode))
+                        // 实心强调色按钮的字用 on_accent；`AccentFg` 是浅底上的蓝字。
+                        .text_color(Token::OnAccent.color(mode))
                         .text_size(px(12.0))
-                        .child(t(self.locale, "accountsPage.addAccount").to_string())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(Token::AccentHover.color(mode)))
+                        .child(
+                            div()
+                                .id(format!("acct-add-{agent_id}-label"))
+                                .child(t(self.locale, "accountsPage.addAccount").to_string())
+                                .test_support(),
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.open_add(Some(&add_id));
                             cx.notify();
@@ -335,20 +349,14 @@ impl AccountsPage {
         }
         if visible.is_empty() {
             inner = inner.child(
-                div()
-                    .id("acct-no-match")
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(6.0))
-                    .p(px(24.0))
-                    .child(
-                        div()
-                            .text_size(px(15.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(t(self.locale, "accountsPage.noMatchingTitle")),
-                    )
+                centered_state("acct-no-match").child(
+                    div()
+                        .id("acct-no-match-title")
+                        .text_size(px(15.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(t(self.locale, "accountsPage.noMatchingTitle"))
+                        .test_support(),
+                )
                     .child(
                         div()
                             .id("acct-no-match-hint")
@@ -360,12 +368,16 @@ impl AccountsPage {
                     .child(
                         div()
                             .id("acct-clear-filters")
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .h(px(26.0))
                             .px(px(8.0))
                             .rounded(px(6.0))
                             .border_1()
                             .border_color(Token::Border.color(self.mode))
                             .text_size(px(11.0))
+                            .cursor_pointer()
                             .child(t(self.locale, "accountsPage.clearFilters"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.state.search_query.clear();
@@ -401,4 +413,24 @@ impl AccountsPage {
         );
         content.child(inner).test_support()
     }
+}
+
+/// 空态与无匹配态的高度下限：面板比它还矮时（极矮窗口）才生效，容器从顶部
+/// 排下来、溢出面板底部的部分被面板裁掉。
+const EMPTY_STATE_MIN_H: f32 = 240.0;
+
+/// 空态与无匹配态共用的容器：撑满面板的剩余高度，内容在水平和垂直方向居中。
+/// 不撑满的话 `justify_center` 只在自身内容高度内生效，整组会贴在面板顶上。
+fn centered_state(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(EMPTY_STATE_MIN_H))
+        .w_full()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .p(px(24.0))
 }
