@@ -66,6 +66,7 @@ pub fn spawn_gui_background(handle: &tokio::runtime::Handle, product_version: &'
     crate::skill_wake::spawn(handle);
     crate::release_check_wake::spawn(handle, product_version);
     crate::checkin_wake::spawn(handle);
+    crate::token_keeper_wake::spawn(handle);
 }
 
 #[cfg(test)]

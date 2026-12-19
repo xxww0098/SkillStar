@@ -39,7 +39,7 @@ pub(crate) mod parse;
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Refresh this far ahead of expiry, so a read never races the deadline.
-const REFRESH_SKEW_SECONDS: i64 = 300;
+const REFRESH_SKEW_SECONDS: i64 = crate::oauth::TOKEN_REFRESH_LEAD_SECONDS;
 
 /// Read one account's quota. Refreshes the tokens first when they are near
 /// expiry, and returns whatever set should be persisted.

@@ -123,6 +123,8 @@ pub struct SettingsPage {
     pub(super) about_update_seen: bool,
     /// 已经在跟 `release_update::subscribe`。
     pub(super) about_update_following: bool,
+    /// 已经在跟 `release_check::subscribe`（后台的版本检查写下的记录）。
+    pub(super) about_checks_following: bool,
     copied_command: Option<String>,
     pub(super) doctor_delay: Option<Task<()>>,
     focus_search: std::cell::Cell<bool>,
@@ -140,6 +142,7 @@ pub struct SettingsPage {
 }
 
 mod about;
+mod about_environment;
 mod agents;
 mod controls;
 mod doctor;

@@ -6,4 +6,4 @@
 
 ## 文档引用树
 
-- 暂无技术文档
+- [OAuth 登录凭证保活：SkillStar 现状审计与 cockpit-tools 对照](./oauth-credential-keepalive.md) — OAuth 登录后的 token 续期现状、过期根因、cockpit-tools TokenKeeper 拆解与 D-141/D-142 两轮实施记录

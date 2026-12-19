@@ -283,8 +283,10 @@ fn background<T: Send + 'static>(
 pub(super) fn load_about(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     page.about_requested = true;
     page.about_pending = true;
-    // 先跟上后台下载，再读快照：两者之间到的进展由 seen 标记留住。
+    // 先跟上后台下载和后台的版本检查，再读快照：两者之间到的新结果不会
+    // 被这份较慢的快照盖掉。
     follow_update(page, cx);
+    follow_checks(page, cx);
     page.file_job(
         cx,
         |worker| worker.about_snapshot(),
@@ -333,6 +335,50 @@ fn follow_update(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
         }
     })
     .detach();
+}
+
+/// 跟上后台的版本检查：启动后和定时检查写下的记录，要到已经开着的关于页上。
+/// 只接一次。
+fn follow_checks(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
+    if page.about_checks_following {
+        return;
+    }
+    page.about_checks_following = true;
+    let mut checks = ss_core::infra::release_check::subscribe();
+    cx.spawn(async move |page, cx| {
+        loop {
+            if checks.changed().await.is_err() {
+                return;
+            }
+            if page.update(cx, reload_release_check).is_err() {
+                return;
+            }
+        }
+    })
+    .detach();
+}
+
+/// 再读一次后台写下的检查记录。手动检查正在跑时不读：要显示的是它自己的
+/// 答案，而且额度花光时它拿到的是「稍后自动重试」，盘上没有对应的记录。
+fn reload_release_check(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
+    if page.state.about_checking {
+        return;
+    }
+    page.file_job(
+        cx,
+        |worker| worker.release_record(),
+        |page, result, _| {
+            // 读盘的这会儿可能点了手动检查，同样不碰。
+            if page.state.about_checking {
+                return;
+            }
+            match result {
+                Ok(record) => page.state.about.release_check = record,
+                // 读不出就留着上一份：原因进日志，不弹提示。
+                Err(error) => eprintln!("Read the release check record: {error}"),
+            }
+        },
+    );
 }
 
 /// 升级卡的「后台下载」：这份 SkillStar 能自己更新、而下载还没开始时给。

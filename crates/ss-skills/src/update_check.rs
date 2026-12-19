@@ -9,9 +9,11 @@
 //! temp snapshot of the group (`blob:none`, no worktree) in the caller's Git
 //! session, so private repositories work and no file content travels.
 //!
-//! Groups run with bounded concurrency. A GitHub rate limit is persisted with
-//! its reset time; until then every check skips the API and goes straight to
-//! the clone path.
+//! Groups run with bounded concurrency. The GitHub API's anonymous budget is
+//! this machine's and the release check needs one request of it, so a check
+//! that finds only the last few requests left yields them and goes to the
+//! clone path; a GitHub rate limit is persisted with its reset time, and
+//! until then every check skips the API and goes straight to the clone path.
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
@@ -358,9 +360,19 @@ async fn clone_fallback(
 }
 
 fn note_failure(failure: &FastPathFailure, api_open: &AtomicBool) {
-    if let crate::update_api::FastPathFailureKind::RateLimited { reset_unix } = failure.kind {
-        api_open.store(false, Ordering::SeqCst);
-        record_cooldown(reset_unix);
+    match failure.kind {
+        crate::update_api::FastPathFailureKind::RateLimited { reset_unix } => {
+            api_open.store(false, Ordering::SeqCst);
+            record_cooldown(reset_unix);
+        }
+        // The rest of the hour is the release check's: same fallback as a
+        // rate limit, but no cooldown — the budget is not spent.
+        crate::update_api::FastPathFailureKind::Yielded => {
+            api_open.store(false, Ordering::SeqCst);
+        }
+        crate::update_api::FastPathFailureKind::Http { .. }
+        | crate::update_api::FastPathFailureKind::Transport(_)
+        | crate::update_api::FastPathFailureKind::Response(_) => {}
     }
     if !failure.is_expected() {
         tracing::debug!(target: "skill_update_check", "GitHub fast path failed: {failure}");

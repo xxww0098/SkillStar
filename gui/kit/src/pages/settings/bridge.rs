@@ -97,6 +97,9 @@ pub trait SettingsBridge {
     /// `ss_core::infra::release_check::run_check`：手动检查更新（真网）。
     /// 查到有更新的版本就直接开始后台下载。
     fn run_release_check(&self) -> Result<ReleaseRecord, String>;
+    /// `ss_core::infra::release_check::last_record_for`：后台的版本检查刚写下的
+    /// 记录，只认这份运行中的版本自己的。
+    fn release_record(&self) -> Result<Option<ReleaseRecord>, String>;
     /// `ss_core::infra::release_update::spawn_download_now`：现在就开始（或
     /// 接着）后台下载，不等它完成；进展经 `release_update::subscribe` 回来。
     /// 没注入时什么都不做。
@@ -315,13 +318,18 @@ impl SettingsBridge for RealSettingsBridge {
             git_status: Some(about_git_status_of(&git_status)),
             // 只认这份运行中的版本自己的检查结果：升级刚装完时旧版本的记录
             // 还写着「可以升级」。
-            release_check: ss_core::infra::release_check::last_record_for(&version)
-                .as_ref()
-                .map(release_record_of),
+            release_check: self.release_record()?,
             update: update_state_of(&ss_core::infra::release_update::state(&version)),
             update_supported: ss_core::infra::release_update::in_app_update_supported(),
             version,
         })
+    }
+
+    fn release_record(&self) -> Result<Option<ReleaseRecord>, String> {
+        let version = product_version();
+        Ok(ss_core::infra::release_check::last_record_for(&version)
+            .as_ref()
+            .map(release_record_of))
     }
 
     fn run_release_check(&self) -> Result<ReleaseRecord, String> {
@@ -445,6 +453,11 @@ fn release_record_of(record: &ss_core::infra::release_check::ReleaseCheckRecord)
             asset_size: *asset_size,
             asset_sha256: asset_sha256.clone(),
         },
+        ss_core::infra::release_check::ReleaseCheckOutcome::RateLimited { resets_at_unix } => {
+            ReleaseOutcome::RateLimited {
+                resets_at_unix: i64::try_from(*resets_at_unix).unwrap_or(i64::MAX),
+            }
+        }
         ss_core::infra::release_check::ReleaseCheckOutcome::Failed { reason } => {
             ReleaseOutcome::Failed {
                 reason: reason.clone(),

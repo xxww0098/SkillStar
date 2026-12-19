@@ -303,7 +303,7 @@
 ## D-103：应用版本检查为 check-only，共享 GitHub API 冷却
 
 - 日期：2026-10-08
-- 状态：accepted；「应用永不下载或替换二进制」这一句自 2026-12-17 起由 [D-138](#d-138应用更新在后台静默下载用户点了才安装并重启) 修订（安装包后台下载、用户点了才安装），检查与冷却部分不变
+- 状态：accepted；「应用永不下载或替换二进制」这一句自 2026-12-17 起由 [D-138](#d-138应用更新在后台静默下载用户点了才安装并重启) 修订（安装包后台下载、用户点了才安装）；「共用限流冷却」自 2026-12-18 起由 [D-139](#d-139匿名-github-额度里技能更新检查给版本检查让路) 修订（共用的是匿名额度的读数，技能更新检查给版本检查让路）；「每 24 小时评估一次」自 2026-12-18 起由 [D-140](#d-140版本检查每次启动都查运行期间每小时查) 修订（每次启动检查、运行期间每小时检查）
 - 决策：应用发布版为未内置签名的桌面可执行程序，因此版本检查（`ss-core::infra::release_check` + `ss-app::release_check_wake`）严格为 check-only：匿名请求 `/releases/latest` 做 `MAJOR.MINOR.PATCH` 比较，每 24 小时评估一次并与技能更新检查共用 `state/skills/github_api_cooldown.json` 限流冷却；仅在「设置 → 关于」展示新版本、说明摘录，并用系统浏览器打开 Windows / macOS / Linux 里对应当前系统的安装包（没有对应包时打开 Releases 页面）。应用永不下载或替换二进制。
 - 后果：避免自动替换未签名二进制的安全风险，同时避免多处后台唤醒抢占匿名 GitHub 配额。
 - 证据：`crates/ss-core/src/infra/{release_check,github_api_cooldown}.rs`、`crates/ss-app/src/release_check_wake.rs`。
@@ -666,7 +666,7 @@
 ## D-138：应用更新在后台静默下载，用户点了才安装并重启
 
 - 日期：2026-12-17
-- 状态：accepted（修订 [D-103](#d-103应用版本检查为-check-only共享-github-api-冷却) 里「应用永不下载或替换二进制」；检查与冷却部分不变）
+- 状态：accepted（修订 [D-103](#d-103应用版本检查为-check-only共享-github-api-冷却) 里「应用永不下载或替换二进制」；检查与冷却部分当时不变，冷却部分后来由 [D-139](#d-139匿名-github-额度里技能更新检查给版本检查让路) 修订）
 - 背景：用户要求「升级模式要是后台静默下载，不是跳转 github 下载」。按 D-103，版本检查只提示，再用系统浏览器打开安装包：要离开应用、等下载、自己装。Release 只发安装包（[D-133](#d-133release-只发三平台安装包不发裸二进制)），而 GitHub 给每个资产登记着字节数和 SHA-256 摘要，拿它就能核对下载到的安装包，不需要另设签名清单或 updater endpoint。
 - 决策：
   1. 检查到本机能装的新版本，安装包就由应用在后台从 GitHub 下载（`ss-core::infra::release_update`）：直连资产的 `browser_download_url`、断点续传、按 Release 登记的字节数与摘要核对，落在 `cache/app-updates/`。下载不经加速源，用户的代理配置照常生效。
@@ -674,6 +674,56 @@
   3. 只有能替换自己的那份才这么升级：从 `.app` 里运行的 macOS（Gatekeeper 的转置副本不算）和 Windows。裸可执行文件和 Linux 照旧给发布页链接。
 - 后果：升级不再离开应用；代价是多一套后台下载和两份换包脚本要维护，失败路径各自兜底。安装包不签名，安全性整个落在摘要核对上：本地的检查记录被改写，等同于本地已被攻破，和二进制被替换是同一级的事。macOS 27.2 上实测过（2026-12-17，ad hoc 签名的 `.app` 放在 `/Applications`）：系统没有拦「应用替换自己」，换包、清掉旧版本、拉起新版本都成；别的系统版本上如果被「应用管理」保护拦下，脚本会拉回原应用，提示条指引用户放开后重试。Windows 这条路径只过了编译，没在真机上走过。
 - 证据：`crates/ss-core/src/infra/release_update/`（`tests.rs` 里有回环下载和 macOS 真实换包的用例）、`crates/ss-app/src/release_check_wake.rs`、`gui/kit/src/shell/update.rs`、`gui/kit/tests/settings_update.rs`。
+
+## D-139：匿名 GitHub 额度里，技能更新检查给版本检查让路
+
+- 日期：2026-12-18
+- 状态：accepted（修订 [D-103](#d-103应用版本检查为-check-only共享-github-api-冷却) 里两者共用一份冷却的部分）
+- 背景：0.3.2 及之前的关于页长期显示「检查更新失败：GitHub API rate-limit cooldown is active」。`api.github.com` 对未登录请求按出口 IP 每小时只给 60 次，技能更新检查和版本检查都在花这一份，而且每个请求都计数，带 ETag 的 `304 Not Modified` 也算——文档原先写的「304 不消耗配额」是错的。技能检查一轮几十个请求（本机 53 个技能实测 24 个），每次启动和每个检查间隔各跑一轮，一小时两三轮就把额度用光；版本检查随后吃到的 403 被一律当成限流、写死一小时冷却，冷却里的手动检查直接回「cooldown is active」。失败结果还算「24 小时内查过」，后台不再补查。
+- 决策：
+  1. 额度读数只有一处：`ss-core::infra::github_http` 读每次**直连** `api.github.com` 应答的 `x-ratelimit-remaining` / `x-ratelimit-reset`，记进 `state/skills/github_api_cooldown.json`；加速源的应答不读。
+  2. 应答自己说是限额（`x-ratelimit-remaining: 0`、429、带 `Retry-After` 或正文写明 rate limit 的 403）才是额度花光，冷却到 GitHub 给的 `reset` 为止，没有 reset 才按一小时；别的 403 是普通失败。
+  3. 花光期间两者都不请求 API。额度只剩 10 次（`YIELD_BELOW`）时技能更新检查也让路、直接走克隆，把余下的留给版本检查；已登录 GitHub App 时技能检查走 5000 次/小时的认证额度，不受此限。
+  4. 版本检查被额度挡住时回 `RateLimited`（带恢复时刻），不覆盖上一份记录——它可能还在供着下载；后台唤醒每 5 分钟评估一次，冷却结束后自动补查，失败的检查 10 分钟后重试，都不被检查的间隔压住。
+- 后果：版本检查每小时至多一个请求（启动时另算一次），在给版本检查留下的 10 次额度里总能排上；代价是额度见底时技能更新检查退回 git 快照（慢一些，结果不变），以及一次花光的窗口关闭后版本检查会多查一次。出口 IP 被别的工具或同一代理出口的其他人用光额度时，版本检查仍要等，关于页写明几点恢复。
+- 证据：`crates/ss-core/src/infra/{github_http,github_api_cooldown,release_check}.rs`、`crates/ss-skills/src/{update_api,update_check}.rs`、`crates/ss-app/src/release_check_wake.rs`、`gui/kit/tests/settings_wiring.rs`；规则见[架构](./architecture.md#网络)，排查见 [errors.md](./errors.md)。
+
+## D-140：版本检查每次启动都查，运行期间每小时查
+
+- 日期：2026-12-18
+- 状态：accepted（修订 [D-103](#d-103应用版本检查为-check-only共享-github-api-冷却) 里「每 24 小时评估一次」的节奏）
+- 背景：用户要求「软件启动要自动检测版本，也要定时检查版本」。原先每天至多一次：启动 30 秒后那次检查也受「24 小时内查过」约束，只有第一次运行、换过版本或隔了一整天才会真查。SkillStar 常驻后台，一天往往只启动一次，发版后要等到第二天才发现，除非自己去点「检查更新」。关于页的记录又只在进页面和手动检查时读，后台查完了页面也不变。
+- 决策：
+  1. 每次启动都查。唤醒在启动 5 秒后做第一次评估（`Occasion::Launch`），只被两件事挡住：上一份答案不到 1 分钟（更新器装完立刻重启、崩溃循环，再查也得不到新东西），以及匿名额度的冷却。不再看上一份检查是不是 24 小时内。
+  2. 运行期间定时查。应用开着时每小时查一次（`PERIODIC_CHECK_INTERVAL_SECS`），失败的检查 10 分钟后重试，额度恢复后补查一次，都由每 5 分钟一次的评估兑现（[D-139](#d-139匿名-github-额度里技能更新检查给版本检查让路)）。
+  3. 记录写盘即通知。`release_check` 每写一次记录就经 `release_check::subscribe()` 发一次信号，关于页跟着重读自己这份运行中的版本的记录；手动检查进行中时不碰，它自己的答案才是要显示的。
+- 后果：常驻一天的用户至多花 24 个请求在版本检查上，启动另算，每次一个，都在给版本检查留下的 10 次额度之内；发版后最迟一小时被发现，重启应用则是几秒内。一启动就点进关于页，不会再停在旧的「检查更新失败」上。间隔不到一分钟的反复重启不会各发一次请求。
+- 证据：`crates/ss-core/src/infra/release_check.rs`（`should_auto_check`、`Occasion`、`subscribe`）、`crates/ss-app/src/release_check_wake.rs`、`gui/kit/src/pages/settings/actions.rs`（`follow_checks`）；行为见 [Platform](./features/platform/README.md#updater-与发布)。
+
+## D-141：OAuth 登录凭证保活：独立 60 秒 TokenKeeper、15 分钟提前量
+
+- 日期：2026-12-19
+- 状态：accepted
+- 后续：同日的 D-142 把 wake 改为自适应并补同会话回写。
+- 背景：OAuth 登录后的凭证续期此前只搭在账号页的「自动刷新（错峰轮询）」上：没有独立的后台保活，300 秒的提前量与 5 分钟默认轮询同值，Cursor OAuth 登录的 `expires_at` 还是 `None`，因此经常出现「需要重新授权」。全量审计与 cockpit-tools 对照见 [OAuth 登录凭证保活](./tech-docs/oauth-credential-keepalive.md)。
+- 决策：
+  1. `ss-app::token_keeper_wake` 每 60 秒调 `ss_accounts::run_due_token_refreshes()`。账号域只看 OAuth、未 `requires_reauth`、有 `refresh_token`、非 Devin Desktop 的账号：`expires_at <= now + 15 分钟` 才算到期。刷新走 `service::refresh_tokens_if_due_with`，与 `refresh_record_with` 共用 `prepare_tokens` 的闸门（`AgentRefreshLock` → 重读 → 重判 → `oauth::refresh` → 窄写），不读额度、不碰额度失败退避。每 agent 每轮最多 3 个，失败账号 15 分钟后才再试（进程内存，成功清除）。
+  2. 提前量统一为 `oauth::TOKEN_REFRESH_LEAD_SECONDS = 15 * 60`：`token_refresh_lead_seconds(agent) = max(refresh_skew_seconds, 900)`，`service::refresh_record_with`、`live_tokens::renewed`、`usage::fetch::tokens_for_read` 与 token keeper 共用同一把尺。Devin Desktop 保持自己的 120 秒（它的 refresh 会换掉客户端会话），token keeper 也不碰它。
+  3. Cursor 的 OAuth 登录与刷新响应没有 `expires_in`：`oauth/agents/cursor.rs` 的 `fill_jwt_expiry` 从 access token 的 JWT `exp` 补 `expires_at`（已有显式值不覆盖，opaque token 仍为 `None`）。
+- 后果：登录凭证的续期不再取决于用户是否开了自动刷新菜单：只要 GUI 进程在跑，到期前 15 分钟就会被独立唤醒换新。仍受进程生命周期限制（`background_run` 默认 false，关窗即退）；调度状态只在内存，重启清零。提前量从 300 秒抬到 900 秒，会让凭证更早换新，单次换新仍是同一把 `AgentRefreshLock` 串行。
+- 证据：`crates/ss-accounts/src/token_keeper.rs`、`token_keeper_tests.rs`、`service.rs` 的 `prepare_tokens` / `refresh_tokens_if_due_with`、`oauth/mod.rs` 的 `TOKEN_REFRESH_LEAD_SECONDS`、`oauth/agents/cursor.rs` 的 `fill_jwt_expiry`、`crates/ss-app/src/token_keeper_wake.rs`、`bootstrap.rs`；行为见 [Accounts](./features/accounts/README.md#登录凭证保活tokenkeeper)。
+
+## D-142：TokenKeeper 同会话回写与自适应唤醒
+
+- 日期：2026-12-19
+- 状态：accepted
+- 背景：D-141 的 token keeper 刷新成功后只更新 SkillStar 的记录（WorkBuddy 的 handback 除外），客户端仍拿着刚被轮换掉的旧令牌，下一次请求可能 401 或要求重新授权；无事时也每 60 秒读一遍全量账号。P2 还提过 Codex「默认 profile 让位」。
+- 决策：
+  1. 刷新成功且刷新前是当前账号（`reconcile::live_for_agent` 的 `account_id` 等于该账号 id）时，重拿 `AgentRefreshLock` 再读客户端 live：只有 `same_session` 成立（access 指纹等于刷新前那份；两边都有 refresh 指纹时还须相等）才 `switch::snapshot` → `switch::write` 把新令牌写回，并回读校验。写回失败只 `service::roll_back` 并 warn，不改已成功的刷新计数、不记失败退避、不改 `last_used_at`；不是当前账号或会话已变则不写。WorkBuddy 已有 handback 跳过，Cursor 先经 `switch::cursor::writable_tokens`。
+  2. `token_keeper_wake` 自适应：有尝试（含失败）后 60 秒，无事 10 分钟。10 分钟仍小于 15 分钟提前量，留 5 分钟余量。
+  3. 不照搬 cockpit 的 Codex「默认 profile 让位」：SkillStar 的 Codex 只有 `switch/paths.rs::codex_home` 下的一份 `auth.json`，没有独立于它、能拿到 refresh token 的官方默认 profile；拿同源文件比较会让当前账号永远跳过刷新。同会话回写已覆盖 Codex。
+- 后果：刷新后的新令牌当轮就进客户端，不用等用户切号；非当前会话不被覆盖。静默时唤醒次数降到 1/10。回写是 best-effort，失败只记日志。未改 `background_run` 默认值等其它 P2 项。
+- 证据：`crates/ss-accounts/src/token_keeper.rs` 的 `same_session` / `write_back_if_same_session` / `run_due_at`、`token_keeper_tests.rs`、`TokenKeeperOutcome`（`refreshed` / `attempted`）与 `crates/ss-app/src/token_keeper_wake.rs` 的 `ACTIVE_WAKE` / `IDLE_WAKE`。
 
 ## 新增记录格式
 

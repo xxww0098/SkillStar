@@ -555,6 +555,95 @@ fn about_probes_tools_on_first_visit_and_preserves_a_newer_check(cx: &mut TestAp
     .unwrap();
 }
 
+/// GitHub 的匿名额度用完：胶囊写「稍后自动重试」，下面一行说出几点恢复，
+/// 不按检查失败报。
+#[gpui_kit::test]
+fn about_shows_a_rate_limited_check_as_a_wait_not_a_failure(cx: &mut TestAppContext) {
+    use ss_gui_kit::pages::settings::about_state::{ReleaseOutcome, ReleaseRecord, resets_at_label};
+    let dir = TestDataDir::new("about-rate-limited");
+    let _guard = enter(&dir);
+    cx.update(gpui_kit::init);
+    let (handle, view) = common::open_window(cx, Some(size(px(1286.), px(800.))), |_, cx| {
+        cx.new(|_| {
+            page_with_real_bridge(SettingsPageState {
+                active_section: SettingsSectionId::General,
+                ..Default::default()
+            })
+        })
+    });
+    let resets_at_unix = chrono::Local::now().timestamp() + 20 * 60;
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("settings-about", cx);
+        w.render_frame(cx);
+        view.update(cx, |p, cx| {
+            p.state.about.release_check = Some(ReleaseRecord {
+                last_checked_unix: 1234,
+                current_version: bridge::product_version(),
+                outcome: ReleaseOutcome::RateLimited { resets_at_unix },
+            });
+            cx.notify();
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert_eq!(w.find("about-checks").label(), Some("稍后自动重试"));
+        let line = w
+            .find("about-update-rate-limited")
+            .label()
+            .unwrap_or_default()
+            .to_owned();
+        let time = resets_at_label(resets_at_unix, chrono::Local::now().timestamp());
+        assert!(
+            line == format!("本机网络的 GitHub 匿名接口额度（每小时 60 次）已用完，{time} 恢复后会自动重新检查。"),
+            "{line}"
+        );
+        assert!(w.try_find("about-update-failed").is_none());
+    })
+    .unwrap();
+}
+
+/// 后台的版本检查（启动后、运行期间每小时）写下记录后，关于页重读的是
+/// 盘上的那份，而且只认这份运行中的版本自己的：别的版本写下的不算
+/// （升级刚装完时它还写着旧版本看到的答案）。
+#[gpui_kit::test]
+fn the_background_record_is_read_for_the_running_version_only(cx: &mut TestAppContext) {
+    use ss_gui_kit::pages::settings::about_state::ReleaseOutcome;
+    let dir = TestDataDir::new("about-background-record");
+    let _guard = enter(&dir);
+    cx.update(gpui_kit::init);
+    let record_path = dir.path().join("state").join("app").join("release_check.json");
+    std::fs::create_dir_all(record_path.parent().unwrap()).unwrap();
+    let write = |current_version: &str, reason: &str| {
+        std::fs::write(
+            &record_path,
+            format!(
+                r#"{{"last_checked_unix":1000,"current_version":"{current_version}","outcome":{{"kind":"failed","reason":"{reason}"}}}}"#
+            ),
+        )
+        .unwrap();
+    };
+    let running = bridge::product_version();
+
+    write("0.0.0", "written by the version that was just replaced");
+    assert_eq!(bridge::real_bridge().release_record().unwrap(), None);
+
+    write(&running, "GitHub answered HTTP 502");
+    let record = bridge::real_bridge()
+        .release_record()
+        .unwrap()
+        .expect("the running version's own record");
+    assert_eq!(record.current_version, running);
+    assert_eq!(
+        record.outcome,
+        ReleaseOutcome::Failed {
+            reason: "GitHub answered HTTP 502".to_string()
+        }
+    );
+}
+
 #[gpui_kit::test]
 fn agent_registry_loads_on_entry_and_refreshes_on_return(cx: &mut TestAppContext) {
     let dir = TestDataDir::new("agents-reopen");

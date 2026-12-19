@@ -23,7 +23,7 @@ pub(crate) type Renew = fn(
 pub(crate) fn renewed(id: &str, stored: &mut Account, renew: Renew) -> AccountResult<TokenSet> {
     let agent = stored.agent.clone();
     let now = crate::service::now_secs();
-    let skew = crate::oauth::refresh_skew_seconds(&agent).max(300);
+    let skew = crate::oauth::token_refresh_lead_seconds(&agent);
     let mut tokens = stored.tokens()?;
     if !tokens.needs_refresh(now, skew) {
         return Ok(tokens);

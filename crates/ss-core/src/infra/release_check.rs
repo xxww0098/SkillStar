@@ -9,27 +9,45 @@
 //! GitHub chain (accelerators first, direct fallback) so the check still works
 //! where github.com is slow. Results persist to `state/app/release_check.json`;
 //! the About section shows the last record and can run a manual check, and a
-//! background wake re-checks at most once every 24 h.
+//! background wake checks shortly after every launch and then once an hour
+//! while the app stays open (D-140, [`should_auto_check`]).
+//!
+//! The check shares GitHub's anonymous budget with the skill update check
+//! ([`super::github_api_cooldown`]). When that budget is spent the outcome is
+//! [`ReleaseCheckOutcome::RateLimited`] with the moment it comes back: nothing
+//! is learned about releases, so the previous record stays as it was — it may
+//! still be offering a download — and the wake checks again once the budget
+//! is back. A failed check is likewise retried within minutes.
 
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 use crate::infra::fs_ops::atomic_write;
 use crate::infra::github_api_cooldown;
-use crate::infra::github_http;
+use crate::infra::github_http::{self, AnonymousError};
 use crate::infra::paths;
+
+/// Bumped each time a check is written down. The About section follows it
+/// ([`subscribe`]) so that a check the background wake ran reaches a page that
+/// is already open.
+static WRITTEN: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0_u64).0);
 
 pub const RELEASES_LATEST_API_URL: &str =
     "https://api.github.com/repos/xxww0098/SkillStar/releases/latest";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/xxww0098/SkillStar/releases/latest";
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-/// GitHub answers 403 without usable reset headers once the anonymous chain
-/// has wrapped the request, so the deadline is a conservative fixed window —
-/// one hour is the upper bound of a rate-limit reset.
-const RATE_LIMIT_COOLDOWN_SECS: u64 = 60 * 60;
-const AUTO_CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
+/// How often the running app checks while it stays open.
+const PERIODIC_CHECK_INTERVAL_SECS: u64 = 60 * 60;
+/// A launch this close to the last answer learns nothing new: an updater
+/// relaunches right after installing, and so does a crash loop.
+const LAUNCH_MIN_GAP_SECS: u64 = 60;
+/// How soon the wake tries again after a failed check. A network blip or a
+/// refusal must not silence the check for an hour.
+const FAILED_RETRY_SECS: u64 = 10 * 60;
 const NOTES_MAX_CHARS: usize = 280;
 const NOTES_MAX_LINES: usize = 4;
 
@@ -69,6 +87,12 @@ pub enum ReleaseCheckOutcome {
         /// no match or GitHub listed no SHA-256 digest.
         #[serde(default)]
         asset_sha256: String,
+    },
+    /// GitHub's anonymous budget for this machine is spent and comes back at
+    /// `resets_at_unix` (Unix seconds). Nothing was learned about releases:
+    /// this is never persisted over the previous record.
+    RateLimited {
+        resets_at_unix: u64,
     },
     Failed {
         reason: String,
@@ -288,12 +312,13 @@ fn failed(reason: &str) -> ReleaseCheckOutcome {
 }
 
 /// Query GitHub Releases once. Never downloads anything. The result is
-/// persisted as the last record unless the shared rate-limit cooldown
-/// blocked the request (a blocked check keeps the previous record intact).
+/// persisted as the last record unless the shared anonymous budget blocked it:
+/// a rate-limited check says nothing about releases and keeps the previous
+/// record intact.
 pub async fn run_check(current: &str) -> ReleaseCheckOutcome {
     let now = github_api_cooldown::now_unix();
-    if github_api_cooldown::active(now) {
-        return failed("GitHub API rate-limit cooldown is active");
+    if let Some(resets_at_unix) = github_api_cooldown::resets_at(now) {
+        return ReleaseCheckOutcome::RateLimited { resets_at_unix };
     }
     let user_agent = format!("skillstar/{current}");
     let outcome = match github_http::get_anonymous_with_headers(
@@ -315,18 +340,14 @@ pub async fn run_check(current: &str) -> ReleaseCheckOutcome {
             ),
             Err(error) => failed(&format!("release payload could not be read: {error}")),
         },
-        Err(error) => {
-            let message = format!("{error:#}");
-            if message.contains("HTTP 404") {
-                ReleaseCheckOutcome::NoPublishedRelease
-            } else if message.contains("HTTP 403") || message.contains("HTTP 429") {
-                github_api_cooldown::record(now + RATE_LIMIT_COOLDOWN_SECS);
-                failed("GitHub API rate limit reached")
-            } else {
-                failed(&message)
-            }
-        }
+        Err(error) => match error.downcast_ref::<AnonymousError>() {
+            Some(rejection) => classify_rejection(rejection),
+            None => failed(&format!("{error:#}")),
+        },
     };
+    if matches!(outcome, ReleaseCheckOutcome::RateLimited { .. }) {
+        return outcome;
+    }
     // Sync helpers stay on the caller thread; this async path must not.
     let version = current.to_string();
     let stored = outcome.clone();
@@ -338,6 +359,23 @@ pub async fn run_check(current: &str) -> ReleaseCheckOutcome {
         );
     }
     outcome
+}
+
+/// What a failed request means for the check. Only the chain's typed error
+/// carries the status; anything else (the client could not be built, no
+/// candidate was left) is a failure with its message.
+fn classify_rejection(rejection: &AnonymousError) -> ReleaseCheckOutcome {
+    if rejection.status == Some(404) {
+        return ReleaseCheckOutcome::NoPublishedRelease;
+    }
+    if let Some(resets_at_unix) = rejection.rate_limited_until {
+        return ReleaseCheckOutcome::RateLimited { resets_at_unix };
+    }
+    let reason = match (&rejection.detail, rejection.status) {
+        (Some(detail), Some(status)) => format!("GitHub answered HTTP {status}: {detail}"),
+        _ => rejection.to_string(),
+    };
+    failed(&reason)
 }
 
 /// The last persisted check result, whichever version wrote it.
@@ -355,15 +393,41 @@ pub fn last_record_for(current: &str) -> Option<ReleaseCheckRecord> {
     last_record().filter(|record| record.current_version == current)
 }
 
-/// Whether the background wake should check now: no record yet, the last
-/// check is older than 24 h, or the record was written by another version.
-/// Manual checks ignore this.
-pub fn should_auto_check(now: u64, current: &str) -> bool {
-    match last_record() {
-        None => true,
-        Some(record) => {
-            record.current_version != current
-                || now.saturating_sub(record.last_checked_unix) >= AUTO_CHECK_INTERVAL_SECS
+/// Why the background wake is asking [`should_auto_check`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Occasion {
+    /// The first evaluation after launch. Every launch checks: someone who
+    /// restarts the app to pick up a new version should not wait for it.
+    Launch,
+    /// A later evaluation while the app stays open.
+    Periodic,
+}
+
+/// Whether the background wake should check now. With no record yet, or one
+/// written by another version, it always should. Otherwise a launch checks
+/// unless the last one answered less than [`LAUNCH_MIN_GAP_SECS`] ago, and
+/// while the app stays open it checks every [`PERIODIC_CHECK_INTERVAL_SECS`],
+/// sooner when the last check failed more than [`FAILED_RETRY_SECS`] ago, and
+/// once the anonymous budget was spent to the end of a window that has closed
+/// since the last check (it may have been turned away then). Manual checks
+/// ignore this.
+pub fn should_auto_check(now: u64, current: &str, occasion: Occasion) -> bool {
+    let Some(record) = last_record() else {
+        return true;
+    };
+    if record.current_version != current {
+        return true;
+    }
+    let since = now.saturating_sub(record.last_checked_unix);
+    match occasion {
+        Occasion::Launch => since >= LAUNCH_MIN_GAP_SECS,
+        Occasion::Periodic => {
+            let wait = match record.outcome {
+                ReleaseCheckOutcome::Failed { .. } => FAILED_RETRY_SECS,
+                _ => PERIODIC_CHECK_INTERVAL_SECS,
+            };
+            since >= wait
+                || github_api_cooldown::spent_window_ended_since(record.last_checked_unix, now)
         }
     }
 }
@@ -380,7 +444,15 @@ fn persist_record(current: &str, outcome: ReleaseCheckOutcome) {
     };
     if let Err(error) = atomic_write(&path, content.as_bytes()) {
         tracing::warn!(target: "release_check", path = %path.display(), "unable to persist the release check result: {error}");
+        return;
     }
+    // Tell an open About section to read the new record.
+    WRITTEN.send_modify(|written| *written += 1);
+}
+
+/// Resolves once for each check written down from now on.
+pub fn subscribe() -> watch::Receiver<u64> {
+    WRITTEN.subscribe()
 }
 
 #[cfg(test)]

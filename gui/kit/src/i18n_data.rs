@@ -1,7 +1,7 @@
 //! 界面词典使用点分键（如 `sidebar.skills`），两列依次为 zh-CN 和 en。查表见 [i18n](super::i18n)。
 
 /// 按 key 排序的 (key, zh-CN, en) 表。
-pub(super) static MESSAGES: [(&str, &str, &str); 744] = [
+pub(super) static MESSAGES: [(&str, &str, &str); 746] = [
     ("accountsPage.addAccount", "添加账号", "Add account"),
     ("accountsPage.added", "已添加账号", "Account added"),
     ("accountsPage.allCount", "全部 {{count}}", "All {{count}}"),
@@ -612,6 +612,8 @@ pub(super) static MESSAGES: [(&str, &str, &str); 744] = [
     ("settings.updateNotInstalledRefused", "新版本没有装上：系统不允许 SkillStar 替换自己。请在系统询问时点「允许」（或稍后到「系统设置 › 隐私与安全性」里放开），然后再试一次。", "The new version was not installed: macOS would not let SkillStar replace itself. Allow it when macOS asks (or later under System Settings › Privacy & Security), then try again."),
     ("settings.updatePreparing", "正在准备安装更新…", "Preparing the update…"),
     ("settings.updatePublished", "{{date}} 发布", "Published {{date}}"),
+    ("settings.updateRateLimited", "稍后自动重试", "Retries automatically"),
+    ("settings.updateRateLimitedHint", "本机网络的 GitHub 匿名接口额度（每小时 60 次）已用完，{{time}} 恢复后会自动重新检查。", "This network's hourly GitHub API quota (60 requests) is used up. SkillStar checks again automatically at {{time}}."),
     ("settings.updateReady", "安装包已下载并校验，安装并重启后生效。", "The installer is downloaded and verified. Install and restart to upgrade."),
     ("settings.updateReadyToast", "新版本 {{version}} 已下载", "Version {{version}} is downloaded"),
     ("settings.updateRetry", "重试下载", "Try the download again"),

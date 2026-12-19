@@ -37,7 +37,7 @@
 │   └── translations/                # 描述与 SKILL.md 译文缓存（entries.json）
 ├── state/                           # 仅本机运行投影（删除仅丢失徽标与检查时间戳，不丢核心资产）
 │   ├── skill_updates.json           # 更新可用状态与同源新技能发现（由 skill_update_states.json 迁入）
-│   ├── skills/github_api_cooldown.json # GitHub API 限流截止时间
+│   ├── skills/github_api_cooldown.json # GitHub 匿名额度读数：窗口截止时间与剩余次数（花光时即冷却截止）
 │   └── app/                         # release_check.json：应用版本检查最后结果（D-103）；release_update.json：暂存安装包的记录与失败退避（D-138）
 ├── runtime/                         # 跨进程互斥与临时协作文件；不参与备份
 │   ├── locks/                       # 统一锁目录（skills/、projects/、channels/、accounts/、skill-imports/、mcp/）

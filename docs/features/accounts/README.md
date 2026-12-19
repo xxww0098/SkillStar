@@ -129,9 +129,18 @@ SkillStar 每次启动都会在后台读取所有受支持客户端的本机登�
 
 周期跨重启保存在 `~/.skillstar/config/gui_prefs.json` 的 `accounts_auto_refresh_ms`（与设置页的语言、背景同一份文件；缺省键默认 `300000` 即 5 分钟，显式关闭写 `null` 以跨重启保持关闭状态）。读写走 `Settings` facade 的 `load_accounts_auto_refresh` / `save_accounts_auto_refresh`（[settings.rs](../../../gui/kit/src/pages/settings/bridge.rs)），页面侧接缝是 [prefs.rs](../../../gui/kit/src/pages/accounts/prefs.rs)。两个页面写同一份文件，所以两边的写入都是「先读整张表、只替换自己的键」。
 
-账号数据加载后，调度器按已保存的周期启动，无需先打开账号页。隐藏主窗口后继续轮询（[D-115](../../decisions.md)）。可用账号数不变时沿用已排定的下一次刷新。全部账号都已移除或需要重新授权时停止计时，重新出现可用账号时恢复。
+账号数据加载后，调度器按已保存的周期启动，无需先打开账号页。开启「后台运行」后隐藏主窗口继续轮询（[D-115](../../decisions.md)；`background_run` 缺省 false，关窗即退出，调度全停）。可用账号数不变时沿用已排定的下一次刷新。全部账号都已移除或需要重新授权时停止计时，重新出现可用账号时恢复。
 
 刷新请求完成但快照里仍有错误时，保留返回的额度和警告，按限流或短暂失败退避。快照中的登录提示不会单独触发重新授权。手动刷新、自动刷新、展开补刷和使用重置卡后返回的额度共用[结果处理](../../../gui/kit/src/pages/accounts/auto_refresh_scheduler.rs)。
+
+### 登录凭证保活（TokenKeeper）
+
+- **独立于自动刷新的自适应 wake**：`ss-app::token_keeper_wake` 启动即看一次，之后有尝试（含失败）60 秒再看、无事 10 分钟再看（10 分钟仍小于 15 分钟提前量）。它调 `ss_accounts::run_due_token_refreshes()`。它不读额度：`service::refresh_tokens_if_due_with` 复用 `prepare_tokens` 的 token 闸门（`AgentRefreshLock` → 重读 → 重判 → `oauth::refresh` → 窄写），只换令牌。自动刷新菜单关着时它照跑；进程不在时照旧没人跑（`background_run` 默认关，关窗即退）。
+- **只看 15 分钟窗口**：`expires_at <= now + token_refresh_lead_seconds(agent)`（`oauth::TOKEN_REFRESH_LEAD_SECONDS = 900`），与 `service::refresh_record_with`、`live_tokens::renewed`、`usage::fetch::tokens_for_read` 同一把尺；Devin Desktop 仍用自己的 120 秒（它一刷会换掉客户端的会话）。`expires_at` 为空的令牌不算到期（不猜）。
+- **预算与退避**：每 agent 每轮最多 3 个账号；失败账号 15 分钟后再试，成功清掉。跳过 `requires_reauth`、API key、没有 `refresh_token` 的账号和 Devin Desktop。状态只在内存里，进程重启清零。
+- **Cursor 登录的到期时间**：OAuth 登录/刷新响应没有 `expires_in`，`expires_at` 从 access token 的 JWT `exp` 读（`oauth/agents/cursor.rs` 的 `fill_jwt_expiry`）；之前 OAuth 登录写 `None` 导致 `needs_refresh` 永远 false。本地导入入口原本就用 `identity::jwt_exp`。
+- **刷新后只回写同会话**：刷新成功且刷新前是当前账号（`reconcile::live_for_agent`）时，客户端 live 的 access 指纹仍等于刷新前那份（两边都有 refresh 指纹时还须相等，`same_session`）才 `switch::snapshot` → `switch::write` 写回新令牌并回读校验；否则不写。写回失败 `service::roll_back` 后只 warn，不推翻已成功的刷新，也不动 `last_used_at`。WorkBuddy 已有 handback 跳过，Cursor 先过 `switch::cursor::writable_tokens`。
+- **Codex 没有默认 profile 让位**：SkillStar 的 Codex 只有 `switch::paths::codex_home` 下的一份 `auth.json`（`switch/codex.rs` 读写同源），没有独立于它、能拿 refresh token 的官方默认 profile；cockpit 的 `DeferredToDefaultProfile` 不适用，same-session 回写已覆盖 Codex。
 
 ## 签到（每日签到）
 

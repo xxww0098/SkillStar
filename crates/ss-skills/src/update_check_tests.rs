@@ -12,6 +12,9 @@ struct RecordedApi {
     trees: HashMap<String, String>,
     commits: HashMap<String, String>,
     rate_limited_until: Option<u64>,
+    /// Every call is refused because the anonymous budget is down to the
+    /// reserve the release check gets.
+    yields: bool,
     calls: Mutex<Vec<String>>,
 }
 
@@ -38,12 +41,13 @@ impl TreeApi for RecordedApi {
         rev: &str,
     ) -> impl Future<Output = Result<ApiRemoteTree, FastPathFailure>> + Send {
         self.calls.lock().unwrap().push(format!("tree:{rev}"));
-        let result = match (self.rate_limited_until, self.trees.get(rev)) {
-            (Some(reset_unix), _) => {
+        let result = match (self.rate_limited_until, self.yields, self.trees.get(rev)) {
+            (Some(reset_unix), _, _) => {
                 Err(self.failure(rev, FastPathFailureKind::RateLimited { reset_unix }))
             }
-            (None, Some(body)) => Ok(parse_tree_response(body).unwrap()),
-            (None, None) => Err(self.failure(rev, FastPathFailureKind::Http { status: 404 })),
+            (None, true, _) => Err(self.failure(rev, FastPathFailureKind::Yielded)),
+            (None, false, Some(body)) => Ok(parse_tree_response(body).unwrap()),
+            (None, false, None) => Err(self.failure(rev, FastPathFailureKind::Http { status: 404 })),
         };
         async move { result }
     }
@@ -219,6 +223,33 @@ fn rate_limit_persists_a_cooldown_and_falls_back_to_clone() {
     let verdicts = run(check_upstream_with(&entries, healthy.clone(), &session()));
     assert_eq!(verdicts["demo"], Upstream::Hash(demo_tree));
     assert!(healthy.calls().is_empty(), "{:?}", healthy.calls());
+}
+
+/// Only the reserve left in the hour: the group falls back to a clone like it
+/// does under a rate limit, the API closes for the rest of the check, and no
+/// cooldown is written — the budget is not spent, and the release check must
+/// still get its request.
+#[test]
+fn a_yield_falls_back_to_clone_without_a_cooldown() {
+    let sandbox = crate::pack_fixture::Sandbox::new();
+    let upstream = tempfile::tempdir().unwrap();
+    let demo_tree = fixture_repo(upstream.path());
+    sandbox.map_github_url(REPO_URL, upstream.path());
+    let entries = vec![
+        ("demo".to_string(), entry("skills/demo", None)),
+        ("other".to_string(), entry("skills/other", None)),
+    ];
+
+    let yielding = Arc::new(RecordedApi {
+        yields: true,
+        ..Default::default()
+    });
+    let verdicts = run(check_upstream_with(&entries, yielding.clone(), &session()));
+    // Both verdicts come from the clone: the fixture has no `skills/other`.
+    assert_eq!(verdicts["demo"], Upstream::Hash(demo_tree));
+    assert_eq!(verdicts["other"], Upstream::Removed);
+    assert_eq!(yielding.calls(), ["tree:HEAD"]);
+    assert!(!cooldown_active(now_unix()));
 }
 
 /// A blank lock ref is the remote default branch. `main` and `master` are

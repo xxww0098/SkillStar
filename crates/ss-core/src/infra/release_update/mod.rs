@@ -183,7 +183,15 @@ fn verdict(current: &str) -> Verdict {
     };
     match offer_in(&record, current) {
         Some(offer) => Verdict::Offer(offer),
-        None if matches!(record.outcome, ReleaseCheckOutcome::Failed { .. }) => Verdict::Unknown,
+        // A check that could not answer says nothing about the offer it
+        // made before: the staged installer is left alone until one does.
+        None if matches!(
+            record.outcome,
+            ReleaseCheckOutcome::Failed { .. } | ReleaseCheckOutcome::RateLimited { .. }
+        ) =>
+        {
+            Verdict::Unknown
+        }
         None => Verdict::Nothing,
     }
 }
@@ -318,8 +326,8 @@ fn retry_delay(attempts: u32) -> Duration {
 /// Bring the installer of the newest release the last check found for this
 /// machine into the cache: start the transfer, resume what an earlier attempt
 /// left, or leave it alone. A failed attempt waits out a growing delay before
-/// it is tried again, so a release that cannot be fetched is not refetched
-/// every hour. Run on the wake (hourly) and after a manual check.
+/// it is tried again, so a release that cannot be fetched is not refetched on
+/// every wake. Run on the wake and after a manual check.
 pub async fn ensure_downloaded(current: &str, now: u64) -> Ensured {
     ensure(current, now, false).await
 }
@@ -331,7 +339,7 @@ pub async fn download_now(current: &str, now: u64) -> Ensured {
 
 /// Start [`ensure_downloaded`] on the ambient tokio runtime, for callers that
 /// must not wait on the transfer. Without a runtime there is nothing to run
-/// it on; the wake picks the release up within the hour.
+/// it on; the wake picks the release up within minutes.
 pub fn spawn_ensure(current: &str) {
     spawn(current, false);
 }

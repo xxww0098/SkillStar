@@ -21,6 +21,7 @@ pub(crate) mod oauth;
 mod reset_card;
 mod service;
 mod token_import;
+mod token_keeper;
 pub(crate) mod usage;
 
 pub mod crypto;
@@ -37,6 +38,7 @@ pub use oauth::{LoginFlow, LoginStart, StartOptions};
 pub use reconcile::AgentLive;
 pub use reset_card::{ResetCardResult, ResetCardWindow, UseResetCardOutcome};
 pub use switch::{RestartOffer, RestartOutcome, SwitchOutcome};
+pub use token_keeper::TokenKeeperOutcome;
 pub use usage::{
     Credits, MoneyAmount, MoneyReading, ResetCardKind, UsageSnapshot, UsageUnit, UsageWindow,
 };
@@ -273,6 +275,13 @@ pub fn use_reset_card(
 /// once a minute; nothing here notifies.
 pub fn run_due_check_ins() -> AccountResult<usize> {
     checkin::run_due_check_ins()
+}
+
+/// Refresh the OAuth tokens of every account inside the 15-minute lead window;
+/// returns how many accounts got a fresh token set and how many were attempted.
+/// The GUI process's adaptive wake calls this. It never reads quota and never notifies.
+pub fn run_due_token_refreshes() -> AccountResult<TokenKeeperOutcome> {
+    token_keeper::run_due_token_refreshes()
 }
 
 /// What each client is serving right now.

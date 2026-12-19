@@ -69,6 +69,22 @@ pub fn refresh_skew_seconds(agent: &str) -> i64 {
         .unwrap_or(DEFAULT_REFRESH_SKEW_SECONDS)
 }
 
+/// The lead time the proactive token keeper and the quota-refresh path use:
+/// long enough that a 60-second wake can never miss the window, without
+/// refreshing on every tick. Devin Desktop keeps its own (smaller) value
+/// because a Devin refresh invalidates the session its client is using.
+pub(crate) const TOKEN_REFRESH_LEAD_SECONDS: i64 = 15 * 60;
+
+/// The effective pre-refresh window for one agent: its own skew, floored at
+/// the shared 15-minute lead (except Devin, see above).
+pub(crate) fn token_refresh_lead_seconds(agent: &str) -> i64 {
+    if crate::Agent::from_id(agent).is_ok_and(|parsed| parsed == crate::Agent::DevinDesktop) {
+        refresh_skew_seconds(agent)
+    } else {
+        refresh_skew_seconds(agent).max(TOKEN_REFRESH_LEAD_SECONDS)
+    }
+}
+
 static REGISTRY: OnceLock<session::Registry> = OnceLock::new();
 
 fn registry() -> &'static session::Registry {

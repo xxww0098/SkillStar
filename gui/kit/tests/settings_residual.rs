@@ -266,6 +266,9 @@ impl SettingsBridge for FakeBridge {
             .push("run_release_check".to_string());
         self.release.clone().ok_or_else(|| "no release".to_string())
     }
+    fn release_record(&self) -> Result<Option<ReleaseRecord>, String> {
+        Ok(self.release.clone())
+    }
     fn diagnose_network(&self) -> Result<DiagnosisDto, String> {
         self.calls.borrow_mut().push("diagnose_network".to_string());
         self.diagnosis

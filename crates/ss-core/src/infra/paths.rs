@@ -281,8 +281,9 @@ pub fn skill_auto_update_state_path() -> PathBuf {
     state_dir().join("skill_auto_update.json")
 }
 
-/// `state/skills/github_api_cooldown.json` — when the GitHub REST rate limit
-/// that update checks hit resets. Until then checks skip the API entirely.
+/// `state/skills/github_api_cooldown.json` — what the latest direct GitHub
+/// API answer said about this machine's anonymous budget: the window's reset
+/// time and the requests left in it (see `github_api_cooldown`).
 pub fn github_api_cooldown_path() -> PathBuf {
     state_dir().join("skills").join("github_api_cooldown.json")
 }

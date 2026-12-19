@@ -4,6 +4,13 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。每条只留现象、根因、规则和自检；改动清单、变异验证与真机复核的逐轮过程不写进来（git 与测试是它们的出处），被后来的代码推翻的说法就地改掉或连条删掉。
 
+## 2026-12-18 - 关于页一直「检查更新失败：GitHub API rate-limit cooldown is active」：技能更新检查花光了匿名额度，304 也计数
+
+- Symptom: 0.3.2 及之前，「设置 → 关于」的「检查更新」长时间回 `GitHub API rate-limit cooldown is active`，上一份记录是 `GitHub API rate limit reached`；当天刚发的 0.3.2 一直发现不了，后台也不补查。
+- Root cause: 三件事叠在一起。一，`api.github.com` 对未登录请求按出口 IP 每小时给 60 次，每个请求都计数，带 `If-None-Match` 的 `304 Not Modified` 也算——文档原先写「304 不消耗配额」，`cache/github-trees/` 的 ETag 缓存只省流量。二，技能更新检查一轮几十个请求（53 个技能、9 个来源组实测 24 个），每次启动和每个检查间隔各跑一轮，30 分钟的间隔下一小时就是 48～72 个，把额度用光；匿名路径上链路把 403 丢成「传输失败」，技能检查既不认限流也不让路，每一组照打。三，版本检查把任何 403 / 429 都当成限流并写死一小时冷却，而 GitHub 的窗口常常几分钟就重置；失败结果落盘后被当成「24 小时内查过」，后台一小时才醒一次，不再补查。
+- Fix: [D-139](./decisions.md#d-139匿名-github-额度里技能更新检查给版本检查让路)。额度读数由 [`github_http.rs`](../crates/ss-core/src/infra/github_http.rs) 从直连应答里统一记（[`github_api_cooldown.rs`](../crates/ss-core/src/infra/github_api_cooldown.rs)），只有应答自己说是限额才算花光、冷却到 GitHub 给的 `reset`；技能检查只剩 10 次时让路；版本检查回 `RateLimited`、不覆盖上一份记录，唤醒改 5 分钟一次，冷却结束自动补查，失败 10 分钟后重试；关于页把这一态写成「稍后自动重试」加几点恢复。
+- Self-check: 怀疑额度被花光时先读 `~/.skillstar/state/skills/github_api_cooldown.json`，再打不计额度的 `curl -s https://api.github.com/rate_limit` 看 `resources.core` 的 `remaining` / `reset`。curl 要走和应用同一条出口才作数（TUN、系统代理、`proxy.json` 任一处不同就是两个额度桶），连打几次看 `used` 是否同一个桶。要验 304 是否计数，拿 `cache/github-trees/` 里缓存的 ETag 对同一个 URL 发 `If-None-Match`，比对前后应答的 `x-ratelimit-used`。文档或注释里再出现「304 不消耗配额」「ETag 缓存减少配额消耗」，就地改掉。
+
 ## 2026-12-18 - 开了后台运行、关掉主窗，Dock 图标还在：隐藏不动 Dock 图标；摘掉再放回的两个坑
 
 - Symptom: 0.3.1 里打开「后台运行」、点红色关闭按钮，主窗不见了、`⌘Tab` 也不列，Dock 里的图标却一直留着。文档当时写的是「Dock 图标变暗」，macOS 27 上量像素是隐与不隐完全一样。

@@ -340,15 +340,44 @@ fn records_roundtrip_and_gate_the_auto_check() {
 
     assert_eq!(last_record(), None);
 
-    assert!(should_auto_check(1_000, "0.0.1"));
+    assert!(should_auto_check(1_000, "0.0.1", Occasion::Launch));
 
     persist_record("0.0.1", available("v0.0.2", RELEASES_PAGE_URL));
     let record = last_record().expect("record persisted");
     assert_eq!(record.current_version, "0.0.1");
     assert_eq!(record.outcome, available("v0.0.2", RELEASES_PAGE_URL));
     assert_eq!(last_record_for("0.0.1"), Some(record.clone()));
-    assert!(!should_auto_check(record.last_checked_unix + 60, "0.0.1"));
-    assert!(should_auto_check(record.last_checked_unix + 24 * 60 * 60, "0.0.1"));
+    assert!(
+        !should_auto_check(record.last_checked_unix + 60, "0.0.1", Occasion::Periodic)
+    );
+    assert!(should_auto_check(
+        record.last_checked_unix + PERIODIC_CHECK_INTERVAL_SECS,
+        "0.0.1",
+        Occasion::Periodic
+    ));
+}
+
+/// Every launch checks, however recent the last answer is: restarting to
+/// pick up a new version must not wait for the hourly tick. Only a launch
+/// right behind another check (an updater relaunching, a crash loop) learns
+/// nothing and skips; the periodic tick at the same moment still waits.
+#[test]
+fn every_launch_checks_unless_one_just_did() {
+    let _sandbox = Sandbox::new();
+    persist_record("0.0.1", ReleaseCheckOutcome::UpToDate);
+    let checked = last_record().unwrap().last_checked_unix;
+
+    assert!(
+        !should_auto_check(checked + LAUNCH_MIN_GAP_SECS - 1, "0.0.1", Occasion::Launch)
+    );
+    assert!(should_auto_check(checked + LAUNCH_MIN_GAP_SECS, "0.0.1", Occasion::Launch));
+    assert!(should_auto_check(checked + 5 * 60, "0.0.1", Occasion::Launch));
+    assert!(!should_auto_check(checked + 5 * 60, "0.0.1", Occasion::Periodic));
+
+    // A failed answer is not waited out at launch either.
+    persist_record("0.0.1", failed("connection refused"));
+    let checked = last_record().unwrap().last_checked_unix;
+    assert!(should_auto_check(checked + LAUNCH_MIN_GAP_SECS, "0.0.1", Occasion::Launch));
 }
 
 /// A record written by another version does not speak for this one: right
@@ -361,6 +390,186 @@ fn a_record_of_another_version_is_not_shown_and_lets_the_wake_check_again() {
     let now = last_record().unwrap().last_checked_unix + 60;
 
     assert_eq!(last_record_for("0.0.2"), None);
-    assert!(should_auto_check(now, "0.0.2"));
+    assert!(should_auto_check(now, "0.0.2", Occasion::Periodic));
+    assert!(should_auto_check(now, "0.0.2", Occasion::Launch));
     assert_eq!(last_record_for("0.0.1").unwrap().current_version, "0.0.1");
+}
+
+/// A failed check must not silence the wake for an hour: it is tried again
+/// within minutes, while a check that answered waits the full hour.
+#[test]
+fn a_failed_check_is_retried_soon_and_an_answered_one_waits_an_hour() {
+    let _sandbox = Sandbox::new();
+    persist_record("0.0.1", failed("connection refused"));
+    let checked = last_record().unwrap().last_checked_unix;
+    assert!(!should_auto_check(checked + 60, "0.0.1", Occasion::Periodic));
+    assert!(
+        !should_auto_check(checked + FAILED_RETRY_SECS - 1, "0.0.1", Occasion::Periodic)
+    );
+    assert!(should_auto_check(checked + FAILED_RETRY_SECS, "0.0.1", Occasion::Periodic));
+
+    persist_record("0.0.1", ReleaseCheckOutcome::UpToDate);
+    let checked = last_record().unwrap().last_checked_unix;
+    assert!(!should_auto_check(checked + FAILED_RETRY_SECS, "0.0.1", Occasion::Periodic));
+    assert!(!should_auto_check(
+        checked + PERIODIC_CHECK_INTERVAL_SECS - 1,
+        "0.0.1",
+        Occasion::Periodic
+    ));
+    assert!(should_auto_check(
+        checked + PERIODIC_CHECK_INTERVAL_SECS,
+        "0.0.1",
+        Occasion::Periodic
+    ));
+}
+
+/// A check that was turned away while the anonymous budget was spent left the
+/// old record in place. Once that window has closed the wake checks again,
+/// whether the record is recent or not — and only until a newer check
+/// answers.
+#[test]
+fn a_spent_budget_reopens_the_check_after_its_window_closes() {
+    let _sandbox = Sandbox::new();
+    persist_record("0.0.1", ReleaseCheckOutcome::UpToDate);
+    let checked = last_record().unwrap().last_checked_unix;
+    github_api_cooldown::record(checked + 300);
+    assert!(
+        !should_auto_check(checked + 60, "0.0.1", Occasion::Periodic),
+        "still cooling down"
+    );
+    assert!(
+        should_auto_check(checked + 301, "0.0.1", Occasion::Periodic),
+        "the window closed"
+    );
+    assert!(
+        should_auto_check(checked + 3_600, "0.0.1", Occasion::Periodic),
+        "no later check yet"
+    );
+
+    // The check after the window answers and writes a newer record: that is
+    // enough, for as long as that record is fresh.
+    write_record_at(checked + 301, ReleaseCheckOutcome::UpToDate);
+    assert!(!should_auto_check(checked + 3_600, "0.0.1", Occasion::Periodic));
+    assert!(should_auto_check(
+        checked + 301 + PERIODIC_CHECK_INTERVAL_SECS,
+        "0.0.1",
+        Occasion::Periodic
+    ));
+}
+
+/// A check written down — by the wake, or by anything else that ran one —
+/// reaches whoever follows, so an open About section reads the new record.
+#[test]
+fn a_written_check_reaches_its_subscribers() {
+    let _sandbox = Sandbox::new();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("a current-thread runtime");
+    let mut written = subscribe();
+    let next = |written: &mut tokio::sync::watch::Receiver<u64>| {
+        // The timer needs the runtime's context, so the wait is built inside it.
+        runtime
+            .block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(5), written.changed()).await
+            })
+            .expect("the write is announced")
+            .expect("the sender is alive");
+        *written.borrow_and_update()
+    };
+
+    // The count is shared by the whole process, so only the order is pinned:
+    // every write of ours wakes the subscriber, and a late one reads the
+    // latest count without waiting.
+    persist_record("0.0.1", ReleaseCheckOutcome::UpToDate);
+    let first = next(&mut written);
+    assert!(first >= 1);
+    persist_record("0.0.1", ReleaseCheckOutcome::UpToDate);
+    let second = next(&mut written);
+    assert!(second > first);
+    assert!(*subscribe().borrow() >= second);
+}
+
+/// A record as a check answered at `last_checked_unix` would have written it.
+fn write_record_at(last_checked_unix: u64, outcome: ReleaseCheckOutcome) {
+    let record = ReleaseCheckRecord {
+        last_checked_unix,
+        current_version: "0.0.1".to_string(),
+        outcome,
+    };
+    let path = crate::infra::paths::app_release_check_state_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_string(&record).unwrap()).unwrap();
+}
+
+/// A record written by 0.3.2 or earlier, when every 403 was written down as
+/// a failed check, still reads as a failure and is retried like one.
+#[test]
+fn an_older_rate_limit_record_reads_as_a_failed_check() {
+    let _sandbox = Sandbox::new();
+    let path = crate::infra::paths::app_release_check_state_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        r#"{"last_checked_unix":1000,"current_version":"0.3.1","outcome":{"kind":"failed","reason":"GitHub API rate limit reached"}}"#,
+    )
+    .unwrap();
+    let record = last_record_for("0.3.1").expect("the record loads");
+    assert_eq!(record.outcome, failed("GitHub API rate limit reached"));
+    assert!(!should_auto_check(1000 + 60, "0.3.1", Occasion::Periodic));
+    assert!(should_auto_check(1000 + FAILED_RETRY_SECS, "0.3.1", Occasion::Periodic));
+}
+
+fn rejection(
+    status: u16,
+    detail: Option<&str>,
+    rate_limited_until: Option<u64>,
+) -> AnonymousError {
+    AnonymousError::answered(RELEASES_LATEST_API_URL, status, detail, rate_limited_until)
+}
+
+/// Only an answer that says the budget is spent is a rate limit. Any other
+/// 403 used to put every consumer into an hour-long cooldown and show up as
+/// "GitHub API rate limit reached".
+#[test]
+fn a_rejection_is_classified_by_what_the_answer_said() {
+    assert_eq!(
+        classify_rejection(&rejection(404, Some("Not Found"), None)),
+        ReleaseCheckOutcome::NoPublishedRelease
+    );
+    assert_eq!(
+        classify_rejection(&rejection(
+            403,
+            Some("API rate limit exceeded for 203.0.113.7."),
+            Some(1_700_000_000)
+        )),
+        ReleaseCheckOutcome::RateLimited {
+            resets_at_unix: 1_700_000_000
+        }
+    );
+    assert_eq!(
+        classify_rejection(&rejection(
+            403,
+            Some("Resource not accessible by integration"),
+            None
+        )),
+        failed("GitHub answered HTTP 403: Resource not accessible by integration")
+    );
+    assert_eq!(
+        classify_rejection(&rejection(502, None, None)),
+        failed(&format!("{RELEASES_LATEST_API_URL} returned HTTP 502"))
+    );
+}
+
+/// The rate-limited outcome names when the budget comes back, and it
+/// serializes like its siblings.
+#[test]
+fn a_rate_limited_outcome_names_the_reset() {
+    let outcome = ReleaseCheckOutcome::RateLimited {
+        resets_at_unix: 1_700_000_000,
+    };
+    assert_eq!(
+        serde_json::to_string(&outcome).unwrap(),
+        r#"{"kind":"rate_limited","resets_at_unix":1700000000}"#
+    );
 }

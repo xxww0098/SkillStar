@@ -7,6 +7,7 @@ pub mod channel_ops;
 mod mcp_router;
 mod channel_wake;
 mod checkin_wake;
+mod token_keeper_wake;
 pub mod cli;
 pub mod project_skill_approval;
 mod release_check_wake;

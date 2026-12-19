@@ -12,10 +12,14 @@
 //! Credentials never enter the git session (D-014). When the user already has
 //! a SkillStar GitHub App session, that token is sent as an HTTP Bearer so
 //! the request uses the authenticated 5 000/hour budget instead of the
-//! anonymous 60/hour IP budget. Otherwise the call stays anonymous. Private
-//! repositories, rate limits, network failures, and truncated trees all fall
-//! back to the authenticated git fetch; a broken or unavailable API therefore
-//! never degrades update correctness — only speed.
+//! anonymous 60/hour IP budget. Otherwise the call stays anonymous, and that
+//! budget is shared with the release check: it counts every request, a
+//! `304 Not Modified` included, so the ETag cache below saves bandwidth and
+//! no quota. Once only a few requests are left in the hour the fast path
+//! yields them ([`FastPathFailureKind::Yielded`]) and the check goes to git.
+//! Private repositories, rate limits, network failures, and truncated trees
+//! all fall back to the authenticated git fetch; a broken or unavailable API
+//! therefore never degrades update correctness — only speed.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -60,6 +64,10 @@ pub enum FastPathFailureKind {
     RateLimited {
         reset_unix: u64,
     },
+    /// The anonymous budget is down to its last requests and the rest of the
+    /// hour is left to the release check, which needs one. Same fallback as a
+    /// rate limit; no cooldown, because the budget is not spent.
+    Yielded,
     /// HTTP failure that is a designed fallback (private repo, missing ref).
     Http {
         status: u16,
@@ -78,6 +86,15 @@ impl FastPathFailure {
         }
     }
 
+    fn yielded(owner: &str, repo: &str, git_ref: &str) -> Self {
+        Self {
+            owner: owner.to_string(),
+            repo: repo.to_string(),
+            git_ref: git_ref.to_string(),
+            kind: FastPathFailureKind::Yielded,
+        }
+    }
+
     fn response(owner: &str, repo: &str, git_ref: &str, message: String) -> Self {
         Self {
             owner: owner.to_string(),
@@ -87,11 +104,11 @@ impl FastPathFailure {
         }
     }
 
-    /// Private repos, missing refs, and rate limits are the documented
-    /// fallback — they are not operational faults.
+    /// Private repos, missing refs, a yielded budget, and rate limits are the
+    /// documented fallback — they are not operational faults.
     pub fn is_expected(&self) -> bool {
         match self.kind {
-            FastPathFailureKind::RateLimited { .. } => true,
+            FastPathFailureKind::RateLimited { .. } | FastPathFailureKind::Yielded => true,
             FastPathFailureKind::Http { status } => matches!(status, 401 | 403 | 404),
             FastPathFailureKind::Transport(_) | FastPathFailureKind::Response(_) => false,
         }
@@ -108,6 +125,11 @@ impl std::fmt::Display for FastPathFailure {
             FastPathFailureKind::RateLimited { .. } => write!(
                 formatter,
                 "GitHub Trees API rate limited for {}/{}@{}",
+                self.owner, self.repo, self.git_ref
+            ),
+            FastPathFailureKind::Yielded => write!(
+                formatter,
+                "GitHub Trees API yielded the remaining anonymous budget to the release check for {}/{}@{}",
                 self.owner, self.repo, self.git_ref
             ),
             FastPathFailureKind::Http { status } => write!(
@@ -349,16 +371,15 @@ async fn api_get(
             )
         })?
     } else {
+        // The anonymous budget is this machine's and the release check needs
+        // one request of it: with only the reserve left, go to git now.
+        if ss_core::infra::github_api_cooldown::reserved(ss_core::infra::github_api_cooldown::now_unix())
+        {
+            return Err(FastPathFailure::yielded(owner, repo, git_ref));
+        }
         ss_core::infra::github_http::get_anonymous_with_headers(&url, API_TIMEOUT, &headers)
             .await
-            .map_err(|error| {
-                FastPathFailure::transport(
-                    owner,
-                    repo,
-                    git_ref,
-                    format!("Failed to call GitHub Trees API: {error:#}"),
-                )
-            })?
+            .map_err(|error| failure_from_chain(&error, owner, repo, git_ref))?
     };
     let status = response.status();
     if status == StatusCode::NOT_MODIFIED
@@ -398,6 +419,31 @@ async fn api_get(
         store_cached_response(&url, &etag, &body);
     }
     Ok(body)
+}
+
+/// What the anonymous chain's failure means for the fast path. The chain has
+/// already read the answer and started the cooldown when the budget was
+/// spent; the rest is a transport failure.
+fn failure_from_chain(
+    error: &anyhow::Error,
+    owner: &str,
+    repo: &str,
+    git_ref: &str,
+) -> FastPathFailure {
+    match error.downcast_ref::<ss_core::infra::github_http::AnonymousError>() {
+        Some(rejection) if let Some(reset_unix) = rejection.rate_limited_until => FastPathFailure {
+            owner: owner.to_string(),
+            repo: repo.to_string(),
+            git_ref: git_ref.to_string(),
+            kind: FastPathFailureKind::RateLimited { reset_unix },
+        },
+        _ => FastPathFailure::transport(
+            owner,
+            repo,
+            git_ref,
+            format!("Failed to call GitHub Trees API: {error:#}"),
+        ),
+    }
 }
 
 pub(crate) fn classify_http_failure(
@@ -606,5 +652,64 @@ mod tests {
         let failure = classify_http_failure(500, Some(12), None, "o", "r", "main", 1);
         assert!(!failure.is_expected());
         assert!(!failure.is_rate_limited());
+    }
+
+    #[test]
+    fn a_yield_is_an_expected_fallback_and_not_a_rate_limit() {
+        let failure = FastPathFailure::yielded("o", "r", "main");
+        assert!(failure.is_expected());
+        assert!(!failure.is_rate_limited());
+        assert_eq!(failure.kind, FastPathFailureKind::Yielded);
+        assert_eq!(
+            failure.to_string(),
+            "GitHub Trees API yielded the remaining anonymous budget to the release check for o/r@main"
+        );
+    }
+
+    /// An anonymous 403 that says the budget is spent is a rate limit with the
+    /// reset GitHub named — not a transport failure that every group retries.
+    #[test]
+    fn a_spent_budget_from_the_chain_is_a_rate_limit() {
+        let rejection = ss_core::infra::github_http::AnonymousError::answered(
+            "https://api.github.com/repos/o/r/git/trees/main",
+            403,
+            Some("API rate limit exceeded for 203.0.113.7."),
+            Some(1_700_000_000),
+        );
+        let failure = failure_from_chain(
+            &anyhow::Error::new(rejection),
+            "o",
+            "r",
+            "main",
+        );
+        assert!(failure.is_rate_limited());
+        assert_eq!(
+            failure.kind,
+            FastPathFailureKind::RateLimited {
+                reset_unix: 1_700_000_000
+            }
+        );
+
+        let refused = ss_core::infra::github_http::AnonymousError::answered(
+            "https://api.github.com/repos/o/r/git/trees/main",
+            403,
+            Some("Resource not accessible by integration"),
+            None,
+        );
+        let failure = failure_from_chain(&anyhow::Error::new(refused), "o", "r", "main");
+        assert!(!failure.is_rate_limited());
+        assert_eq!(
+            failure.kind,
+            FastPathFailureKind::Transport(
+                "Failed to call GitHub Trees API: https://api.github.com/repos/o/r/git/trees/main returned HTTP 403".to_string()
+            )
+        );
+
+        let offline = anyhow::anyhow!("boom");
+        let failure = failure_from_chain(&offline, "o", "r", "main");
+        assert_eq!(
+            failure.kind,
+            FastPathFailureKind::Transport("Failed to call GitHub Trees API: boom".to_string())
+        );
     }
 }

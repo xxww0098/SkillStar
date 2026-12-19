@@ -45,7 +45,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 
 当前实现使用 GPUI Kit（Rust 界面，D-137）、Rust/Tokio、SQLite（`rusqlite`）、JSON/TOML 配置、gitoxide/git 子进程，以及 HTTPS 传输。精确版本只从 manifest 读取。
 
-托盘与全局快捷键使用主事件循环创建的 `tray-icon` 和 `global-hotkey` 句柄。偏好关闭或壳释放时撤销注册。macOS 与 Windows 的账号右键菜单复用 tray-icon 的系统菜单和事件入口，其他平台由 GPUI 在点击位置显示同一组操作。进入智能体设置时，后台先读取注册表和部署偏好，再按启用的全局目录去重读取托管状态。展开行会重新读取，共享目录的行共用最新结果和写入状态。写入使同一目录尚未返回的查询失效。关于页的工具探测和手动版本检查独立执行，均由设置页在后台发起；检查到新版本的同时在后台开始下载安装包，关于页的升级卡跟随下载状态（[D-138](./decisions.md#d-138应用更新在后台静默下载用户点了才安装并重启)）。项目页首次激活时通过后台任务读取注册表。项目选择、副本检查和待批计划分别校验请求序号，切换项目后不接收旧项目的回包，保存或修改登记信息时也会使未完成的选择请求失效。
+托盘与全局快捷键使用主事件循环创建的 `tray-icon` 和 `global-hotkey` 句柄。偏好关闭或壳释放时撤销注册。macOS 与 Windows 的账号右键菜单复用 tray-icon 的系统菜单和事件入口，其他平台由 GPUI 在点击位置显示同一组操作。进入智能体设置时，后台先读取注册表和部署偏好，再按启用的全局目录去重读取托管状态。展开行会重新读取，共享目录的行共用最新结果和写入状态。写入使同一目录尚未返回的查询失效。关于页的工具探测和手动版本检查独立执行，均由设置页在后台发起；检查到新版本的同时在后台开始下载安装包，关于页的升级卡跟随下载状态（[D-138](./decisions.md#d-138应用更新在后台静默下载用户点了才安装并重启)），检查记录跟随后台每次写盘的结果（[D-140](./decisions.md#d-140版本检查每次启动都查运行期间每小时查)）。项目页首次激活时通过后台任务读取注册表。项目选择、副本检查和待批计划分别校验请求序号，切换项目后不接收旧项目的回包，保存或修改登记信息时也会使未完成的选择请求失效。
 
 账号页在后台调用 `ss_accounts::list_with_live`，用同一次本机登录状态读取生成首屏账号列表与各客户端的在役身份。智能体顺序和选中状态由界面保留，迟到的对账结果不能改写切号或导入已确认的身份。托盘入口开启时预建一个隐藏的 GPUI 窗口。展示时挂载账号页的额度视图，收起时解除挂载并停止窗口专有定时器和鼠标监听。偏好关闭后释放原生窗口。macOS 的本地和全局鼠标监听仅将外点信号交给主线程任务，不在系统回调内操作 GPUI。额度视图在布局后回报面板高度，仅独立托盘窗据此调整原生窗口。Windows 在任务栏上方弹出时通过 SetWindowPos 保持下沿位置。额度长图在隐藏窗口分段绘制，PNG 编码在后台执行。macOS 分享菜单和代理保留在主线程，随发起分享的窗口释放。
 
@@ -69,7 +69,7 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 | 技能 update 可用状态与同仓发现 | `~/.skillstar/state/skill_updates.json`（由 `skill_update_states.json` 迁入） | `ss-skills::update_state` 唯一所有者；保存每技能 `update_available/upstream_change/checked_at/beside_skills` 投影 |
 | 技能安装内容基线 | 已并入 `~/.skillstar/data/skills/library.json`（`baselineHash`，向下兼容读取旧 `install_baselines.json`） | `ss-skills::install_baseline`；排除运行产物后的内容 hash，供自动更新与手动修改备份判断 |
 | 本机仓库收藏与导入历史 | `~/.skillstar/data/skills/favorites.json` 与 `~/.skillstar/data/skills/repo_history.json` | `ss-skills::repo_favorites` 与 `ss-git::repo_history` |
-| GitHub API 限流冷却与 ETag 缓存 | `~/.skillstar/state/skills/github_api_cooldown.json` 与 `~/.skillstar/cache/github-trees/` | `ss-skills::update_check` 与 `ss-skills::update_api`；ETag 304 条件响应不消耗 GitHub API 配额 |
+| GitHub 匿名额度读数与 ETag 缓存 | `~/.skillstar/state/skills/github_api_cooldown.json` 与 `~/.skillstar/cache/github-trees/` | 读数由 `ss-core::infra::github_http` 从直连 `api.github.com` 的应答里记（`github_api_cooldown`），技能更新检查与版本检查共用同一份额度（见[网络](#网络)）；ETag 缓存属于 `ss-skills::update_api`，只省流量，304 同样计入额度 |
 | 应用更新的暂存安装包与记录 | `~/.skillstar/cache/app-updates/<资产名>` 与 `~/.skillstar/state/app/release_update.json`；版本检查记录 `state/app/release_check.json`；换包脚本、日志与挂载点 `runtime/app-update/<pid>/` | `ss-core::infra::release_update`：下载、按 Release 登记的字节数与 SHA-256 摘要校验、暂存、换包脚本。安装包只在记录说本机能装、且比运行中的版本新时留着，新版本不再可装就清掉；换包只在用户点了「安装并重启」之后、在这个进程退出之后发生（[D-138](./decisions.md#d-138应用更新在后台静默下载用户点了才安装并重启)） |
 | 本机团队智能（learnings / usage / recall / friction） | `~/.skillstar/state/team.json` | `ss-skills::team`；schema v1，未来版本 fail-closed。不是已删除的 `learning/` 教程树 |
 | Agent profile、部署模式偏好与临时技能恢复 journal；可消费的技能部署 | `~/.skillstar/config/profiles.toml`；Agent 用户级目录或项目内 `.agents/skills`/专属目录 | `ss-skills::agents` 持有启用状态、全局默认及逐 Agent `symlink \| copy` 模式与恢复 journal；`deployment::shared_coord` 协调 `~/.agents/skills` 引用计数与双加载去重；Windows 下 `antigravity` / `crush` 禁用 junction 回退直转 Copy |
@@ -109,13 +109,14 @@ SKILL.md frontmatter 解析、诊断与安装门禁统一归技能域；发现�
 - 规范副本经暂存交换写入，不在原目录上覆盖。配置与状态等覆盖写入仍使用临时文件和原子替换。
 - 本地扫描、检测等只读动作不得创建用户目录；用户主动导入远程来源允许写入可清理的导入缓存。
 - 技能从获取到纳管的规则见 [Skills 生命周期](./features/skills/README.md#生命周期)。普通导入的持久 Git 缓存由 `ss-skills::fetch` 拥有，以仓库/ref 互斥；完整快照仍用临时 checkout。规范副本是独立目录。Agent 与项目侧只触碰 `deployment::ownership` 判定为 SkillStar 拥有的条目。每次扫描或物化均经操作级 Git session，跨请求只复用仓库对象，不保存认证 session。手动更新在上游 tree 变化时覆盖式重装；自动更新按安装基线跳过已改副本。安装来源只在 `skill_lock` 里。
-- `skillstar doctor` 与设置存储页的修复、纳管都在 `ss-app` 里调用域计划：健康是 `ss-skills::health`，纳管是 `ss-skills::local_skill::intake`。GUI 存活期间的监测仍由 `skill_wake` 与 `channel_wake` 唤醒，不在壳里另计时。账号的自动签到同理：`checkin_wake` 每 60 秒调一次 `ss_accounts::run_due_check_ins()`，到没到点、怎么领全由账号域按每份答案的 `ask_again_at` 决定（[D-129](./decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)）；`ss-app → ss-accounts` 这条依赖边只为这一件事存在。
+- `skillstar doctor` 与设置存储页的修复、纳管都在 `ss-app` 里调用域计划：健康是 `ss-skills::health`，纳管是 `ss-skills::local_skill::intake`。GUI 存活期间的监测仍由 `skill_wake` 与 `channel_wake` 唤醒，不在壳里另计时。账号的自动签到同理：`checkin_wake` 每 60 秒调一次 `ss_accounts::run_due_check_ins()`，到没到点、怎么领全由账号域按每份答案的 `ask_again_at` 决定（[D-129](./decisions.md#d-129自动签到按账号显式开启只打上游自己的签到接口)）；`ss-app → ss-accounts` 这条依赖边承载账号域的后台唤醒：账号自动签到和登录凭证保活。登录凭证的后台保活由 `token_keeper_wake` 按自适应节奏（有尝试（含失败）后 60 秒，无事 10 分钟）调 `ss_accounts::run_due_token_refreshes()`，只看 `expires_at` 在 15 分钟窗口内的 OAuth 账号；刷新成功且客户端仍持同一会话时由账号域把新令牌写回（[D-141](./decisions.md#d-141oauth-登录凭证保活独立-60-秒-tokenkeeper15-分钟提前量)、[D-142](./decisions.md#d-142tokenkeeper-同会话回写与自适应唤醒)）。
 - 判断一个条目是否指向 canonical 副本只有一个实现；symlink 与 Windows junction 必须由同一入口解析。
 
 ### 网络
 
 - HTTP 请求（包括短探测与不允许重定向的公开审计查询）统一走 `ss-core::infra::http_client` 的 `probe_http_client` / `probe_http_client_no_redirect`，共享同一份 `proxy.json` 指纹缓存（按 `(fingerprint, timeout)` 缓存，连接超时 10s）。不另读一套代理；SOCKS5 出网使用 `socks5h`（远端 DNS）；bypass 列表进入 client fingerprint。大文件的流式下载（应用更新的安装包）走同一处的 `probe_http_client_streaming`：同一份代理设置与连接预算，但没有总时限，只有一次读停 60s 才算断；它每次调用新建 client，不动上面的缓存。下载与版本检查一样自带 `User-Agent: skillstar/<运行中的版本>`。
 - 匿名 GitHub 族 HTTP（raw / codeload / objects / gist / 无凭据的 `api.github.com`）经 `github_http::get_anonymous` 走健康加速源链，失败回直连。带 `Authorization` 的请求禁止进入该入口。
+- 匿名 GitHub 额度（[D-139](./decisions.md#d-139匿名-github-额度里技能更新检查给版本检查让路)）：`api.github.com` 对未登录请求按出口 IP 每小时给 60 次，每个请求都计数，回 `304 Not Modified` 的条件请求也一样；本机的技能更新检查和版本检查共用这一份。`github_http` 把每次**直连**应答里的 `x-ratelimit-remaining` / `x-ratelimit-reset` 记进 `state/skills/github_api_cooldown.json`（加速源的应答说的是加速源自己的额度，不读），应答说额度花光时（`x-ratelimit-remaining: 0`、429、带 `Retry-After` 或正文写明 rate limit 的 403）由它当场记下冷却，到 GitHub 给的 `reset` 为止；没有 reset 才按一小时。花光期间两者都不请求 API：技能检查直接走克隆，版本检查回 `RateLimited`、不覆盖上一份记录。额度只剩 10 次（`github_api_cooldown::YIELD_BELOW`）时技能更新检查也让路，把余下的留给版本检查——它一天最多一次请求，而技能检查一轮就要几十次。
 - GitHub mirror 影响单次 Git 命令与匿名 HTTP，不修改用户全局 Git 配置；连续失败熔断 20 分钟，保存配置重置；传输失败允许直接 GitHub fallback。
 - `ss-skills::github_auth` 的 GitHub App 用户登录使用设备授权流；access/refresh token 只经凭据抽象读写，设备码和已解析身份只保存在进程内。到期时间必须来自 GitHub 响应元数据，登出同时清除本地凭据、待处理授权与内存身份。
 - 私有 GitHub 仓库的扫描、克隆、检查和更新由 `ss-git` 的统一 Git operation session 执行。session 在开始时从认证 facade 取得短期 access token，只向规范化的 `github.com` HTTPS 操作注入临时 askpass 环境；它不得持久化凭据，并负责非交互、代理、取消、进度和敏感信息清洗。CLI 与 GPUI Kit 界面复用同一域入口。

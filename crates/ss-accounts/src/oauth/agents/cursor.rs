@@ -98,7 +98,17 @@ pub(crate) fn refresh(tokens: &TokenSet) -> OAuthResult<TokenSet> {
     let refresh_token = crate::oauth::agents::refresh_token_of(AGENT_ID, tokens)?;
     let body = refresh_body(&refresh_token);
     let refreshed = token::post_json_tokens(TOKEN_ENDPOINT, &body, TokenFlavor::Camel)?;
-    Ok(token::carry_over(tokens, refreshed))
+    Ok(token::carry_over(tokens, fill_jwt_expiry(refreshed)))
+}
+
+/// Cursor's token responses do not carry an expiry. Its access token is a JWT
+/// whose `exp` is the only expiry the provider gives us, so read it there.
+/// A value the response did state always wins; an opaque token stays `None`.
+fn fill_jwt_expiry(mut tokens: TokenSet) -> TokenSet {
+    if tokens.expires_at.is_none() {
+        tokens.expires_at = crate::identity::jwt_exp(&tokens.access_token);
+    }
+    tokens
 }
 
 /// Read one poll answer: only a body that carries both tokens finishes the
@@ -109,13 +119,13 @@ pub(crate) fn parse_poll_body(body: &str) -> Option<(TokenSet, Option<String>)> 
     let refresh_token = string_field(&value, &["refreshToken", "refresh_token"])?;
     let auth_id = string_field(&value, &["authId", "auth_id"]);
     Some((
-        TokenSet {
+        fill_jwt_expiry(TokenSet {
             access_token,
             refresh_token: Some(refresh_token),
             id_token: None,
             expires_at: None,
             token_type: "Bearer".to_string(),
-        },
+        }),
         auth_id,
     ))
 }
@@ -324,6 +334,35 @@ mod tests {
                 "{status} must stay retryable"
             );
         }
+    }
+
+    #[test]
+    fn poll_body_reads_the_access_token_jwt_expiry() {
+        let jwt = crate::oauth::jwt::test_token(&json!({ "exp": 1_800_000_000_i64 }));
+        let body = json!({ "accessToken": jwt, "refreshToken": "r" }).to_string();
+        let (tokens, _) = parse_poll_body(&body).expect("both tokens");
+        assert_eq!(tokens.expires_at, Some(1_800_000_000));
+
+        let opaque = json!({ "accessToken": "opaque", "refreshToken": "r" }).to_string();
+        let (tokens, _) = parse_poll_body(&opaque).expect("both tokens");
+        assert_eq!(tokens.expires_at, None);
+    }
+
+    #[test]
+    fn jwt_expiry_never_overwrites_an_explicit_expiry() {
+        let jwt = crate::oauth::jwt::test_token(&json!({ "exp": 1_800_000_000_i64 }));
+        let stated = TokenSet {
+            access_token: jwt.clone(),
+            expires_at: Some(123),
+            ..TokenSet::default()
+        };
+        assert_eq!(fill_jwt_expiry(stated).expires_at, Some(123));
+        let missing = TokenSet {
+            access_token: jwt,
+            expires_at: None,
+            ..TokenSet::default()
+        };
+        assert_eq!(fill_jwt_expiry(missing).expires_at, Some(1_800_000_000));
     }
 
     #[test]

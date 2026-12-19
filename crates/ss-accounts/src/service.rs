@@ -84,80 +84,15 @@ pub(crate) fn refresh_record_with(
     refresh_tokens: OAuthRefresh,
     read_usage: UsageRead,
 ) -> AccountResult<Account> {
-    let mut stored = store::get(id)?;
+    let TokenReadiness {
+        stored,
+        mut tokens,
+        mut state,
+        mut tokens_changed,
+        mut state_changed,
+        ..
+    } = prepare_tokens(id, refresh_tokens)?;
     let agent = stored.agent.clone();
-    Agent::from_id(&agent)?;
-    let disk_tokens = stored.tokens()?;
-    let mut tokens = disk_tokens.clone();
-    let disk_state = stored.provider_state()?;
-    let mut state = disk_state.clone();
-    sessions::heal_cursor_tokens_from_local(&stored, &mut tokens);
-    let mut tokens_changed = tokens != disk_tokens;
-    let mut state_changed = false;
-
-    // Align pre-refresh skew with usage::fetch::tokens_for_read (300s) for
-    // OAuth-refreshable agents so rotation stays serialized under AgentRefreshLock
-    // and never leaks into the unlocked quota-HTTP phase.
-    let refresh_skew = if agent == Agent::DevinDesktop.id() {
-        crate::oauth::refresh_skew_seconds(&agent)
-    } else {
-        crate::oauth::refresh_skew_seconds(&agent).max(300)
-    };
-
-    if tokens.needs_refresh(now_secs(), refresh_skew) {
-        // Hold per-agent lock ONLY around token rotation + persistence so slow
-        // quota HTTP calls never block activate() or other accounts' refreshes.
-        let _refresh_guard = store::AgentRefreshLock::acquire(&agent)?;
-        stored = store::get(id)?;
-        let locked_disk_tokens = stored.tokens()?;
-        tokens = locked_disk_tokens.clone();
-        let locked_disk_state = stored.provider_state()?;
-        state = locked_disk_state.clone();
-        sessions::heal_cursor_tokens_from_local(&stored, &mut tokens);
-        tokens_changed = tokens != locked_disk_tokens;
-        state_changed = false;
-        if tokens.needs_refresh(now_secs(), refresh_skew) {
-            match refresh_tokens(&agent, &tokens, state.as_ref()) {
-                Ok(outcome) => {
-                    tokens = outcome.tokens;
-                    if outcome.provider_state.is_some() {
-                        state = outcome.provider_state;
-                    }
-                    stored = store::update(id, |account| {
-                        account.set_tokens(&tokens)?;
-                        account.set_provider_state(state.as_ref())?;
-                        Ok(())
-                    })?;
-                    tokens_changed = false;
-                    state_changed = false;
-                }
-                Err(error) => {
-                    let classified = AccountError::from(error);
-                    if !matches!(classified, AccountError::AuthRequired(_)) {
-                        return Err(classified);
-                    }
-                    // WorkBuddy（D-130）：被拒多半是客户端已经换过这套会话。它在服务同一个
-                    // 账号时，拿它文件里的那一套顶上；顶得上就不算登录失效。
-                    match switch::workbuddy::tokens_after_a_rejection(
-                        &stored,
-                        &tokens,
-                        refresh_tokens,
-                        now_secs(),
-                        refresh_skew,
-                    ) {
-                        Some(Ok(fresher)) => {
-                            tokens = fresher;
-                            tokens_changed = true;
-                        }
-                        _ => {
-                            mark_requires_reauth(id)?;
-                            return Err(classified);
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     let local_identity = if agent == Agent::Grok.id() {
         switch::live(&agent)
@@ -273,6 +208,128 @@ pub(crate) fn refresh_record_with(
         account.requires_reauth = requires_reauth;
         Ok(())
     })
+}
+
+/// The account after the token half of a refresh. `tokens_changed` and
+/// `state_changed` say whether the caller's final narrow write still has
+/// something to store (a local-session heal is the path that changes tokens
+/// without a provider refresh).
+struct TokenReadiness {
+    stored: Account,
+    tokens: TokenSet,
+    state: Option<serde_json::Value>,
+    tokens_changed: bool,
+    state_changed: bool,
+    refreshed: bool,
+}
+
+/// Apply the token gate: heal a local Cursor session, take the per-agent
+/// refresh lock, re-read and re-check under it, then rotate and store the new
+/// tokens. This is the shared token half of `refresh_record_with` and the
+/// token keeper. The lock is held only around rotation and persistence, never
+/// around a quota HTTP call.
+fn prepare_tokens(id: &str, refresh_tokens: OAuthRefresh) -> AccountResult<TokenReadiness> {
+    let mut stored = store::get(id)?;
+    let agent = stored.agent.clone();
+    Agent::from_id(&agent)?;
+    let disk_tokens = stored.tokens()?;
+    let mut tokens = disk_tokens.clone();
+    let disk_state = stored.provider_state()?;
+    let mut state = disk_state.clone();
+    sessions::heal_cursor_tokens_from_local(&stored, &mut tokens);
+    let mut tokens_changed = tokens != disk_tokens;
+    let mut state_changed = false;
+    let mut refreshed = false;
+
+    // Keep the pre-refresh window aligned with usage::fetch::tokens_for_read
+    // (same 15-minute lead) so rotation stays serialized under AgentRefreshLock
+    // and never leaks into the unlocked quota-HTTP phase.
+    let refresh_skew = crate::oauth::token_refresh_lead_seconds(&agent);
+
+    if tokens.needs_refresh(now_secs(), refresh_skew) {
+        // Hold per-agent lock ONLY around token rotation + persistence so slow
+        // quota HTTP calls never block activate() or other accounts' refreshes.
+        let _refresh_guard = store::AgentRefreshLock::acquire(&agent)?;
+        stored = store::get(id)?;
+        let locked_disk_tokens = stored.tokens()?;
+        tokens = locked_disk_tokens.clone();
+        let locked_disk_state = stored.provider_state()?;
+        state = locked_disk_state.clone();
+        sessions::heal_cursor_tokens_from_local(&stored, &mut tokens);
+        tokens_changed = tokens != locked_disk_tokens;
+        state_changed = false;
+        if tokens.needs_refresh(now_secs(), refresh_skew) {
+            match refresh_tokens(&agent, &tokens, state.as_ref()) {
+                Ok(outcome) => {
+                    tokens = outcome.tokens;
+                    if outcome.provider_state.is_some() {
+                        state = outcome.provider_state;
+                    }
+                    stored = store::update(id, |account| {
+                        account.set_tokens(&tokens)?;
+                        account.set_provider_state(state.as_ref())?;
+                        Ok(())
+                    })?;
+                    tokens_changed = false;
+                    state_changed = false;
+                    refreshed = true;
+                }
+                Err(error) => {
+                    let classified = AccountError::from(error);
+                    if !matches!(classified, AccountError::AuthRequired(_)) {
+                        return Err(classified);
+                    }
+                    // WorkBuddy（D-130）：被拒多半是客户端已经换过这套会话。它在服务同一个
+                    // 账号时，拿它文件里的那一套顶上；顶得上就不算登录失效。
+                    match switch::workbuddy::tokens_after_a_rejection(
+                        &stored,
+                        &tokens,
+                        refresh_tokens,
+                        now_secs(),
+                        refresh_skew,
+                    ) {
+                        Some(Ok(fresher)) => {
+                            tokens = fresher;
+                            tokens_changed = true;
+                            refreshed = true;
+                        }
+                        _ => {
+                            mark_requires_reauth(id)?;
+                            return Err(classified);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(TokenReadiness {
+        stored,
+        tokens,
+        state,
+        tokens_changed,
+        state_changed,
+        refreshed,
+    })
+}
+
+/// Rotate an account's OAuth tokens when they are inside the refresh lead,
+/// without reading its quota. Returns `true` when a fresh token set was
+/// stored, `false` when another writer had already refreshed it. The provider
+/// call is injectable for tests; the token keeper passes `crate::oauth::refresh`.
+pub(crate) fn refresh_tokens_if_due_with(
+    id: &str,
+    refresh_tokens: OAuthRefresh,
+) -> AccountResult<bool> {
+    let ready = prepare_tokens(id, refresh_tokens)?;
+    if ready.tokens_changed || ready.state_changed {
+        store::update(id, |account| {
+            account.set_tokens(&ready.tokens)?;
+            account.set_provider_state(ready.state.as_ref())?;
+            Ok(())
+        })?;
+    }
+    Ok(ready.refreshed)
 }
 
 /// Make the account's client serve it.
@@ -536,8 +593,7 @@ pub(crate) fn mark_requires_reauth(id: &str) -> AccountResult<()> {
 /// Whether a client read-back is the account that was just written: the token
 /// fingerprint first (a switch wrote that exact access token), then identity.
 pub(crate) fn serves(live: &switch::LiveCredential, tokens: &TokenSet, account: &Account) -> bool {
-    if live.access_fingerprint.as_deref() == Some(crate::identity::fingerprint(&tokens.access_token).as_str())
-    {
+    if live.access_fingerprint.as_deref() == Some(crate::identity::fingerprint(&tokens.access_token).as_str()) {
         return true;
     }
     let identity = live.identity.as_deref();

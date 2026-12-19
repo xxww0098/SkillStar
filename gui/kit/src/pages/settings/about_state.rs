@@ -1,5 +1,6 @@
 //! 设置「关于」分区的桥接形状。
 
+use chrono::{Datelike, TimeZone, Timelike};
 use serde_json::Value;
 
 pub const RELEASES_PAGE_URL: &str = "https://github.com/xxww0098/SkillStar/releases/latest";
@@ -38,7 +39,31 @@ pub enum ReleaseOutcome {
         /// GitHub 给这个安装包的摘要 `sha256:<hex>`；没给是空串。
         asset_sha256: String,
     },
+    /// GitHub 的匿名接口额度用完，这次没查成：到 `resets_at_unix`（Unix 秒）
+    /// 恢复，之后会自动再查。它不落盘，上一份检查结果照旧。
+    RateLimited { resets_at_unix: i64 },
     Failed { reason: String },
+}
+
+/// 额度恢复的本地时刻：当天只写「19:39」，跨天写「12/19 00:10」。读不出
+/// 时刻时是空串。
+pub fn resets_at_label(resets_at_unix: i64, now_unix: i64) -> String {
+    let (Some(resets_at), Some(now)) = (
+        chrono::Local.timestamp_opt(resets_at_unix, 0).single(),
+        chrono::Local.timestamp_opt(now_unix, 0).single(),
+    ) else {
+        return String::new();
+    };
+    let clock = format!("{:02}:{:02}", resets_at.hour(), resets_at.minute());
+    if resets_at.date_naive() == now.date_naive() {
+        clock
+    } else {
+        format!(
+            "{:02}/{:02} {clock}",
+            resets_at.month(),
+            resets_at.day()
+        )
+    }
 }
 
 /// 安装包的后台下载与安装进展（`ss_core::infra::release_update::UpdateState`
@@ -127,6 +152,9 @@ fn parse_outcome(raw: &Value) -> Option<ReleaseOutcome> {
             asset_url: str_of(raw.get("asset_url")),
             asset_size: raw.get("asset_size").and_then(Value::as_u64).unwrap_or(0),
             asset_sha256: str_of(raw.get("asset_sha256")),
+        }),
+        Some("rate_limited") => Some(ReleaseOutcome::RateLimited {
+            resets_at_unix: raw.get("resets_at_unix").and_then(Value::as_i64).unwrap_or(0),
         }),
         Some("failed") => Some(ReleaseOutcome::Failed { reason: str_of(raw.get("reason")) }),
         Some("up_to_date") => Some(ReleaseOutcome::UpToDate),
@@ -242,5 +270,40 @@ mod tests {
             _ => panic!("expected NotInstalled"),
         }
         assert!(matches!(snap.release_check.unwrap().outcome, ReleaseOutcome::Failed { reason } if reason == "boom"));
+    }
+
+    #[test]
+    fn as_snapshot_parses_a_rate_limited_outcome() {
+        let value = json!({
+            "release_check": { "last_checked_unix": 1700000000, "current_version": "1.2.3", "outcome": { "kind": "rate_limited", "resets_at_unix": 1700000300 } }
+        });
+        let snap = as_snapshot(&value);
+        assert_eq!(
+            snap.release_check.expect("record").outcome,
+            ReleaseOutcome::RateLimited { resets_at_unix: 1700000300 }
+        );
+    }
+
+    /// 当天只写时刻，跨天带上日期；读不出的时刻是空串。
+    #[test]
+    fn resets_at_label_shows_the_clock_and_the_day_only_across_midnight() {
+        let local = |date: chrono::NaiveDate, hour: u32, minute: u32| {
+            date.and_hms_opt(hour, minute, 0)
+                .unwrap()
+                .and_local_timezone(chrono::Local)
+                .single()
+                .unwrap()
+                .timestamp()
+        };
+        let today = chrono::Local::now().date_naive();
+        let noon = local(today, 12, 0);
+        assert_eq!(resets_at_label(local(today, 19, 39), noon), "19:39");
+
+        let tomorrow = today.succ_opt().unwrap();
+        assert_eq!(
+            resets_at_label(local(tomorrow, 0, 10), noon),
+            format!("{:02}/{:02} 00:10", tomorrow.month(), tomorrow.day())
+        );
+        assert_eq!(resets_at_label(i64::MAX, noon), "");
     }
 }
