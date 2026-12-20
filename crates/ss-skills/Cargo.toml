@@ -3,7 +3,7 @@ name = "ss-skills"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 # Internal path dep, never goes to crates.io.
 publish = false
 

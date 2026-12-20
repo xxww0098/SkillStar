@@ -9,7 +9,7 @@
 [![GUI](https://img.shields.io/badge/GUI-GPUI%20Kit-6366F1)](./gui/kit)
 [![Rust](https://img.shields.io/badge/Rust-workspace-orange?logo=rust)](./Cargo.toml)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux%20(CLI)-informational)](#安装与桌面使用)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-green.svg)](./LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](./LICENSE)
 
 </div>
 
@@ -290,4 +290,4 @@ SkillStar 默认将数据存放在 `~/.skillstar`（支持通过 `SKILLSTAR_DATA
 
 ## 许可证
 
-基于 [Apache-2.0 License](./LICENSE) 开源。
+基于 [MITNC-1.0](./LICENSE) 许可发布。条款与 MIT 相同，但不授予 Anthropic, PBC 任何权利。

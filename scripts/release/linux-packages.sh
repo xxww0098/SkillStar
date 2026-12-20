@@ -110,9 +110,9 @@ depends="$(sed -n 's/^shlibs:Depends=//p' <<<"$shlibs")"
   echo "Source: $HOMEPAGE"
   echo
   echo "Files: *"
-  sed -n '/^   Copyright /p' "$LICENSE" | sed 's/^ *Copyright */Copyright: /'
-  echo "License: Apache-2.0"
-  echo " The complete text of the Apache License 2.0 follows."
+  sed -n 's/^Copyright (c) \(.*\)/Copyright: \1/p' "$LICENSE"
+  echo "License: LicenseRef-MITNC-1.0"
+  echo " The complete text of the MITNC-1.0 license follows."
   echo
   sed 's/^/ /' "$LICENSE"
 } >"$root/usr/share/doc/$PACKAGE/copyright"
@@ -136,7 +136,7 @@ Name: $PACKAGE
 Version: $version
 Release: 1
 Summary: $DESCRIPTION
-License: Apache-2.0
+License: LicenseRef-MITNC-1.0
 URL: $HOMEPAGE
 Source0: $PACKAGE
 

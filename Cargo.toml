@@ -6,7 +6,7 @@ name = "ss-bin"
 version = "0.3.4"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "SkillStar desktop shell and CLI"
 publish = false
 
@@ -57,10 +57,10 @@ default-members = ["."]
 edition = "2024"
 rust-version = "1.100"
 version = "0.0.1"
-# Matches the Apache-2.0 LICENSE at the repo root. Stating it here is what
-# stops `cargo deny check licenses` reporting every member as `unlicensed`:
-# the root LICENSE file is invisible to per-crate metadata.
-license = "Apache-2.0"
+# MITNC-1.0 text is the repo-root LICENSE. Cargo treats `license` and
+# `license-file` as mutually exclusive. Members inherit this path, and Cargo
+# resolves an inherited license-file from the workspace root.
+license-file = "LICENSE"
 
 # Shared third-party dependency versions for every member crate that pulls in
 # ≥2 of them. Pin to whatever Cargo.lock already resolved at the time this

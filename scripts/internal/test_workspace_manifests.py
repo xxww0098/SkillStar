@@ -24,7 +24,7 @@ class WorkspaceManifests(unittest.TestCase):
             data = manifest(ROOT / member)
             with self.subTest(member=member):
                 self.assertIs(data.get("lints", {}).get("workspace"), True)
-                for field in ("edition", "rust-version", "license"):
+                for field in ("edition", "rust-version", "license-file"):
                     self.assertEqual(data["package"].get(field), {"workspace": True}, field)
             for platform, table in [("all", data), *data.get("target", {}).items()]:
                 for scope in ("dependencies", "dev-dependencies", "build-dependencies"):
