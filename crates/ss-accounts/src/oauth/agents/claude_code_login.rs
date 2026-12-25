@@ -66,6 +66,14 @@ const TICK: Duration = Duration::from_millis(100);
 
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The CLI's output and its error output, each read by a thread of its own.
+const STREAMS: usize = 2;
+
+/// Once the CLI is gone, how long its readers get to reach the end of their
+/// streams before its last words are read. They end at once, unless something
+/// the CLI started still holds them, such as the browser it opened.
+const SETTLE: Duration = Duration::from_secs(2);
+
 const OPENED_URL_FILE: &str = ".opened-url";
 
 /// The profile the CLI writes beside the credential when it signs in.
@@ -289,6 +297,7 @@ impl Running {
         deadline: Instant,
     ) -> OAuthResult<LoginOutcome> {
         let status = wait_for_exit(&mut self.child, pastes, cancel, deadline, &self.link)?;
+        settle(&self.said);
         if !status.success() {
             return Err(OAuthError::Rejected(format!(
                 "Claude Code 没有完成登录：{}",
@@ -305,10 +314,22 @@ impl Running {
 struct Said {
     link: Option<String>,
     tail: Vec<String>,
+    /// Readers that have reached the end of their stream.
+    closed: usize,
 }
 
 fn lock_said(said: &Mutex<Said>) -> std::sync::MutexGuard<'_, Said> {
     said.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Let what the CLI wrote arrive. Its being gone does not mean its last lines
+/// have been read: on a busy machine a reader can still be behind when the
+/// exit is seen, and the reason it gave would be lost.
+fn settle(said: &Arc<Mutex<Said>>) {
+    let give_up = Instant::now() + SETTLE;
+    while lock_said(said).closed < STREAMS && Instant::now() < give_up {
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The last thing the CLI said that was not on its way to a link.
@@ -351,6 +372,7 @@ fn read_lines(mut reader: impl BufRead, said: &Arc<Mutex<Said>>) {
             Err(_) => break,
         }
     }
+    lock_said(said).closed += 1;
 }
 
 fn note(line: &str, said: &Arc<Mutex<Said>>) {
@@ -417,6 +439,7 @@ fn wait_for_link(
             }
         }
         if child.try_wait().map_err(watch_error)?.is_some() {
+            settle(said);
             let mut message = format!(
                 "claude auth login 在给出授权链接之前就结束了：{}",
                 last_words(&lock_said(said))
