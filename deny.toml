@@ -68,6 +68,15 @@
 # zvariant_derive) and the two licence allowances (0BSD, NCSA) no longer
 # apply and were deleted. `bincode` (RUSTSEC-2025-0141) remains via
 # `nsh-base`'s `highlight` feature (syntect 5.3.0 / two-face 0.4.5).
+#
+# Updated 2026-12-25: since the relicense to MITNC-1.0 (e293b3f, 2026-12-20) the
+# workspace crates declare `license-file = "LICENSE"` instead of an SPDX
+# expression. cargo-deny reads that text with low confidence (0.33) and
+# reported every workspace member as `unlicensed` (twelve today), so
+# `licenses` was red on every run from that commit on. Every workspace crate
+# is `publish = false`, so `[licenses.private] ignore = true` below skips
+# exactly those; third-party crates are still checked against the allow
+# list, which is unchanged.
 
 [advisories]
 version = 2
@@ -200,6 +209,12 @@ allow = [
 ]
 confidence-threshold = 0.8
 
+# Skip the workspace's own crates (`publish = false`) in the licence check.
+# Their licence is the repository's `LICENSE` (MITNC-1.0), declared as
+# `license-file`; see the 2026-12-25 note at the top of this file.
+[licenses.private]
+ignore = true
+
 # ---------------------------------------------------------------------------
 # RESOLVED on 2026-08-14 (was the last `licenses` failure): html2md 0.2.15 is
 #   GPL-3.0+ and was rejected by the allow list above. It was **removed**, not
@@ -233,8 +248,10 @@ confidence-threshold = 0.8
 #   used to report `unlicensed`. Fixed in the manifests: a workspace
 #   `license-file = "LICENSE"` (MITNC-1.0 since 2026-12-20; Apache-2.0 at the
 #   time) plus `license-file.workspace = true` on every member. Note for
-#   future readers: `[licenses.private] ignore = true` does NOT solve that;
-#   it only skips members marked `publish = false`.
+#   future readers: `[licenses.private] ignore = true` ends the same failure
+#   another way, by skipping members marked `publish = false` — which is every
+#   workspace crate here. It is set since 2026-12-25, for the reason recorded
+#   at the top of this file.
 # ---------------------------------------------------------------------------
 
 [[licenses.clarify]]
