@@ -669,10 +669,11 @@ mod tests {
         let mut raw: Vec<_> = found
             .into_iter()
             .filter(|path| {
-                let relative = path.strip_prefix(&root).unwrap_or(path).to_string_lossy();
-                let here = relative == "theme.rs";
-                let startup = relative == "shell/windows.rs";
-                let fixture = relative.contains("tests");
+                // 按路径比，不按字符串比：Windows 上的分隔符是反斜杠，`shell/windows.rs` 比不上。
+                let relative = path.strip_prefix(&root).unwrap_or(path);
+                let here = relative == std::path::Path::new("theme.rs");
+                let startup = relative == std::path::Path::new("shell").join("windows.rs");
+                let fixture = relative.to_string_lossy().contains("tests");
                 !here && !startup && !fixture
             })
             .filter(|path| {

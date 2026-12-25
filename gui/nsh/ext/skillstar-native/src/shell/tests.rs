@@ -43,7 +43,9 @@ fn heard(log: &Receiver<String>) -> Vec<String> {
     all
 }
 
-/// 这些测试共用一个 [`LOG`]：一次只跑一个。
+/// 这些测试共用一个 [`LOG`]：一次只跑一个。挂着会往 [`LOG`] 报的假页面（[`Harness`] 一族）的
+/// 用例都要拿，读不读日志都一样——不拿的话它头一帧报的那几条会落进同时在跑、正读日志的那条
+/// 用例里（Windows 运行器上每条起得慢，撞得上）。
 fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
     SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -626,6 +628,7 @@ fn a_language_change_reaches_every_page() -> Result<(), String> {
 /// 页面正被监听器独占。
 #[test]
 fn an_event_sent_from_inside_a_page_listener_is_handled_afterwards() -> Result<(), String> {
+    let _serial = one_at_a_time();
     let mut app = desktop(nsh_engine::Root::of::<Harness>());
     app.wait_for("id:skills-input")?;
     app.press("id:skills-emit")?;
@@ -639,6 +642,7 @@ fn an_event_sent_from_inside_a_page_listener_is_handled_afterwards() -> Result<(
 /// 技能页」归壳（Kit 的 `RequestImportSource` → `set_current_page(MySkills)`）。
 #[test]
 fn an_import_request_switches_to_the_skills_page() -> Result<(), String> {
+    let _serial = one_at_a_time();
     let mut app = desktop(nsh_engine::Root::of::<Harness>());
     app.wait_for("id:skills-input")?;
     app.press("id:nav-market")?;

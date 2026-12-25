@@ -153,6 +153,22 @@ pub(super) fn opened() -> Result<(StepsRef, Headless, FakeBridge), String> {
     Ok((steps, app, bridge))
 }
 
+/// [`opened`] 的手动时钟版：到点自己收的条（分享长截图的说明条、「已复制」）只按用例推的时间
+/// 走。系统时钟下慢的运行器上真实时间比用例跑得快，条在读数之前就自己收了。
+pub(super) fn opened_manual() -> Result<(StepsRef, Headless, FakeBridge), String> {
+    let bridge = FakeBridge::default();
+    let steps = Arc::new(Steps::new("step"));
+    let mut app = open_manual(steps.clone());
+    steps.step(&mut app, {
+        let bridge = bridge.clone();
+        move |page, _cx| install(page, bridge)
+    });
+    fixture::seed(&steps, &mut app)?;
+    app.wait_for("id:acct-card-a")?;
+    app.wait_for("id:acct-card-b")?;
+    Ok((steps, app, bridge))
+}
+
 /// [`opened`] 的线程化桥版：批量刷新真的在阻塞线程上飞（默认假桥不带 worker，
 /// 域调用在引擎线程上同步跑完，角卡根本没有「在飞」的窗口）。
 pub(super) fn opened_threaded() -> Result<(StepsRef, Headless, FakeBridge), String> {

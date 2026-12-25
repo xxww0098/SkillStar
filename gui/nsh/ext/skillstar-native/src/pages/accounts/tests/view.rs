@@ -415,7 +415,8 @@ fn quota_popover_error_retry_refreshes_the_account() -> Result<(), String> {
 /// （Kit 的 quota_popover_view_credits_notice_and_restart 与 feedback 一节）。
 #[test]
 fn quota_popover_notice_strip_follows_the_restart_strip() -> Result<(), String> {
-    let (steps, mut app, _bridge) = super::opened()?;
+    // 手动时钟：「已复制」那条到点（`COPIED_MS`）会自己收，而收掉重启条之后它还得在。
+    let (steps, mut app, _bridge) = super::opened_manual()?;
     fixture::seed(&steps, &mut app)?;
     app.press("id:acct-quota-popover-trigger")?;
     app.wait_for("id:quota-popover-panel")?;
@@ -737,7 +738,8 @@ fn a_feedback_strip_shrinks_the_full_popover_list_and_keeps_the_footer_in() -> R
     use super::super::quota_popover::{
         QUOTA_POPOVER_BODY_MAX_H, QUOTA_POPOVER_FOOTER_H, QUOTA_POPOVER_HEADER_H, QUOTA_POPOVER_MAX_H,
     };
-    let (steps, mut app, _bridge) = super::opened()?;
+    // 手动时钟：说明条到点（`NOTICE_MS`）会自己收，而下面量到最后都还要它在。
+    let (steps, mut app, _bridge) = super::opened_manual()?;
     app.press("id:acct-quota-popover-trigger")?;
     app.wait_for("id:quota-popover-panel")?;
     app.wait_for("id:quota-popover-footer")?;

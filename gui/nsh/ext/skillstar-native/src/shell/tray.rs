@@ -428,8 +428,8 @@ mod tests {
         assert_eq!(refreshes.get(), 0);
     }
 
-    /// 图标留不留跟着 Dock 图标走（macOS）：Dock 里有图标、额度入口又关着就撤掉；主窗收在
-    /// 后台、Dock 图标摘掉了，图标留下来当入口。
+    /// 额度入口关着：有 Dock 的系统上图标跟着 Dock 图标走——Dock 里有图标就撤掉；主窗收在
+    /// 后台、Dock 图标摘掉了，图标留下来当入口。Windows 没有 Dock 可跟，主窗收不收都留着。
     #[test]
     fn the_icon_follows_the_dock_icon_when_the_quota_entry_is_off() {
         let refreshes = Rc::new(Cell::new(0));
@@ -439,8 +439,11 @@ mod tests {
             quotas: false,
             has_rows: false,
         };
-        // 测试跑在 macOS 上：Dock 里有图标、额度入口关着 → 撤掉。
-        assert_eq!(cx.read(TrayState::of), Shown::Removed);
+        let dock_decides = std::env::consts::OS != "windows";
+        assert_eq!(
+            cx.read(TrayState::of),
+            if dock_decides { Shown::Removed } else { Shown::Menu(kept) }
+        );
         cx.update(|shell| {
             let _ = shell.dock.stow();
         });
