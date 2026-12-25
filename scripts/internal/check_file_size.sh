@@ -40,7 +40,7 @@ EXTS=(rs ts tsx)
 # Build artefacts are not source we govern.
 is_excluded() {
   case "$1" in
-    */target/*|*/node_modules/*|*/dist/*) return 0 ;;
+    */target/*|*/node_modules/*|*/dist/*|*/.nsh/*|*/gen/*) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -50,7 +50,7 @@ is_test_file() {
   case "$1" in
     *.test.ts|*.test.tsx|*.spec.ts|*.spec.tsx) return 0 ;;
     */tests/*|*/test/*) return 0 ;;
-    *_tests.rs|*_test.rs) return 0 ;;
+    *_tests.rs|*_test.rs|*/tests.rs|*/tests_*.rs) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -90,7 +90,7 @@ while IFS= read -r -d '' file; do
   fi
 done < <(
   for ext in "${EXTS[@]}"; do
-    find crates src -name "*.${ext}" -type f -print0 2>/dev/null
+    find crates src gui/nsh -name "*.${ext}" -type f -print0 2>/dev/null
   done
 )
 

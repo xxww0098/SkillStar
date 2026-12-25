@@ -193,7 +193,7 @@ pub enum AnyBundleImport {
 
 /// Import a picked bundle file without asking the caller to know its flavour.
 ///
-/// UIs that accept both `.ags` and `.agd` in one file picker (the GPUI import
+/// UIs that accept both `.ags` and `.agd` in one file picker (the desktop import
 /// dialog, the card toolbar) must not route a deck bundle into the
 /// single-skill importer — its manifest is `multi_manifest.json`, so the
 /// single importer reports a missing `manifest.json` and installs nothing.
@@ -607,7 +607,7 @@ mod roundtrip_tests {
 
     #[test]
     fn single_importer_rejects_an_agd_multi_bundle() {
-        // The GPUI import dialog used to route every picked file through the
+        // The desktop import dialog used to route every picked file through the
         // single-skill importer, so a deck bundle died on a missing
         // manifest.json instead of installing its skills.
         let sandbox = Sandbox::new();

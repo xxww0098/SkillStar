@@ -1,0 +1,12 @@
+{
+  "id_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImNvZGV4QGV4YW1wbGUuY29tIn0.c3ludGhldGljLXNpZ25hdHVyZQ",
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjLWNvZGV4LTEifSwiZXhwIjoxNzk3Njc4MDAwfQ.c3ludGhldGljLXNpZ25hdHVyZQ",
+  "refresh_token": "rt-codex-synthetic-1",
+  "account_id": "acc-codex-1",
+  "last_refresh": "2026-12-19T10:00:00Z",
+  "email": "codex@example.com",
+  "type": "codex",
+  "expired": "2026-12-19T11:00:00Z",
+  "plan_type": "plus",
+  "disabled": false
+}

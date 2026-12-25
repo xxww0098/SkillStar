@@ -14,10 +14,10 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-ICON="$REPO_ROOT/gui/kit/assets/brand/skillstar.png"
+ICON="$REPO_ROOT/gui/nsh/assets/brand/skillstar.png"
 
 APP_NAME="SkillStar"
-# Keep the desktop identity used by gui/kit/src/single_instance.rs.
+# Keep the desktop identity used by gui/nsh/src/single_instance.rs.
 BUNDLE_ID="dev.skillstar.gui"
 EXECUTABLE="skillstar"
 HOMEPAGE="https://github.com/xxww0098/SkillStar"

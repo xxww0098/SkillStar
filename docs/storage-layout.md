@@ -71,7 +71,7 @@
 
 技能描述和 SKILL.md 的译文是可重建缓存：`cache/translations/entries.json`（`translation_cache_path`）。引擎、描述和 SKILL.md 两个开关、主题、大模型端点 `llm_base_url` 与模型 id 在 `config/translation.json`（`translation_config_path`）。两个开关默认开（新装即翻译描述与 SKILL.md）；关掉只是不再显示、不再新译，缓存文件还在。大模型翻译不从 Accounts 读取账户密钥，而在「设置 → 翻译」直接手填并保存到 `secrets/translation/api_key`（`translation_api_key_path`，Unix `0600`），旧配置遗留的 `llm_account_id` / `llm_account_catalog` 字段读取时忽略、下次保存即消失，密钥也不进缓存键（[D-126](./decisions.md#d-126翻译大模型只用手填接口与密钥不接账号-oauth)）。
 
-界面偏好（语言、背景风格、后台运行等）在 `config/gui_prefs.json`，由 `Settings` facade（`gui/kit/src/pages/settings/bridge.rs`）读写：`background_style` 决定 `current` 深色 / `paper` 浅色，`background_run` 控制关闭主窗口时是否隐藏到后台继续运行（默认 `false`），`dock_icon` 是 macOS 上要不要进 Dock 与 `⌘Tab`（缺键即进；开着时也只在主窗于屏上时进），`accounts_auto_refresh_ms` 是账号页的自动刷新周期（缺键即关闭），`accounts_agent_order` 是侧栏与额度下拉窗共用的 Agent 顺序（缺键则用注册表顺序）。设置页与账号页都写这份文件，两边都是「先读整张表、只替换自己的键」。
+界面偏好（语言、背景风格、后台运行等）在 `config/gui_prefs.json`，由 `Settings` facade（`gui/nsh/src/pages/settings/bridge.rs`）读写：`background_style` 决定 `current` 深色 / `paper` 浅色，`background_run` 控制关闭主窗口时是否隐藏到后台继续运行（默认 `false`），`dock_icon` 是 macOS 上要不要进 Dock 与 `⌘Tab`（缺键即进；开着时也只在主窗于屏上时进），`accounts_auto_refresh_ms` 是账号页的自动刷新周期（缺键即关闭），`accounts_agent_order` 是侧栏与额度下拉窗共用的 Agent 顺序（缺键则用注册表顺序）。设置页与账号页都写这份文件，两边都是「先读整张表、只替换自己的键」。
 
 导入 Git 缓存位于 `cache/skill-imports/`（`paths::skill_import_cache_dir`），进程锁位于 `runtime/locks/skill-imports/`（`paths::skill_import_locks_dir`）。清理 checkout 不删除锁文件。缓存可含私有仓库内容，Unix 目录权限为 0700。
 

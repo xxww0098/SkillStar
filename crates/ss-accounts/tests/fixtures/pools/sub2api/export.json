@@ -1,0 +1,127 @@
+{
+  "type": "sub2api-account-export",
+  "exported_at": "2026-12-20T02:00:00Z",
+  "proxies": [],
+  "accounts": [
+    {
+      "name": "claude-max",
+      "platform": "anthropic",
+      "type": "oauth",
+      "credentials": {
+        "access_token": "sk-ant-oat01-sub2api-claude-synthetic-1",
+        "token_type": "Bearer",
+        "expires_in": "3600",
+        "expires_at": "1797678000",
+        "refresh_token": "rt-sub2api-claude-synthetic-1",
+        "scope": "user:profile user:model_request"
+      },
+      "extra": {
+        "org_uuid": "44444444-4444-4444-8444-444444444444",
+        "account_uuid": "55555555-5555-4555-8555-555555555555",
+        "email_address": "claude-sub2api@example.com"
+      },
+      "concurrency": 1,
+      "priority": 1
+    },
+    {
+      "name": "codex-pro",
+      "platform": "openai",
+      "type": "oauth",
+      "credentials": {
+        "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjLXN1YjJhcGktY29kZXgtMSJ9fQ.c3ludGhldGljLXNpZ25hdHVyZQ",
+        "refresh_token": "rt-sub2api-codex-synthetic-1",
+        "id_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImNvZGV4LXN1YjJhcGlAZXhhbXBsZS5jb20ifQ.c3ludGhldGljLXNpZ25hdHVyZQ",
+        "expires_at": "2026-12-19T11:00:00Z",
+        "email": "codex-sub2api@example.com",
+        "chatgpt_account_id": "acc-sub2api-codex-1",
+        "plan_type": "pro"
+      },
+      "concurrency": 1,
+      "priority": 1
+    },
+    {
+      "name": "antigravity-free",
+      "platform": "antigravity",
+      "type": "oauth",
+      "credentials": {
+        "access_token": "ya29.sub2api-antigravity-synthetic-1",
+        "refresh_token": "1//0gSub2apiAntigravitySynthetic1",
+        "expires_at": "1797678000",
+        "token_type": "Bearer",
+        "email": "antigravity-sub2api@example.com",
+        "project_id": "sub2api-synthetic-project-1",
+        "plan_type": "free-tier"
+      },
+      "concurrency": 1,
+      "priority": 1
+    },
+    {
+      "name": "grok",
+      "platform": "grok",
+      "type": "oauth",
+      "credentials": {
+        "access_token": "xai-at-sub2api-synthetic-1",
+        "expires_at": "2026-12-19T11:00:00Z",
+        "refresh_token": "xai-rt-sub2api-synthetic-1",
+        "id_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ4YWktc3ViLXN1YjJhcGktMSIsImVtYWlsIjoiZ3Jvay1zdWIyYXBpQGV4YW1wbGUuY29tIn0.c3ludGhldGljLXNpZ25hdHVyZQ",
+        "email": "grok-sub2api@example.com",
+        "sub": "xai-sub-sub2api-1",
+        "subscription_tier": "SuperGrok"
+      },
+      "concurrency": 1,
+      "priority": 1
+    },
+    {
+      "name": "opencode-go",
+      "platform": "opencode_go",
+      "type": "apikey",
+      "credentials": {
+        "base_url": "https://opencode.ai/zen/go/v1",
+        "api_key": "sub2api-opencode-synthetic-key-1"
+      },
+      "concurrency": 1,
+      "priority": 1
+    },
+    {
+      "name": "claude-setup-token",
+      "platform": "anthropic",
+      "type": "setup-token",
+      "credentials": {
+        "session_key": "sk-ant-sid01-sub2api-synthetic-1"
+      },
+      "concurrency": 1,
+      "priority": 1
+    },
+    {
+      "name": "gemini",
+      "platform": "gemini",
+      "type": "oauth",
+      "credentials": {
+        "access_token": "ya29.sub2api-gemini-synthetic-1",
+        "refresh_token": "1//0gSub2apiGeminiSynthetic1"
+      },
+      "concurrency": 1,
+      "priority": 1
+    },
+    {
+      "name": "kimi-key",
+      "platform": "kimi",
+      "type": "apikey",
+      "credentials": {
+        "api_key": "sub2api-kimi-synthetic-key-1"
+      },
+      "concurrency": 1,
+      "priority": 1
+    },
+    {
+      "name": "codex-broken",
+      "platform": "openai",
+      "type": "oauth",
+      "credentials": {
+        "refresh_token": "rt-without-access-token"
+      },
+      "concurrency": 1,
+      "priority": 1
+    }
+  ]
+}

@@ -7,3 +7,4 @@
 ## 文档引用树
 
 - [OAuth 登录凭证保活：SkillStar 现状审计与 cockpit-tools 对照](./oauth-credential-keepalive.md) — OAuth 登录后的 token 续期现状、过期根因、cockpit-tools TokenKeeper 拆解与 D-141/D-142 两轮实施记录
+- [nsh 移植手册：从 GPUI Kit 到 Native Shell（TSX + Rust `nshm`）](./nsh-porting-guide.md) — `gui/nsh`（TSX UI DSL 薄宿主 `ss-gui-nsh`）与 `gui/nsh/ext/skillstar-native`（Rust `nshm` 扩展 `ss-gui-nshm`）的开发参考（D-145 已于 2026-12-23 升级至 TSX + `nshm` 范式，并保留 D-144 原生层经验）

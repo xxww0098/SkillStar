@@ -4,6 +4,51 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。每条只留现象、根因、规则和自检；改动清单、变异验证与真机复核的逐轮过程不写进来（git 与测试是它们的出处），被后来的代码推翻的说法就地改掉或连条删掉。
 
+## 2026-12-24 - TSX 折叠侧栏的按钮重叠，深色工作区的文字变黑
+
+- 侧栏从横排切到纵排后，数字 `flex: 0` 把主轴基准长度设成零，图标仍然绘制。固定高度的纵排按钮用 `flex: "none"`，测试同时量三个点击区的高度和间距。
+- TSX 工作区没有原生壳的默认文字色。原生页在 `toolbar::page_root` 绑定主题前景色，另起一层的弹窗在 `chrome::modal_with` 和 `pane_veil` 也要绑定。复测技能、MCP、账号的空态标题以及浅色切换。
+
+## 2026-12-24 - 卡组弹窗覆盖侧栏，重复启动不能唤回主窗口
+
+- 原生面板层通过 `signals::rail_width` 定位，TSX 壳只记录宽度时，原生层会读到零。挂载原生页面时同步发布侧栏宽度，展开和折叠都量弹窗中心。
+- 共用数据目录的进程共用同一把锁。第二次启动只写唤醒标记，TSX 宿主也要监听它并唤回主窗。只检查第二个进程成功退出会漏掉这个问题。
+
+## 2026-12-21 - nsh 页面里一条提示出现 / 消失，后面的输入框丢焦点、列表滚回顶上：会来去的兄弟把对位的游标带走了
+
+- Symptom: `gui/nsh` 的页面里，排在输入框、滚动列表**前面**的一条提示出现或消失（同步失败的提醒条、勾选后才出的审计面板、通知带换成一条带动作的），后面的输入框丢了焦点和输入法合成，滚动列表回到顶上，停在「关闭」上的焦点跳到新来的动作按钮上。无头用例里是另一副样子：`type_text` 连打的字丢尾，或者只看得出节点号变了（`screen().id(..)` 前后不同）。页面级的用例原本全绿，是另查项目页「检索后列表停在底下」时才牵出来的。
+- Root cause: 整页重画靠 nsh「按位置和类型把新元素对回旧节点」保住输入框和滚动位置，而它的对位规则是：无键的新元素配给**游标之后**第一个同种类、无键、还没用掉的旧兄弟，游标只往后走（`nsh-core` 的 `match_child`）。一个会来去的普通兄弟（`view()`）排在带状态的兄弟前面，它一出现就认走后面的某个 `view()`——有时是带状态的那个自己，有时是排在更后面的底栏；后一种情况游标越过了中间的滚动区，滚动区从自己的位置往后找不到旧节点，照样整块重建。「横幅是视图、列表是滚动容器，种类不同认不走」的判断是错的，读代码审计时最容易这样放过。
+- Fix: 会来去的块不参与对位。无状态的（提示条、面板、按钮行）用 `Cx::transient` 包成自己的区域；自己带状态的（可滚动的详情、滚动列表）或者不想动的，给后面带状态的那个兄弟 `.key(..)`。审计命中的各处已按这个修掉（账号页、MCP 页、技能页的频道工作区与导入弹窗、市场页、通知带）。两块互斥换着出的（空态横幅 ↔ 列表）不改：列表重新出现本来就是一个新的滚动容器，Kit 也一样。规则在 [`nsh-porting-guide.md`](./tech-docs/nsh-porting-guide.md) §2.2 第 4 条。
+- Self-check: 渲染函数里写 `if cond { root = root.child(view()..) }`、`.children(cond.then(..))` 这类条件挂上的普通兄弟时，看它后面有没有带状态的兄弟（输入框、`scroll()`、`list(..)`、开着菜单的宿主、可聚焦的按钮）；有，就按上面两条之一处理，并写一条无头用例钉住：滚到中间或聚焦 → 改状态让那块出现 / 消失 → 断言带状态那个的节点号没变（`gui/nsh/src/pages/mcp/tests/pairing.rs` 是模板）。nsh 升级后 `gui/nsh/src/page/tests/siblings.rs` 的两条用例红了，先看对位规则是不是变了，再改这里。
+
+## 2026-12-21 - 本机 clippy 零告警、Linux CI 会红：同一个版本的 clippy，有些 lint 只在 Linux 上报
+
+- Symptom: `gui/nsh` 还没进过提交，Linux CI 没编过它。本机 `cargo clippy -p ss-gui-nsh --all-targets` 零告警，照下面 2026-12-08 那条翻 `cfg` 判定的镜像配方跑也是零；在真实的 Linux 容器里跑同一个命令却报 4 条 `redundant redefinition of a binding`（`pages/my_skills/tests/drawer.rs` 的 `let log = log;`）。CI 的 clippy 基线是 0，一提交就红。
+- Root cause: `clippy::redundant_locals` 的判定跟目标平台有关。同一个文件、同版本的 clippy-driver（1.100.1）直接喂进去：macOS 的不报，Linux 的报。本机的门禁跑在 macOS 上，看不见这一类；镜像配方翻的只是源码里的 `target_os` 字面量，编译目标仍是 macOS，同样看不见。
+- Fix: 删掉那四行多余的重新绑定。
+- Self-check: CI 没编过的代码（新 crate、新文件成批进来），或者动过 clippy 基线，提交前在真实的 Linux 里跑一遍，别只信本机和镜像。做法：拷一份不带 `.git` 和 `target` 的工作树；用 `rust` 官方镜像起容器（版本照 `rust-toolchain.toml`；系统库照 `ci.yml` 的 `test-linux` 装），把拷贝挂进去，`~/.cargo/registry` 只读挂进去、`CARGO_HOME` 指到容器里另一个目录并把 `index/` 和 `cache/` 拷过去，`cargo test -p <crate>` 与 `cargo clippy -p <crate> --all-targets --locked` 就都能离线跑；clippy 组件要联网 `rustup component add clippy` 一次。第一次冷编几分钟，之后增量。顺手对一遍两边的用例清单（`-- --list`）：少的应该只有平台门后面的那些。
+
+## 2026-12-21 - nsh 的产品入口少了一段初始化、壳少问了一页的任务、退出时没人收尾：过期的 `dead_code` 放行把缺口盖住了
+
+- Symptom: `gui/nsh` 页面级的无头用例全绿，产品入口跑起来却缺东西——账号页首帧的智能体名册是空的（侧栏没有智能体、账号卡不按偏好排）；技能导入停到后台还在跑时按 ⌘Q 直接退出，不出「中断进行中的任务」确认卡；授权登录进行中退出应用，登录没有被取消。
+- Root cause: 页面夹具都走 `X::Host::with(page)` 装假桥，产品入口的 `X::Host::new()` 只有 `mount` 调——`new()` 里少了东西没有用例看得见。搬页时在「等壳接线」的东西上挂了 `#[allow(dead_code)]`，壳接上之后放行没摘：编译器不再报「没人用」，缺口就藏在放行底下（`real_data::initial_state()` 这些函数在产品构建里其实无人调，看着却像「暂时没人用」）。第二处是同一类：Kit 壳的 `cancellable_jobs` 读账号页的刷新任务和技能页的导入两样，nsh 的技能页宿主只答了窗口进度，没答 `jobs()`。第三处同一类：Kit 壳在 `on_app_quit` 里调账号页的 `close_add_dialog`（取消登录），nsh 的 `Shell::exit` 什么都没问页面。
+- Fix: 账号页宿主照 Kit 壳的构造补齐（先装 `initial_state()` 再读快照，`warmup` 按 Kit 的判定）；技能页宿主实现 `jobs()` / `cancel_jobs()`；`PageHost` 加 `will_exit()`（默认什么都不做），`Shell::exit` 退出前先叫各页的它，账号页在这里收掉添加弹窗。全库的放行按 [`docs/tech-docs/nsh-porting-guide.md`](./tech-docs/nsh-porting-guide.md) §6.1「审放行的做法」重审一遍，空放行摘掉。
+- Self-check: 壳接完一页，对读 Kit 壳的构造函数和它读这一页的每一个方法（`cancellable_jobs`、`menu_key`、`sync_locale`……），nsh 的宿主一项都要答得上。再用 `cargo rustc -p ss-gui-nsh --lib --message-format=short -- --force-warn dead_code` 对一遍放行：产品构建里不报的放行就是空放行，摘掉——摘掉之后编译器报了「没人用」的才是真没人用，报不了的（`pub` 得出 crate 的项）靠对读 Kit。
+
+## 2026-12-21 - nsh 壳的菜单、托盘、确认卡命令「按了没反应」：回调里又借了一次壳
+
+- Symptom: `gui/nsh` 里从原生回调走到壳的命令落空（应用菜单的快捷键、托盘菜单、退出确认卡的按钮）；无头用例不当场失败——引擎线程上炸了，测试接着跑，败在后面一条不相干的断言上，或者干脆绿着。
+- Root cause: 壳是 `Cx<Shell>`（`Rc<RefCell<Shell>>`）。这些回调本来就是经 `shell.with(..)` 借着壳跑的；回调里调的全局入口（`shell::show_main`，给再次启动、Dock 点击那种手上没有壳的场合写的）又经 `shell()` 取壳再 `with` 一次——同一线程上重入同一个 `RefCell`，panic 被引擎线程吞成一行日志，命令没做完。同类的另一半：托盘和速览窗的回调经「产品入口那一个」找壳（`shell()`），那一个由产品入口的 `mount` 登记，测试夹具不跑 `mount`，没人登记时回调静默落空。
+- Fix: 全局入口只在手上没有壳的场合用。`show_main` 拆成两步：有壳的调用方自己调 `Shell::reveal_main`（把收起期间摘掉的 Dock 图标放回去），再调只动窗的 `show_main_window`。夹具用 `shell::adopt(shell)` 登记产品入口那一个（`shell/tests_quota.rs` 的 `build`）。
+- Self-check: 无头输出里出现 `thread 'nsh-engine' panicked`，先查它，别去修后面那条红的断言（`RUST_BACKTRACE=1` 单跑那一条看回溯里是谁借着壳）。从原生回调走到壳的路径每条都要有壳带着真页面的用例（`shell/tests_quota.rs` 的 `application_menu_commands_reach_the_registered_shell`）。新写 `shell::` 下的全局入口函数时先问：调用方此刻是不是正借着壳。
+
+## 2026-12-21 - nsh 抓握拖动：按住卡片正文就能拖走、浮起时卡片横跳——按下点混了两套坐标，还每一步重判
+
+- Symptom: `gui/nsh` 的账号网格里按住额度正文往上挪一点就能把卡拖走（约定是只认卡片头）；按在卡片头靠右处（标题上）起拖，浮起的瞬间卡片横跳一下；网格视图里拖动一度完全不调序。
+- Root cause: 三件叠在一起。一，行框登记的是相对父级的框：账号页的卡外面还包着行视图和右键菜单的包装，`draggable` 没包在最外层，登记到的全是 `(0, 0, 卡宽, 卡高)`，所有槽位叠成一处，落点永远在视口外。二，应答器事件（nsh-core `ResponderEvent`）的 `location` 是相对**手指按下去的那个视图**的（TS 的 `locationX/Y`），`page` 才是页面坐标；按下点却按「行框原点 + `location`」算，按在卡片深处的子视图上时 `location` 看着像落在卡片头里，抓握点也跟着错。三，每一步移动都拿此刻的位置重判一次「按在哪儿」，从正文起手挪进卡片头就通过了。
+- Fix: 包装层往里传，`draggable` 包在最外层、直接挂在行容器（`scroll_body` / `scroll_grid_body`）上；行容器挂 `on_mouse_move` 记下它在页面上的位置，按下点 = `page − 累计位移 − 行容器的页面原点`，整个手势里不变；鼠标没报过位置（触摸屏）时先不判，挪出起拖距离还没有才退回近似（`gui/nsh/src/chrome/reorder.rs` 的 `press_point`）。
+- Self-check: 动过拖动的按下点、行容器的结构或者包在行外面的东西，跑 `chrome/reorder/tests.rs` 的 `a_press_deep_inside_a_header_only_card_never_starts_a_drag` 与 `pages/accounts/tests/wiring.rs` 的 `a_grid_drag_from_the_header_lands_at_the_end_of_a_short_last_row`。新写带拖动的列表，行必须是行容器的直接孩子；凡用应答器事件里的坐标，行里的位置只能从 `page` 换算，`location` 只对贴着行左上角的手柄近似成立。
+
 ## 2026-12-18 - 关于页一直「检查更新失败：GitHub API rate-limit cooldown is active」：技能更新检查花光了匿名额度，304 也计数
 
 - Symptom: 0.3.2 及之前，「设置 → 关于」的「检查更新」长时间回 `GitHub API rate-limit cooldown is active`，上一份记录是 `GitHub API rate limit reached`；当天刚发的 0.3.2 一直发现不了，后台也不补查。

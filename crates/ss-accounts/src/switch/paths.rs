@@ -114,7 +114,7 @@ impl PathRoots {
 
     /// The home directory client config is resolved under: the sandbox when it
     /// is set, the real home otherwise.
-    fn tool_home(&self) -> &std::path::Path {
+    pub(crate) fn tool_home(&self) -> &std::path::Path {
         self.sandbox_home.as_deref().unwrap_or(self.home.as_path())
     }
 }
@@ -397,6 +397,13 @@ pub fn kiro_auth_token_path(roots: &PathRoots) -> PathBuf {
     aws_sso_cache_dir(roots).join("kiro-auth-token.json")
 }
 
+/// CLIProxyAPI 的凭据目录（它的 `auth-dir`）：沙箱，然后 `~/.cli-proxy-api`，各平台都在
+/// 主目录下。这是 CPA 自己的默认值；它的 `config.yaml` 没有固定位置也没有环境变量，自定义过
+/// `auth-dir` 的由用户在页签里把目录填进来，这里不猜。只读，见 `crate::pool`。
+pub fn cli_proxy_api_auth_dir(roots: &PathRoots) -> PathBuf {
+    roots.tool_home().join(".cli-proxy-api")
+}
+
 /// ZCode's data root: sandbox, then the `dataBaseDir` its setting.json names
 /// (a replacement home, so the root becomes `{dataBaseDir}/.zcode`), then ~/.zcode.
 ///
@@ -512,7 +519,8 @@ mod tests {
         DesktopOs, PathRoots, antigravity_gemini_dir, antigravity_state_db_path,
         antigravity_user_data_dir, aws_sso_cache_dir, claude_config_dir, claude_credentials_path,
         codex_auth_path, codex_home, cursor_state_db_path, cursor_user_data_dir,
-        devin_cli_credentials_path, devin_desktop_state_db_path, dsh_credentials_path,
+        cli_proxy_api_auth_dir, devin_cli_credentials_path, devin_desktop_state_db_path,
+        dsh_credentials_path,
         grok_auth_path, grok_home, kiro_auth_token_path, kiro_profile_path, kiro_state_db_path,
         opencode_db_path, qoder_cn_config_dir, qoder_cn_config_dir_from_env,
         qoder_cn_credentials_path, workbuddy_auth_path, zcode_credentials_path, zcode_home,
@@ -952,6 +960,7 @@ mod tests {
             for path in [
                 opencode_db_path(&sandboxed),
                 dsh_credentials_path(&sandboxed),
+                cli_proxy_api_auth_dir(&sandboxed),
                 codex_auth_path(&sandboxed),
                 claude_credentials_path(&sandboxed),
                 cursor_state_db_path(&sandboxed),

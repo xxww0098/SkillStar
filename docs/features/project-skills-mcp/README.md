@@ -34,7 +34,7 @@ Grok 1.0.40 仍先发 `initialize`，请求版本是 `2025-11-25`。stdio 入口
 
 ## 桌面批准
 
-项目页首次选中项目和重新进入页面时，通过 [ProjectsBridge](../../../gui/kit/src/pages/projects/real_bridge.rs) 在后台调用 `ss_app::project_skill_approval`。有未过期计划时，[计划卡片](../../../gui/kit/src/pages/projects/pending_plan.rs) 在详情顶部显示规范根路径、注册状态、共享路径所有者、受影响的 Agent 和逐项操作。右上角「批准计划」按当前计划的 ID 与哈希写入本机批准，进行中禁用重复提交。成功后重读计划并显示已批准徽标，切换项目后丢弃过期结果。批准不会部署技能或修改项目树。
+项目页首次选中项目和重新进入页面时，通过 [ProjectsBridge](../../../gui/nsh/src/pages/projects/real_bridge.rs) 在后台调用 `ss_app::project_skill_approval`。有未过期计划时，[计划卡片](../../../gui/nsh/src/pages/projects/pending_plan.rs) 在详情顶部显示规范根路径、注册状态、共享路径所有者、受影响的 Agent 和逐项操作。右上角「批准计划」按当前计划的 ID 与哈希写入本机批准，进行中禁用重复提交。成功后重读计划并显示已批准徽标，切换项目后丢弃过期结果。批准不会部署技能或修改项目树。
 
 ## 重排
 

@@ -1,0 +1,42 @@
+[package]
+name = "ss-gui-nshm"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license-file.workspace = true
+description = "SkillStar NSH module (nshm): native runtime, domain bridges, heavy compute, and components for the TSX shell"
+
+[lib]
+name = "skillstar_native"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+nsh-core = { workspace = true, features = ["svg"] }
+nsh-base = { workspace = true }
+# Domain facades (docs/boundaries.md).
+ss-accounts = { path = "../../../../crates/ss-accounts" }
+ss-app = { path = "../../../../crates/ss-app" }
+ss-core = { path = "../../../../crates/ss-core" }
+ss-marketplace = { path = "../../../../crates/ss-marketplace" }
+ss-mcp-hub = { path = "../../../../crates/ss-mcp-hub" }
+ss-skills = { path = "../../../../crates/ss-skills" }
+anyhow.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
+base64.workspace = true
+futures.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+
+[dev-dependencies]
+nsh-engine = { workspace = true }
+nsh-testing = { workspace = true }
+resvg.workspace = true

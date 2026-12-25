@@ -1,5 +1,5 @@
 //! Thin facade forwarding `ss-mcp` project-skill plan inspection and
-//! desktop approval without adding a `ss-gui-kit -> ss-mcp` dependency.
+//! desktop approval without adding a `ss-gui-nsh -> ss-mcp` dependency.
 
 use std::path::Path;
 

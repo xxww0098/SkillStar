@@ -4,11 +4,13 @@
 //!
 //! Owns the account record and its on-disk layout, OAuth login and token
 //! refresh (`oauth`), quota reads (`usage`), the daily check-in (`checkin`),
-//! spending a reset card (`reset_card`), add/remove, the refresh orchestration,
-//! the per-agent switch writers, and the reconcile read.
+//! spending a reset card (`reset_card`), importing accounts a third-party
+//! credential pool already holds (`pool`, D-143), add/remove, the refresh
+//! orchestration, the per-agent switch writers, and the reconcile read.
 //!
-//! Credentials never leave this crate: the UI only ever sees [AccountView], and
-//! no type here prints a plaintext token through Debug or Serialize.
+//! Credentials never leave this crate: the UI only ever sees [AccountView] and
+//! the token-free [PoolCandidate], and no type here prints a plaintext token
+//! through Debug or Serialize.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
 
@@ -18,6 +20,7 @@ mod credential;
 mod identity;
 pub(crate) mod live_tokens;
 pub(crate) mod oauth;
+mod pool;
 mod reset_card;
 mod service;
 mod token_import;
@@ -35,6 +38,7 @@ pub use checkin::{CheckInOutcome, CheckInState};
 pub use credential::CredentialKind;
 pub use error::{AccountError, AccountResult};
 pub use oauth::{LoginFlow, LoginStart, StartOptions};
+pub use pool::{PoolCandidate, PoolScan, PoolSkipReason, PoolSkipped, PoolSource};
 pub use reconcile::AgentLive;
 pub use reset_card::{ResetCardResult, ResetCardWindow, UseResetCardOutcome};
 pub use switch::{RestartOffer, RestartOutcome, SwitchOutcome};
@@ -297,6 +301,29 @@ pub fn add_from_token(agent: &str, payload: &str) -> AccountResult<AccountView> 
 /// Add an account from the machine's own client credential.
 pub fn add_from_local(agent: &str) -> AccountResult<AccountView> {
     service::add_from_local(agent)
+}
+
+/// Scan a credential pool (D-143) for accounts to import: CLIProxyAPI's
+/// `auth-dir`, or a sub2api export. An empty `input` means the pool's default
+/// location. The list carries no token; it says which accounts the library
+/// already holds.
+pub fn scan_pool(source: PoolSource, input: &str) -> AccountResult<PoolScan> {
+    let entries = store::index()?;
+    pool::scan(&switch::PathRoots::from_env(), source, input, &entries)
+}
+
+/// Import one account a scan listed. The pool is read again, so the stored
+/// credential is the pool's current one, and the account takes the same path as
+/// a pasted token: one quota read first, and an existing row for the same
+/// agent + identity is replaced in place.
+pub fn import_pool(source: PoolSource, input: &str, key: &str) -> AccountResult<AccountView> {
+    pool::import(
+        &switch::PathRoots::from_env(),
+        source,
+        input,
+        key,
+        usage::read,
+    )
 }
 
 /// Start an OAuth login for the agent.

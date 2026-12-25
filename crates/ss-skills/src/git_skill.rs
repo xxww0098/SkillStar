@@ -34,7 +34,7 @@ impl GitSkillFacade {
     }
 
     /// Same credentials as from_file_store, with a caller-owned progress sink.
-    /// The GPUI shell has no Tauri event bus, so the import dialog supplies
+    /// The desktop shell has no Tauri event bus, so the import dialog supplies
     /// one and paints the phase labels itself.
     pub fn from_file_store_with_progress(
         progress: Arc<dyn crate::git::transport::GitProgressSink>,

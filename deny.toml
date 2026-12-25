@@ -61,6 +61,13 @@
 # call, not ours. The owner approved all seven entries for v0.3.0 on
 # 2026-12-17. The existing bincode entry (RUSTSEC-2025-0141) is from the
 # same GPUI graph and stays as written.
+#
+# Updated 2026-12-23: completing the migration to Native Shell / nsh (D-144)
+# removed `gui/kit` and `gpui-kit` from Cargo.lock. The five GPUI-only
+# `unmaintained` ignores (paste, ttf-parser, zvariant, zbus_names,
+# zvariant_derive) and the two licence allowances (0BSD, NCSA) no longer
+# apply and were deleted. `bincode` (RUSTSEC-2025-0141) remains via
+# `nsh-base`'s `highlight` feature (syntect 5.3.0 / two-face 0.4.5).
 
 [advisories]
 version = 2
@@ -134,8 +141,8 @@ RE-EVALUATE: at the next dependency review, schedule the migration; at once
 if a vulnerability is filed against chrono.
 """ },
   { id = "RUSTSEC-2025-0141", reason = """
-bincode 1.3.3 — unmaintained. GPUI Kit enables syntax highlighting through
-gpui-component, which uses syntect 5.3.0 directly and via two-face 0.4.5.
+bincode 1.3.3 — unmaintained. `nsh-base` enables syntax highlighting via its
+`highlight` feature, which uses syntect 5.3.0 directly and via two-face 0.4.5.
 Syntect depends on bincode 1.
 
 Exposure: maintenance notice only. It sits inside syntax highlighting of the
@@ -163,70 +170,6 @@ RE-EVALUATE: at the next dependency review, budget the migration with the
 existing YAML tests as the corpus; at once if a vulnerability is filed
 against unsafe-libyaml or serde_yaml.
 """ },
-  { id = "RUSTSEC-2024-0436", reason = """
-paste 1.0.15 — unmaintained. Reached through gpui-component 1.0.0
-(direct) and through gpui 0.3.0 -> image 0.25.10 -> ravif 0.13.0 ->
-rav1e 0.8.1. The advisory names no fixed version; the named replacement
-(pastey) requires a source change in gpui-component and rav1e.
-
-Exposure: none today — a proc-macro behind the pinned UI framework; it
-never ships in the binary.
-
-RE-EVALUATE: when gpui-component or rav1e drops paste, or when the
-advisory-db withdraws the entry (an ignore that matches nothing fails
-the check).
-""" },
-  { id = "RUSTSEC-2026-0192", reason = """
-ttf-parser 0.25.1 — unmaintained. Reached through gpui 0.3.0 (direct)
-and through gpui's text stack: gpui_renderer_wgpu 0.3.0 -> cosmic-text
-0.19.0 -> fontdb 0.23.0. The advisory names no fixed version; the named
-replacement (skrifa) requires a source change in gpui and cosmic-text.
-
-Exposure: none today — font parsing of the files gpui renders, behind
-the pinned framework version. A vulnerability here would be a real
-attack surface (fonts can come from remote content), so this entry is
-watched, not parked.
-
-RE-EVALUATE: when gpui or cosmic-text moves to skrifa, or at once if a
-vulnerability is filed against ttf-parser.
-""" },
-  { id = "RUSTSEC-2026-0370", reason = """
-zvariant 5.15.1 — unmaintained as a standalone crate (merged into zbus 6).
-Linux target only, via gpui's Linux backend: gpui_platform_linux 0.3.0 ->
-accesskit_unix 0.22.1 (and ashpd 0.13.13 under gpui-base) -> zbus 5.19.0.
-The advisory names no fixed version; moving off means upgrading
-accesskit_unix / ashpd, whose versions gpui_platform picks.
-
-Exposure: none today — a maintenance notice on the D-Bus marshalling
-layer of the Linux accessibility and portal stack; macOS and Windows
-never compile it.
-
-RE-EVALUATE: when gpui_platform raises accesskit_unix / ashpd to the
-zbus 6 generation, or when the advisory-db withdraws the entry.
-""" },
-  { id = "RUSTSEC-2026-0371", reason = """
-zbus_names 4.3.5 — unmaintained as a standalone crate (merged into zbus 6).
-Linux target only, same chain as zvariant above: accesskit_unix 0.22.1 /
-ashpd 0.13.13 -> zbus 5.19.0, under gpui's Linux backend. The advisory
-names no fixed version.
-
-Exposure: none today — D-Bus name types on Linux only; macOS and Windows
-never compile it.
-
-RE-EVALUATE: together with the zvariant entry — both clear when the
-zbus 5 generation leaves the graph.
-""" },
-  { id = "RUSTSEC-2026-0372", reason = """
-zvariant_derive 5.15.1 — unmaintained as a standalone crate (merged into
-zbus 6 with zvariant). Proc-macro of zvariant 5.15.1, so the same Linux-
-only chain applies: gpui_platform_linux -> accesskit_unix / ashpd ->
-zbus 5.19.0. The advisory names no fixed version.
-
-Exposure: none today — a proc-macro behind the Linux D-Bus stack; it
-never ships in the binary.
-
-RE-EVALUATE: together with the zvariant and zbus_names entries.
-""" },
 
 ]
 
@@ -249,20 +192,6 @@ allow = [
   # redistributed binary. Previously reached via tauri-plugin-deep-link;
   # kept so a remaining or future crate on that dedication does not fail closed.
   "CC0-1.0",
-  # Public-domain-equivalent dedication like CC0 above, reached via
-  # gpui-component 1.0.0 (D-137) for enum-iterator 2.3.0 and
-  # enum-iterator-derive 1.5.0. Imposes no conditions on a redistributed
-  # binary — looser than the MIT already allowed.
-  "0BSD",
-  # University of Illinois/NCSA Open Source License, reached via gpui
-  # 0.3.0 -> image 0.25.10 (avif in its default features, enabled by
-  # gpui-base; our manifests cannot turn it off) -> ravif 0.13.0 ->
-  # rav1e 0.8.1, whose expression `(MIT OR Apache-2.0) AND NCSA` also
-  # pulls libfuzzer-sys 0.4.13. libfuzzer-sys only compiles under
-  # rav1e's `cfg(fuzzing)` target, so it never enters the shipped
-  # binary, but cargo-deny evaluates the whole lockfile graph. A
-  # permissive, LLVM-family licence with no copyleft.
-  "NCSA",
   # Mozilla's CA root certificate bundle (webpki-roots / webpki-root-certs),
   # reached through both reqwest 0.12 and 0.13. CDLA-Permissive-2.0 is a
   # permissive *data* licence with no copyleft and no attribution obligation

@@ -19,6 +19,7 @@ name: Release
 #
 # 1. Tag only after CI is green. The old failure was a TypeScript build that
 #    only tauri-action ran. Pre-tag checklist:
+#      nsh check gui/nsh && nsh test gui/nsh && nsh build -o gui/nsh/gen gui/nsh
 #      cargo test --workspace --locked
 #      # wait for CI + Windows CI green on the commit you will tag
 #    The last line is no longer a request — the require-green-ci job below
@@ -386,11 +387,6 @@ jobs:
             pkg-config \
             build-essential \
             libssl-dev \
-            libxkbcommon-dev \
-            libwayland-dev \
-            libvulkan-dev \
-            libfontconfig1-dev \
-            libfreetype6-dev \
             rpm \
             xz-utils
 
@@ -407,6 +403,14 @@ jobs:
       - uses: ./.github/actions/setup-toolchain
         with:
           target: ${{ matrix.target }}
+
+      - name: Build nsh GUI bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          nsh --version
+          nsh build -o gui/nsh/gen gui/nsh
+          test -s gui/nsh/gen/bundle.js || { echo "::error::gui/nsh/gen/bundle.js is missing or empty"; exit 1; }
 
       - name: Build skillstar
         shell: bash

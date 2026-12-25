@@ -1,0 +1,9 @@
+{
+  "type": "gemini",
+  "access_token": "ya29.gemini-synthetic-1",
+  "refresh_token": "1//0gGeminiSynthetic1",
+  "expired": "2026-12-19T11:00:00Z",
+  "email": "gemini@example.com",
+  "project_id": "synthetic-project-2",
+  "disabled": false
+}

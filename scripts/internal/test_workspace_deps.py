@@ -30,7 +30,13 @@ class WorkspaceBoundaries(unittest.TestCase):
             ("ss-app", "ss-marketplace"),
             ("ss-app", "ss-accounts"),
             ("ss-bin", "ss-mcp"),
-            ("ss-bin", "ss-gui-kit"),
+            ("ss-bin", "ss-gui-nsh"),
+            ("ss-gui-nsh", "ss-gui-nshm"),
+            ("ss-gui-nsh", "ss-app"),
+            ("ss-gui-nsh", "ss-core"),
+            ("ss-gui-nshm", "ss-accounts"),
+            ("ss-gui-nshm", "ss-app"),
+            ("ss-gui-nshm", "ss-skills"),
         ]:
             edge(meta, source, target)
         edge(meta, "ss-mcp", "ss-git", kind="dev")
@@ -42,6 +48,7 @@ class WorkspaceBoundaries(unittest.TestCase):
             ("ss-skills", "ss-channels"), ("ss-mcp", "ss-app"),
             ("ss-mcp-hub", "ss-mcp"), ("ss-mcp-hub", "ss-skills"),
             ("ss-accounts", "ss-app"),
+            ("ss-gui-nsh", "ss-accounts"), ("ss-gui-nsh", "ss-skills"),
         ]:
             for kind in [None, "dev", "build"]:
                 with self.subTest(source=source, target=target, kind=kind):
@@ -74,7 +81,7 @@ class WorkspaceBoundaries(unittest.TestCase):
     def test_lockfile_checks_gui_and_crates_but_skips_nonmember_trees(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            gui = root / "gui/kit"
+            gui = root / "gui/nsh"
             members = [root, gui, root / "crates/ss-core"]
             self.assertEqual(lockfile_errors(root, members), ["missing root Cargo.lock"])
             (root / "Cargo.lock").touch()
@@ -83,8 +90,22 @@ class WorkspaceBoundaries(unittest.TestCase):
                 (path / "Cargo.lock").touch()
             self.assertEqual(set(lockfile_errors(root, members)), {
                 f"nested Cargo.lock: {path / 'Cargo.lock'}"
-                for path in map(Path, ["gui/kit", "gui/kit/nested", "crates/old/nested"])
+                for path in map(Path, ["gui/nsh", "gui/nsh/nested", "crates/old/nested"])
             })
+
+    def test_lockfile_check_skips_the_nsh_cli_generated_workspace(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Cargo.lock").touch()
+            gui = root / "gui/nsh"
+            generated = gui / ".nsh/rust-describe"
+            generated.mkdir(parents=True)
+            (generated / "Cargo.lock").touch()
+            (gui / "nested").mkdir()
+            (gui / "nested/Cargo.lock").touch()
+            self.assertEqual(lockfile_errors(root, [root, gui]), [
+                "nested Cargo.lock: gui/nsh/nested/Cargo.lock"
+            ])
 
 
 if __name__ == "__main__":

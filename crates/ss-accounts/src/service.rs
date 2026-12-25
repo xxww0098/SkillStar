@@ -481,7 +481,10 @@ pub fn finish_login(login_id: &str) -> AccountResult<AccountView> {
 // Internals
 // ---------------------------------------------------------------------------
 
-fn store_new(
+/// Store a credential that was read, not logged in: a paste, the machine's own
+/// client file, or a row of a credential pool ([`crate::pool`]). The quota is
+/// read once first, so a token the provider already rejects is never stored.
+pub(crate) fn store_new(
     agent: &str,
     imported: ImportedToken,
     read_usage: UsageRead,

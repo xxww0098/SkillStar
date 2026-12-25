@@ -58,7 +58,7 @@ fn cargo_var(name: &str) -> Option<String> {
     env::var(name).ok()
 }
 
-const WINDOWS_ICON: &str = "gui/kit/assets/brand/skillstar.ico";
+const WINDOWS_ICON: &str = "gui/nsh/assets/brand/skillstar.ico";
 
 /// A developer build may lack a resource compiler. The installer verifies
 /// the embedded icon and version before packaging the Windows executable.

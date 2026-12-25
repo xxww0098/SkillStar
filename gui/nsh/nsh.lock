@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "ss-gui-nshm",
+      "version": "0.1.0",
+      "path": "ext/skillstar-native",
+      "module": "skillstar-native"
+    }
+  ]
+}

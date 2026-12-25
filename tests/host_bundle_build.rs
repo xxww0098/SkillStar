@@ -8,8 +8,9 @@
 
 use std::process::Command;
 
-/// The desktop shell is built as a Rust library in the product's own Cargo
-/// graph. The workspace includes both the package and its library target.
+/// The desktop shell is built as a thin host (`ss-gui-nsh`) embedding the
+/// compiled TSX bundle and registering the Rust `nshm` extension crate
+/// (`ss-gui-nshm` / `skillstar_native`, D-145).
 #[test]
 fn desktop_build_has_a_single_rust_gui() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -35,15 +36,31 @@ fn desktop_build_has_a_single_rust_gui() {
         .split('"')
         .filter(|name| name.starts_with("ss-gui-"))
         .collect();
-    assert_eq!(gui_crates, ["ss-gui-kit"].into());
-    assert!(graph.contains(r#""name":"ss_gui_kit""#));
+    assert_eq!(gui_crates, ["ss-gui-nsh", "ss-gui-nshm"].into());
+    assert!(graph.contains(r#""name":"ss_gui_nsh""#));
+    assert!(graph.contains(r#""name":"skillstar_native""#));
+    assert!(!graph.contains(r#""name":"ss_gui_kit""#));
+}
+
+#[test]
+fn tsx_app_uses_bundle_and_nshm_extension() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let nsh_json = std::fs::read_to_string(root.join("gui/nsh/nsh.json")).expect("nsh.json");
+    assert!(nsh_json.contains(r#""ss-gui-nshm""#));
+    assert!(!nsh_json.contains(r#""root""#));
+    assert!(!nsh_json.contains(r#""rust""#));
+    assert!(root.join("gui/nsh/App.tsx").is_file());
+    let host_platform =
+        std::fs::read_to_string(root.join("gui/nsh/host/platform.rs")).expect("host/platform.rs");
+    assert!(host_platform.contains("AppSource::Bundle"));
+    assert!(!host_platform.contains("AppSource::Rust"));
 }
 
 #[test]
 fn desktop_packages_and_executable_use_the_migrated_brand_assets() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let ico = "gui/kit/assets/brand/skillstar.ico";
-    let png = "gui/kit/assets/brand/skillstar.png";
+    let ico = "gui/nsh/assets/brand/skillstar.ico";
+    let png = "gui/nsh/assets/brand/skillstar.png";
     let windows = include_str!("../scripts/release/windows-installer.ps1").replace('\\', "/");
     let macos = include_str!("../scripts/release/macos-dmg.sh");
     assert!(windows.contains(&format!("Join-Path $RepoRoot '{ico}'")));

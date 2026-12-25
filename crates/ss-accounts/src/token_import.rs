@@ -210,18 +210,21 @@ fn open_zcode_value(
 const EXPIRY_KEYS: [&str; 4] = ["expires_at", "expiresAt", "expiry", "expiry_date"];
 
 /// Every field a paste may carry, before the token itself fills in the rest.
+///
+/// 凭据池的导入（[`crate::pool`]）也拿它拼字段：同一个 `build` 收尾，身份从令牌里补、
+/// API key 不带刷新令牌这些规矩只写一处。
 #[derive(Default)]
-struct Fields {
-    access_token: String,
-    credential_kind: CredentialKind,
-    refresh_token: Option<String>,
-    id_token: Option<String>,
-    expires_at: Option<i64>,
-    account_id: Option<String>,
-    email: Option<String>,
-    display_name: Option<String>,
-    plan: Option<String>,
-    provider_state: Option<Value>,
+pub(crate) struct Fields {
+    pub(crate) access_token: String,
+    pub(crate) credential_kind: CredentialKind,
+    pub(crate) refresh_token: Option<String>,
+    pub(crate) id_token: Option<String>,
+    pub(crate) expires_at: Option<i64>,
+    pub(crate) account_id: Option<String>,
+    pub(crate) email: Option<String>,
+    pub(crate) display_name: Option<String>,
+    pub(crate) plan: Option<String>,
+    pub(crate) provider_state: Option<Value>,
 }
 
 fn parse_zcode_json(root: &Value) -> AccountResult<ImportedToken> {
@@ -508,7 +511,7 @@ fn nested_session<'a>(agent: &str, root: &'a Value) -> &'a Value {
         .unwrap_or(root)
 }
 
-fn build(agent: &str, fields: Fields) -> AccountResult<ImportedToken> {
+pub(crate) fn build(agent: &str, fields: Fields) -> AccountResult<ImportedToken> {
     let access_token = fields.access_token.trim().to_string();
     if crate::switch::cursor::is_safe_storage_ciphertext(&access_token) {
         return Err(AccountError::Client(
@@ -563,7 +566,7 @@ fn provider_account_id(agent: &str, access_token: &str, id_token: Option<&str>) 
         .and_then(|parsed| (crate::agents::spec(parsed).provider_account_id)(access_token, id_token))
 }
 
-fn text_field(root: &Value, keys: &[&str]) -> Option<String> {
+pub(crate) fn text_field(root: &Value, keys: &[&str]) -> Option<String> {
     keys.iter().find_map(|key| {
         root.get(*key)
             .and_then(Value::as_str)
@@ -575,7 +578,7 @@ fn text_field(root: &Value, keys: &[&str]) -> Option<String> {
 
 /// An expiry time: epoch seconds / milliseconds as a number or numeric string,
 /// or RFC 3339 (Antigravity writes the latter).
-fn timestamp_field(root: &Value, keys: &[&str]) -> Option<i64> {
+pub(crate) fn timestamp_field(root: &Value, keys: &[&str]) -> Option<i64> {
     keys.iter().find_map(|key| {
         let value = root.get(*key)?;
         if let Some(number) = value.as_i64() {

@@ -22,7 +22,7 @@
 # graph does not claim to show them.
 #
 # Node labels resolve to packages by name (`ss-core`) or by manifest
-# directory (e.g. `kit` for `ss-gui-kit`), so the diagram
+# directory (e.g. `nsh` for `ss-gui-nsh`), so the diagram
 # can keep using the name a reader recognises.
 #
 # Ratchet model (same shape as check_file_size.sh): a mismatch that is

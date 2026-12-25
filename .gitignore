@@ -20,6 +20,10 @@ dist-ssr
 **/Cargo.lock
 !/Cargo.lock
 
+# The nsh CLI's generated runners, declarations, and compiled TSX bundle for gui/nsh.
+gui/nsh/.nsh/
+gui/nsh/gen/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

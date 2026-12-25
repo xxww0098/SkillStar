@@ -2,7 +2,7 @@
 //!
 //! MCP serve runs before askpass and before any GUI or marketplace init.
 //! Unknown arguments fall through to the GUI so OS launchers can still
-//! start the app. `gui` opens the GPUI Kit desktop shell.
+//! start the app. `gui` opens the Native Shell (nsh) desktop shell.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, reason = "a test stops at its first failed step; the floor protects production code"))]
 
@@ -41,11 +41,11 @@ fn main() {
     launch_gui();
 }
 
-/// Launch the GPUI Kit workspace (D-137).
+/// Launch the Native Shell (nsh) TSX + `nshm` desktop workspace (D-145).
 fn launch_gui() {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        if let Err(err) = ss_gui_kit::run(PRODUCT_VERSION) {
+        if let Err(err) = ss_gui_nsh::run(PRODUCT_VERSION) {
             eprintln!("skillstar gui failed: {err}");
             std::process::exit(1);
         }
@@ -53,7 +53,7 @@ fn launch_gui() {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         eprintln!(
-            "skillstar gui: this build ships the macOS and Windows GPUI Kit host only; \
+            "skillstar gui: this build ships the macOS and Windows Native Shell (nsh) host only; \
              use the CLI for this platform"
         );
         std::process::exit(1);

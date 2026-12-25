@@ -19,12 +19,20 @@ ALLOWED = {
     # ss-app -> ss-accounts is only the check-in wake calling the account facade
     # (the way skill_wake calls ss-skills); nothing else in ss-app reads accounts.
     "ss-app": {"ss-core", "ss-git", "ss-skills", "ss-channels", "ss-mcp", "ss-mcp-hub", "ss-marketplace", "ss-accounts"},
-    # The GPUI Kit GUI (D-137): directly calls ss-* domain facades.
-    "ss-gui-kit": {"ss-accounts", "ss-app", "ss-core", "ss-marketplace", "ss-mcp-hub", "ss-skills"},
-    "ss-bin": {"ss-git", "ss-mcp", "ss-app", "ss-gui-kit"},
+    # The Native Shell (nsh) TSX + nshm architecture (D-145):
+    # - ss-gui-nshm is the Rust nshm extension ("skillstar-native") calling ss-* domain facades.
+    # - ss-gui-nsh is the thin desktop host embedding gui/nsh/gen/bundle.js and registering ss-gui-nshm.
+    "ss-gui-nshm": {"ss-accounts", "ss-app", "ss-core", "ss-marketplace", "ss-mcp-hub", "ss-skills"},
+    "ss-gui-nsh": {"ss-app", "ss-core", "ss-gui-nshm"},
+    "ss-bin": {"ss-git", "ss-mcp", "ss-app", "ss-gui-nsh"},
 }
 
 DEV_EDGES = {("ss-mcp", "ss-git")}
+
+# The nsh CLI writes its own standalone workspace (runners it builds for the
+# app, with a lockfile of its own) under the app crate's `.nsh/`. It is
+# generated and git-ignored, not a member of this workspace.
+GENERATED_DIRS = {".nsh"}
 
 
 def boundary_errors(packages):
@@ -58,8 +66,9 @@ def lockfile_errors(root, member_dirs):
     trees.update(p for p in member_dirs if p != root and crates not in p.parents)
     for tree in sorted(trees):
         for lock in sorted(tree.rglob("Cargo.lock")):
-            if lock.is_file():
-                errors.append(f"nested Cargo.lock: {lock.relative_to(root)}")
+            if not lock.is_file() or GENERATED_DIRS.intersection(lock.relative_to(tree).parts):
+                continue
+            errors.append(f"nested Cargo.lock: {lock.relative_to(root)}")
     return errors
 
 

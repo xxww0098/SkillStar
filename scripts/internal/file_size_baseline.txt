@@ -5,5 +5,6 @@
 # tell you to remove its stale baseline entry.
 #
 # Limits: 1000 lines for source, 1500 for test files (see check_file_size.sh).
-# Test files were an outright exemption until 2026-08-14. No file currently
-# exceeds the cap, so this list stays empty.
+# Test files were an outright exemption until 2026-08-14.
+# Pre-existing untouched file discovered when gui/nsh entered check_file_size.sh (D-145).
+gui/nsh/ext/skillstar-native/src/pages/mcp/actions.rs

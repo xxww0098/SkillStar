@@ -27,9 +27,9 @@ ss-app = { path = "crates/ss-app" }
 ss-git = { path = "crates/ss-git" }
 ss-mcp = { path = "crates/ss-mcp" }
 
-# The product GUI: the GPUI Kit shell (D-137) the product binary launches.
+# The product GUI: the Native Shell (nsh) TSX + nshm desktop host (D-145).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-ss-gui-kit = { path = "gui/kit" }
+ss-gui-nsh = { path = "gui/nsh" }
 
 
 [workspace]
@@ -47,7 +47,8 @@ members = [
   "crates/ss-mcp",
   "crates/ss-mcp-hub",
   "crates/ss-skills",
-  "gui/kit",
+  "gui/nsh",
+  "gui/nsh/ext/skillstar-native",
 ]
 default-members = ["."]
 
@@ -86,16 +87,21 @@ futures = "0.3"
 htmd = "0.5.5"
 junction = "2.0.0"
 machine-uid = "0.5"
-gpui-kit = "1.0.0"
-global-hotkey = { version = "0.11.0", default-features = false }
-tray-icon = { version = "0.28.0", default-features = false }
-block2 = "0.6.2"
+# Native Shell (nsh): `gui/nsh` (TSX + host) and `gui/nsh/ext/skillstar-native`
+# (nshm Rust extension). Keep every nsh-* entry pinned to the exact version of
+# the `nsh` CLI (`nsh --version`), and avoid `crypto`/`zlib`/`websocket` so the
+# JS runtime does not pull `rsa` (RUSTSEC-2023-0071).
+nsh-core = "=0.11.0"
+# The reader highlights Markdown code blocks, as the Kit reader did with syntect.
+nsh-base = { version = "=0.11.0", default-features = false, features = ["highlight"] }
+nsh-platform-macos = { version = "=0.11.0", default-features = false, features = ["js", "svg"] }
+nsh-platform-windows = { version = "=0.11.0", default-features = false, features = ["js", "svg", "net"] }
+# Headless tests of both the TSX bundle (compiled by `nsh build`) and the Rust nshm components.
+nsh-engine = { version = "=0.11.0", default-features = false, features = ["js-core"] }
+nsh-testing = { version = "=0.11.0", default-features = false }
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSScreen", "NSWindow", "NSStatusItem", "NSStatusBarButton", "NSButton", "block2", "NSDockTile", "NSImage", "NSImageView", "NSCell", "NSControl", "NSView", "NSProgressIndicator", "NSResponder", "NSSharingService"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSArray", "NSData", "NSObject"] }
-raw-window-handle = { version = "0.6.2", default-features = false, features = ["std"] }
-windows = { version = "0.62.2", default-features = false, features = ["std", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi"] }
-image = "0.25.10"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSRunningApplication"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSData"] }
 resvg = "0.49.0"
 r2d2 = "0.8.10"
 r2d2_sqlite = "0.36.0"

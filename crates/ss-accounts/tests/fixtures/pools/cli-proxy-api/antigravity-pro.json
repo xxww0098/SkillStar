@@ -1,0 +1,14 @@
+{
+  "type": "antigravity",
+  "access_token": "ya29.antigravity-synthetic-1",
+  "refresh_token": "1//0gAntigravitySynthetic1",
+  "expires_in": 3599,
+  "timestamp": 1797674400000,
+  "expired": "2026-12-19T11:00:00Z",
+  "email": "antigravity@example.com",
+  "project_id": "synthetic-project-1",
+  "scope": "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email",
+  "aicode_scope_granted": true,
+  "paid_tier": "g1-pro-tier",
+  "disabled": false
+}

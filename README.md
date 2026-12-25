@@ -6,7 +6,7 @@
 
 **面向多 Agent 开发者的桌面工作台与 CLI：统一管理 Skill 的发现、分发、项目编排、团队共享频道，以及多账号切换与额度监控。**
 
-[![GUI](https://img.shields.io/badge/GUI-GPUI%20Kit-6366F1)](./gui/kit)
+[![GUI](https://img.shields.io/badge/GUI-nsh%20(TSX%20%2B%20nshm)-6366F1)](./gui/nsh)
 [![Rust](https://img.shields.io/badge/Rust-workspace-orange?logo=rust)](./Cargo.toml)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux%20(CLI)-informational)](#安装与桌面使用)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](./LICENSE)
@@ -17,7 +17,7 @@
 
 ## SkillStar 是什么
 
-SkillStar 将桌面 GUI（GPUI Kit）与 CLI 收敛在同一个 `skillstar` 二进制中，围绕两大能力域提供高密度、可预测且本地优先的工作流：
+SkillStar 将桌面 GUI（Native Shell / nsh，TSX UI DSL + Rust `nshm` 扩展）与 CLI 收敛在同一个 `skillstar` 二进制中，围绕两大能力域提供高密度、可预测且本地优先的工作流：
 
 - **Skills 工作台（5 个子页 + 设置）**：
   - **我的技能（My Skills）**：按本机与 GitHub 共享频道管理已安装和自研 Skill，支持安全更新、`keep-local` 冲突保留、本地技能一键发布到 GitHub、外部工具技能收纳修复与备份恢复。
@@ -28,6 +28,7 @@ SkillStar 将桌面 GUI（GPUI Kit）与 CLI 收敛在同一个 `skillstar` 二�
 - **Accounts 工作台（Accounts）**：
   - 按 Agent 管理多登录账号（OAuth、本机导入、令牌导入），实时对账客户端磁盘生效状态，事务化切号并在写回失败时自动回滚。
   - 支持的账号客户端以 [账号工作台](./docs/features/accounts/README.md)为准。Claude Code 的浏览器登录借本机的 `claude auth login`，需要先安装 Claude Code（`claude` 在 PATH 里）；没装时用「本地导入」或粘贴令牌。
+  - 已经在用 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 或 [sub2api](https://github.com/Wei-Shaw/sub2api) 的，在「添加账号 → 从其它工具导入」里把它们存的账号批量收进来：只读那边的凭据文件或导出文件，不改动它。
 
 > 内置同步 [vercel-labs/skills](https://github.com/vercel-labs/skills) 全部支持目标（外加自有扩展与品牌图标资源），并提供零代码扩展的自定义 Agent 规则。SkillStar 不主动扫描探测本机安装软件来擅自开启集成——始终在「设置」中按需手动启用目标 Agent。
 
@@ -209,7 +210,7 @@ skillstar team used <skill-name>
 ### 环境要求
 
 - **Rust** 使用 rustup 读取仓库的工具链与组件配置。在仓库目录运行 `rustup show active-toolchain` 可核对当前版本。[rust-toolchain.toml](./rust-toolchain.toml)
-- **桌面界面** 使用 [GPUI Kit](./gui/kit)。Cargo 按仓库根目录的 [Cargo.lock](./Cargo.lock) 构建界面依赖。
+- **桌面界面** 使用 [Native Shell（nsh，TSX UI DSL + Rust `nshm` 扩展）](./gui/nsh)。需要安装与根 `Cargo.toml` 中 `nsh-core` 同版本的 `nsh` CLI。Cargo 按仓库根目录的 [Cargo.lock](./Cargo.lock) 构建界面依赖。
 
 ### 启动开发环境
 
@@ -217,16 +218,24 @@ skillstar team used <skill-name>
 git clone https://github.com/xxww0098/SkillStar.git
 cd SkillStar
 cp .env.example .env   # 可选：按需填写 SKILLSTAR_GITHUB_APP_CLIENT_ID 与各 OAuth 变量
-./dev.sh --no-pull     # 或直接执行：cargo run -p ss-bin --bin skillstar --locked
+./dev.sh               # 构建 TSX bundle，以 release-fast 优化配置启动桌面应用
+./dev.sh --no-pull     # 跳过 git pull 直接构建启动
+./dev.sh --debug       # 使用未优化的 dev 配置，方便调试和增量编译
+./dev.sh --hot         # 以 nsh run gui/nsh 热重载模式运行
 ```
+
+默认启动与安装版共用本机数据和单实例锁。若安装版正在运行，请先正常退出再验证源码改动。首次构建优化版需要较长时间，后续启动复用构建缓存。需要隔离数据时可显式设置 `SKILLSTAR_DATA_DIR` 等目录变量。
 
 > 本地从源码构建如需使用 GitHub App 设备流登录共享频道，请在 `.env` 中配置 `SKILLSTAR_GITHUB_APP_CLIENT_ID`。
 
 ### 验证与门禁
 
 ```bash
-# GPUI Kit 组件与窗口交互测试
-cargo test -p ss-gui-kit --locked
+# Native Shell (nsh) TSX 与 nshm 扩展验证
+nsh check gui/nsh
+nsh test gui/nsh
+nsh build -o gui/nsh/gen gui/nsh
+cargo test -p ss-gui-nsh --locked
 
 # Rust workspace 编译与测试
 cargo check --workspace --locked
@@ -250,7 +259,7 @@ bash scripts/internal/install_hooks.sh
 ```
 
 - `pre-commit`：检查 workspace 依赖归一化、单文件行数上限、错误字符串规范、孤儿模块以及依赖图文档同步。
-- `pre-push`：在 `pre-commit` 检查基础上运行 GPUI Kit 页面导入检查、`cargo test --workspace --locked` 和 Clippy 棘轮。
+- `pre-push`：在 `pre-commit` 检查基础上运行页面导入检查、`cargo test --workspace --locked` 和 Clippy 棘轮。
 
 ### 清理构建缓存
 
@@ -279,7 +288,7 @@ SkillStar 默认将数据存放在 `~/.skillstar`（支持通过 `SKILLSTAR_DATA
 
 - 开发约束与红线：[AGENTS.md](./AGENTS.md)
 - 领域术语表：[CONTEXT.md](./CONTEXT.md)
-- 目录所有权与 12-crate 依赖图：[docs/boundaries.md](./docs/boundaries.md)
+- 目录所有权与 11-crate 依赖图：[docs/boundaries.md](./docs/boundaries.md)
 - 运行拓扑与核心不变量：[docs/architecture.md](./docs/architecture.md)
 - 存储分类规范：[docs/storage-layout.md](./docs/storage-layout.md)
 - 关键架构决策（ADR）：[docs/decisions.md](./docs/decisions.md)

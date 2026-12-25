@@ -1,0 +1,13 @@
+{
+  "type": "devin",
+  "api_key": "devin-session-token$synthetic-1",
+  "session_token": "devin-session-token$synthetic-1",
+  "user_name": "synthetic-user",
+  "user_id": "devin-user-1",
+  "org_id": "devin-org-1",
+  "base_url": "https://server.codeium.com",
+  "auth_kind": "oauth",
+  "email": "devin@example.com",
+  "plan": "free",
+  "disabled": false
+}

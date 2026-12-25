@@ -1,0 +1,13 @@
+{
+  "type": "xai",
+  "access_token": "xai-at-synthetic-1",
+  "refresh_token": "xai-rt-synthetic-1",
+  "id_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ4YWktc3ViLTEiLCJlbWFpbCI6Imdyb2tAZXhhbXBsZS5jb20ifQ.c3ludGhldGljLXNpZ25hdHVyZQ",
+  "token_type": "bearer",
+  "expires_in": 900,
+  "expired": "2026-12-19T11:00:00Z",
+  "email": "grok@example.com",
+  "sub": "xai-sub-1",
+  "auth_kind": "oauth",
+  "disabled": false
+}

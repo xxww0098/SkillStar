@@ -1,0 +1,8 @@
+{
+  "type": "kimi",
+  "access_token": "kimi-at-synthetic-1",
+  "refresh_token": "kimi-rt-synthetic-1",
+  "expired": "2026-12-19T11:00:00Z",
+  "email": "kimi@example.com",
+  "disabled": false
+}

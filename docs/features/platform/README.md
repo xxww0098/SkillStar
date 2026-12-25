@@ -36,9 +36,9 @@
 - 右键点击托盘图标可以显示主窗、打开账号工作台、刷新所有智能体的账号配额或退出 SkillStar。菜单跟随界面语言，没有账号时禁用刷新。关闭额度入口后，Windows 与此刻没有 Dock 图标的 macOS 保留图标与显示主窗、退出两个命令（左键直接显示主窗）；macOS 没有 Dock 图标有两种情形：关掉了 Dock 图标开关，或开着后台运行、主窗收在后台，后一种在主窗回到屏上、图标放回时再撤掉菜单栏图标。若也撤掉图标，桌面上就没有任何打开主窗或退出的入口。
 - 「设置 → 常规」可切换托盘额度入口，默认开启。点击 macOS 菜单栏或 Windows 托盘图标、按 Alt+Shift+Q 可切换独立额度窗。点窗外或按 Esc 收起，自动刷新菜单展开时第一次 Esc 先收起菜单。macOS 后台唤起只把额度窗置前：保留当前应用的键盘焦点，也不带回主窗，见[额度下拉窗](../accounts/README.md#全局额度下拉窗状态栏--托盘)。如果系统快捷键已被占用或无法注册，应用记录原因，启动时不弹出警告。托盘和应用内快捷键仍可使用。分享长截图时保留当前分组的展开状态，强制脱敏，省略工具栏和通知，仅在用户触发后写入剪贴板。
 - 应用内组合键见[界面](../frontend/README.md#壳)。
-- 主窗标题栏和窗口控件由 [GPUI Kit 入口](../../../gui/kit/src/lib.rs) 配置。
-- Dock 图标：在 `SkillStar.app` 里沿用包里的 ICNS。不在应用包里运行时（`./dev.sh`、`cargo run` 起的裸可执行文件），入口启动时把同一张品牌图设为应用图标（[app_icon.rs](../../../gui/kit/src/app_icon.rs)），Dock 里不再是通用的 exec 图标；Dock 每次重建图标格（切回 `Regular`：主窗从后台带回、运行时打开「Dock 图标」开关）后要再设一次，否则又是 exec 图；名字仍是可执行文件名 `skillstar`。
-- 「设置 → 常规 → Dock 图标」只在 macOS 出现，默认开启。关掉后 SkillStar 始终不进 Dock 与 ⌘Tab（主窗口打开时也不进），只在菜单栏留图标，当场生效，重启后保持（`gui_prefs.json` 的 `dock_icon`，缺键按开启读）。开着时主窗在屏上才进 Dock：后台运行把主窗收起后切到 `Accessory`，状态记在 `background.rs` 的 `StowedDockIcon`，带回主窗的入口（`focus_main`、带任务的退出确认、主窗被激活）统一先放回；系统的「显示全部」取消了隐藏却没有激活时，图标等到点进主窗才放回，其间菜单栏图标照留。开关切的是激活策略：启动时就按已存的偏好定下，Dock 里不会先闪一下图标（[background.rs](../../../gui/kit/src/background.rs)）；启动仍然打开主窗口，之后从菜单栏图标的右键菜单「显示 SkillStar」或再次启动应用找回它。
+- 主窗标题栏和窗口控件由 [nsh 壳窗口入口](../../../gui/nsh/src/shell/windows.rs) 配置。
+- Dock 图标：在 `SkillStar.app` 里沿用包里的 ICNS。不在应用包里运行时（`./dev.sh`、`cargo run` 起的裸可执行文件），入口启动时把同一张品牌图设为应用图标（[app_icon.rs](../../../gui/nsh/src/app_icon.rs)），Dock 里不再是通用的 exec 图标；Dock 每次重建图标格（切回 `Regular`：主窗从后台带回、运行时打开「Dock 图标」开关）后要再设一次，否则又是 exec 图；名字仍是可执行文件名 `skillstar`。
+- 「设置 → 常规 → Dock 图标」只在 macOS 出现，默认开启。关掉后 SkillStar 始终不进 Dock 与 ⌘Tab（主窗口打开时也不进），只在菜单栏留图标，当场生效，重启后保持（`gui_prefs.json` 的 `dock_icon`，缺键按开启读）。开着时主窗在屏上才进 Dock：后台运行把主窗收起后切到 `Accessory`，状态记在 `background.rs` 的 `StowedDockIcon`，带回主窗的入口（`focus_main`、带任务的退出确认、主窗被激活）统一先放回；系统的「显示全部」取消了隐藏却没有激活时，图标等到点进主窗才放回，其间菜单栏图标照留。开关切的是激活策略：启动时就按已存的偏好定下，Dock 里不会先闪一下图标（[shell/background.rs](../../../gui/nsh/src/shell/background.rs)）；启动仍然打开主窗口，之后从菜单栏图标的右键菜单「显示 SkillStar」或再次启动应用找回它。
 - GUI 进程存活期间通过 `ss-app` 运行四路周期唤醒——频道到期自动升级（`channel_wake`）、通用技能自动更新（`skill_wake`，是否开启由 Settings 的「技能更新」偏好决定）、应用版本检查（`release_check_wake`，启动 5 秒后查一次，运行期间每小时查一次，每 5 分钟醒一次看是否到点，每次都接着下载或续传已发现的更新，见 [Updater 与发布](#updater-与发布)）和账号自动签到（`checkin_wake`，每 60 秒问一次账号域，只有打开了自动签到、且上一份答案已过期的账号才会被问；见 [Accounts](../accounts/README.md#签到每日签到)）。
 - 模态窗口拦截底层工作区的输入，关闭后保留原页面。
 
@@ -50,7 +50,7 @@
 - workflow 顶部 `Failure lessons` 记录真实路径沙箱与构建教训。修改 workflow 前先阅读。
 - 结构棘轮采用 shrink-only baseline：历史债告警，新债失败。看门脚本是 workspace 依赖、文件大小、错误字符串、孤儿模块和依赖图文档。
 - 快路径（[D-134](../../decisions.md)）：往 main 的 push 只改了没有任何门读的文件时，跳过编译、测试和 lint 那几步，运行照样以 `success` 结束（Release 的门要的就是它）。三个条件同时成立才走：是往 main 的 push；本 workflow 最近一次成功运行的提交是本次提交的祖先（被这次 push 取消的那次不算，所以叠在没检查过的产品改动上的文档提交照样全量）；两者之间只改了 `docs/`、`*.md`、`.github/workflows/release.yml`，或只有 `scripts/release/` 变了（这时 Linux 另跑读它的那一个测试，`asset_templates_match_the_packaging_scripts`）。读清单和文档的结构守卫每次都跑，它们只靠 runner 上现成的工具（缺的工具链 rustup 会按需补上），所以快路径跳过完整工具链安装和 Cargo 缓存恢复。判定在 `scripts/internal/ci_scope.sh`，用例在同目录的 `test_ci_scope.py`；PR、手动触发和别的分支没有快路径。
-- GPUI Kit 窗口测试随 workspace 执行。单独验证界面可运行 `cargo test -p ss-gui-kit --locked`。
+- nsh 界面无头测试随 workspace 执行。单独验证界面可运行 `cargo test -p ss-gui-nsh --locked`。
 
 ## Updater 与发布
 
