@@ -74,13 +74,26 @@ mod tests {
     use super::product_version;
 
     /// 产品版本读的是根 manifest 的 `[package] version`，不是后面 `[workspace.package]`
-    /// 里的占位。
+    /// 里的占位。版本号跟着发版变，这里不写死数字（发版只改根清单一处）：钉的是
+    /// 根清单读得出 `[package]` 那一段的版本，而且不是占位的那个。
     #[test]
     fn the_product_version_is_the_root_package_version() {
         let manifest = "[package]\nname = \"ss-bin\"\n# a note\nversion = \"0.3.4\"\n\
             edition.workspace = true\n\n[workspace.package]\nversion = \"0.0.0\"\n";
         assert_eq!(product_version(manifest), "0.3.4");
-        assert_eq!(product_version(super::ROOT_MANIFEST), "0.3.4");
+        let product = product_version(super::ROOT_MANIFEST);
+        let placeholder = super::after(super::ROOT_MANIFEST, "[workspace.package]\n")
+            .map(|rest| match super::find(rest, "\n[") {
+                Some(end) => &rest[..end],
+                None => rest,
+            })
+            .unwrap_or("");
+        assert!(!product.is_empty(), "the root manifest has no [package] version");
+        assert_ne!(
+            product,
+            product_version(&format!("[package]\n{placeholder}")),
+            "the root package declares its own version, not the workspace placeholder"
+        );
     }
 
     /// 读不到版本就给空串，不乱取别的段里的版本。
