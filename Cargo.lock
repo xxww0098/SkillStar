@@ -4198,7 +4198,7 @@ dependencies = [
 
 [[package]]
 name = "ss-bin"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "embed-resource",
  "ss-app",
