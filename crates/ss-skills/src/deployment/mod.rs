@@ -51,9 +51,9 @@ pub fn invalidate_profile_cache() {
 
 /// Return a short-lived snapshot of agent profiles.
 ///
-/// `agent_profile::list_profiles()` scans local config directories. Many sync
-/// commands may run in quick succession (apply/import/toggle), so we keep a
-/// tiny in-process cache to avoid repeated filesystem scans.
+/// Uses `list_profile_specs()` because zero callers in `deployment/` read
+/// `synced_count`; avoiding the 8-thread directory scan makes cold cache
+/// refreshes an order of magnitude faster.
 fn cached_profiles() -> Vec<agent_profile::AgentProfile> {
     if let Ok(cache) = profile_cache().read()
         && let Some(loaded_at) = cache.loaded_at
@@ -62,7 +62,7 @@ fn cached_profiles() -> Vec<agent_profile::AgentProfile> {
         return cache.profiles.clone();
     }
 
-    let profiles = agent_profile::list_profiles();
+    let profiles = agent_profile::list_profile_specs();
 
     if let Ok(mut cache) = profile_cache().write() {
         cache.loaded_at = Some(Instant::now());
@@ -436,15 +436,25 @@ pub fn unlink_all_skills_from_agent(agent_id: &str) -> Result<u32> {
         return Ok(0);
     }
 
+    let mut lib = crate::library::load();
+    let mut cleared_agents: Vec<String> = Vec::new();
     let mut removed = 0u32;
     for name in candidate_names {
         let path = skills_dir.join(&name);
-        match shared_coord::remove_target_with_coordination(&name, profile, &profiles) {
+        match shared_coord::remove_target_with_coordination_deferred(
+            &name,
+            profile,
+            &profiles,
+            &mut lib,
+        ) {
             Ok(Removal::Removed) => {
                 tracing::info!(target: "sync", name, path = %path.display(), "✓ removed managed deployment");
+                cleared_agents.push(name);
                 removed += 1;
             }
-            Ok(_) => {}
+            Ok(_) => {
+                cleared_agents.push(name);
+            }
             Err(err) => {
                 tracing::warn!(
                     target: "sync",
@@ -455,6 +465,17 @@ pub fn unlink_all_skills_from_agent(agent_id: &str) -> Result<u32> {
                 );
             }
         }
+    }
+
+    if !cleared_agents.is_empty()
+        && let Err(err) = shared_coord::clear_agent_tracking_batch(&cleared_agents, &profile.id)
+    {
+        tracing::warn!(
+            target: "sync",
+            agent = %agent_id,
+            error = %err,
+            "Failed to persist cleared agent tracking in library.json"
+        );
     }
 
     mirror::sync(&profile.id, skills_dir);
@@ -477,6 +498,7 @@ pub fn list_linked_skills(agent_id: &str) -> Result<Vec<String>> {
     }
 
     let lib = crate::library::load();
+    let roots = ownership::ManagedRoots::current();
     let mut names = std::collections::BTreeSet::new();
     if skills_dir.exists() {
         for entry in std::fs::read_dir(skills_dir)? {
@@ -484,9 +506,11 @@ pub fn list_linked_skills(agent_id: &str) -> Result<Vec<String>> {
             if let Some(name) = entry.file_name().to_str()
                 && !name.starts_with('.')
             {
-                let owned = owned_deployment(&entry.path(), name);
+                let owned = ownership::owned_deployment_with_roots(&entry.path(), name, &roots);
                 if (owned.is_owned() || owned.is_modified_copy())
-                    && shared_coord::is_skill_visible_for_profile(profile, name, &lib, &profiles)
+                    && shared_coord::is_skill_visible_for_profile_with_owned(
+                        profile, name, owned, &lib, &profiles,
+                    )
                 {
                     names.insert(name.to_string());
                 }

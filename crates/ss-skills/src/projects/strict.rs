@@ -10,7 +10,6 @@ use anyhow::{Context, Result};
 use ss_core::infra::{fs_ops, paths as fs_paths};
 
 use super::binding::{ObservedProject, contained_child};
-use super::facts::inspect_project_skills;
 use super::owner::shared_path_membership;
 use super::store::{load_skills_list, save_skills_list};
 use super::types::{ProjectDeployMode, SkillsList};
@@ -55,7 +54,6 @@ pub fn enable_project_skills_strict(
     }
     let profiles = agents::list_profile_specs();
     let skills_list = load_skills_list(project_name).unwrap_or_default();
-    let _facts = inspect_project_skills(binding);
     let profile = profiles
         .iter()
         .find(|profile| profile.id == agent_id && profile.has_project_skills())

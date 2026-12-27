@@ -1,4 +1,4 @@
-import { Image, lifecycle, reduceMotion, Text, View, type JSX } from "nsh";
+import { computed, Image, lifecycle, reduceMotion, Text, View, type JSX } from "nsh";
 import {
   BrandAssets,
   ConfirmDialogSurface,
@@ -123,6 +123,11 @@ export function Shell(
     renderTsxPage?: (page: PageId) => JSX.Element | null;
   } = {},
 ) {
+  let settingsEverOpened = settingsOpen();
+  const settingsMounted = computed(() => {
+    if (settingsOpen()) settingsEverOpened = true;
+    return settingsEverOpened;
+  });
   return (
     <View
       testID="shell-root"
@@ -173,7 +178,7 @@ export function Shell(
           display: tsxPageModalOpen() ? "flex" : "none",
         }}
       >
-        <ModalBackdrop />
+        {tsxPageModalOpen() ? <ModalBackdrop /> : null}
       </View>
 
       {/* Rust page overlay/modal layers */}
@@ -219,7 +224,9 @@ export function Shell(
             backgroundColor: tokenColor("card"),
           }}
         >
-          <SettingsSurface />
+          {() => {
+            return settingsMounted() ? <SettingsSurface /> : null;
+          }}
           <View
             testID="settings-close"
             role="button"
@@ -238,6 +245,7 @@ export function Shell(
               borderWidth: 1,
               borderColor: tokenColor("border"),
               backgroundColor: tokenColor("card"),
+              cursor: "pointer",
             }}
           >
             <Image
@@ -277,7 +285,7 @@ export function Shell(
           justifyContent: "center",
         }}
       >
-        <ModalBackdrop />
+        {interruptConfirm() ? <ModalBackdrop /> : null}
         <View
           onPress={() => {}}
           style={{
@@ -311,6 +319,7 @@ export function Shell(
                 borderColor: tokenColor("border"),
                 alignItems: "center",
                 justifyContent: "center",
+                cursor: "pointer",
               }}
             >
               <Text style={{ fontSize: 12, color: tokenColor("fg") }}>{t("common.cancel")}</Text>
@@ -328,6 +337,7 @@ export function Shell(
                 backgroundColor: tokenColor("danger"),
                 alignItems: "center",
                 justifyContent: "center",
+                cursor: "pointer",
               }}
             >
               <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff" }}>

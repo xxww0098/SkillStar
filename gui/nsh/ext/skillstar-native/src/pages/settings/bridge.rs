@@ -56,7 +56,7 @@ pub trait SettingsBridge {
     fn save_proxy(&self, proxy: &ProxyDto) -> Result<(), String>;
     /// `skill_updates.json` 两字段写。
     fn save_skill_updates(&self, updates: &SkillUpdatesDto) -> Result<(), String>;
-    /// `translation.json` 全量写（保留盘上的 description_choices / reader_theme）。
+    /// `translation.json` 全量写（保留盘上的 description_choices / reader_theme / reader_display_mode）。
     fn save_translation(&self, config: &TranslationConfigDto) -> Result<(), String>;
     /// `ss_skills::agents::toggle_profile`：启用开关，返回新状态。
     fn toggle_profile(&self, agent_id: &str) -> Result<bool, String>;
@@ -178,6 +178,7 @@ impl SettingsBridge for RealSettingsBridge {
         if let Ok(disk) = ss_core::translation::load_config() {
             parsed.description_choices = disk.description_choices;
             parsed.reader_theme = disk.reader_theme;
+            parsed.reader_display_mode = disk.reader_display_mode;
         }
         ss_core::translation::save_config(&parsed).map_err(|error| format!("{error:#}"))
     }
@@ -649,6 +650,7 @@ fn translation_dto_of(config: &ss_core::translation::TranslationConfig) -> Trans
         },
         translate_descriptions: config.translate_descriptions,
         translate_skill_md: config.translate_skill_md,
+        reader_display_mode: config.reader_display_mode,
         description_choices: config
             .description_choices
             .iter()
@@ -670,6 +672,7 @@ fn translation_config_of(dto: &TranslationConfigDto) -> ss_core::translation::Tr
         },
         translate_descriptions: dto.translate_descriptions,
         translate_skill_md: dto.translate_skill_md,
+        reader_display_mode: dto.reader_display_mode,
         description_choices: dto
             .description_choices
             .iter()

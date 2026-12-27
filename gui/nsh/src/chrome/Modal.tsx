@@ -50,7 +50,7 @@ export function Modal(props: {
         padding: 24,
       }}
     >
-      <ModalBackdrop workspace />
+      {props.open ? <ModalBackdrop workspace /> : null}
       <View
         testID={props.testID ?? "modal-card"}
         onPress={() => {

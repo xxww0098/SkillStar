@@ -62,23 +62,33 @@ fn run_due_at_outcome(
     state: &mut KeeperState,
 ) -> AccountResult<TokenKeeperOutcome> {
     let mut due: Vec<(i64, Account, TokenSet)> = Vec::new();
-    for account in store::list()? {
-        if crate::Agent::from_id(&account.agent).is_err() {
+    for entry in store::index_supported()? {
+        if entry.requires_reauth || entry.credential_kind != crate::CredentialKind::OAuth {
             continue;
         }
-        if account.requires_reauth || account.credential_kind != crate::CredentialKind::OAuth {
-            continue;
-        }
-        if account.agent == crate::Agent::DevinDesktop.id() {
+        if entry.agent == crate::Agent::DevinDesktop.id() {
             continue;
         }
         if state
             .next_attempt_at
-            .get(&account.id)
+            .get(&entry.id)
             .is_some_and(|not_before| now < *not_before)
         {
             continue;
         }
+        if entry.token_meta_indexed {
+            if entry.refresh_fingerprint.is_none() {
+                continue;
+            }
+            let lead = crate::oauth::token_refresh_lead_seconds(&entry.agent);
+            match entry.token_expires_at {
+                Some(expires_at) if expires_at <= now.saturating_add(lead) => {}
+                _ => continue,
+            }
+        }
+        let Ok(account) = store::get(&entry.id) else {
+            continue;
+        };
         let tokens = match account.tokens() {
             Ok(tokens) => tokens,
             Err(error) => {

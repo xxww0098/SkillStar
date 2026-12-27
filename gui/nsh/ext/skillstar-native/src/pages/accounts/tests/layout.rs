@@ -735,3 +735,53 @@ fn crowded_meter_truncates_counts_before_the_name_and_keeps_time_and_percent() -
     Ok(())
 }
 
+
+/// 毛玻璃图相对井伸出多少：（右伸出，上探）。井自带 1 pt 边框，nsh 的绝对定位从内边距盒的
+/// 边算起，所以从边框内缘量——`usage_backdrop` 的 `offset_top` / `inset_right` 就是这两个数。
+fn frost_overhang(well: Rect, frost: Rect) -> (f32, f32) {
+    (
+        frost.right() - (well.right() - 1.0),
+        (well.y + 1.0) - frost.y,
+    )
+}
+
+/// 额度井的毛玻璃层盖满整口井（网格卡的额度区、托盘速览窗的品牌卡）：模糊图上探 34、
+/// 右伸出卡片内边距那么宽（网格 12、速览窗 11），左缘也不落在井里——它照井在卡里的缩进
+/// 伸出去，才和卡片背后的点阵对得上位。右缘要是缩进井里，井右侧空出的那一条只剩底色加
+/// 压暗层，是一条黑边（2026-12-27 托盘额度窗上看到）。压暗后两处差多少只有真机看得出。
+#[test]
+fn frosted_artwork_covers_the_whole_well() -> Result<(), String> {
+    let (_steps, mut app, _bridge) = super::opened()?;
+    app.wait_for("id:acct-usage-b")?;
+    let section = rect(&app, "id:acct-usage-b");
+    let frost = rect(&app, "id:acct-usage-frost-b");
+    let (right, top) = frost_overhang(section, frost);
+    assert!(
+        near(top, 34.0) && near(right, 12.0),
+        "grid: the frosted artwork is not the well's own inset past its edges \
+         ({right} right, {top} up): {frost:?} in {section:?}"
+    );
+    assert!(frost.x < section.x, "grid: {frost:?} in {section:?}");
+    assert!(
+        near(frost.w, 336.0) && near(frost.h, 168.0),
+        "grid: {frost:?}"
+    );
+
+    app.press("id:acct-quota-popover-trigger")?;
+    app.wait_for("id:quota-popover-panel")?;
+    app.wait_for("id:quota-well-b")?;
+    let well = rect(&app, "id:quota-well-b");
+    let frost = rect(&app, "id:quota-well-frost-b");
+    let (right, top) = frost_overhang(well, frost);
+    assert!(
+        near(top, 34.0) && near(right, 11.0),
+        "popover: the frosted artwork is not the well's own inset past its edges \
+         ({right} right, {top} up): {frost:?} in {well:?}"
+    );
+    assert!(frost.x < well.x, "popover: {frost:?} in {well:?}");
+    assert!(
+        near(frost.w, 340.0) && near(frost.h, 170.0),
+        "popover: {frost:?}"
+    );
+    Ok(())
+}

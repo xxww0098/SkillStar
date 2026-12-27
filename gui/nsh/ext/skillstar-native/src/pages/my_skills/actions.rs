@@ -395,6 +395,7 @@ impl MySkillsPage {
                         page.state.selected_batch.remove(&skill);
                         if page.state.selected_skill.as_deref() == Some(skill.as_str()) {
                             page.state.selected_skill = None;
+                            page.inspect_drawer(cx);
                         }
                         page.notify_library_change(cx);
                     }

@@ -163,36 +163,32 @@ export function createProjectsStore(bridge: ProjectsBridgeApi = realProjectsBrid
     expandedAgent.set(null);
 
     const entry = projects().find((p) => p.name === name);
-    try {
-      const skillsSnap = await bridge.loadSkillsList(name);
-      if (seq !== selectSeq) return;
-      draftAgents.set({ ...skillsSnap.agents });
-      draftDeployModes.set({ ...skillsSnap.deployModes });
-    } catch (err) {
-      if (seq !== selectSeq) return;
-      error.set(String(err));
+    const [skillsRes, statusRes, planRes] = await Promise.allSettled([
+      bridge.loadSkillsList(name),
+      bridge.loadCopyStatus(name),
+      entry ? bridge.pendingPlan(entry.path) : Promise.resolve(null),
+    ]);
+    if (seq !== selectSeq) return;
+
+    if (skillsRes.status === "fulfilled") {
+      draftAgents.set({ ...skillsRes.value.agents });
+      draftDeployModes.set({ ...skillsRes.value.deployModes });
+    } else {
+      error.set(String(skillsRes.reason));
     }
 
-    try {
-      const status = await bridge.loadCopyStatus(name);
-      if (seq !== selectSeq) return;
-      copies.set(status.copies);
-      rules.set(status.rules);
-    } catch {
-      if (seq !== selectSeq) return;
+    if (statusRes.status === "fulfilled") {
+      copies.set(statusRes.value.copies);
+      rules.set(statusRes.value.rules);
+    } else {
       copies.set([]);
       rules.set([]);
     }
 
-    if (entry) {
-      try {
-        const plan = await bridge.pendingPlan(entry.path);
-        if (seq !== selectSeq) return;
-        pendingPlan.set(plan);
-      } catch {
-        if (seq !== selectSeq) return;
-        pendingPlan.set(null);
-      }
+    if (planRes.status === "fulfilled") {
+      pendingPlan.set(planRes.value);
+    } else {
+      pendingPlan.set(null);
     }
   };
 

@@ -36,14 +36,19 @@ pub fn heading_style(scale: f32, line_height: f32, section_gap: f32) -> HeadingS
     }
 }
 
-/// Each bilingual block is a separate TextView. Its first and last headings lose
-/// the margins that the renderer normally inserts between sections.
-pub(super) fn standalone_heading(source: &str) -> Option<HeadingStyle> {
+fn standalone_heading_prefix(source: &str) -> Option<&str> {
     let text = source.trim();
     if text.contains('\n') {
         return None;
     }
     let (prefix, _) = text.split_once([' ', '\t'])?;
+    matches!(prefix, "#" | "##" | "###" | "####" | "#####" | "######").then_some(prefix)
+}
+
+/// Each bilingual block is a separate TextView. Its first and last headings lose
+/// the margins that the renderer normally inserts between sections.
+pub(super) fn standalone_heading(source: &str) -> Option<HeadingStyle> {
+    let prefix = standalone_heading_prefix(source)?;
     let (scale, gap) = match prefix {
         "#" => (1.8, 1.1),
         "##" => (4. / 3., 1.6),
@@ -58,6 +63,25 @@ pub(super) fn standalone_heading(source: &str) -> Option<HeadingStyle> {
         if prefix == "#" { 1.25 } else { 1.35 },
         gap,
     ))
+}
+
+/// Restore the source heading level when a translator strips or tightens the `#` prefix.
+pub(super) fn replace_heading_markdown(source: &str, translated: &str) -> String {
+    let Some(prefix) = standalone_heading_prefix(source) else {
+        return translated.to_string();
+    };
+    let trimmed = translated.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') {
+        return translated.to_string();
+    }
+    if standalone_heading_prefix(trimmed).is_some() {
+        return trimmed.to_string();
+    }
+    let body = trimmed.trim_start_matches('#').trim_start();
+    if body.is_empty() {
+        return translated.to_string();
+    }
+    format!("{prefix} {body}")
 }
 
 /// 正文/段落/代码的固定刻度（readerTypography 的数值部分）。
@@ -301,6 +325,17 @@ mod tests {
         ] {
             assert_eq!(standalone_heading(text), None);
         }
+    }
+
+    #[test]
+    fn replace_heading_markdown_preserves_source_heading_level() {
+        assert_eq!(replace_heading_markdown("# Title", "# 标题"), "# 标题");
+        assert_eq!(replace_heading_markdown("# Title", "#标题"), "# 标题");
+        assert_eq!(replace_heading_markdown("## Hard rules", "硬性规则"), "## 硬性规则");
+        assert_eq!(
+            replace_heading_markdown("Regular prose", "普通段落"),
+            "普通段落"
+        );
     }
 
     #[test]

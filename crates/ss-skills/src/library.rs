@@ -230,31 +230,7 @@ pub fn load() -> SkillLibrary {
 pub fn mutate<T>(f: impl FnOnce(&mut SkillLibrary) -> T) -> Result<T> {
     let _guard = skill_lock::lock_for_write()?;
     let path = paths::skills_library_path();
-    let mut library = match std::fs::read_to_string(&path) {
-        Ok(content) => match serde_json::from_str::<SkillLibrary>(&content) {
-            Ok(parsed) => parsed,
-            Err(error) => {
-                tracing::warn!(
-                    target: "skills",
-                    path = %path.display(),
-                    %error,
-                    "corrupt library.json; rebuilding from lock and disk"
-                );
-                if let Err(error) = fs_ops::create_rolling_backup(&path) {
-                    tracing::warn!(
-                        target: "skills",
-                        path = %path.display(),
-                        "the corrupt library.json could not be set aside before the rebuild: {error:#}"
-                    );
-                }
-                seed_from_legacy()
-            }
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => seed_from_legacy(),
-        Err(error) => {
-            return Err(error).with_context(|| format!("Failed to read {}", path.display()));
-        }
-    };
+    let mut library = load_for_write(&path)?;
     library.version = LIBRARY_VERSION;
     let out = f(&mut library);
     let json =
@@ -262,6 +238,52 @@ pub fn mutate<T>(f: impl FnOnce(&mut SkillLibrary) -> T) -> Result<T> {
     fs_ops::atomic_write(&path, json.as_bytes())
         .with_context(|| format!("Failed to write {}", path.display()))?;
     Ok(out)
+}
+
+/// Like [`mutate`], but skips serializing and `fsync`ing `library.json` when
+/// the closure reports `false` (no changes made).
+pub fn mutate_if_changed(f: impl FnOnce(&mut SkillLibrary) -> bool) -> Result<()> {
+    let _guard = skill_lock::lock_for_write()?;
+    let path = paths::skills_library_path();
+    let existed = path.exists();
+    let mut library = load_for_write(&path)?;
+    let version_changed = library.version != LIBRARY_VERSION;
+    library.version = LIBRARY_VERSION;
+    let changed = f(&mut library);
+    if !changed && existed && !version_changed {
+        return Ok(());
+    }
+    let json =
+        serde_json::to_string_pretty(&library).context("Failed to serialize library.json")?;
+    fs_ops::atomic_write(&path, json.as_bytes())
+        .with_context(|| format!("Failed to write {}", path.display()))?;
+    Ok(())
+}
+
+fn load_for_write(path: &Path) -> Result<SkillLibrary> {
+    match std::fs::read_to_string(path) {
+        Ok(content) => match serde_json::from_str::<SkillLibrary>(&content) {
+            Ok(parsed) => Ok(parsed),
+            Err(error) => {
+                tracing::warn!(
+                    target: "skills",
+                    path = %path.display(),
+                    %error,
+                    "corrupt library.json; rebuilding from lock and disk"
+                );
+                if let Err(error) = fs_ops::create_rolling_backup(path) {
+                    tracing::warn!(
+                        target: "skills",
+                        path = %path.display(),
+                        "the corrupt library.json could not be set aside before the rebuild: {error:#}"
+                    );
+                }
+                Ok(seed_from_legacy())
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(seed_from_legacy()),
+        Err(error) => Err(error).with_context(|| format!("Failed to read {}", path.display())),
+    }
 }
 
 /// Return `true` when `library.json` explicitly records `name` with `Local` origin.
@@ -370,7 +392,6 @@ pub fn set_baseline_hashes(updates: &[(String, Option<String>)]) -> Result<()> {
 /// Reconcile `library.json` against canonical skills on disk and `.skill-lock.json`.
 pub fn reconcile_library_from_disk() -> Result<()> {
     let lock = SkillLock::load(&paths::skill_lock_path());
-    let baselines = read_legacy_baselines();
     let installed_root = paths::agents_skills_root();
     let mut on_disk = std::collections::BTreeSet::new();
     if let Ok(entries) = std::fs::read_dir(&installed_root) {
@@ -381,35 +402,58 @@ pub fn reconcile_library_from_disk() -> Result<()> {
             if name.starts_with('.') {
                 continue;
             }
-            let path = entry.path();
-            if path.is_dir() || fs_ops::is_link(&path) {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_dir() || ft.is_symlink() {
                 on_disk.insert(name);
             }
         }
     }
-    mutate(|lib| {
-        let now = chrono::Utc::now().to_rfc3339();
+    let mut legacy_baselines: Option<BTreeMap<String, String>> = None;
+    let mut local_identities: Option<std::collections::HashMap<String, Option<uuid::Uuid>>> = None;
+    mutate_if_changed(|lib| {
+        let mut changed = false;
+        let before_len = lib.skills.len();
         lib.skills.retain(|name, _| on_disk.contains(name));
+        if lib.skills.len() != before_len {
+            changed = true;
+        }
+        let now = chrono::Utc::now().to_rfc3339();
         for name in &on_disk {
-            let skill_dir = installed_root.join(name);
             if let Some(lock_entry) = lock.skills.get(name) {
-                let entry = lib
-                    .skills
-                    .entry(name.clone())
-                    .or_insert_with(|| entry_from_lock(name, lock_entry, &baselines));
+                let inserted = !lib.skills.contains_key(name);
+                let entry = lib.skills.entry(name.clone()).or_insert_with(|| {
+                    let baselines = legacy_baselines.get_or_insert_with(read_legacy_baselines);
+                    entry_from_lock(name, lock_entry, baselines)
+                });
+                if inserted {
+                    changed = true;
+                }
                 if entry.origin == SkillOrigin::Unknown {
-                    entry.origin = SkillOrigin::from(lock_entry.source_type);
+                    let next = SkillOrigin::from(lock_entry.source_type);
+                    if next != SkillOrigin::Unknown {
+                        entry.origin = next;
+                        changed = true;
+                    }
                 }
                 if entry.baseline_hash.is_none() {
-                    entry.baseline_hash = baselines.get(name).cloned();
+                    let baselines = legacy_baselines.get_or_insert_with(read_legacy_baselines);
+                    if let Some(hash) = baselines.get(name) {
+                        entry.baseline_hash = Some(hash.clone());
+                        changed = true;
+                    }
                 }
             } else if !lib.skills.contains_key(name) {
-                let origin =
-                    if matches!(local_identity::read_local_identity(&skill_dir), Ok(Some(_))) {
-                        SkillOrigin::Local
-                    } else {
-                        SkillOrigin::Unknown
-                    };
+                let ids = local_identities.get_or_insert_with(|| {
+                    local_identity::read_local_identities_in_parent(&installed_root)
+                });
+                let origin = if matches!(ids.get(name), Some(Some(_))) {
+                    SkillOrigin::Local
+                } else {
+                    SkillOrigin::Unknown
+                };
+                let baselines = legacy_baselines.get_or_insert_with(read_legacy_baselines);
                 lib.skills.insert(
                     name.clone(),
                     LibrarySkillEntry {
@@ -420,8 +464,10 @@ pub fn reconcile_library_from_disk() -> Result<()> {
                         ..Default::default()
                     },
                 );
+                changed = true;
             }
         }
+        changed
     })
 }
 

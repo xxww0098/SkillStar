@@ -16,7 +16,7 @@ use crate::agents::{
 use crate::library::{self, AppliedTargetRecord, SkillLibrary};
 use crate::materialize;
 
-fn is_active_shared_disk_state(ownership: Ownership) -> bool {
+pub(crate) fn is_active_shared_disk_state(ownership: Ownership) -> bool {
     matches!(
         ownership,
         Ownership::Link { alive: true } | Ownership::Copy | Ownership::SkillStarModifiedCopy
@@ -87,18 +87,18 @@ pub(crate) fn is_satisfied_by_shared_agents_dir_in(
     shared_agents_entry_is_active(skill_name, lib, profiles)
 }
 
-/// Whether `skill_name` is active for `profile` (either on disk or shared).
-pub(crate) fn is_skill_visible_for_profile(
+/// Variant of [`is_skill_visible_for_profile`] when the caller already
+/// classified `target`'s [`Ownership`].
+pub(crate) fn is_skill_visible_for_profile_with_owned(
     profile: &AgentProfile,
     skill_name: &str,
+    owned: Ownership,
     lib: &SkillLibrary,
     profiles: &[AgentProfile],
 ) -> bool {
     if !profile.has_global_skills() {
         return false;
     }
-    let target = profile.global_skills_dir.join(skill_name);
-    let owned = ownership::owned_deployment(&target, skill_name);
     let physical_active = is_active_shared_disk_state(owned);
 
     if uses_shared_agents_skills_root(profile) {
@@ -151,6 +151,72 @@ pub(crate) fn record_deployment(
             },
         );
         entry.updated_at = chrono::Utc::now().to_rfc3339();
+    })
+}
+
+/// Drop `agent_id` from `desired_agents` and `applied` for a batch of skills
+/// in a single `library.json` write + fsync.
+pub(crate) fn clear_agent_tracking_batch(skill_names: &[String], agent_id: &str) -> Result<()> {
+    if skill_names.is_empty() {
+        return Ok(());
+    }
+    let now = chrono::Utc::now().to_rfc3339();
+    library::mutate_if_changed(|lib| {
+        let mut changed = false;
+        for skill_name in skill_names {
+            if let Some(entry) = lib.skills.get_mut(skill_name) {
+                let before_len = entry.desired_agents.len();
+                entry.desired_agents.retain(|id| id != agent_id);
+                let removed_applied = entry.applied.remove(agent_id).is_some();
+                if entry.desired_agents.len() != before_len || removed_applied {
+                    entry.updated_at = now.clone();
+                    changed = true;
+                }
+            }
+        }
+        changed
+    })
+}
+
+/// Batch-record deployment state for multiple `(skill_name, was_copy, shared_suppressed)`
+/// entries in a single `library.json` write + fsync.
+pub(crate) fn record_deployments_batch(
+    entries: &[(String, bool, bool)],
+    agent_id: &str,
+) -> Result<()> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let now = chrono::Utc::now().to_rfc3339();
+    library::mutate(|lib| {
+        for (skill_name, was_copy, shared_suppressed) in entries {
+            let mode = if *shared_suppressed {
+                "shared"
+            } else if *was_copy {
+                "copy"
+            } else {
+                "symlink"
+            };
+            let entry = lib.skills.entry(skill_name.clone()).or_default();
+            if entry.installed_at.is_empty() {
+                entry.installed_at = now.clone();
+            }
+            if !entry.desired_agents.iter().any(|id| id == agent_id) {
+                entry.desired_agents.push(agent_id.to_string());
+                entry.desired_agents.sort();
+            }
+            entry.applied.insert(
+                agent_id.to_string(),
+                AppliedTargetRecord {
+                    mode: mode.to_string(),
+                    content_hash: None,
+                    tree_max_mtime_ms: None,
+                    file_count: None,
+                    updated_at: now.clone(),
+                },
+            );
+            entry.updated_at = now.clone();
+        }
     })
 }
 
@@ -273,6 +339,43 @@ pub(crate) fn remove_target_with_coordination(
     let target = profile.global_skills_dir.join(skill_name);
     let removal = ownership::remove_owned(&target, skill_name)?;
     super::mirror::sync(&profile.id, &profile.global_skills_dir);
+
+    if is_shared_root && removal != Removal::Foreign {
+        materialize_secondary_agents_if_unshared(skill_name, profiles)?;
+    }
+
+    Ok(removal)
+}
+
+/// Batch variant of [`remove_target_with_coordination`]: updates `lib` in
+/// memory and leaves `mirror::sync` and the single `library.json` write to the
+/// caller, eliminating O(N²) mirror scans and N `fsync`s during `unlink_all`.
+pub(crate) fn remove_target_with_coordination_deferred(
+    skill_name: &str,
+    profile: &AgentProfile,
+    profiles: &[AgentProfile],
+    lib: &mut SkillLibrary,
+) -> Result<Removal> {
+    let is_shared_root = uses_shared_agents_skills_root(profile);
+    if let Some(entry) = lib.skills.get_mut(skill_name) {
+        entry.desired_agents.retain(|id| id != &profile.id);
+        entry.applied.remove(&profile.id);
+    }
+
+    if is_shared_root
+        && any_shared_root_desirer_in(lib, skill_name, profiles, Some(&profile.id), true)
+    {
+        info!(
+            target: "sync",
+            skill = %skill_name,
+            agent = %profile.id,
+            "kept shared ~/.agents/skills deployment for other desired shared-root agents"
+        );
+        return Ok(Removal::Removed);
+    }
+
+    let target = profile.global_skills_dir.join(skill_name);
+    let removal = ownership::remove_owned(&target, skill_name)?;
 
     if is_shared_root && removal != Removal::Foreign {
         materialize_secondary_agents_if_unshared(skill_name, profiles)?;

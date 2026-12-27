@@ -307,12 +307,12 @@ pub fn apply_sparse_checkout_in_session(
 
 /// Return the exact commit currently checked out by a managed repository.
 pub fn head_revision(repo_path: &Path) -> Result<String> {
-    run_git(repo_path, &["rev-parse", "HEAD"])
+    run_git_with_mirror(repo_path, &["rev-parse", "HEAD"], None)
 }
 
 /// Read the configured origin URL without mutating the repository.
 fn remote_origin_url(repo_path: &Path) -> Result<String> {
-    run_git(repo_path, &["remote", "get-url", "origin"])
+    run_git_with_mirror(repo_path, &["remote", "get-url", "origin"], None)
 }
 
 /// Run a checkout that may lazily download blobs from a promisor remote.

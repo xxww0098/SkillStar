@@ -563,14 +563,16 @@ pub(super) fn store_body(page: &McpPage, cx: &PageCx, mode: ThemeMode) -> AnyEle
         }
         return root.child(skeleton).into_element();
     }
+    let id_to_idx: std::collections::HashMap<&str, usize> = page
+        .state
+        .store_items
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.id.as_str(), i))
+        .collect();
     let items: Vec<usize> = filter_store_items(&page.state.store_items, page.state.store_filter)
         .iter()
-        .filter_map(|item| {
-            page.state
-                .store_items
-                .iter()
-                .position(|candidate| candidate.id == item.id)
-        })
+        .filter_map(|item| id_to_idx.get(item.id.as_str()).copied())
         .collect();
     if items.is_empty() {
         let mut empty = view()

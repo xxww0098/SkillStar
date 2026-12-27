@@ -204,6 +204,7 @@ pub fn usage_section(
             .overflow_hidden();
         section = section.child(super::usage_backdrop::quota_frosted_backdrop(
             &account.agent,
+            &account.id,
             if account.requires_reauth { 74.0 } else { 34.0 },
             12.0,
         ));

@@ -51,9 +51,7 @@ fn save_legacy(baselines: &Baselines) {
 }
 
 fn current_hash(name: &str) -> Option<String> {
-    crate::content::snapshot(name)
-        .ok()
-        .map(|snapshot| snapshot.content_hash)
+    crate::content::hash_skill(name).ok()
 }
 
 /// Record the just-installed content of `names`. Callers hold the Skill

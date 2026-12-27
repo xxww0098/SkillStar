@@ -114,8 +114,12 @@ pub(super) fn borders(agent_id: &str, selected: bool, serving: bool) -> (Hsla, H
     }
 }
 
-/// 位图一层：裁剪容器里的绝对定位 `image`，2:1 的源锚在右上、可上探 `offset_top`、
-/// 右侧缩进 `inset_right`。`blur` 是毛玻璃版本的模糊半径（`None` = 原图）。
+/// 位图一层：裁剪容器里的绝对定位 `image`，2:1 的源锚在右上、上探 `offset_top`、
+/// 右伸 `inset_right`，伸出去的由裁剪容器收掉。两个偏移是毛玻璃层在卡里的缩进
+/// （卡片内边距、卡头那一截）：图照这个量伸出容器，模糊的那份才和卡片背后的点阵对得上位
+/// （Kit 的 `bounds.right() + (inset_right - width)`）。nsh 的 `right()` 是把右缘往左挪，
+/// 写成 `.right(inset_right)` 图就缩进井里，井右侧空出的那一条只剩底色加压暗层，是一条黑边。
+/// `blur` 是毛玻璃版本的模糊半径（`None` = 原图）；`id` 给这张图，无头用例量它盖没盖满。
 fn artwork_layer(
     uri: SharedString,
     width: f32,
@@ -123,17 +127,22 @@ fn artwork_layer(
     inset_right: f32,
     blur: Option<f32>,
     opacity: f32,
+    id: Option<&str>,
 ) -> AnyElement {
     let image = image(uri)
         .absolute()
         .top(px(-offset_top))
-        .right(px(inset_right))
+        .right(px(-inset_right))
         .w(px(width))
-        .h(px(width / 2.0))
-        .map(|el| match blur {
-            Some(radius) => el.blur_radius(px(radius)),
-            None => el,
-        });
+        .h(px(width / 2.0));
+    let image = match id {
+        Some(id) => image.test_id(id),
+        None => image,
+    };
+    let image = match blur {
+        Some(radius) => image.blur_radius(px(radius)),
+        None => image,
+    };
     view()
         .absolute()
         .inset_0()
@@ -147,16 +156,30 @@ fn artwork_layer(
 /// 额度卡右上的品牌点阵（不模糊、0.68 透明）：给卡片当背景。
 pub(super) fn brand_artwork(agent_id: &str, width: f32) -> Option<AnyElement> {
     let uri = backdrop_uri(agent_id)?;
-    Some(artwork_layer(uri, width, 0.0, 0.0, None, 0.68))
+    Some(artwork_layer(uri, width, 0.0, 0.0, None, 0.68, None))
 }
 
-/// 额度速览窗卡片的毛玻璃层（blurRadius 15）：底色 + 模糊位图 + 压暗 + 两层斜向光。
-pub fn quota_frosted_backdrop(agent_id: &str, offset_top: f32, inset_right: f32) -> AnyElement {
-    frosted_layer(agent_id, offset_top, inset_right, 336.0)
+/// 账号卡额度区的毛玻璃层（blurRadius 15）。`id` 是账号 id：模糊图挂
+/// `acct-usage-frost-{id}`，无头用例照它量这一层盖没盖满额度区。
+pub fn quota_frosted_backdrop(
+    agent_id: &str,
+    id: &str,
+    offset_top: f32,
+    inset_right: f32,
+) -> AnyElement {
+    frosted_layer(
+        agent_id,
+        &format!("acct-usage-frost-{id}"),
+        offset_top,
+        inset_right,
+        336.0,
+    )
 }
 
+/// 额度井的毛玻璃层：底色 + 模糊位图 + 压暗 + 两层斜向光。`id` 是模糊图的 test id。
 pub(super) fn frosted_layer(
     agent_id: &str,
+    id: &str,
     offset_top: f32,
     inset_right: f32,
     width: f32,
@@ -166,7 +189,15 @@ pub(super) fn frosted_layer(
     let layer = || view().absolute().inset_0().rounded(px(9.0));
     let mut stack = layer().bg(base);
     if let Some(uri) = uri {
-        stack = stack.child(artwork_layer(uri, width, offset_top, inset_right, Some(15.0), 0.92));
+        stack = stack.child(artwork_layer(
+            uri,
+            width,
+            offset_top,
+            inset_right,
+            Some(15.0),
+            0.92,
+            Some(id),
+        ));
     }
     stack
         .child(layer().bg(rgba(0x05070E6B).to_hsla()))

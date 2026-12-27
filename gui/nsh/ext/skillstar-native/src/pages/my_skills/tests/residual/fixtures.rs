@@ -17,7 +17,7 @@ use crate::{
         import_modal_state::{ScanView, ShareOutcome, ShareView, SkillRow},
         residual_actions::{
             DrawerTranslationReport, FavoriteToggleOutcome, ImportBundleOutcome,
-            MySkillsResidualActions, PublishOutcomeInfo, PublishPreflightInfo,
+            MySkillsResidualActions, PublishOutcomeInfo, PublishPreflightInfo, ReaderPrefs,
         },
     },
     test_support::Steps,
@@ -46,6 +46,7 @@ pub(in crate::pages::my_skills::tests) struct Slots {
     pub(in crate::pages::my_skills::tests) reinstall: Slot<usize>,
     pub(in crate::pages::my_skills::tests) lookup_value: Arc<Mutex<Option<String>>>,
     pub(in crate::pages::my_skills::tests) fill: Slot<DrawerTranslationReport>,
+    pub(in crate::pages::my_skills::tests) reader_prefs: Arc<Mutex<ReaderPrefs>>,
 }
 
 #[derive(Default)]
@@ -169,6 +170,27 @@ impl MySkillsResidualActions for FakeResidual {
                 source_folder: "skills/alpha".into(),
             }),
         }
+    }
+
+    fn reader_prefs(&self) -> Result<ReaderPrefs, String> {
+        Ok(self.slots.reader_prefs.lock().unwrap().clone())
+    }
+
+    fn save_reader_display_mode(
+        &self,
+        mode: ss_core::translation::ReaderDisplayMode,
+    ) -> Result<(), String> {
+        let label = match mode {
+            ss_core::translation::ReaderDisplayMode::Bilingual => "bilingual",
+            ss_core::translation::ReaderDisplayMode::Replace => "replace",
+        };
+        self.slots
+            .log
+            .lock()
+            .unwrap()
+            .push(format!("display_mode:{label}"));
+        self.slots.reader_prefs.lock().unwrap().display_mode = mode;
+        Ok(())
     }
 
     fn read_skill_markdown(&self, name: &str) -> Result<String, String> {

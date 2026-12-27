@@ -22,14 +22,26 @@ const HOST_GIT_ENV_VARS: &[&str] = &[
 /// GUI-launched desktop apps often inherit a minimal login PATH that
 /// omits Homebrew, user-local bins, and agent self-install directories.
 pub fn enriched_path() -> String {
+    type EnrichedPathCache = (String, Option<std::path::PathBuf>, String);
+    static CACHE: std::sync::LazyLock<std::sync::RwLock<Option<EnrichedPathCache>>> =
+        std::sync::LazyLock::new(|| std::sync::RwLock::new(None));
+    let current = std::env::var("PATH").unwrap_or_default();
+    let home = dirs::home_dir();
+    if let Ok(guard) = CACHE.read()
+        && let Some((c_path, c_home, c_enriched)) = guard.as_ref()
+        && *c_path == current
+        && *c_home == home
+    {
+        return c_enriched.clone();
+    }
     #[cfg(unix)]
-    {
-        enriched_path_unix()
-    }
+    let enriched = enriched_path_unix();
     #[cfg(windows)]
-    {
-        enriched_path_windows()
+    let enriched = enriched_path_windows();
+    if let Ok(mut guard) = CACHE.write() {
+        *guard = Some((current, home, enriched.clone()));
     }
+    enriched
 }
 
 #[cfg(unix)]

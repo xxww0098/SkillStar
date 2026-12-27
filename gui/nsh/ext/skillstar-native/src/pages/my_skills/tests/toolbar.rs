@@ -337,3 +337,132 @@ fn typing_filters_cards_and_clear_resets_the_editor() -> Result<(), String> {
     assert_eq!(query, "");
     Ok(())
 }
+
+#[test]
+fn agent_filter_strip_and_origin_trigger_use_pointer_cursor() -> Result<(), String> {
+    use std::collections::HashMap;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use nsh_core::prelude::*;
+    use nsh_core::{ApproxTextEngine, Cursor, MountBatch, MountItem, NodeId};
+    use nsh_engine::{Engine, EngineConfig, MountSink, Root};
+
+    use crate::{
+        page::Cx,
+        pages::my_skills::{MySkillsPage, host::MySkillsHost},
+        shell::PageHost,
+        test_support,
+    };
+
+    struct ChannelSink(mpsc::Sender<MountBatch>);
+
+    impl MountSink for ChannelSink {
+        fn submit(&self, batch: MountBatch) {
+            // Receiver may have exited once assertions complete or time out.
+            self.0.send(batch).ok();
+        }
+    }
+
+    #[component]
+    fn CursorHarness() -> impl IntoElement {
+        let page = Cx::live(MySkillsPage::default());
+        page.update(|page| {
+            let mut state = state_with(&[("alpha", false)]);
+            state.skills[0].source = Some("owner/repo".into());
+            state.profiles = [("agent1", "Agent 1"), ("agent2", "Agent 2")]
+                .map(|(id, name)| AgentProfileRecord {
+                    id: id.into(),
+                    display_name: name.into(),
+                    enabled: true,
+                    targetable: true,
+                    ..Default::default()
+                })
+                .to_vec();
+            page.state = state;
+        });
+        let host = MySkillsHost::with(page);
+        test_support::window(move || host.view())
+    }
+
+    let config = EngineConfig {
+        viewport: test_support::WINDOW,
+        environment: test_support::desktop_environment(),
+        ..EngineConfig::new(Root::of::<CursorHarness>())
+    };
+    let (tx, rx) = mpsc::channel();
+    let _engine = Engine::start(config, || ApproxTextEngine, ChannelSink(tx))
+        .map_err(|err| format!("failed to start nsh engine for cursor test: {err}"))?;
+
+    let pointer_ids = [
+        "agent-filter-all",
+        "agent-filter-agent1",
+        "agent-filter-agent2",
+        "my-skills-origin-trigger",
+    ];
+    let required_ids = [
+        "agent-filter-strip",
+        "agent-filter-all",
+        "agent-filter-agent1",
+        "agent-filter-agent2",
+        "my-skills-origin-trigger",
+    ];
+    let mut test_ids: HashMap<String, NodeId> = HashMap::new();
+    let mut cursors: HashMap<NodeId, Cursor> = HashMap::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+
+    while Instant::now() < deadline {
+        let all_ready = required_ids
+            .iter()
+            .all(|id| test_ids.get(*id).is_some_and(|node| cursors.contains_key(node)));
+        if all_ready {
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let batch = match rx.recv_timeout(remaining) {
+            Ok(batch) => batch,
+            Err(mpsc::RecvTimeoutError::Timeout) => break,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        for item in batch.items {
+            match item {
+                MountItem::ViewProps { id, props } => {
+                    if let Some(test_id) = props.test_id {
+                        test_ids.insert(test_id.to_string(), id);
+                    }
+                }
+                MountItem::ViewStyle { id, style } => {
+                    cursors.insert(id, style.cursor);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    for test_id in pointer_ids {
+        let node = test_ids
+            .get(test_id)
+            .ok_or_else(|| format!("missing ViewProps for test_id `{test_id}`"))?;
+        let cursor = cursors
+            .get(node)
+            .ok_or_else(|| format!("missing ViewStyle for test_id `{test_id}`"))?;
+        assert_eq!(
+            *cursor,
+            Cursor::Pointer,
+            "`{test_id}` should use Cursor::Pointer, got {cursor:?}"
+        );
+    }
+
+    let strip_node = test_ids
+        .get("agent-filter-strip")
+        .ok_or_else(|| "missing ViewProps for test_id `agent-filter-strip`".to_owned())?;
+    let strip_cursor = cursors
+        .get(strip_node)
+        .ok_or_else(|| "missing ViewStyle for test_id `agent-filter-strip`".to_owned())?;
+    assert_ne!(
+        *strip_cursor,
+        Cursor::Pointer,
+        "`agent-filter-strip` outer container must not use Cursor::Pointer"
+    );
+    Ok(())
+}

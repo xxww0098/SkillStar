@@ -3,6 +3,8 @@
 
 use std::collections::BTreeSet;
 
+use ss_core::translation::ReaderDisplayMode;
+
 use crate::pages::my_skills::drawer_translate::ButtonGate;
 use crate::pages::my_skills::reader_blocks::MdBlock;
 
@@ -237,6 +239,59 @@ pub fn toggle_translation_plan(blocked: bool, show_translation: bool) -> Transla
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplaceToggle {
+    Blocked,
+    Apply {
+        show_translation: bool,
+        display_mode: ReaderDisplayMode,
+        trigger_translate: bool,
+    },
+}
+
+/// 替代原文按钮的翻面决定：禁译只报配置错；看原文时直接进入替代原文并触发翻译；
+/// 已在译文态时在双语与替代原文之间切换。
+pub fn toggle_replace_plan(
+    blocked: bool,
+    show_translation: bool,
+    current: ReaderDisplayMode,
+) -> ReplaceToggle {
+    if blocked {
+        return ReplaceToggle::Blocked;
+    }
+    if !show_translation {
+        return ReplaceToggle::Apply {
+            show_translation: true,
+            display_mode: ReaderDisplayMode::Replace,
+            trigger_translate: true,
+        };
+    }
+    let next = match current {
+        ReaderDisplayMode::Bilingual => ReaderDisplayMode::Replace,
+        ReaderDisplayMode::Replace => ReaderDisplayMode::Bilingual,
+    };
+    ReplaceToggle::Apply {
+        show_translation: true,
+        display_mode: next,
+        trigger_translate: false,
+    }
+}
+
+/// 替代原文按钮的悬停提示键。
+pub fn replace_tip_key(
+    blocked: bool,
+    show_translation: bool,
+    mode: ReaderDisplayMode,
+) -> &'static str {
+    if blocked {
+        "detailPanel.translationNeedsConfig"
+    } else if show_translation && mode == ReaderDisplayMode::Replace {
+        "detailPanel.bilingual"
+    } else {
+        "detailPanel.replaceOriginal"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,6 +415,50 @@ mod tests {
         assert_eq!(
             toggle_translation_plan(false, false),
             TranslationToggle::Set(true)
+        );
+        assert_eq!(
+            toggle_replace_plan(true, false, ReaderDisplayMode::Bilingual),
+            ReplaceToggle::Blocked
+        );
+        assert_eq!(
+            toggle_replace_plan(false, false, ReaderDisplayMode::Bilingual),
+            ReplaceToggle::Apply {
+                show_translation: true,
+                display_mode: ReaderDisplayMode::Replace,
+                trigger_translate: true,
+            }
+        );
+        assert_eq!(
+            toggle_replace_plan(false, true, ReaderDisplayMode::Bilingual),
+            ReplaceToggle::Apply {
+                show_translation: true,
+                display_mode: ReaderDisplayMode::Replace,
+                trigger_translate: false,
+            }
+        );
+        assert_eq!(
+            toggle_replace_plan(false, true, ReaderDisplayMode::Replace),
+            ReplaceToggle::Apply {
+                show_translation: true,
+                display_mode: ReaderDisplayMode::Bilingual,
+                trigger_translate: false,
+            }
+        );
+        assert_eq!(
+            replace_tip_key(true, true, ReaderDisplayMode::Replace),
+            "detailPanel.translationNeedsConfig"
+        );
+        assert_eq!(
+            replace_tip_key(false, true, ReaderDisplayMode::Replace),
+            "detailPanel.bilingual"
+        );
+        assert_eq!(
+            replace_tip_key(false, true, ReaderDisplayMode::Bilingual),
+            "detailPanel.replaceOriginal"
+        );
+        assert_eq!(
+            replace_tip_key(false, false, ReaderDisplayMode::Replace),
+            "detailPanel.replaceOriginal"
         );
     }
 }

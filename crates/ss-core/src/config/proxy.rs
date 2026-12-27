@@ -90,16 +90,52 @@ fn config_path() -> PathBuf {
     crate::infra::paths::proxy_config_path()
 }
 
+struct CachedProxyConfig {
+    path: PathBuf,
+    stamp: Option<(u64, u128)>,
+    config: ProxyConfig,
+}
+
+static PROXY_CONFIG_CACHE: std::sync::LazyLock<std::sync::RwLock<Option<CachedProxyConfig>>> =
+    std::sync::LazyLock::new(|| std::sync::RwLock::new(None));
+
+fn proxy_file_stamp(path: &std::path::Path) -> Option<(u64, u128)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime_nanos = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((meta.len(), mtime_nanos))
+}
+
 pub fn load_config() -> Result<ProxyConfig> {
     load_config_at(&config_path())
 }
 
 pub fn load_config_at(path: &std::path::Path) -> Result<ProxyConfig> {
-    if !path.exists() {
-        return Ok(ProxyConfig::default());
+    let stamp = proxy_file_stamp(path);
+    if let Ok(guard) = PROXY_CONFIG_CACHE.read()
+        && let Some(cached) = guard.as_ref()
+        && cached.path == path
+        && cached.stamp == stamp
+    {
+        return Ok(cached.config.clone());
     }
-    let content = std::fs::read_to_string(path)?;
-    let config: ProxyConfig = serde_json::from_str(&content).unwrap_or_default();
+    let config = if stamp.is_none() {
+        ProxyConfig::default()
+    } else {
+        let content = std::fs::read_to_string(path)?;
+        serde_json::from_str(&content).unwrap_or_default()
+    };
+    if let Ok(mut guard) = PROXY_CONFIG_CACHE.write() {
+        *guard = Some(CachedProxyConfig {
+            path: path.to_path_buf(),
+            stamp,
+            config: config.clone(),
+        });
+    }
     Ok(config)
 }
 
@@ -111,6 +147,9 @@ pub fn save_config(config: &ProxyConfig) -> Result<()> {
 pub fn write_config_at(path: &std::path::Path, config: &ProxyConfig) -> Result<()> {
     let content = serde_json::to_string_pretty(config)?;
     crate::infra::fs_ops::atomic_write(path, content.as_bytes())?;
+    if let Ok(mut guard) = PROXY_CONFIG_CACHE.write() {
+        *guard = None;
+    }
     Ok(())
 }
 

@@ -255,6 +255,54 @@ pub fn is_local_skill(name: &str) -> bool {
         )
 }
 
+/// Batch version of [`is_local_skill`] that reuses preloaded registries and
+/// pre-canonicalized roots, eliminating O(N²) disk reads and sibling scans.
+pub(crate) fn is_local_skill_with(
+    name: &str,
+    skill_path: &Path,
+    legacy_local_canonical: &Path,
+    channel_managed: &std::collections::HashSet<String>,
+    library: &crate::library::SkillLibrary,
+    lock: &crate::skill_lock::SkillLock,
+    local_identities: &std::collections::HashMap<String, Option<uuid::Uuid>>,
+) -> bool {
+    let Ok(meta) = skill_path.symlink_metadata() else {
+        return false;
+    };
+    #[cfg(windows)]
+    let is_link = meta.file_type().is_symlink() || ss_core::infra::fs_ops::is_link(skill_path);
+    #[cfg(not(windows))]
+    let is_link = meta.file_type().is_symlink();
+    if is_link {
+        let Ok(resolved) = ss_core::infra::fs_ops::read_link_resolved(skill_path) else {
+            return false;
+        };
+        let resolved = ss_core::infra::fs_ops::canonicalize_existing_prefix(&resolved);
+        return resolved.starts_with(legacy_local_canonical);
+    }
+
+    if !meta.is_dir() {
+        return false;
+    }
+
+    if channel_managed.contains(&name.to_ascii_lowercase()) {
+        return false;
+    }
+
+    if library
+        .skills
+        .get(name)
+        .is_some_and(|e| e.origin == crate::library::SkillOrigin::Local)
+    {
+        return true;
+    }
+
+    let has_remote_lock = lock
+        .entry_for_folder(name)
+        .is_some_and(|(_, entry)| entry.source_type != crate::skill_lock::SourceType::Local);
+    !has_remote_lock && matches!(local_identities.get(name), Some(Some(_)))
+}
+
 fn prepare_new_local_skill_path(name: &str) -> Result<PathBuf> {
     crate::content::validate_skill_name(name)
         .map_err(|error| anyhow::anyhow!("Invalid local Skill name: {error}"))?;

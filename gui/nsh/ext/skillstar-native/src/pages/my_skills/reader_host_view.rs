@@ -10,21 +10,24 @@
 //! [`crate::motion::pulse`]，开了「减少动态效果」就静止。
 
 use nsh_core::prelude::*;
+use nsh_core::{AccessibilityRole, AccessibilityState, Checked};
+use ss_core::translation::ReaderDisplayMode;
 
 use std::collections::BTreeSet;
 
 use super::reader_strings::{READER_STRINGS, rt};
 use super::reader_style::{
-    READER_PARAGRAPH_GAP, LineColor, reader_line_theme, standalone_heading, stroke_rhythm,
+    LineColor, READER_PARAGRAPH_GAP, reader_line_theme, replace_heading_markdown,
+    standalone_heading, stroke_rhythm,
 };
 use super::reader_style_menu::{STYLE_LIST_HEIGHT, STYLE_MENU_WIDTH, STYLE_SAMPLE_LINE_HEIGHT};
 use super::{MySkillsPage, view::PageCx};
 use crate::chrome::markdown::{document, translated};
 use crate::i18n::t;
 use crate::pages::my_skills::skill_reader_state::{
-    CARD_MAX_WIDTH, DIALOG_CHROME, ReaderGateInput, TranslationToggle, card_width, prose_sources,
-    reader_body_state, reader_shell_height, toggle_translation_plan, translate_gate,
-    translate_tip_key, translation_line_state,
+    CARD_MAX_WIDTH, DIALOG_CHROME, ReaderGateInput, ReplaceToggle, TranslationToggle, card_width,
+    prose_sources, reader_body_state, reader_shell_height, replace_tip_key, toggle_replace_plan,
+    toggle_translation_plan, translate_gate, translate_tip_key, translation_line_state,
 };
 use crate::theme::{ThemeMode, Token};
 
@@ -120,6 +123,8 @@ fn reader_card(page: &MySkillsPage, cx: &PageCx, name: String) -> nsh_core::elem
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(text(name.clone()).truncate()),
         );
+    let replace_active = page.reader_show_translation
+        && page.reader_display_mode == ReaderDisplayMode::Replace;
     if gate.visible {
         let control = |id: &'static str, tip: String| {
             view()
@@ -135,20 +140,90 @@ fn reader_card(page: &MySkillsPage, cx: &PageCx, name: String) -> nsh_core::elem
                 .tooltip(crate::chrome::tip(tip))
                 .hover(move |s| s.bg(Token::PanelHover.color(mode)))
         };
-        let style = control("skill-md-style", rt(page.locale, "settings.tranReaderTheme"))
-            .child(crate::icons::icon(
-                "highlighter",
-                14.,
-                Token::FgMuted.color(mode),
-            ))
-            .on_press(cx.listener(|page, cx, _event: &PressEvent| {
-                page.reader_style.toggle();
-                cx.notify();
+        if !replace_active {
+            let style = control("skill-md-style", rt(page.locale, "settings.tranReaderTheme"))
+                .child(crate::icons::icon(
+                    "highlighter",
+                    14.,
+                    Token::FgMuted.color(mode),
+                ))
+                .on_press(cx.listener(|page, cx, _event: &PressEvent| {
+                    page.reader_style.toggle();
+                    cx.notify();
+                }));
+            let menu = page.reader_style.open.then(|| style_menu(page, cx));
+            header = header.child(crate::chrome::dropdown(style, menu, true, cx, |page| {
+                page.reader_style.close()
             }));
-        let menu = page.reader_style.open.then(|| style_menu(page, cx));
-        header = header.child(crate::chrome::dropdown(style, menu, true, cx, |page| {
-            page.reader_style.close()
-        }));
+        }
+        let replace_tip = replace_tip_key(
+            page.reader_blocked,
+            page.reader_show_translation,
+            page.reader_display_mode,
+        );
+        let replace_ink = if page.reader_blocked {
+            Token::FgFaint
+        } else if replace_active {
+            Token::Accent
+        } else {
+            Token::FgMuted
+        }
+        .color(mode);
+        let mut replace = control("skill-md-replace", rt(page.locale, replace_tip))
+            .role(AccessibilityRole::Button)
+            .accessibility_state(AccessibilityState {
+                checked: Some(if replace_active {
+                    Checked::True
+                } else {
+                    Checked::False
+                }),
+                ..AccessibilityState::default()
+            });
+        if replace_active {
+            replace = replace
+                .bg(Token::AccentSoft.color(mode))
+                .border_1()
+                .border_color(Token::AccentSoftEdge.color(mode));
+        }
+        header = header.child(
+            replace
+                .child(crate::icons::icon("replaceText", 14., replace_ink))
+                .on_press(cx.listener(|page, cx, _event: &PressEvent| {
+                    match toggle_replace_plan(
+                        page.reader_blocked,
+                        page.reader_show_translation,
+                        page.reader_display_mode,
+                    ) {
+                        ReplaceToggle::Blocked => page.reader_config_error = true,
+                        ReplaceToggle::Apply {
+                            show_translation,
+                            display_mode,
+                            trigger_translate,
+                        } => {
+                            if display_mode != page.reader_display_mode
+                                && let Some(actions) = page.residual_actions.as_ref()
+                                && let Err(error) = actions.save_reader_display_mode(display_mode)
+                            {
+                                page.reader_notice = Some(error);
+                                cx.notify();
+                                return;
+                            }
+                            page.reader_display_mode = display_mode;
+                            page.reader_show_translation = show_translation;
+                            page.reader_notice = None;
+                            if display_mode == ReaderDisplayMode::Replace {
+                                page.reader_style.close();
+                            }
+                            if trigger_translate {
+                                page.reader_rejection = false;
+                                page.reader_failed.clear();
+                                page.translate_reader(cx);
+                            }
+                        }
+                    }
+                    cx.notify();
+                })),
+        );
         let tip = translate_tip_key(
             page.reader_blocked,
             page.reader_show_translation,
@@ -267,27 +342,46 @@ fn reader_card(page: &MySkillsPage, cx: &PageCx, name: String) -> nsh_core::elem
                             &page.reader_failed,
                             &page.reader_inflight,
                         );
-                        let mut prose = view()
-                            .pb(px(READER_PARAGRAPH_GAP))
-                            .child(document(source.clone()));
-                        if let Some(heading) = standalone_heading(source) {
-                            prose = prose.pt(px(heading.margin_top)).pb(px(heading.margin_bottom));
-                        }
+                        let replace_block = replace_active && line.has_translation;
                         let mut item = view()
                             .test_id(&format!("skill-md-prose-{index}"))
                             .flex()
                             .flex_col()
-                            .gap(px(4.0))
-                            .child(prose);
-                        if line.has_translation {
-                            let mut styled = styled_line(&page.reader_style.current_theme, mode, false)
-                                .test_id("skill-md-translation");
-                            if standalone_heading(&line.translated).is_some() {
-                                styled = styled.min_h(px(24.)).pb(px(4.));
+                            .gap(px(4.0));
+                        if replace_block {
+                            let replaced_md = replace_heading_markdown(source, &line.translated);
+                            let mut replaced = view()
+                                .test_id("skill-md-translation")
+                                .pb(px(READER_PARAGRAPH_GAP))
+                                .child(document(replaced_md.clone()));
+                            if let Some(heading) = standalone_heading(&replaced_md) {
+                                replaced = replaced
+                                    .pt(px(heading.margin_top))
+                                    .pb(px(heading.margin_bottom));
                             }
-                            item = item.child(
-                                styled.child(translated(line.translated.clone())),
-                            );
+                            item = item.child(replaced);
+                        } else {
+                            let mut prose = view()
+                                .test_id("skill-md-original")
+                                .pb(px(READER_PARAGRAPH_GAP))
+                                .child(document(source.clone()));
+                            if let Some(heading) = standalone_heading(source) {
+                                prose =
+                                    prose.pt(px(heading.margin_top)).pb(px(heading.margin_bottom));
+                            }
+                            if replace_active && line.pending {
+                                prose = prose.opacity(0.65);
+                            }
+                            item = item.child(prose);
+                            if !replace_active && line.has_translation {
+                                let mut styled =
+                                    styled_line(&page.reader_style.current_theme, mode, false)
+                                        .test_id("skill-md-translation");
+                                if standalone_heading(&line.translated).is_some() {
+                                    styled = styled.min_h(px(24.)).pb(px(4.));
+                                }
+                                item = item.child(styled.child(translated(line.translated.clone())));
+                            }
                         }
                         if line.pending {
                             // 骨架条呼吸（Kit 的 `with_animation`：1.2 秒一轮、20 fps）；系统开了

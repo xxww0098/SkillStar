@@ -241,6 +241,24 @@ impl ChannelMembershipGateway for ProductionSharedChannelGateway {
         &self,
         repository_id: u64,
     ) -> Result<RemoteRepository, SharedChannelError> {
+        let direct_url = format!("{API_ROOT}/repositories/{repository_id}");
+        let (status, body) = self
+            .response(self.request(reqwest::Method::GET, &direct_url)?)
+            .await?;
+        if status == 200 {
+            if let Ok(response) = parse_json::<RepositoryResponse>(&body) {
+                return map_repository(response);
+            }
+        } else if status == 404 {
+            return Err(SharedChannelError::new(
+                SharedChannelErrorCode::RepositoryNotFound,
+                "The accepted channel repository is no longer available to this GitHub identity",
+            ));
+        } else if status != 403 {
+            return Err(membership_status_error(status, &body));
+        }
+
+        // Fall back to paginated inventory only if the direct response omitted permissions.
         for page in 1..=MAX_MEMBERSHIP_PAGES {
             let url = accepted_repository_inventory_url(page);
             let (status, body) = self

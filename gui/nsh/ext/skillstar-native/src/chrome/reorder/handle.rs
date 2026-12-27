@@ -31,6 +31,7 @@ pub(super) fn grip<P: 'static>(
     reorder: &Reorder<P>,
 ) -> View {
     let item = slot.item.clone();
+    let hovered_sig = hover_signal(&item);
     let area = slot.area.clone();
     let rows = slot.rows.clone();
     let reorder_key = reorder.clone();
@@ -49,7 +50,7 @@ pub(super) fn grip<P: 'static>(
         .items_center()
         .transition_opacity()
         .duration(crate::motion::DURATION_SM_OUT as f32)
-        .opacity(if hovered(&item) { 1. } else { 0. })
+        .opacity(move || if hovered_sig.get() { 1.0_f32 } else { 0.0_f32 })
         .focus_visible(move |style| {
             style
                 .bg(Token::AccentSoft.color(mode))

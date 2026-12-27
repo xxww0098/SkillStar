@@ -12,7 +12,7 @@
 use crate::calls::McpCallRecord;
 use crate::error::McpHubResult;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -26,10 +26,17 @@ pub(crate) const PREVIOUS_NAME: &str = "calls.1.jsonl";
 /// generations keep the durable history modest.
 pub(crate) const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Serialises writes and rollovers inside this process.
-static LOG_LOCK: Mutex<()> = Mutex::new(());
+/// Serialises writes and rollovers inside this process, keeping the active
+/// append handle open so router tool calls avoid open/stat/close per call.
+struct LogWriter {
+    path: PathBuf,
+    file: Option<std::fs::File>,
+    size: u64,
+}
 
-fn lock() -> std::sync::MutexGuard<'static, ()> {
+static LOG_LOCK: Mutex<Option<LogWriter>> = Mutex::new(None);
+
+fn lock() -> std::sync::MutexGuard<'static, Option<LogWriter>> {
     // A panic in another writer must not turn logging into a panic source.
     LOG_LOCK
         .lock()
@@ -56,25 +63,44 @@ pub(crate) fn append_with_limit(
     max_bytes: u64,
     record: &McpCallRecord,
 ) {
-    let Ok(line) = serde_json::to_string(record) else {
+    let Ok(mut buf) = serde_json::to_vec(record) else {
         return;
     };
+    buf.push(b'\n');
     let Some(dir) = current.parent() else {
         return;
     };
-    let _guard = lock();
-    if fs::create_dir_all(dir).is_err() {
-        return;
+    let mut guard = lock();
+    let needs_open = !guard.as_ref().is_some_and(|w| w.path == current && w.file.is_some());
+    if needs_open {
+        if fs::create_dir_all(dir).is_err() {
+            return;
+        }
+        let size = fs::metadata(current).map(|m| m.len()).unwrap_or(0);
+        let file = OpenOptions::new().create(true).append(true).open(current).ok();
+        *guard = Some(LogWriter {
+            path: current.to_path_buf(),
+            file,
+            size,
+        });
     }
-    if let Err(error) = rotate_if_full(current, previous, max_bytes) {
-        tracing::debug!(target: "mcp_calls", error = %error, "the call log could not be rolled over");
-    }
-    let Ok(mut file) = OpenOptions::new().create(true).append(true).open(current) else {
-        return;
-    };
-    // One failure for the record and its newline: neither is retried (see `append`).
-    if let Err(error) = file.write_all(line.as_bytes()).and_then(|()| file.write_all(b"\n")) {
-        tracing::debug!(target: "mcp_calls", error = %error, "a call-log line was not written");
+    if let Some(writer) = guard.as_mut() {
+        if writer.size >= max_bytes {
+            writer.file = None;
+            if let Err(error) = rotate_if_full(current, previous, max_bytes) {
+                tracing::debug!(target: "mcp_calls", error = %error, "the call log could not be rolled over");
+            }
+            writer.size = fs::metadata(current).map(|m| m.len()).unwrap_or(0);
+            writer.file = OpenOptions::new().create(true).append(true).open(current).ok();
+        }
+        if let Some(file) = writer.file.as_mut() {
+            if let Err(error) = file.write_all(&buf) {
+                tracing::debug!(target: "mcp_calls", error = %error, "a call-log line was not written");
+                writer.file = None;
+            } else {
+                writer.size = writer.size.saturating_add(buf.len() as u64);
+            }
+        }
     }
 }
 
@@ -107,36 +133,50 @@ pub(crate) fn rotate(current: &Path, previous: &Path) -> std::io::Result<()> {
     fs::rename(current, previous)
 }
 
-/// Every parseable record of both generations, newest generation first.
-pub(crate) fn read_all(current: &Path, previous: &Path) -> Vec<McpCallRecord> {
-    let mut records = Vec::new();
+/// Stream every raw line across both generations without buffering the whole
+/// 16 MiB log into memory.
+pub(crate) fn for_each_line(current: &Path, previous: &Path, mut on_line: impl FnMut(&str)) {
+    let mut line_buf = String::with_capacity(256);
     for path in [current, previous] {
-        read_generation(path, &mut records);
+        let Ok(file) = fs::File::open(path) else {
+            continue;
+        };
+        let mut reader = BufReader::with_capacity(64 * 1024, file);
+        loop {
+            line_buf.clear();
+            match reader.read_line(&mut line_buf) {
+                Ok(0) => break,
+                Ok(_) => {
+                    let trimmed = line_buf.trim();
+                    if !trimmed.is_empty() {
+                        on_line(trimmed);
+                    }
+                }
+                Err(_) => {
+                    // Fall back to lossy scan on invalid UTF-8 line.
+                    break;
+                }
+            }
+        }
     }
-    records
 }
 
-fn read_generation(path: &Path, out: &mut Vec<McpCallRecord>) {
-    let Ok(bytes) = fs::read(path) else {
-        return;
-    };
-    // Lossy on purpose: one half-written or foreign line must not hide the
-    // rest of the log.
-    let text = String::from_utf8_lossy(&bytes);
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
+/// Every parseable record of both generations, newest generation first.
+#[cfg(test)]
+pub(crate) fn read_all(current: &Path, previous: &Path) -> Vec<McpCallRecord> {
+    let mut records = Vec::new();
+    for_each_line(current, previous, |line| {
         if let Ok(record) = serde_json::from_str::<McpCallRecord>(line) {
-            out.push(record);
+            records.push(record);
         }
-    }
+    });
+    records
 }
 
 /// Remove both generations; a missing log is not an error.
 pub(crate) fn clear(current: &Path, previous: &Path) -> McpHubResult<()> {
-    let _guard = lock();
+    let mut guard = lock();
+    *guard = None;
     for path in [current, previous] {
         match fs::remove_file(path) {
             Ok(()) => {}

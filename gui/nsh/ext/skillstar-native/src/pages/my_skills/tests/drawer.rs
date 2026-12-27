@@ -681,3 +681,292 @@ fn drawer_translate_and_extras_cards_mount() -> Result<(), String> {
     app.wait_for("id:drawer-translate-retry")?;
     Ok(())
 }
+
+type InspectGate = (
+    std::sync::mpsc::Sender<String>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+#[derive(Clone)]
+struct GatedWorkerActions {
+    skills: Arc<Mutex<Vec<SkillRecord>>>,
+    profiles: Arc<Vec<AgentProfileRecord>>,
+    extras: Arc<std::collections::BTreeMap<String, DrawerExtrasDto>>,
+    gate: Arc<Mutex<Option<InspectGate>>>,
+}
+
+impl MySkillsActions for GatedWorkerActions {
+    fn worker(&self) -> Option<Box<dyn MySkillsActions + Send>> {
+        Some(Box::new(self.clone()))
+    }
+    fn inspect_drawer(&self, skill: &str) -> DrawerExtrasDto {
+        let gate = self.gate.lock().unwrap().take();
+        if let Some((entered_tx, release_rx)) = gate {
+            entered_tx.send(skill.to_owned()).ok();
+            release_rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .ok();
+        }
+        self.extras.get(skill).cloned().unwrap_or_default()
+    }
+    fn recover_deployment(
+        &self,
+        _skill: &str,
+        _agent: &str,
+        _action: RecoveryAction,
+    ) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn uninstall_skill(&self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn uninstall_skills(&self, _names: &[String]) -> Result<(), String> {
+        Ok(())
+    }
+    fn toggle_skill_agent(
+        &self,
+        _skill_name: &str,
+        _agent_id: &str,
+        _enable: bool,
+    ) -> Result<ToggleOutcome, String> {
+        Ok(ToggleOutcome::Applied)
+    }
+    fn set_skill_agent_links(
+        &self,
+        skill_name: &str,
+        agent_ids: &[String],
+        enable: bool,
+    ) -> Result<crate::pages::my_skills::detail_facts::AgentLinkReport, String> {
+        let mut skills = self.skills.lock().unwrap();
+        if let Some(skill) = skills.iter_mut().find(|s| s.name == skill_name) {
+            for id in agent_ids {
+                let display = self
+                    .profiles
+                    .iter()
+                    .find(|p| &p.id == id)
+                    .map(|p| p.display_name.clone())
+                    .unwrap_or_else(|| id.clone());
+                skill.agent_links.retain(|l| l != id && l != &display);
+                if enable {
+                    skill.agent_links.push(display);
+                }
+            }
+        }
+        Ok(crate::pages::my_skills::detail_facts::AgentLinkReport {
+            total: agent_ids.len(),
+            ..Default::default()
+        })
+    }
+    fn open_skill_folder(&self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn check_updates(&self) -> Result<usize, String> {
+        Ok(0)
+    }
+    fn update_skills(
+        &self,
+        _names: &[String],
+        _settled: &(dyn Fn(&str, ss_skills::update::SettledUpdate) + Sync),
+    ) -> Result<UpdateReport, String> {
+        Ok(Default::default())
+    }
+    fn batch_link_to_agent(
+        &self,
+        names: &[String],
+        _agent_id: &str,
+    ) -> Result<crate::pages::my_skills::actions::BatchLinkReport, String> {
+        Ok(crate::pages::my_skills::actions::BatchLinkReport {
+            linked: names.len() as u32,
+            ..Default::default()
+        })
+    }
+    fn unlink_from_all_agents(&self, names: &[String]) -> Result<usize, String> {
+        Ok(names.len())
+    }
+    fn load_skills(&self) -> Result<Vec<SkillRecord>, String> {
+        Ok(self.skills.lock().unwrap().clone())
+    }
+}
+
+/// 总开关触发的异步重查在途时：同一技能保留 `drawer_extras`，同源技能卡片不消失、
+/// 滚动节点不重建、智能体区块不跳动；切换到另一技能或关闭抽屉时才立即清空。
+#[test]
+fn master_toggle_keeps_drawer_extras_and_scroll_while_reinspect_is_in_flight() -> Result<(), String>
+{
+    let steps = Arc::new(Steps::new("step"));
+    let profiles: Vec<AgentProfileRecord> = (1..=7)
+        .map(|i| agent(&format!("agent{i}"), &format!("Agent {i}")))
+        .collect();
+    let skills = vec![
+        SkillRecord {
+            name: "alpha".into(),
+            description: "alpha description".into(),
+            git_url: "https://github.com/o/alpha".into(),
+            ..Default::default()
+        },
+        SkillRecord {
+            name: "beta".into(),
+            description: "beta description".into(),
+            git_url: "https://github.com/o/beta".into(),
+            ..Default::default()
+        },
+    ];
+    let mut extras_map = std::collections::BTreeMap::new();
+    extras_map.insert(
+        "alpha".to_string(),
+        DrawerExtrasDto {
+            beside_skills: (1..=6)
+                .map(|i| crate::pages::my_skills::detail_drawer_actions::DrawerSiblingSkill {
+                    name: format!("alpha-sibling-{i}"),
+                    source: "org/repo".into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        },
+    );
+    extras_map.insert(
+        "beta".to_string(),
+        DrawerExtrasDto {
+            beside_skills: vec![
+                crate::pages::my_skills::detail_drawer_actions::DrawerSiblingSkill {
+                    name: "beta-sibling".into(),
+                    source: "org/repo".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        },
+    );
+    let gate = Arc::new(Mutex::new(None));
+    let worker_actions = GatedWorkerActions {
+        skills: Arc::new(Mutex::new(skills.clone())),
+        profiles: Arc::new(profiles.clone()),
+        extras: Arc::new(extras_map),
+        gate: gate.clone(),
+    };
+    let state = state_with(skills, profiles);
+    let mut app = super::open_with_state_in(
+        &steps,
+        state,
+        nsh_engine::Size::new(nsh_engine::Points(960.0), nsh_engine::Points(600.0)),
+    );
+    let setup_actions = worker_actions.clone();
+    steps.step(&mut app, move |page, _cx| {
+        page.actions = Some(Rc::new(setup_actions) as Rc<dyn MySkillsActions>);
+    });
+
+    app.press("id:skill-card-alpha")?;
+    app.wait_for("id:drawer-beside-skills-card")?;
+    steps.until(&mut app, "alpha drawer extras settled", |page| {
+        (page.drawer_extras_skill.as_deref() == Some("alpha")).then_some(())
+    });
+
+    app.scroll("id:skill-detail-scroll", nsh_engine::Points(240.))?;
+    let screen_before = app.screen();
+    let scroll_id_before = screen_before
+        .id("id:skill-detail-scroll")
+        .map_err(|error| error.to_string())?;
+    let agents_y_before = screen_before
+        .layout("id:drawer-agents-alpha")
+        .map_err(|error| error.to_string())?
+        .expect("the agents section is laid out")
+        .bounds
+        .origin
+        .y;
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    *gate.lock().unwrap() = Some((entered_tx, release_rx));
+    let mut release = Some(release_tx);
+    app.press("id:drawer-agent-all-alpha")?;
+    let entered = entered_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|error| format!("alpha reinspect never entered: {error}"))?;
+    assert_eq!(entered, "alpha");
+
+    let beside_count = steps.step(&mut app, |page, _cx| page.drawer_extras.beside_skills.len());
+    assert_eq!(beside_count, 6, "same-skill reinspect keeps existing extras");
+    let screen_inflight = app.screen();
+    assert_eq!(
+        screen_inflight.count("id:drawer-beside-skills-card"),
+        Ok(1),
+        "beside skills card stays mounted while reinspect is in flight"
+    );
+    assert_eq!(
+        screen_inflight
+            .id("id:skill-detail-scroll")
+            .map_err(|error| error.to_string())?,
+        scroll_id_before,
+        "detail scroller node stays stable while reinspect is in flight"
+    );
+    let agents_y_inflight = screen_inflight
+        .layout("id:drawer-agents-alpha")
+        .map_err(|error| error.to_string())?
+        .expect("the agents section stays laid out")
+        .bounds
+        .origin
+        .y;
+    assert_eq!(
+        agents_y_inflight, agents_y_before,
+        "agents section does not jump while reinspect is in flight"
+    );
+
+    drop(release.take());
+    steps.until(&mut app, "master toggle completed", |page| {
+        let all_linked = page
+            .state
+            .skills
+            .iter()
+            .find(|s| s.name == "alpha")
+            .is_some_and(|s| s.agent_links.len() == 7);
+        (page.links.pending.is_empty() && all_linked).then_some(())
+    });
+    let screen_after = app.screen();
+    assert_eq!(
+        screen_after.count("id:drawer-beside-skills-card"),
+        Ok(1),
+        "beside skills card remains mounted after reinspect completes"
+    );
+    let agents_y_after = screen_after
+        .layout("id:drawer-agents-alpha")
+        .map_err(|error| error.to_string())?
+        .expect("the agents section is laid out after reinspect")
+        .bounds
+        .origin
+        .y;
+    assert_eq!(
+        agents_y_after, agents_y_before,
+        "agents section stays in place after reinspect completes"
+    );
+
+    // 切换到 beta 时应立即清空 alpha 的旧 extras，避免串到新技能上。
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    *gate.lock().unwrap() = Some((entered_tx, release_rx));
+    let mut release = Some(release_tx);
+    app.press("id:skill-card-beta")?;
+    let entered = entered_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|error| format!("beta inspect never entered: {error}"))?;
+    assert_eq!(entered, "beta");
+
+    let beta_extras = steps.step(&mut app, |page, _cx| page.drawer_extras.clone());
+    assert_eq!(
+        beta_extras,
+        DrawerExtrasDto::default(),
+        "switching to another skill clears stale extras immediately"
+    );
+    assert_eq!(app.screen().count("id:drawer-beside-skills-card"), Ok(0));
+
+    drop(release.take());
+    app.wait_for("id:drawer-beside-item-beta-sibling")?;
+
+    app.press("id:close-detail-drawer")?;
+    let closed = steps.step(&mut app, |page, _cx| {
+        (page.drawer_extras.clone(), page.drawer_extras_skill.clone())
+    });
+    assert_eq!(closed.0, DrawerExtrasDto::default());
+    assert_eq!(closed.1, None);
+    Ok(())
+}

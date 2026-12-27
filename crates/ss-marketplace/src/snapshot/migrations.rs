@@ -132,6 +132,9 @@ pub(crate) fn migrate_schema(conn: &Connection) -> Result<()> {
         if version < 15 {
             migrate_v14_to_v15(conn)?;
         }
+        if version < 16 {
+            migrate_v15_to_v16(conn)?;
+        }
         conn.pragma_update(None, "user_version", SNAPSHOT_SCHEMA_VERSION)
             .context("Failed to update marketplace user_version")?;
     }
@@ -561,4 +564,15 @@ pub(crate) fn migrate_v14_to_v15(conn: &Connection) -> Result<()> {
 
     tx.commit()
         .context("Failed to commit v15 migration transaction")
+}
+
+/// v16: secondary indexes for enrichment, stale-skill cleanup, and blank search.
+pub(crate) fn migrate_v15_to_v16(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_listing_skill_key ON marketplace_listing(skill_key);
+         CREATE INDEX IF NOT EXISTS idx_repo_skill_skill_key ON marketplace_repo_skill(skill_key);
+         CREATE INDEX IF NOT EXISTS idx_skill_last_seen_remote_at ON marketplace_skill(last_seen_remote_at);
+         CREATE INDEX IF NOT EXISTS idx_skill_last_list_sync_at ON marketplace_skill(last_list_sync_at);",
+    )
+    .context("Failed to create v16 marketplace indexes")
 }

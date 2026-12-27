@@ -28,11 +28,7 @@ pub(super) fn content(page: &AccountsPage, cx: &PageCx, theme: ThemeMode) -> Any
         .px(px(crate::layout::PAGE_PAD))
         .gap(px(12.0));
     if page.state.loading {
-        return body_with(
-            skeleton(page, theme),
-            page.quota_popover_open && !page.native_quota,
-            page.quota_popover_layer(cx),
-        );
+        return body_with(skeleton(page, theme), page, cx);
     }
     let rows = page.agent_rows();
     let visible = page.visible_rows();
@@ -61,11 +57,7 @@ pub(super) fn content(page: &AccountsPage, cx: &PageCx, theme: ThemeMode) -> Any
         inner = inner.pt(px(0.0));
     }
     if rows.is_empty() {
-        return body_with(
-            inner.child(empty_state(page, cx, theme)),
-            page.quota_popover_open && !page.native_quota,
-            page.quota_popover_layer(cx),
-        );
+        return body_with(inner.child(empty_state(page, cx, theme)), page, cx);
     }
     let visible_ids: Vec<String> = visible.iter().map(|row| row.id.clone()).collect();
     // 选择栏只在有选中时出现，只读已选数；批量删除在工具栏（见 `toolbar`），
@@ -79,11 +71,7 @@ pub(super) fn content(page: &AccountsPage, cx: &PageCx, theme: ThemeMode) -> Any
         (count > 0).then(|| selection_bar(page, count))
     }));
     if visible.is_empty() {
-        return body_with(
-            inner.child(no_match(page, cx, theme)),
-            page.quota_popover_open && !page.native_quota,
-            page.quota_popover_layer(cx),
-        );
+        return body_with(inner.child(no_match(page, cx, theme)), page, cx);
     }
     if page.state.view_mode == AccountViewMode::List {
         inner = inner
@@ -117,19 +105,15 @@ pub(super) fn content(page: &AccountsPage, cx: &PageCx, theme: ThemeMode) -> Any
         );
         inner = inner.child(scroller.child(scroll_grid_body(wrapped, mode_id)));
     }
-    body_with(
-        inner,
-        page.quota_popover_open && !page.native_quota,
-        page.quota_popover_layer(cx),
-    )
+    body_with(inner, page, cx)
 }
 
 /// 面板外壳（`accounts-content`）+ 内容列 + 额度速览浮层（开着时盖在行区上；画在托盘那扇
 /// 独立窗里的时候页内不画）。
 fn body_with(
     inner: nsh_core::element::View,
-    popover_open: bool,
-    popover: AnyElement,
+    page: &AccountsPage,
+    cx: &PageCx,
 ) -> AnyElement {
     let mut body = view()
         .test_id("accounts-content")
@@ -140,8 +124,8 @@ fn body_with(
         .min_w(px(0.0))
         .overflow_hidden()
         .child(inner);
-    if popover_open {
-        body = body.child(popover);
+    if page.quota_popover_open && !page.native_quota {
+        body = body.child(page.quota_popover_layer(cx));
     }
     body.into_element()
 }

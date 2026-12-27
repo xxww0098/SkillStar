@@ -1,14 +1,16 @@
-//! SKILL.md 阅读器 page-local 文案表（29 条）。
+//! SKILL.md 阅读器 page-local 文案表（31 条）。
 
 use crate::i18n::Locale;
 
-pub const READER_STRINGS: [(&str, &str, &str); 29] = [
+pub const READER_STRINGS: [(&str, &str, &str); 31] = [
     ("common.retry", "重试", "Retry"),
     ("mySkills.handleProjectCopies", "处理项目副本", "Manage project copies"),
     ("detailPanel.emptySkillMd", "这份 SKILL.md 是空的。", "This SKILL.md is empty."),
     ("detailPanel.readFailed", "读不到 SKILL.md。", "Couldn't read SKILL.md."),
     ("detailPanel.translate", "翻译", "Translate"),
     ("detailPanel.showOriginal", "原文", "Original"),
+    ("detailPanel.replaceOriginal", "替代原文", "Replace original"),
+    ("detailPanel.bilingual", "双语对照", "Bilingual"),
     ("detailPanel.translationNeedsConfig", "请先在「设置 → 翻译」填写接口地址、API Key 并选择模型。", "Configure the base URL, API key, and model in Settings → Translation first."),
     ("detailPanel.translationRejected", "「{{model}}」拒绝了翻译请求。换一个模型后再试。", "\"{{model}}\" rejected the translation. Pick another model and try again."),
     ("detailPanel.translationRejectedDetail", "「{{model}}」无法翻译：{{detail}}。换一个模型后再试。", "\"{{model}}\" can't translate this: {{detail}}. Pick another model and try again."),
@@ -86,9 +88,13 @@ mod tests {
 
     #[test]
     fn table_covers_both_locales_and_rt_falls_back_to_key() {
-        assert_eq!(READER_STRINGS.len(), 29);
+        assert_eq!(READER_STRINGS.len(), 31);
         assert_eq!(rt(Locale::ZhCn, "common.retry"), "重试");
         assert_eq!(rt(Locale::En, "common.retry"), "Retry");
+        assert_eq!(rt(Locale::ZhCn, "detailPanel.replaceOriginal"), "替代原文");
+        assert_eq!(rt(Locale::En, "detailPanel.replaceOriginal"), "Replace original");
+        assert_eq!(rt(Locale::ZhCn, "detailPanel.bilingual"), "双语对照");
+        assert_eq!(rt(Locale::En, "detailPanel.bilingual"), "Bilingual");
         assert_eq!(rt(Locale::En, "not.a.key"), "not.a.key");
     }
 

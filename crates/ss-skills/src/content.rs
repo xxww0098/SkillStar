@@ -477,6 +477,149 @@ fn normalized_relative_path(value: &str) -> Result<PathBuf, AppError> {
     Ok(output)
 }
 
+/// Streaming SHA-256 of an installed Skill's canonical contents, matching
+/// [`snapshot`]'s `content_hash` byte-for-byte without buffering every file
+/// in memory (saves up to 32 MiB of transient allocation per check).
+pub fn hash_skill(name: &str) -> Result<String, AppError> {
+    validate_skill_name(name)?;
+    let root = resolve_snapshot_root(name)?;
+    let limits = SnapshotLimits::default();
+    let mut entries: Vec<(String, PathBuf, SnapshotFileKind, bool, u64)> = Vec::new();
+    let mut total_bytes = 0u64;
+    collect_hash_entries(&root, &root, 0, limits, &mut entries, &mut total_bytes)?;
+    entries.sort_by(|left, right| left.0.cmp(&right.0));
+
+    let mut hasher = Sha256::new();
+    hasher.update(SNAPSHOT_HASH_DOMAIN);
+    hasher.update((entries.len() as u64).to_be_bytes());
+    let mut buf = [0u8; 65_536];
+    for (rel, path, kind, executable, size) in entries {
+        let path_bytes = rel.as_bytes();
+        hasher.update((path_bytes.len() as u64).to_be_bytes());
+        hasher.update(path_bytes);
+        hasher.update([kind.hash_tag()]);
+        hasher.update([u8::from(executable)]);
+        hasher.update(size.to_be_bytes());
+        match kind {
+            SnapshotFileKind::Symlink => {
+                let target = read_raw_link_target(&path)?;
+                let target_str = target.to_str().ok_or_else(|| {
+                    AppError::Other(format!(
+                        "Symlink target is not valid UTF-8: {}",
+                        path.display()
+                    ))
+                })?;
+                hasher.update(target_str.as_bytes());
+            }
+            SnapshotFileKind::Regular => {
+                use std::io::Read as _;
+                let mut file = std::fs::File::open(&path)?;
+                let mut read_total = 0u64;
+                loop {
+                    let n = file.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    read_total += n as u64;
+                    hasher.update(&buf[..n]);
+                }
+                if read_total != size {
+                    return Err(AppError::Other(format!(
+                        "Skill file changed while hashing: {}",
+                        path.display()
+                    )));
+                }
+            }
+        }
+    }
+    Ok(format_sha256(hasher.finalize().as_slice()))
+}
+
+fn collect_hash_entries(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    limits: SnapshotLimits,
+    out: &mut Vec<(String, PathBuf, SnapshotFileKind, bool, u64)>,
+    total_bytes: &mut u64,
+) -> Result<(), AppError> {
+    if depth > limits.max_depth {
+        return Err(AppError::Other(format!(
+            "Skill snapshot exceeds maximum directory depth of {}",
+            limits.max_depth
+        )));
+    }
+    let mut entries = std::fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let file_type = entry.file_type()?;
+        let is_dir = file_type.is_dir();
+        if crate::runtime_ignore::should_ignore_skill_entry(&entry.file_name(), is_dir) {
+            continue;
+        }
+        #[cfg(windows)]
+        let is_link = file_type.is_symlink() || ss_core::infra::fs_ops::is_link(&path);
+        #[cfg(not(windows))]
+        let is_link = file_type.is_symlink();
+        if is_link {
+            let target = read_raw_link_target(&path)?;
+            let target_str = target.to_str().ok_or_else(|| {
+                AppError::Other(format!(
+                    "Symlink target is not valid UTF-8: {}",
+                    path.display()
+                ))
+            })?;
+            let size = target_str.len() as u64;
+            if out.len() >= limits.max_files || size > limits.max_file_bytes {
+                return Err(AppError::Other(
+                    "Skill snapshot exceeds limits".to_string(),
+                ));
+            }
+            *total_bytes = total_bytes
+                .checked_add(size)
+                .filter(|v| *v <= limits.max_total_bytes)
+                .ok_or_else(|| AppError::Other("Skill snapshot exceeds total byte limit".to_string()))?;
+            out.push((
+                relative_path_string(root, &path)?,
+                path,
+                SnapshotFileKind::Symlink,
+                false,
+                size,
+            ));
+            continue;
+        }
+        if is_dir {
+            collect_hash_entries(root, &path, depth + 1, limits, out, total_bytes)?;
+        } else if file_type.is_file() {
+            let metadata = entry.metadata()?;
+            let size = metadata.len();
+            if out.len() >= limits.max_files || size > limits.max_file_bytes {
+                return Err(AppError::Other(
+                    "Skill snapshot exceeds limits".to_string(),
+                ));
+            }
+            *total_bytes = total_bytes
+                .checked_add(size)
+                .filter(|v| *v <= limits.max_total_bytes)
+                .ok_or_else(|| AppError::Other("Skill snapshot exceeds total byte limit".to_string()))?;
+            out.push((
+                relative_path_string(root, &path)?,
+                path,
+                SnapshotFileKind::Regular,
+                is_executable(&metadata),
+                size,
+            ));
+        } else {
+            return Err(AppError::Other(format!(
+                "Unsupported special file in skill snapshot: {}",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn snapshot_hash(files: &[SkillSnapshotFile]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(SNAPSHOT_HASH_DOMAIN);

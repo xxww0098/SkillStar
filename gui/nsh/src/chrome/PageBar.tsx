@@ -108,6 +108,7 @@ export function PageBar(props: {
                   alignItems: "center",
                   justifyContent: "center",
                   backgroundColor: tokenColor("panelActive"),
+                  cursor: "pointer",
                 }}
               >
                 <Image

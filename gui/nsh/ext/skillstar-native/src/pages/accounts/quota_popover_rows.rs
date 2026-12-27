@@ -234,8 +234,9 @@ pub(super) fn group_el(
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(10.0))
                     .child(format!("1/{}", group.total_count))
+                    // 箭头指内容所在：收起朝上（备选收在卡里），展开朝下（备选列在卡下）。
                     .child(icons::icon(
-                        if expanded { "chevronUp" } else { "chevronDown" },
+                        if expanded { "chevronDown" } else { "chevronUp" },
                         10.0,
                         ink,
                     )),
@@ -333,6 +334,7 @@ pub(super) fn group_el(
             .py(px(8.0))
             .child(super::usage_backdrop::frosted_layer(
                 &group.agent_id,
+                &format!("quota-well-frost-{}", primary.id),
                 34.0,
                 11.0,
                 340.0,

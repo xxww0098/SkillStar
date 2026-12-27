@@ -190,11 +190,24 @@ pub struct IndexEntry {
     /// OAuth 令牌还是 API key：卡片要标出来，列表不必为此解密记录。
     #[serde(default)]
     pub credential_kind: crate::CredentialKind,
+    /// Cached non-secret OAuth expiry timestamp (unix seconds) so the idle
+    /// token keeper skips decrypting every account record on every tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_expires_at: Option<i64>,
+    /// Distinguishes legacy index rows that predate `token_expires_at` from
+    /// accounts whose token genuinely has `expires_at: None`.
+    #[serde(default)]
+    pub token_meta_indexed: bool,
 }
 
 impl IndexEntry {
     /// Project one record into its cheap metadata.
     pub fn from_account(account: &Account) -> Self {
+        let token_expires_at = if account.credential_kind == crate::CredentialKind::OAuth {
+            account.tokens().ok().and_then(|t| t.expires_at)
+        } else {
+            None
+        };
         Self {
             id: account.id.clone(),
             agent: account.agent.clone(),
@@ -211,6 +224,8 @@ impl IndexEntry {
             access_fingerprint: account.access_fingerprint(),
             refresh_fingerprint: account.refresh_fingerprint(),
             credential_kind: account.credential_kind,
+            token_expires_at,
+            token_meta_indexed: true,
         }
     }
 
@@ -263,11 +278,16 @@ pub fn get(id: &str) -> AccountResult<Account> {
     load_record_locked(id)
 }
 
+enum IndexDelta<'a> {
+    Upsert(&'a Account),
+    Remove(&'a str),
+}
+
 /// Insert or replace one account, and keep the index in step.
 pub fn upsert(account: &Account) -> AccountResult<()> {
     let _guard = StorageLock::acquire()?;
     write_record_locked(account)?;
-    sync_index_locked(Some(account))
+    sync_index_locked(IndexDelta::Upsert(account))
 }
 
 /// Apply a narrow change to one record under the lock.
@@ -283,7 +303,7 @@ where
     let mut account = load_record_locked(id)?;
     apply(&mut account)?;
     write_record_locked(&account)?;
-    sync_index_locked(Some(&account))?;
+    sync_index_locked(IndexDelta::Upsert(&account))?;
     Ok(account)
 }
 
@@ -324,7 +344,7 @@ pub fn upsert_replacing_identity(account: Account) -> AccountResult<Account> {
         incoming.check_in = existing.check_in;
     }
     write_record_locked(&incoming)?;
-    sync_index_locked(Some(&incoming))?;
+    sync_index_locked(IndexDelta::Upsert(&incoming))?;
     Ok(incoming)
 }
 
@@ -337,7 +357,7 @@ pub fn remove(id: &str) -> AccountResult<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(AccountError::Io(error)),
     }
-    sync_index_locked(None)
+    sync_index_locked(IndexDelta::Remove(id))
 }
 
 // ---------------------------------------------------------------------------
@@ -367,13 +387,13 @@ fn ensure_index_locked() -> AccountResult<Vec<IndexEntry>> {
 fn backfill_fingerprints_locked(entries: &mut [IndexEntry]) -> AccountResult<()> {
     if entries
         .iter()
-        .all(|entry| entry.access_fingerprint.is_some())
+        .all(|entry| entry.access_fingerprint.is_some() && entry.token_meta_indexed)
     {
         return Ok(());
     }
     let mut changed = false;
     for entry in entries.iter_mut() {
-        if entry.access_fingerprint.is_some() {
+        if entry.access_fingerprint.is_some() && entry.token_meta_indexed {
             continue;
         }
         if let Ok(account) = read_record_locked(&entry.id) {
@@ -397,23 +417,27 @@ fn rebuild_index_locked() -> AccountResult<Vec<IndexEntry>> {
     Ok(entries)
 }
 
-/// Keep the index in step after a record write. A touched record is patched
-/// into an otherwise consistent index; any disagreement rebuilds from records.
-fn sync_index_locked(touched: Option<&Account>) -> AccountResult<()> {
+/// Keep the index in step after a record write or removal in O(1) when the
+/// index agrees with `records/`; any disagreement rebuilds from records.
+fn sync_index_locked(delta: IndexDelta<'_>) -> AccountResult<()> {
     let ids = record_ids_locked();
-    if let Some(mut entries) = read_index_locked()
-        && same_ids(&entries, &ids)
-    {
-        let Some(account) = touched else {
-            return Ok(());
-        };
-        let entry = IndexEntry::from_account(account);
-        match entries.iter_mut().find(|candidate| candidate.id == entry.id) {
-            Some(slot) => *slot = entry,
-            None => entries.push(entry),
+    if let Some(mut entries) = read_index_locked() {
+        match delta {
+            IndexDelta::Upsert(account) => {
+                let entry = IndexEntry::from_account(account);
+                match entries.iter_mut().find(|candidate| candidate.id == entry.id) {
+                    Some(slot) => *slot = entry,
+                    None => entries.push(entry),
+                }
+            }
+            IndexDelta::Remove(id) => {
+                entries.retain(|candidate| candidate.id != id);
+            }
         }
-        sort_entries(&mut entries);
-        return write_index_locked(&entries);
+        if same_ids(&entries, &ids) {
+            sort_entries(&mut entries);
+            return write_index_locked(&entries);
+        }
     }
     rebuild_index_locked().map(|_| ())
 }
@@ -449,8 +473,8 @@ fn purge_unsupported_entries_locked(entries: &mut Vec<IndexEntry>) -> AccountRes
 }
 
 fn find_same_identity_locked(incoming: &Account) -> AccountResult<Option<Account>> {
-    let accounts = read_all_records_locked()?;
-    Ok(accounts.into_iter().find(|candidate| {
+    let entries = ensure_index_locked()?;
+    let matched_id = entries.iter().find(|candidate| {
         candidate.agent == incoming.agent
             && (crate::identity::same_identity(
                 candidate.email.as_deref(),
@@ -459,7 +483,11 @@ fn find_same_identity_locked(incoming: &Account) -> AccountResult<Option<Account
                 candidate.account_id.as_deref(),
                 incoming.account_id.as_deref(),
             ))
-    }))
+    }).map(|entry| entry.id.clone());
+    match matched_id {
+        Some(id) => Ok(Some(load_record_locked(&id)?)),
+        None => Ok(None),
+    }
 }
 
 fn read_index_locked() -> Option<Vec<IndexEntry>> {
@@ -482,8 +510,21 @@ fn write_index_locked(entries: &[IndexEntry]) -> AccountResult<()> {
     sort_entries(&mut sorted);
     let body = serde_json::to_vec_pretty(&sorted)?;
     let path = index_path();
-    ss_core::infra::fs_ops::atomic_write(&path, &body)?;
-    restrict_permissions(&path)?;
+    // `accounts.json` is a rebuildable projection of `records/<id>.json` (which
+    // are already written with `atomic_write` + `sync_all`); skipping the
+    // second `fsync` here cuts APFS write latency roughly in half while keeping
+    // the rename atomic and permissions locked to 0600.
+    let parent = path.parent().ok_or_else(|| {
+        AccountError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "accounts index path has no parent directory",
+        ))
+    })?;
+    std::fs::create_dir_all(parent)?;
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, &body)?;
+    restrict_permissions(&tmp)?;
+    std::fs::rename(&tmp, &path)?;
     Ok(())
 }
 

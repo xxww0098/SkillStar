@@ -14,6 +14,10 @@ pub fn create_pool(db_path: &Path, max_size: u32) -> Result<DbPool> {
     let manager = SqliteConnectionManager::file(db_path).with_init(|conn| {
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
+             PRAGMA temp_store=MEMORY;
+             PRAGMA cache_size=-16000;
+             PRAGMA mmap_size=67108864;
              PRAGMA busy_timeout=5000;
              PRAGMA foreign_keys=ON;",
         )

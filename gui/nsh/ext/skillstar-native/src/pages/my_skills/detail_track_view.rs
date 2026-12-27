@@ -111,6 +111,7 @@ pub(super) fn detail_track(page: &MySkillsPage, cx: &PageCx) -> AnyElement {
                 .on_press(cx.listener(move |page, cx, _event: &PressEvent| {
                     if page.state.selected_skill.as_deref() == Some(close_name.as_str()) {
                         page.state.selected_skill = None;
+                        page.inspect_drawer(cx);
                     }
                     cx.notify();
                 })),
@@ -625,6 +626,7 @@ pub(super) fn detail_track(page: &MySkillsPage, cx: &PageCx) -> AnyElement {
             .child(header)
             .child(
                 crate::chrome::scroller()
+                    .key(format!("skill-detail-scroll-{}", skill.name))
                     .test_id("skill-detail-scroll")
                     .min_h(px(0.))
                     .flex_1()

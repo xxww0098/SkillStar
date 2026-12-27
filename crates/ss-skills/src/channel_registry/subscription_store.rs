@@ -5,11 +5,47 @@ use super::{
     SharedChannelRegistry,
 };
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
+use std::sync::{LazyLock, RwLock};
+use std::time::UNIX_EPOCH;
+
+#[derive(Clone)]
+struct CachedViews {
+    path: PathBuf,
+    len: u64,
+    mtime_nanos: u128,
+    views: Vec<ChannelSubscriptionView>,
+}
+
+static VIEWS_CACHE: LazyLock<RwLock<Option<CachedViews>>> = LazyLock::new(|| RwLock::new(None));
+
+fn file_stamp(path: &std::path::Path) -> Option<(u64, u128)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime_nanos = meta
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((meta.len(), mtime_nanos))
+}
 
 #[derive(Clone, Default)]
 pub struct DiskChannelSubscriptionRegistry;
+
+pub(crate) fn managed_skill_repositories() -> Result<HashMap<String, u64>, SharedChannelError> {
+    let views = DiskChannelSubscriptionRegistry.list_views()?;
+    let mut map = HashMap::new();
+    for subscription in views {
+        for selected in subscription.selected_skill_ids {
+            map.entry(selected.to_ascii_lowercase())
+                .or_insert(subscription.repository_id);
+        }
+    }
+    Ok(map)
+}
 
 pub(crate) fn managed_repository_for_skill(
     skill_id: &str,
@@ -120,6 +156,16 @@ impl ChannelSubscriptionRegistry for DiskChannelSubscriptionRegistry {
         if !path.exists() {
             return Ok(Vec::new());
         }
+        let stamp = file_stamp(&path);
+        if let Some((len, mtime_nanos)) = stamp
+            && let Ok(guard) = VIEWS_CACHE.read()
+            && let Some(cached) = guard.as_ref()
+            && cached.path == path
+            && cached.len == len
+            && cached.mtime_nanos == mtime_nanos
+        {
+            return Ok(cached.views.clone());
+        }
         let bytes = std::fs::read(&path).map_err(|_| storage_error("read"))?;
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| storage_error("parse"))?;
         let schema_version = value
@@ -127,10 +173,22 @@ impl ChannelSubscriptionRegistry for DiskChannelSubscriptionRegistry {
             .and_then(Value::as_u64)
             .and_then(|version| u32::try_from(version).ok())
             .ok_or_else(|| storage_error("parse schema version"))?;
-        if schema_version == CHANNEL_SUBSCRIPTION_STORE_VERSION {
-            return current_schema_views(schema_version, &value);
+        let views = if schema_version == CHANNEL_SUBSCRIPTION_STORE_VERSION {
+            current_schema_views(schema_version, &value)?
+        } else {
+            read_only_views(schema_version, &value)?
+        };
+        if let Some((len, mtime_nanos)) = stamp
+            && let Ok(mut guard) = VIEWS_CACHE.write()
+        {
+            *guard = Some(CachedViews {
+                path,
+                len,
+                mtime_nanos,
+                views: views.clone(),
+            });
         }
-        read_only_views(schema_version, &value)
+        Ok(views)
     }
 
     fn load_mutable(&self) -> Result<ChannelSubscriptionStore, SharedChannelError> {
@@ -227,49 +285,49 @@ fn current_schema_views(
         .and_then(Value::as_array)
         .ok_or_else(|| storage_error("parse"))?;
     let mut repositories = std::collections::BTreeSet::new();
-    let mut current = Vec::new();
-    for value in subscriptions {
-        let repository_id = value
+    let mut current = Vec::with_capacity(subscriptions.len());
+    let mut view_slots: Vec<Result<usize, ChannelSubscriptionView>> =
+        Vec::with_capacity(subscriptions.len());
+    for item in subscriptions {
+        let repository_id = item
             .get("repository_id")
             .and_then(Value::as_u64)
             .ok_or_else(|| storage_error("parse repository identity"))?;
         if !repositories.insert(repository_id) {
             return Err(storage_error("validate"));
         }
-        let descriptor_version = value
+        let descriptor_version = item
             .get("descriptor_version")
             .and_then(Value::as_u64)
             .and_then(|version| u32::try_from(version).ok())
             .ok_or_else(|| storage_error("parse descriptor version"))?;
         if supported_descriptor_version(u64::from(descriptor_version)) {
             let mut subscription: super::ChannelSubscription =
-                serde_json::from_value(value.clone()).map_err(|_| storage_error("parse"))?;
+                serde_json::from_value(item.clone()).map_err(|_| storage_error("parse"))?;
             normalize_subscription(&mut subscription);
+            let idx = current.len();
             current.push(subscription);
+            view_slots.push(Ok(idx));
+        } else {
+            let view = read_only_view(schema_version, item)
+                .ok_or_else(|| storage_error("parse read-only subscription"))?;
+            view_slots.push(Err(view));
         }
     }
-    validate_store(&ChannelSubscriptionStore {
+    let store = ChannelSubscriptionStore {
         schema_version,
         subscriptions: current,
-    })?;
+    };
+    validate_store(&store)?;
 
-    let mut views = Vec::with_capacity(subscriptions.len());
-    for value in subscriptions {
-        let descriptor_version = value
-            .get("descriptor_version")
-            .and_then(Value::as_u64)
-            .and_then(|version| u32::try_from(version).ok())
-            .ok_or_else(|| storage_error("parse descriptor version"))?;
-        if !supported_descriptor_version(u64::from(descriptor_version)) {
-            let view = read_only_view(schema_version, value)
-                .ok_or_else(|| storage_error("parse read-only subscription"))?;
-            views.push(view);
-            continue;
+    let mut views = Vec::with_capacity(view_slots.len());
+    for slot in view_slots {
+        match slot {
+            Ok(idx) => views.push(ChannelSubscriptionView::from_subscription(
+                &store.subscriptions[idx],
+            )),
+            Err(view) => views.push(view),
         }
-        let mut subscription: super::ChannelSubscription =
-            serde_json::from_value(value.clone()).map_err(|_| storage_error("parse"))?;
-        normalize_subscription(&mut subscription);
-        views.push(ChannelSubscriptionView::from_subscription(&subscription));
     }
     Ok(views)
 }

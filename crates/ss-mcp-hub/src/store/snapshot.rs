@@ -367,48 +367,110 @@ fn append_raw_arg(args: &mut Vec<String>, arg: &RawArg) {
     }
 }
 
+struct IndexedSnapshotItem {
+    item: StoreItem,
+    stars: u64,
+    id_lower: String,
+    name_lower: String,
+    title_lower: String,
+    desc_lower: String,
+    addrs: Vec<String>,
+}
+
+fn indexed_snapshot() -> &'static [IndexedSnapshotItem] {
+    static INDEXED: std::sync::OnceLock<Vec<IndexedSnapshotItem>> = std::sync::OnceLock::new();
+    INDEXED.get_or_init(|| {
+        let mut items: Vec<IndexedSnapshotItem> = parsed_snapshot()
+            .iter()
+            .filter_map(|raw| {
+                let item = convert_raw_server(raw, "snapshot")?;
+                let mut addrs = Vec::new();
+                if let Some(a) = raw
+                    .repository
+                    .as_ref()
+                    .and_then(|r| normalize_addr(&r.url))
+                {
+                    addrs.push(a);
+                }
+                if let Some(a) = normalize_addr(&raw.website_url) {
+                    addrs.push(a);
+                }
+                for pkg in &raw.packages {
+                    addrs.push(pkg.identifier.to_lowercase());
+                }
+                for rem in &raw.remotes {
+                    if let Some(a) = normalize_addr(&rem.url) {
+                        addrs.push(a);
+                    }
+                }
+                Some(IndexedSnapshotItem {
+                    id_lower: item.id.to_lowercase(),
+                    name_lower: item.name.to_lowercase(),
+                    title_lower: item.title.to_lowercase(),
+                    desc_lower: item.description.to_lowercase(),
+                    stars: raw.stars.unwrap_or(0),
+                    item,
+                    addrs,
+                })
+            })
+            .collect();
+        items.sort_by_key(|item| std::cmp::Reverse(item.stars));
+        items
+    })
+}
+
 /// Search the embedded offline `market_servers.json` snapshot by query string or repository/package address.
 pub fn search_snapshot(query: &str, limit: usize) -> Vec<StoreItem> {
     let q = query.trim().to_lowercase();
+    let indexed = indexed_snapshot();
+    if q.is_empty() {
+        return indexed
+            .iter()
+            .take(limit)
+            .map(|entry| entry.item.clone())
+            .collect();
+    }
     let addr = normalize_addr(&q);
-    let raw_list = parsed_snapshot();
-    let mut scored: Vec<(i32, u64, StoreItem)> = Vec::new();
+    let mut scored: Vec<(i32, u64, bool, usize)> = Vec::new();
 
-    for raw in raw_list {
-        let Some(mut item) = convert_raw_server(raw, "snapshot") else {
-            continue;
-        };
-        if q.is_empty() {
-            scored.push((1, raw.stars.unwrap_or(0), item));
-            continue;
-        }
+    for (idx, entry) in indexed.iter().enumerate() {
         let mut score = 0i32;
-        if let Some(a) = &addr
-            && matches_raw_addr(raw, a)
+        let mut by_addr = false;
+        if let Some(a) = addr.as_deref()
+            && entry
+                .addrs
+                .iter()
+                .any(|cand| cand == a || cand.contains(a) || a.contains(cand.as_str()))
         {
-            item.match_by_addr = true;
+            by_addr = true;
             score += 500;
         }
-        let id_l = item.id.to_lowercase();
-        let name_l = item.name.to_lowercase();
-        let title_l = item.title.to_lowercase();
-        let desc_l = item.description.to_lowercase();
-        if name_l == q || id_l == q {
+        if entry.name_lower == q || entry.id_lower == q {
             score += 300;
-        } else if name_l.contains(&q) || title_l.contains(&q) {
+        } else if entry.name_lower.contains(&q) || entry.title_lower.contains(&q) {
             score += 150;
-        } else if id_l.contains(&q) {
+        } else if entry.id_lower.contains(&q) {
             score += 100;
-        } else if desc_l.contains(&q) {
+        } else if entry.desc_lower.contains(&q) {
             score += 40;
         }
         if score > 0 {
-            scored.push((score, raw.stars.unwrap_or(0), item));
+            scored.push((score, entry.stars, by_addr, idx));
         }
     }
 
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    scored.into_iter().take(limit).map(|(_, _, it)| it).collect()
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, by_addr, idx)| {
+            let mut item = indexed[idx].item.clone();
+            if by_addr {
+                item.match_by_addr = true;
+            }
+            item
+        })
+        .collect()
 }
 
 pub fn normalize_addr(raw: &str) -> Option<String> {
@@ -454,29 +516,3 @@ pub(crate) fn is_valid_pypi_name(raw: &str) -> bool {
         && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-fn matches_raw_addr(raw: &RawMarketServer, norm_addr: &str) -> bool {
-    let candidates = [
-        raw.repository.as_ref().map(|r| r.url.as_str()).unwrap_or(""),
-        raw.website_url.as_str(),
-    ];
-    for c in candidates {
-        if let Some(n) = normalize_addr(c)
-            && (n == norm_addr || n.contains(norm_addr))
-        {
-            return true;
-        }
-    }
-    for pkg in &raw.packages {
-        if pkg.identifier.to_lowercase() == norm_addr {
-            return true;
-        }
-    }
-    for rem in &raw.remotes {
-        if let Some(n) = normalize_addr(&rem.url)
-            && (n == norm_addr || n.contains(norm_addr))
-        {
-            return true;
-        }
-    }
-    false
-}

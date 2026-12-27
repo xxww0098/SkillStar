@@ -60,10 +60,13 @@ pub mod tooltip;
 pub mod tray_popover_state;
 pub mod tray_quota_prefs;
 
-/// Install the macOS Dock icon when running outside a `.app` bundle.
+/// Make the embedded brand icon the Dock icon when running outside a `.app` bundle.
+///
+/// Queued, not applied on the spot: it lands once nsh's `run_app` has set the
+/// activation policy and its event loop has turned. Callable from any thread.
 pub fn install_app_icon() {
     #[cfg(target_os = "macos")]
-    app_icon::install();
+    app_icon::install_when_launched();
 }
 
 /// Real-bridge integration test hooks for `tests/*.rs`.

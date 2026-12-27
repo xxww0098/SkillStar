@@ -97,25 +97,102 @@ enum UnmarkedCopy {
     ReportOnly,
 }
 
+/// Pre-canonicalized roots shared across a batch of ownership checks so callers
+/// avoid repeating `realpath` syscalls for every `(skill, agent)` pair.
+pub(crate) struct ManagedRoots {
+    pub(crate) canonical_root: std::path::PathBuf,
+    legacy_local_root: std::path::PathBuf,
+    legacy_hub_skills_root: std::path::PathBuf,
+    legacy_agents_root_lexical: std::path::PathBuf,
+    legacy_agents_root_raw: std::path::PathBuf,
+}
+
+impl ManagedRoots {
+    pub(crate) fn current() -> Self {
+        let legacy_agents_root_raw = paths::legacy_agents_skills_root();
+        Self {
+            canonical_root: fs_ops::canonicalize_existing_prefix(&paths::agents_skills_root()),
+            legacy_local_root: fs_ops::canonicalize_existing_prefix(
+                &paths::legacy_local_skills_dir(),
+            ),
+            legacy_hub_skills_root: fs_ops::canonicalize_existing_prefix(
+                &paths::legacy_hub_root().join("skills"),
+            ),
+            legacy_agents_root_lexical: lexical_path(&legacy_agents_root_raw),
+            legacy_agents_root_raw,
+        }
+    }
+
+    fn exact_managed_skill(&self, resolved: &Path, name: &str) -> bool {
+        let parent = resolved.parent();
+        let file_match = resolved.file_name().is_some_and(|n| n == name);
+        file_match
+            && parent.is_some_and(|p| {
+                p == self.canonical_root
+                    || p == self.legacy_local_root
+                    || p == self.legacy_hub_skills_root
+            })
+            || [
+                self.canonical_root.join(name),
+                self.legacy_local_root.join(name),
+                self.legacy_hub_skills_root.join(name),
+            ]
+            .iter()
+            .any(|candidate| candidate == resolved)
+    }
+
+    fn dangling_legacy_agents_link(&self, raw: &Path, expected_name: &str) -> bool {
+        let expected_lexical = self.legacy_agents_root_lexical.join(expected_name);
+        if lexical_path(raw) != expected_lexical {
+            return false;
+        }
+        matches!(
+            self.legacy_agents_root_raw.join(expected_name).symlink_metadata(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+        )
+    }
+}
+
+/// Classify `target` using pre-canonicalized [`ManagedRoots`].
+pub(crate) fn owned_deployment_with_roots(
+    target: &Path,
+    expected_name: &str,
+    roots: &ManagedRoots,
+) -> Ownership {
+    classify(target, expected_name, UnmarkedCopy::LegacyIdentical, Some(roots))
+}
+
 /// Classify `target`, the entry for Skill `expected_name` in an Agent or
 /// mirror skills directory.
 pub fn owned_deployment(target: &Path, expected_name: &str) -> Ownership {
-    classify(target, expected_name, UnmarkedCopy::LegacyIdentical)
+    classify(target, expected_name, UnmarkedCopy::LegacyIdentical, None)
 }
 
 /// Project skills directories: a directory without a matching marker is the
 /// user's, even when its bytes equal the canonical Skill.
 pub(crate) fn owned_project_deployment(target: &Path, expected_name: &str) -> Ownership {
-    classify(target, expected_name, UnmarkedCopy::ReportOnly)
+    classify(target, expected_name, UnmarkedCopy::ReportOnly, None)
 }
 
-fn classify(target: &Path, expected_name: &str, unmarked: UnmarkedCopy) -> Ownership {
-    if fs_ops::is_link(target) {
-        return link_ownership(target, expected_name);
+fn classify(
+    target: &Path,
+    expected_name: &str,
+    unmarked: UnmarkedCopy,
+    roots: Option<&ManagedRoots>,
+) -> Ownership {
+    let metadata = match target.symlink_metadata() {
+        Ok(metadata) => metadata,
+        Err(_) => return Ownership::Missing,
+    };
+    #[cfg(windows)]
+    let is_link = metadata.file_type().is_symlink() || fs_ops::is_link(target);
+    #[cfg(not(windows))]
+    let is_link = metadata.file_type().is_symlink();
+    if is_link {
+        return link_ownership(target, expected_name, roots);
     }
-    match target.symlink_metadata() {
-        Err(_) => Ownership::Missing,
-        Ok(metadata) if metadata.is_dir() => match read_marker(target) {
+    if metadata.is_dir() {
+        return match read_marker(target) {
             Some(marker)
                 if marker.version == DEPLOY_MARKER_VERSION && marker.source == expected_name =>
             {
@@ -131,9 +208,9 @@ fn classify(target: &Path, expected_name: &str, unmarked: UnmarkedCopy) -> Owner
                 }
                 UnmarkedCopy::LegacyIdentical => Ownership::Foreign,
             },
-        },
-        Ok(_) => Ownership::Foreign,
+        };
     }
+    Ownership::Foreign
 }
 
 fn copy_if_hash_matches(target: &Path, marker: &DeployMarker) -> Ownership {
@@ -168,12 +245,16 @@ fn copy_if_hash_matches(target: &Path, marker: &DeployMarker) -> Ownership {
 /// A link into a subdirectory, a sibling Skill, or anywhere else is the
 /// user's. A pre-D-100 path that still exists was left behind on a name
 /// conflict and stays foreign.
-fn link_ownership(target: &Path, expected_name: &str) -> Ownership {
+fn link_ownership(target: &Path, expected_name: &str, roots: Option<&ManagedRoots>) -> Ownership {
     let Ok(raw) = fs_ops::read_link_resolved(target) else {
         return Ownership::Foreign;
     };
     let resolved = fs_ops::canonicalize_existing_prefix(&raw);
-    if exact_managed_skill(&resolved, expected_name) {
+    let is_managed = match roots {
+        Some(r) => r.exact_managed_skill(&resolved, expected_name),
+        None => exact_managed_skill(&resolved, expected_name),
+    };
+    if is_managed {
         if resolved.exists() && !resolved.is_dir() {
             return Ownership::Foreign;
         }
@@ -181,7 +262,11 @@ fn link_ownership(target: &Path, expected_name: &str) -> Ownership {
             alive: resolved.is_dir(),
         };
     }
-    if dangling_legacy_agents_link(&raw, expected_name) {
+    let is_dangling_legacy = match roots {
+        Some(r) => r.dangling_legacy_agents_link(&raw, expected_name),
+        None => dangling_legacy_agents_link(&raw, expected_name),
+    };
+    if is_dangling_legacy {
         return Ownership::Link { alive: false };
     }
     Ownership::Foreign
@@ -530,7 +615,7 @@ pub(crate) fn remove_project_owned(target: &Path, expected_name: &str) -> Result
 }
 
 fn remove_with(target: &Path, expected_name: &str, unmarked: UnmarkedCopy) -> Result<Removal> {
-    match classify(target, expected_name, unmarked) {
+    match classify(target, expected_name, unmarked, None) {
         Ownership::Missing => Ok(Removal::Missing),
         Ownership::Foreign | Ownership::SkillStarModifiedCopy => Ok(Removal::Foreign),
         Ownership::Link { .. } | Ownership::Copy => {

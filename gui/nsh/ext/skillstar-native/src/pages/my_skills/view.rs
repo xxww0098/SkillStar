@@ -55,6 +55,7 @@ pub(crate) struct MySkillsPage {
     pub(crate) reader_phase: ReaderPhase,
     pub(crate) reader_revealed: bool,
     pub(crate) reader_show_translation: bool,
+    pub(crate) reader_display_mode: ss_core::translation::ReaderDisplayMode,
     pub(crate) reader_epoch: u64,
     pub(crate) reader_notice: Option<String>,
     pub(crate) reader_lookup: BTreeMap<String, String>,
@@ -88,6 +89,9 @@ pub(crate) struct MySkillsPage {
     pub(crate) library_epoch: u64,
     pub(crate) check_after_reload: bool,
     pub(crate) drawer_extras: DrawerExtrasDto,
+    /// `drawer_extras` 当前归属的技能名：刷新同一技能时保留旧内容直到新结果到达，
+    /// 避免异步重查期间同源未安装技能与恢复卡短暂消失引发详情栏闪动和滚动条被夹回顶部。
+    pub(crate) drawer_extras_skill: Option<String>,
     pub(crate) github_sign_in_open: bool,
     pub(crate) github_generation: u64,
     pub(crate) github_poll_busy: bool,

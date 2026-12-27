@@ -57,6 +57,16 @@ fn prefs_path() -> PathBuf {
     ss_core::infra::paths::profiles_config_path()
 }
 
+struct CachedPrefs {
+    path: PathBuf,
+    len: u64,
+    mtime_nanos: u128,
+    prefs: ProfilePrefs,
+}
+
+static PREFS_CACHE: std::sync::LazyLock<std::sync::RwLock<Option<CachedPrefs>>> =
+    std::sync::LazyLock::new(|| std::sync::RwLock::new(None));
+
 /// Stable enough to share a recovery journal between profiles that resolve to
 /// the same existing Global skills directory. The journal is intentionally an
 /// exact recovery record, not a persistent Agent identity: if a target later
@@ -197,6 +207,23 @@ impl PrefsStore for TomlPrefsStore {
         if !path.exists() {
             return ProfilePrefs::default();
         }
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return ProfilePrefs::default();
+        };
+        let stamp = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (meta.len(), d.as_nanos()));
+        if let Some((len, mtime_nanos)) = stamp
+            && let Ok(guard) = PREFS_CACHE.read()
+            && let Some(cached) = guard.as_ref()
+            && cached.path == path
+            && cached.len == len
+            && cached.mtime_nanos == mtime_nanos
+        {
+            return cached.prefs.clone();
+        }
         let Ok(content) = std::fs::read_to_string(&path) else {
             return ProfilePrefs::default();
         };
@@ -206,6 +233,15 @@ impl PrefsStore for TomlPrefsStore {
             && let Err(error) = ss_core::infra::fs_ops::atomic_write(&path, fresh.as_bytes())
         {
             tracing::warn!(target: "skills", "renamed profile ids could not be saved; they are renamed again on the next load: {error}");
+        } else if let Some((len, mtime_nanos)) = stamp
+            && let Ok(mut guard) = PREFS_CACHE.write()
+        {
+            *guard = Some(CachedPrefs {
+                path,
+                len,
+                mtime_nanos,
+                prefs: prefs.clone(),
+            });
         }
         prefs
     }
@@ -216,6 +252,9 @@ impl PrefsStore for TomlPrefsStore {
             toml::to_string_pretty(prefs).context("Failed to serialize profile preferences")?;
         ss_core::infra::fs_ops::atomic_write(&path, content.as_bytes())
             .context("Failed to write profile preferences")?;
+        if let Ok(mut guard) = PREFS_CACHE.write() {
+            *guard = None;
+        }
         Ok(())
     }
 }

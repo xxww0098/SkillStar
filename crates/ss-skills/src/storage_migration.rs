@@ -16,12 +16,36 @@ use ss_core::infra::paths;
 /// ss_core::infra::migration::migrate_legacy_paths and before
 /// legacy_cleanup::run_once (which must never see live links into
 /// hub/local).
+fn migration_marker_path() -> PathBuf {
+    paths::state_dir().join("storage-layout-v4-relinked")
+}
+
+fn relink_already_done() -> bool {
+    migration_marker_path().is_file()
+}
+
+fn mark_relink_done() {
+    let marker = migration_marker_path();
+    if let Some(parent) = marker.parent()
+        && let Err(error) = std::fs::create_dir_all(parent)
+    {
+        tracing::debug!(target: "storage_migration", path = %parent.display(), %error, "state dir could not be created for v4 marker");
+        return;
+    }
+    if let Err(error) = fs_ops::atomic_write(&marker, b"v4\n") {
+        tracing::debug!(target: "storage_migration", path = %marker.display(), %error, "v4 relink marker could not be written");
+    }
+}
+
 pub fn migrate_local_skills() {
     if paths::storage_roots_overridden() {
         return;
     }
     let old_dir = paths::legacy_hub_root().join("local");
     let new_dir = paths::local_skills_dir();
+    if !old_dir.exists() && relink_already_done() {
+        return;
+    }
     let old_canonical = std::fs::canonicalize(&old_dir).ok();
 
     let moved = if old_dir.is_dir() {
@@ -29,14 +53,11 @@ pub fn migrate_local_skills() {
     } else {
         0
     };
-    // Every run, not only the one that moved content: a crash between the move
-    // and the relink would otherwise leave dangling links forever.
+    // Run relink when moving content or until the v4 completion marker lands,
+    // so a crash between move and relink still recovers on next startup.
     relink_agent_exposures(&old_dir, old_canonical.as_deref(), &new_dir);
     if dir_is_empty(&old_dir) {
         discard_emptied(&old_dir);
-        // The legacy hub root itself may now be empty — drop it too. When
-        // pre-D-081 skills/ or repos/ still exist, legacy_cleanup owns them
-        // and the hub is not empty, so it stays.
         if let Some(parent) = old_dir.parent()
             && dir_is_empty(parent)
         {
@@ -192,6 +213,9 @@ pub fn migrate_installed_skills() {
     if old_dir == new_dir {
         return;
     }
+    if !old_dir.exists() && relink_already_done() {
+        return;
+    }
     let old_canonical = std::fs::canonicalize(&old_dir).ok();
     let moved = if old_dir.is_dir() {
         move_entries(&old_dir, &new_dir)
@@ -220,6 +244,9 @@ pub fn migrate_installed_skills() {
                 "an emptied legacy directory was not removed"
             );
         }
+    }
+    if !old_dir.exists() && !paths::legacy_hub_root().join("local").exists() {
+        mark_relink_done();
     }
     if moved > 0 || lock_moved {
         tracing::info!(
@@ -329,7 +356,7 @@ fn move_entries(old_dir: &Path, new_dir: &Path) -> usize {
 /// `~/.agents/skills/<name>` makes reconcile treat the dangling link as a
 /// bundled skill and refuse to replace it.
 fn relink_agent_exposures(old_dir: &Path, old_canonical: Option<&Path>, new_dir: &Path) {
-    let profiles = crate::agents::list_profiles();
+    let profiles = crate::agents::list_profile_specs();
     // The canonical root exposes local skills through links too.
     let mut dirs = vec![paths::hub_skills_dir()];
     dirs.extend(

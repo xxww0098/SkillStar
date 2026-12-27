@@ -110,6 +110,7 @@ export function Sidebar() {
             borderWidth: 1,
             borderColor: tokenColor("border"),
             backgroundColor: tokenColor("card"),
+            cursor: "pointer",
           }}
         >
           <Image
@@ -168,6 +169,7 @@ export function Sidebar() {
           testID="mode-switch-motion"
           style={{
             position: "absolute",
+            pointerEvents: "none",
             left: 4,
             top: 4,
             width: slotW(),
@@ -259,6 +261,7 @@ export function Sidebar() {
                 paddingLeft: railCollapsed() ? 0 : 10,
                 paddingRight: railCollapsed() ? 0 : 10,
                 borderRadius: 9,
+                cursor: "pointer",
               }}
             >
               <Image
@@ -371,6 +374,7 @@ function ModeButton(props: {
         justifyContent: "center",
         gap: 4,
         borderRadius: 16,
+        cursor: "pointer",
       }}
     >
       <Image
@@ -415,6 +419,7 @@ function FooterButton(props: {
         alignItems: "center",
         justifyContent: "center",
         borderRadius: 8,
+        cursor: "pointer",
       }}
     >
       <Image

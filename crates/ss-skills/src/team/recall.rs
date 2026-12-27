@@ -87,38 +87,101 @@ pub struct InstalledSkillHit {
     pub id: String,
     pub title: String,
     pub snippet: String,
+    /// Frontmatter-only description (empty if absent, never the SKILL.md body).
+    pub description: String,
     pub score: f32,
 }
 
-pub fn search_installed_skills(
-    query: &str,
-    limit: usize,
-) -> Result<Vec<InstalledSkillHit>, AppError> {
-    let tokens = tokenize(query);
-    if tokens.is_empty() {
-        return Ok(Vec::new());
-    }
-    let limit = limit.clamp(1, 12);
-    let docs = skill_docs()?;
-    if docs.is_empty() {
-        return Ok(Vec::new());
-    }
-    Ok(score_docs(&tokens, &docs)
-        .into_iter()
-        .take(limit)
-        .map(|(doc, score)| InstalledSkillHit {
-            id: doc.id.clone(),
-            title: doc.title.clone(),
-            snippet: doc.snippet.clone(),
-            score,
-        })
-        .collect())
+#[derive(Clone)]
+struct CachedSkillDoc {
+    id: String,
+    snippet: String,
+    description: String,
+    doc_len: f32,
+    tf: HashMap<String, usize>,
 }
 
-fn skill_docs() -> Result<Vec<Doc>, AppError> {
-    let mut docs = Vec::new();
-    for name in installed_skill_names() {
-        let Ok(raw) = read_skill_text(&name) else {
+struct CachedSkillCorpus {
+    hub_dir: std::path::PathBuf,
+    local_dir: std::path::PathBuf,
+    /// Sorted `(name, is_local, len, mtime_nanos)` fingerprint of every SKILL.md.
+    fingerprint: Vec<(String, bool, u64, u128)>,
+    docs: Vec<CachedSkillDoc>,
+    avgdl: f32,
+    df: HashMap<String, usize>,
+}
+
+static SKILL_CORPUS_CACHE: std::sync::LazyLock<
+    std::sync::RwLock<Option<CachedSkillCorpus>>,
+> = std::sync::LazyLock::new(|| std::sync::RwLock::new(None));
+
+fn skill_file_stamp(path: &std::path::Path) -> Option<(u64, u128)> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mtime_nanos = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((meta.len(), mtime_nanos))
+}
+
+type SkillFingerprintScan = (Vec<(String, bool, u64, u128)>, Vec<(String, std::path::PathBuf)>);
+
+fn scan_skill_fingerprint(
+    hub_dir: &std::path::Path,
+    local_dir: &std::path::Path,
+) -> SkillFingerprintScan {
+    let mut seen: std::collections::BTreeMap<String, (bool, std::path::PathBuf, u64, u128)> =
+        std::collections::BTreeMap::new();
+    for (is_local, root) in [(false, hub_dir), (true, local_dir)] {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || crate::content::validate_skill_name(&name).is_err() {
+                continue;
+            }
+            if seen.contains_key(&name) {
+                continue;
+            }
+            let skill_md = entry.path().join("SKILL.md");
+            if let Some((len, mtime_nanos)) = skill_file_stamp(&skill_md) {
+                seen.insert(name, (is_local, skill_md, len, mtime_nanos));
+            }
+        }
+    }
+    let mut fp = Vec::with_capacity(seen.len());
+    let mut files = Vec::with_capacity(seen.len());
+    for (name, (is_local, path, len, mtime_nanos)) in seen {
+        fp.push((name.clone(), is_local, len, mtime_nanos));
+        files.push((name, path));
+    }
+    (fp, files)
+}
+
+fn load_cached_skill_corpus<T>(f: impl FnOnce(&CachedSkillCorpus) -> T) -> T {
+    let hub_dir = ss_core::infra::paths::hub_skills_dir();
+    let local_dir = ss_core::infra::paths::local_skills_dir();
+    let (fp, files) = scan_skill_fingerprint(&hub_dir, &local_dir);
+    if let Ok(guard) = SKILL_CORPUS_CACHE.read()
+        && let Some(cached) = guard.as_ref()
+        && cached.hub_dir == hub_dir
+        && cached.local_dir == local_dir
+        && cached.fingerprint == fp
+    {
+        return f(cached);
+    }
+
+    let mut docs = Vec::with_capacity(files.len());
+    let mut df: HashMap<String, usize> = HashMap::new();
+    let mut total_tokens = 0usize;
+    for (name, path) in files {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
             continue;
         };
         let parsed = parse_skill_content(name.clone(), raw);
@@ -130,17 +193,116 @@ fn skill_docs() -> Result<Vec<Doc>, AppError> {
             description.clone()
         };
         let weighted = format!("{name} {name} {name} {name} {description} {description} {body}");
-        docs.push(Doc {
-            kind: RecallKind::Skill,
-            id: name.clone(),
-            title: name.clone(),
+        let tokens = tokenize(&weighted);
+        total_tokens += tokens.len();
+        let mut tf: HashMap<String, usize> = HashMap::new();
+        for tok in tokens {
+            *tf.entry(tok).or_insert(0) += 1;
+        }
+        for tok in tf.keys() {
+            *df.entry(tok.clone()).or_insert(0) += 1;
+        }
+        let doc_len = tf.values().sum::<usize>() as f32;
+        docs.push(CachedSkillDoc {
+            id: name,
             snippet,
-            skill_name: Some(name),
-            tokens: tokenize(&weighted),
-            neighbors: Vec::new(),
+            description,
+            doc_len,
+            tf,
         });
     }
-    Ok(docs)
+    let avgdl = total_tokens as f32 / (docs.len() as f32).max(1.0);
+    let corpus = CachedSkillCorpus {
+        hub_dir,
+        local_dir,
+        fingerprint: fp,
+        docs,
+        avgdl,
+        df,
+    };
+    let out = f(&corpus);
+    if let Ok(mut guard) = SKILL_CORPUS_CACHE.write() {
+        *guard = Some(corpus);
+    }
+    out
+}
+
+pub fn search_installed_skills(
+    query: &str,
+    limit: usize,
+) -> Result<Vec<InstalledSkillHit>, AppError> {
+    let tokens = tokenize(query);
+    if tokens.is_empty() {
+        return Ok(Vec::new());
+    }
+    let limit = limit.clamp(1, 12);
+    let mut unique_query: Vec<&str> = Vec::with_capacity(tokens.len());
+    let mut seen: HashSet<&str> = HashSet::with_capacity(tokens.len());
+    for token in &tokens {
+        if seen.insert(token.as_str()) {
+            unique_query.push(token.as_str());
+        }
+    }
+    Ok(load_cached_skill_corpus(|corpus| {
+        if corpus.docs.is_empty() {
+            return Vec::new();
+        }
+        let n_docs = corpus.docs.len() as f32;
+        let idfs: Vec<(&str, f32)> = unique_query
+            .iter()
+            .filter_map(|&term| {
+                let n = *corpus.df.get(term)? as f32;
+                let idf = ((n_docs - n + 0.5) / (n + 0.5) + 1.0).ln();
+                Some((term, idf))
+            })
+            .collect();
+        if idfs.is_empty() {
+            return Vec::new();
+        }
+        let mut hits: Vec<(&CachedSkillDoc, f32)> = Vec::new();
+        for doc in &corpus.docs {
+            if doc.doc_len == 0.0 {
+                continue;
+            }
+            let norm = K1 * (1.0 - B + B * (doc.doc_len / corpus.avgdl.max(1.0)));
+            let mut score = 0.0f32;
+            for &(term, idf) in &idfs {
+                if let Some(&count) = doc.tf.get(term) {
+                    let term_tf = count as f32;
+                    score += idf * (term_tf * (K1 + 1.0)) / (term_tf + norm);
+                }
+            }
+            if score > 0.0 {
+                hits.push((doc, score));
+            }
+        }
+        hits.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        hits.into_iter()
+            .take(limit)
+            .map(|(doc, score)| InstalledSkillHit {
+                id: doc.id.clone(),
+                title: doc.id.clone(),
+                snippet: doc.snippet.clone(),
+                description: doc.description.clone(),
+                score,
+            })
+            .collect()
+    }))
+}
+
+/// Fast existence check for one skill name without scanning all installed skills.
+pub fn is_skill_installed(name: &str) -> bool {
+    if crate::content::validate_skill_name(name).is_err() {
+        return false;
+    }
+    ss_core::infra::paths::hub_skills_dir()
+        .join(name)
+        .join("SKILL.md")
+        .is_file()
+        || ss_core::infra::paths::local_skills_dir()
+            .join(name)
+            .join("SKILL.md")
+            .is_file()
 }
 
 pub(crate) fn tokenize(query: &str) -> Vec<String> {
@@ -204,6 +366,32 @@ fn is_stopword(token: &str) -> bool {
     )
 }
 
+fn skill_docs() -> Result<Vec<Doc>, AppError> {
+    Ok(load_cached_skill_corpus(|corpus| {
+        corpus
+            .docs
+            .iter()
+            .map(|doc| {
+                let mut tokens = Vec::new();
+                for (tok, &count) in &doc.tf {
+                    for _ in 0..count {
+                        tokens.push(tok.clone());
+                    }
+                }
+                Doc {
+                    kind: RecallKind::Skill,
+                    id: doc.id.clone(),
+                    title: doc.id.clone(),
+                    snippet: doc.snippet.clone(),
+                    skill_name: Some(doc.id.clone()),
+                    tokens,
+                    neighbors: Vec::new(),
+                }
+            })
+            .collect()
+    }))
+}
+
 fn corpus() -> Result<Vec<Doc>, AppError> {
     let mut docs = skill_docs()?;
     let store = store::load()?;
@@ -260,27 +448,12 @@ pub fn installed_skill_names() -> Vec<String> {
             if crate::content::validate_skill_name(&name).is_err() {
                 continue;
             }
-            if read_skill_text(&name).is_ok() {
+            if entry.path().join("SKILL.md").is_file() {
                 names.insert(name);
             }
         }
     }
     names.into_iter().collect()
-}
-
-fn read_skill_text(name: &str) -> Result<String, AppError> {
-    if let Ok(raw) = crate::content::read_raw(name) {
-        return Ok(raw);
-    }
-    let local = ss_core::infra::paths::local_skills_dir()
-        .join(name)
-        .join("SKILL.md");
-    if local.is_file() {
-        return Ok(std::fs::read_to_string(local)?);
-    }
-    Err(AppError::SkillNotFound {
-        name: name.to_string(),
-    })
 }
 
 fn snippet_of(text: &str) -> String {

@@ -373,6 +373,28 @@ fn about_section_probes_once_and_checks_updates() -> Result<(), String> {
     Ok(())
 }
 
+/// 关于分区的两个纯图标按钮（看发布页、打开数据目录）：图标在按钮里正中。裸 `view()`
+/// 竖着排子元素，只写 `justify_center()` 管的是上下，图标会贴到左边
+/// （errors.md 2026-12-27）。
+#[test]
+fn about_icon_buttons_center_their_glyphs() -> Result<(), String> {
+    let (_steps, mut app) = page(full_bridge());
+    app.press("id:settings-about")?;
+    app.wait_for("id:about-product-controls")?;
+    app.wait_for("id:about-open-data")?;
+    for id in ["about-releases", "about-open-data"] {
+        let button = settled_rect(&mut app, &format!("id:{id}"))?;
+        let glyph = settled_rect(&mut app, &format!("id:{id}-glyph"))?;
+        let (want, got) = (button.center(), glyph.center());
+        assert!(
+            crate::test_support::geom::near(want.x.0, got.x.0)
+                && crate::test_support::geom::near(want.y.0, got.y.0),
+            "{id}: the glyph sits off-centre: button {button:?}, glyph {glyph:?}"
+        );
+    }
+    Ok(())
+}
+
 /// 智能体分区：注入的档位画出三行；过滤条筛掉停用的；默认部署方式按下后
 /// 落进状态并走桥。
 #[test]

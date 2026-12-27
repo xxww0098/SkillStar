@@ -99,6 +99,9 @@ nsh-platform-windows = { version = "=0.11.0", default-features = false, features
 # Headless tests of both the TSX bundle (compiled by `nsh build`) and the Rust nshm components.
 nsh-engine = { version = "=0.11.0", default-features = false, features = ["js-core"] }
 nsh-testing = { version = "=0.11.0", default-features = false }
+# The Dock icon is queued onto the main dispatch queue to land after nsh's
+# `run_app` has set the activation policy (skillstar-native `app_icon.rs`).
+dispatch2 = "0.3.1"
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSRunningApplication"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSData"] }

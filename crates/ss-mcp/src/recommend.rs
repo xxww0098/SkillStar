@@ -3,15 +3,11 @@
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use ss_core::infra::paths as fs_paths;
-use ss_core::types::parse_skill_content;
-use ss_skills::content::{self, snapshot};
 use ss_skills::projects::{
     StrictSkillStatus, classify_project_skill, inspect_project_skills, observe_project,
     shared_path_owner,
 };
-use ss_skills::team::{installed_skill_names, search_installed_skills};
-use std::collections::HashSet;
+use ss_skills::team::search_installed_skills;
 
 use super::plan::{DeploymentPlan, PlanAction, PlanDraft, PlanSkill, create_plan};
 use super::ranker::{RankedCandidate, SkillReranker};
@@ -65,7 +61,7 @@ pub fn recommend_project_skills(
         &search_text,
         hits.into_iter()
             .map(|hit| RankedCandidate {
-                description: description_excerpt(&hit.id),
+                description: hit.description,
                 name: hit.id,
                 score: hit.score,
             })
@@ -89,11 +85,10 @@ pub fn recommend_project_skills(
         });
     };
 
-    let installed: HashSet<String> = installed_skill_names().into_iter().collect();
     if let Some(name) = selection
         .skill_names
         .iter()
-        .find(|name| !installed.contains(*name))
+        .find(|name| !ss_skills::team::is_skill_installed(name))
     {
         return Ok(Recommendation {
             candidates,
@@ -103,7 +98,7 @@ pub fn recommend_project_skills(
         });
     }
 
-    let profiles = ss_skills::agents::list_profiles();
+    let profiles = ss_skills::agents::list_profile_specs();
     let profile = profiles
         .iter()
         .find(|profile| profile.id == selection.agent_id && profile.has_project_skills())
@@ -127,7 +122,7 @@ pub fn recommend_project_skills(
     );
     let mut plan_skills = Vec::new();
     for name in &selection.skill_names {
-        let hash = snapshot(name)?.content_hash;
+        let hash = ss_skills::content::hash_skill(name)?;
         let status = classify_project_skill(
             &observed.root,
             &profile.project_skills_rel,
@@ -213,14 +208,6 @@ fn search_text(request: &RecommendRequest) -> String {
     parts.extend(request.constraints.iter().map(String::as_str));
     parts.extend(request.focus_paths.iter().map(String::as_str));
     parts.join(" ")
-}
-
-fn description_excerpt(name: &str) -> String {
-    let raw = content::read_raw(name).ok().or_else(|| {
-        std::fs::read_to_string(fs_paths::local_skills_dir().join(name).join("SKILL.md")).ok()
-    });
-    raw.and_then(|raw| parse_skill_content(name.to_string(), raw).description)
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

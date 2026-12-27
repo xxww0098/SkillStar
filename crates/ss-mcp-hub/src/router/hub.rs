@@ -281,10 +281,10 @@ pub(crate) fn split_tool_name<'a>(
     servers
         .iter()
         .filter_map(|server| {
-            let prefix = format!("{}{SEPARATOR}", server.name);
-            name.strip_prefix(&prefix)
-                .filter(|tool| !tool.is_empty())
-                .map(|tool| (server, tool))
+            let tool = name
+                .strip_prefix(&server.name)?
+                .strip_prefix(SEPARATOR)?;
+            (!tool.is_empty()).then_some((server, tool))
         })
         .max_by_key(|(server, _)| server.name.len())
 }
@@ -340,8 +340,19 @@ fn clip_message(message: &str) -> String {
     message.chars().take(ERROR_CLIP).collect()
 }
 
+/// Tools-cache fingerprint: includes connection fields plus `disabled_tools`
+/// so toggling a disabled tool refreshes `tools/list` without restarting stdio.
 fn fingerprint(server: &McpServer) -> String {
-    serde_json::to_string(server).unwrap_or_default()
+    serde_json::to_string(&(
+        &server.transport,
+        &server.command,
+        &server.args,
+        &server.env,
+        &server.url,
+        &server.headers,
+        &server.disabled_tools,
+    ))
+    .unwrap_or_default()
 }
 
 fn now_ms() -> i64 {

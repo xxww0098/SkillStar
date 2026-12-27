@@ -15,7 +15,7 @@ use crate::remote::{
 };
 use crate::{OfficialPublisher, Skill, SkillType, extract_github_source_from_url};
 
-const SNAPSHOT_SCHEMA_VERSION: i64 = 15;
+const SNAPSHOT_SCHEMA_VERSION: i64 = 16;
 const LEADERBOARD_TTL_HOURS: i64 = 6;
 const PUBLISHER_TTL_HOURS: i64 = 24;
 const DETAIL_TTL_HOURS: i64 = 48;
@@ -307,18 +307,45 @@ pub async fn schedule_startup_refreshes() {
 pub fn purge_stale_skills() -> Result<usize> {
     with_conn(|conn| {
         let cutoff = (Utc::now() - Duration::days(STALE_SKILL_RETENTION_DAYS)).to_rfc3339();
+        let tx = conn
+            .unchecked_transaction()
+            .context("Failed to begin stale marketplace purge transaction")?;
 
-        let deleted = conn
-            .execute(
-                "DELETE FROM marketplace_skill
-                 WHERE last_seen_remote_at < ?1
-                   AND skill_key NOT IN (SELECT skill_key FROM marketplace_listing)
-                   AND skill_key NOT IN (SELECT skill_key FROM marketplace_repo_skill)",
-                params![cutoff],
-            )
-            .context("Failed to purge stale marketplace skills")?;
+        let stale: Vec<(i64, String)> = {
+            let mut stmt = tx
+                .prepare_cached(
+                    "SELECT s.rowid, s.skill_key
+                     FROM marketplace_skill s
+                     WHERE s.last_seen_remote_at < ?1
+                       AND NOT EXISTS (SELECT 1 FROM marketplace_listing l WHERE l.skill_key = s.skill_key)
+                       AND NOT EXISTS (SELECT 1 FROM marketplace_repo_skill r WHERE r.skill_key = s.skill_key)",
+                )
+                .context("Failed to prepare stale marketplace purge query")?;
+            let rows = stmt
+                .query_map(params![cutoff], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                })
+                .context("Failed to read stale marketplace skills")?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .context("Failed to collect stale marketplace skills")?
+        };
 
+        let deleted = stale.len();
         if deleted > 0 {
+            let mut del_fts = tx
+                .prepare_cached("DELETE FROM marketplace_skill_fts WHERE rowid = ?1")
+                .context("Failed to prepare stale FTS purge")?;
+            let mut del_skill = tx
+                .prepare_cached("DELETE FROM marketplace_skill WHERE skill_key = ?1")
+                .context("Failed to prepare stale skill purge")?;
+            for (rowid, skill_key) in &stale {
+                del_fts
+                    .execute(params![rowid])
+                    .context("Failed to delete stale marketplace FTS row")?;
+                del_skill
+                    .execute(params![skill_key])
+                    .context("Failed to delete stale marketplace skill row")?;
+            }
             tracing::info!(
                 target: "marketplace_snapshot",
                 purged = deleted,
@@ -327,6 +354,8 @@ pub fn purge_stale_skills() -> Result<usize> {
             );
         }
 
+        tx.commit()
+            .context("Failed to commit stale marketplace purge transaction")?;
         Ok(deleted)
     })
 }

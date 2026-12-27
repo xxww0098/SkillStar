@@ -397,7 +397,11 @@ fn hydrate(store: &mut Store) {
 }
 
 fn with_store<T>(read: impl FnOnce(&Store) -> T) -> T {
-    // Hydration mutates, so take the write lock and downgrade by reading.
+    if let Ok(store) = STORE.read()
+        && store.hydrated
+    {
+        return read(&store);
+    }
     with_store_mut(|store| read(store))
 }
 

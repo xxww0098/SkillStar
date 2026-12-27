@@ -57,11 +57,18 @@ impl ProxyFingerprint {
     }
 }
 
-static SHARED_PROBE_CLIENT: LazyLock<Mutex<Option<(ProxyFingerprint, Duration, reqwest::Client)>>> =
+struct ProbeClientCache {
+    fingerprint: ProxyFingerprint,
+    clients: std::collections::HashMap<Duration, reqwest::Client>,
+}
+
+static SHARED_PROBE_CLIENT: LazyLock<Mutex<Option<ProbeClientCache>>> =
     LazyLock::new(|| Mutex::new(None));
 
-static SHARED_LOOPBACK_CLIENT: LazyLock<Mutex<Option<(Duration, reqwest::Client)>>> =
-    LazyLock::new(|| Mutex::new(None));
+static SHARED_LOOPBACK_CLIENT: LazyLock<Mutex<std::collections::HashMap<Duration, reqwest::Client>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+const MAX_CACHED_CLIENTS_PER_FP: usize = 16;
 
 fn current_proxy_fingerprint() -> ProxyFingerprint {
     match proxy::load_config() {
@@ -131,15 +138,30 @@ pub fn probe_http_client(timeout: Duration) -> Result<reqwest::Client> {
         .lock()
         .map_err(|_| anyhow::anyhow!("HTTP client cache lock poisoned"))?;
 
-    if let Some((cached_fp, cached_timeout, client)) = guard.as_ref()
-        && *cached_fp == fingerprint
-        && *cached_timeout == timeout
+    if let Some(cache) = guard.as_mut()
+        && cache.fingerprint == fingerprint
+        && let Some(client) = cache.clients.get(&timeout)
     {
         return Ok(client.clone());
     }
 
     let rebuilt = build_client(&fingerprint, timeout)?;
-    *guard = Some((fingerprint, timeout, rebuilt.clone()));
+    match guard.as_mut() {
+        Some(cache) if cache.fingerprint == fingerprint => {
+            if cache.clients.len() >= MAX_CACHED_CLIENTS_PER_FP {
+                cache.clients.clear();
+            }
+            cache.clients.insert(timeout, rebuilt.clone());
+        }
+        _ => {
+            let mut clients = std::collections::HashMap::new();
+            clients.insert(timeout, rebuilt.clone());
+            *guard = Some(ProbeClientCache {
+                fingerprint,
+                clients,
+            });
+        }
+    }
     Ok(rebuilt)
 }
 
@@ -213,16 +235,17 @@ pub fn probe_http_client_for_url(url: &str, timeout: Duration) -> Result<reqwest
     let mut guard = SHARED_LOOPBACK_CLIENT
         .lock()
         .map_err(|_| anyhow::anyhow!("Loopback HTTP client cache lock poisoned"))?;
-    if let Some((cached_timeout, client)) = guard.as_ref()
-        && *cached_timeout == timeout
-    {
+    if let Some(client) = guard.get(&timeout) {
         return Ok(client.clone());
     }
 
     let rebuilt = pooled(reqwest::Client::builder().timeout(timeout).no_proxy())
         .build()
         .context("Failed to build loopback HTTP client")?;
-    *guard = Some((timeout, rebuilt.clone()));
+    if guard.len() >= MAX_CACHED_CLIENTS_PER_FP {
+        guard.clear();
+    }
+    guard.insert(timeout, rebuilt.clone());
     Ok(rebuilt)
 }
 
@@ -256,7 +279,7 @@ pub fn invalidate_probe_http_client() {
         *guard = None;
     }
     if let Ok(mut guard) = SHARED_LOOPBACK_CLIENT.lock() {
-        *guard = None;
+        guard.clear();
     }
 }
 
@@ -437,7 +460,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .as_ref()
-            .map(|(fp, _, _)| fp.clone())
+            .map(|cache| cache.fingerprint.clone())
             .expect("client cached after first build");
         assert_eq!(first.bypass, "localhost");
 
@@ -447,7 +470,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .as_ref()
-            .map(|(fp, _, _)| fp.clone())
+            .map(|cache| cache.fingerprint.clone())
             .expect("client cached after second build");
 
         // The cached entry moved: the edit was not swallowed by the cache.

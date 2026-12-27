@@ -26,6 +26,7 @@ pub struct TranslationConfigDto {
     pub engine: TranslationEngine,
     pub translate_descriptions: bool,
     pub translate_skill_md: bool,
+    pub reader_display_mode: ss_core::translation::ReaderDisplayMode,
     pub description_choices: BTreeMap<String, bool>,
     pub reader_theme: String,
     pub target_lang: String,
@@ -40,6 +41,7 @@ impl Default for TranslationConfigDto {
             engine: TranslationEngine::Machine,
             translate_descriptions: true,
             translate_skill_md: true,
+            reader_display_mode: ss_core::translation::ReaderDisplayMode::Replace,
             description_choices: BTreeMap::new(),
             reader_theme: "quote".to_string(),
             target_lang: "zh-CN".to_string(),
@@ -73,6 +75,10 @@ pub fn as_config(value: &Value) -> TranslationConfigDto {
         engine: value.get("engine").and_then(Value::as_str).map(TranslationEngine::parse).unwrap_or_default(),
         translate_descriptions: !matches!(value.get("translate_descriptions"), Some(Value::Bool(false))),
         translate_skill_md: !matches!(value.get("translate_skill_md"), Some(Value::Bool(false))),
+        reader_display_mode: match value.get("reader_display_mode").and_then(Value::as_str) {
+            Some("bilingual") => ss_core::translation::ReaderDisplayMode::Bilingual,
+            _ => ss_core::translation::ReaderDisplayMode::Replace,
+        },
         description_choices: choices,
         reader_theme: value
             .get("reader_theme")
@@ -134,15 +140,18 @@ mod tests {
         assert_eq!(cfg.engine, TranslationEngine::Machine);
         assert!(cfg.translate_descriptions);
         assert!(cfg.translate_skill_md);
+        assert_eq!(cfg.reader_display_mode, ss_core::translation::ReaderDisplayMode::Replace);
         assert_eq!(cfg.reader_theme, "quote");
         assert_eq!(cfg.target_lang, "zh-CN");
         let cfg = as_config(&json!({
             "engine": "llm", "translate_descriptions": false,
+            "reader_display_mode": "bilingual",
             "description_choices": { "a": true, "b": false },
             "reader_theme": "plain", "target_lang": "en", "llm_base_url": "http://x", "llm_model": "m", "llm_model_pinned": true
         }));
         assert_eq!(cfg.engine, TranslationEngine::Llm);
         assert!(!cfg.translate_descriptions);
+        assert_eq!(cfg.reader_display_mode, ss_core::translation::ReaderDisplayMode::Bilingual);
         assert_eq!(cfg.description_choices.get("a"), Some(&true));
         assert_eq!(cfg.description_choices.get("b"), Some(&false));
         assert!(cfg.llm_model_pinned);

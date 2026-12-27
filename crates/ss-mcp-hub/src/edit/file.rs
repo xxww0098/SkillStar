@@ -372,13 +372,12 @@ pub fn write_lossless_with_backup(
     let target = resolve_symlink_target(path);
     let encoded = pres.encode(new_lf_body);
 
-    if let Some(prev) = original_raw
-        && prev == encoded.as_slice()
-    {
-        return Ok(false);
-    }
-
-    if target.exists() {
+    if let Some(prev) = original_raw {
+        if prev == encoded.as_slice() {
+            return Ok(false);
+        }
+        create_rolling_backup(&target, prev)?;
+    } else if target.exists() {
         let current_disk = fs::read(&target)?;
         if current_disk == encoded {
             return Ok(false);

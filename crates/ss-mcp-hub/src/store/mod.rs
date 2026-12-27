@@ -9,7 +9,63 @@ use crate::model::{
     ConflictStrategy, LibraryDelta, LibrarySnapshot, McpServer, StoreInstallRequest, StoreItem,
     StoreSearchResponse,
 };
-use std::collections::BTreeSet;
+use std::collections::{HashMap, HashSet};
+
+struct IndexedFeatured {
+    item: StoreItem,
+    id_lower: String,
+    title_lower: String,
+    desc_lower: String,
+    pub_lower: String,
+    home_lower: String,
+}
+
+fn indexed_featured() -> &'static [IndexedFeatured] {
+    static INDEXED: std::sync::OnceLock<Vec<IndexedFeatured>> = std::sync::OnceLock::new();
+    INDEXED.get_or_init(|| {
+        featured::featured_servers()
+            .into_iter()
+            .map(|item| IndexedFeatured {
+                id_lower: item.id.to_lowercase(),
+                title_lower: item.title.to_lowercase(),
+                desc_lower: item.description.to_lowercase(),
+                pub_lower: item.publisher.to_lowercase(),
+                home_lower: item.homepage.to_lowercase(),
+                item,
+            })
+            .collect()
+    })
+}
+
+fn cached_existing_servers() -> Vec<McpServer> {
+    let path = ss_core::infra::paths::mcp_library_path();
+    let stamp = std::fs::metadata(&path).ok().and_then(|m| {
+        let nanos = m
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_nanos();
+        Some((m.len(), nanos))
+    });
+    type ExistingServersCache = (std::path::PathBuf, Option<(u64, u128)>, Vec<McpServer>);
+    static CACHE: std::sync::LazyLock<std::sync::RwLock<Option<ExistingServersCache>>> =
+        std::sync::LazyLock::new(|| std::sync::RwLock::new(None));
+    if let Ok(guard) = CACHE.read()
+        && let Some((c_path, c_stamp, servers)) = guard.as_ref()
+        && *c_path == path
+        && *c_stamp == stamp
+    {
+        return servers.clone();
+    }
+    let servers = library::read_library_unlocked()
+        .map(|l| l.servers)
+        .unwrap_or_default();
+    if let Ok(mut guard) = CACHE.write() {
+        *guard = Some((path, stamp, servers.clone()));
+    }
+    servers
+}
 
 /// Query featured servers, embedded `market_servers.json` snapshot, and (when `online = true`)
 /// the live official MCP Registry with graceful offline fallback.
@@ -18,31 +74,49 @@ pub async fn query_store(
     online: bool,
     limit: usize,
 ) -> McpHubResult<StoreSearchResponse> {
-    let existing_servers = tokio::task::spawn_blocking(|| {
-        library::read_library_unlocked()
-            .map(|l| l.servers)
-            .unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default();
+    let existing_servers = cached_existing_servers();
+    let (by_market, by_name): (HashMap<&str, &str>, HashMap<&str, &str>) =
+        if existing_servers.is_empty() {
+            (HashMap::new(), HashMap::new())
+        } else {
+            (
+                existing_servers
+                    .iter()
+                    .filter_map(|s| Some((s.market_id.as_deref()?, s.name.as_str())))
+                    .collect(),
+                existing_servers
+                    .iter()
+                    .map(|s| (s.name.as_str(), s.name.as_str()))
+                    .collect(),
+            )
+        };
 
     let limit = limit.clamp(1, 100);
     let q = query.trim();
     let q_lower = q.to_lowercase();
 
-    let mut out: Vec<StoreItem> = Vec::new();
-    let mut seen_ids: BTreeSet<String> = BTreeSet::new();
+    let mut out: Vec<StoreItem> = Vec::with_capacity(limit);
+    let mut seen_ids: HashSet<String> = HashSet::with_capacity(limit);
 
-    // 1. Featured curated external servers
-    for mut item in featured::featured_servers() {
+    // 1. Featured curated external servers (pre-indexed)
+    for entry in indexed_featured() {
         let matches = q_lower.is_empty()
-            || item.id.to_lowercase().contains(&q_lower)
-            || item.title.to_lowercase().contains(&q_lower)
-            || item.description.to_lowercase().contains(&q_lower)
-            || item.publisher.to_lowercase().contains(&q_lower)
-            || item.homepage.to_lowercase().contains(&q_lower);
-        if matches && seen_ids.insert(item.id.clone()) {
-            attach_have_marker(&mut item, &existing_servers);
+            || entry.id_lower.contains(&q_lower)
+            || entry.title_lower.contains(&q_lower)
+            || entry.desc_lower.contains(&q_lower)
+            || entry.pub_lower.contains(&q_lower)
+            || entry.home_lower.contains(&q_lower);
+        if matches && seen_ids.insert(entry.item.id.clone()) {
+            let mut item = entry.item.clone();
+            if let Some(&name) = by_market
+                .get(item.id.as_str())
+                .or_else(|| by_name.get(item.name.as_str()))
+                .or_else(|| by_name.get(item.id.as_str()))
+            {
+                item.have = Some(name.to_string());
+            } else if !existing_servers.is_empty() {
+                attach_have_marker(&mut item, &existing_servers);
+            }
             out.push(item);
         }
     }

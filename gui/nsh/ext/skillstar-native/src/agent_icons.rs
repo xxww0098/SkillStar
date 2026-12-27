@@ -196,6 +196,13 @@ thread_local! {
     static ENCODED: RefCell<HashMap<(String, bool), Painted>> = RefCell::new(HashMap::new());
 }
 
+/// 图标按主题亮度编好的 `data:` URI 字符串（复用缓存，供 `BrandAssets` 调用）。
+pub(crate) fn painted_uri(agent_id: &str, light: bool) -> SharedString {
+    match painted(agent_id, light) {
+        Painted::Svg(uri) | Painted::Raster(uri) => uri,
+    }
+}
+
 /// 图标按主题亮度编好的源（缓存的）。先查缓存：命中就免掉一遍换墨扫描。
 fn painted(agent_id: &str, light: bool) -> Painted {
     let key = (normalize_agent_icon_id(agent_id).to_owned(), light);

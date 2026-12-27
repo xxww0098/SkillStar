@@ -41,8 +41,8 @@ pub(crate) fn tokenize_query(query: &str) -> Vec<String> {
 /// the tokenized `skill_key` column, which FTS5 cannot index for exact match and
 /// would force a full FTS-index scan per call — see [`migrate_v8_to_v9`].
 pub(crate) fn refresh_fts_entry_in_tx(tx: &Transaction<'_>, skill_key: &str) -> Result<()> {
-    let row = tx
-        .query_row(
+    let mut select_stmt = tx
+        .prepare_cached(
             "SELECT
                 s.rowid,
                 s.name,
@@ -53,35 +53,32 @@ pub(crate) fn refresh_fts_entry_in_tx(tx: &Transaction<'_>, skill_key: &str) -> 
              FROM marketplace_skill s
              LEFT JOIN marketplace_skill_detail d ON d.skill_key = s.skill_key
              WHERE s.skill_key = ?1",
-            [skill_key],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, String>(5)?,
-                ))
-            },
         )
+        .context("Failed to prepare marketplace skill FTS load")?;
+    let row = select_stmt
+        .query_row([skill_key], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+            ))
+        })
         .optional()
         .context("Failed to load marketplace skill for FTS refresh")?;
 
-    // Callers always upsert the skill first, so the row normally exists. If it
-    // doesn't there is no rowid to key on and nothing to index; stale FTS rows
-    // for removed skills are cleared by `cleanup_stale_skills_in_tx`.
     let Some((rowid, name, description, summary, publisher_name, repo_name)) = row else {
         return Ok(());
     };
 
-    tx.execute(
-        "DELETE FROM marketplace_skill_fts WHERE rowid = ?1",
-        [rowid],
-    )
-    .context("Failed to delete marketplace FTS entry")?;
+    tx.prepare_cached("DELETE FROM marketplace_skill_fts WHERE rowid = ?1")
+        .context("Failed to prepare marketplace FTS delete")?
+        .execute([rowid])
+        .context("Failed to delete marketplace FTS entry")?;
 
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO marketplace_skill_fts (
             rowid,
             skill_key,
@@ -91,16 +88,17 @@ pub(crate) fn refresh_fts_entry_in_tx(tx: &Transaction<'_>, skill_key: &str) -> 
             publisher_name,
             repo_name
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            rowid,
-            skill_key,
-            name,
-            description,
-            summary,
-            publisher_name,
-            repo_name
-        ],
     )
+    .context("Failed to prepare marketplace FTS insert")?
+    .execute(params![
+        rowid,
+        skill_key,
+        name,
+        description,
+        summary,
+        publisher_name,
+        repo_name
+    ])
     .context("Failed to insert marketplace FTS entry")?;
 
     Ok(())
@@ -138,7 +136,40 @@ pub(crate) fn upsert_skill_in_tx(
     let author = skill.author.clone().unwrap_or_else(|| source.clone());
     let installs = skill.stars as i64;
 
-    tx.execute(
+    let changed = {
+        let mut prev_stmt = tx
+            .prepare_cached(
+                "SELECT name, description, COALESCE(publisher_name, ''), COALESCE(repo_name, '')
+                 FROM marketplace_skill WHERE skill_key = ?1",
+            )
+            .context("Failed to prepare existing skill FTS check")?;
+        let prev = prev_stmt
+            .query_row([&skill_key], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .optional()?;
+        match prev {
+            None => true,
+            Some((p_name, p_desc, p_pub, p_repo)) => {
+                let effective_desc = if skill.description.is_empty() {
+                    p_desc.as_str()
+                } else {
+                    skill.description.as_str()
+                };
+                p_name != name
+                    || p_desc != effective_desc
+                    || p_pub != publisher_name
+                    || p_repo != repo_name
+            }
+        }
+    };
+
+    tx.prepare_cached(
         "INSERT INTO marketplace_skill (
             skill_key,
             source,
@@ -166,22 +197,25 @@ pub(crate) fn upsert_skill_in_tx(
             installs = MAX(marketplace_skill.installs, excluded.installs),
             last_seen_remote_at = excluded.last_seen_remote_at,
             last_list_sync_at = excluded.last_list_sync_at",
-        params![
-            skill_key,
-            source,
-            name,
-            git_url.clone(),
-            author,
-            publisher_name,
-            repo_name,
-            skill.description,
-            installs,
-            synced_at
-        ],
     )
+    .context("Failed to prepare marketplace skill upsert")?
+    .execute(params![
+        skill_key,
+        source,
+        name,
+        git_url.clone(),
+        author,
+        publisher_name,
+        repo_name,
+        skill.description,
+        installs,
+        synced_at
+    ])
     .context("Failed to upsert marketplace skill snapshot row")?;
 
-    refresh_fts_entry_in_tx(tx, &skill_key)?;
+    if changed {
+        refresh_fts_entry_in_tx(tx, &skill_key)?;
+    }
     Ok(Some(skill_key))
 }
 
@@ -206,7 +240,33 @@ pub(crate) fn upsert_skill_identity_in_tx(
     };
     let git_url = format!("https://github.com/{source}");
 
-    tx.execute(
+    let changed = {
+        let mut prev_stmt = tx
+            .prepare_cached(
+                "SELECT name, COALESCE(publisher_name, ''), COALESCE(repo_name, '')
+                 FROM marketplace_skill WHERE skill_key = ?1",
+            )
+            .context("Failed to prepare existing skill identity FTS check")?;
+        let prev = prev_stmt
+            .query_row([&skill_key], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .optional()?;
+        match prev {
+            None => true,
+            Some((p_name, p_pub, p_repo)) => {
+                p_name != name
+                    || p_pub != publisher_name
+                    || p_repo != repo_name
+            }
+        }
+    };
+
+    tx.prepare_cached(
         "INSERT INTO marketplace_skill (
             skill_key,
             source,
@@ -230,21 +290,24 @@ pub(crate) fn upsert_skill_identity_in_tx(
             installs = MAX(marketplace_skill.installs, excluded.installs),
             last_seen_remote_at = excluded.last_seen_remote_at,
             last_list_sync_at = excluded.last_list_sync_at",
-        params![
-            skill_key,
-            source,
-            name,
-            git_url,
-            source,
-            publisher_name,
-            repo_name,
-            installs as i64,
-            synced_at
-        ],
     )
+    .context("Failed to prepare marketplace repo-skill identity upsert")?
+    .execute(params![
+        skill_key,
+        source,
+        name,
+        git_url,
+        source,
+        publisher_name,
+        repo_name,
+        installs as i64,
+        synced_at
+    ])
     .context("Failed to upsert marketplace repo-skill identity row")?;
 
-    refresh_fts_entry_in_tx(tx, &skill_key)?;
+    if changed {
+        refresh_fts_entry_in_tx(tx, &skill_key)?;
+    }
     Ok(Some(skill_key))
 }
 
@@ -306,64 +369,57 @@ pub(crate) fn delete_listing_scope_in_tx(tx: &Transaction<'_>, scope: &str) -> R
 }
 
 pub(crate) fn cleanup_stale_skills_in_tx(tx: &Transaction<'_>) -> Result<()> {
-    let installed_markers = installed_markers();
     let cutoff = (Utc::now() - Duration::days(STALE_SKILL_RETENTION_DAYS)).to_rfc3339();
 
-    let mut stmt = tx
-        .prepare(
-            "SELECT rowid, skill_key, name
-             FROM marketplace_skill
-             WHERE last_seen_remote_at IS NOT NULL
-               AND last_seen_remote_at < ?1",
-        )
-        .context("Failed to prepare stale marketplace skill query")?;
+    let candidates: Vec<(i64, String, String)> = {
+        let mut stmt = tx
+            .prepare_cached(
+                "SELECT rowid, skill_key, name
+                 FROM marketplace_skill
+                 WHERE last_seen_remote_at IS NOT NULL
+                   AND last_seen_remote_at < ?1",
+            )
+            .context("Failed to prepare stale marketplace skill query")?;
+        let rows = stmt
+            .query_map([cutoff], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .context("Failed to scan stale marketplace skills")?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .context("Failed to decode stale marketplace skill row")?
+    };
 
-    let rows = stmt
-        .query_map([cutoff], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
-        .context("Failed to scan stale marketplace skills")?;
+    if candidates.is_empty() {
+        return Ok(());
+    }
 
-    for row in rows {
-        let (rowid, skill_key, name) =
-            row.context("Failed to decode stale marketplace skill row")?;
+    let installed_markers = installed_markers();
+    for (rowid, skill_key, name) in candidates {
         if installed_markers.contains(&skill_key)
             || installed_markers.contains(&name.to_ascii_lowercase())
         {
             continue;
         }
 
-        tx.execute(
-            "DELETE FROM marketplace_listing WHERE skill_key = ?1",
-            [skill_key.as_str()],
-        )
-        .context("Failed to delete stale marketplace listing rows")?;
-        tx.execute(
-            "DELETE FROM marketplace_repo_skill WHERE skill_key = ?1",
-            [skill_key.as_str()],
-        )
-        .context("Failed to delete stale marketplace repo-skill rows")?;
-        tx.execute(
-            "DELETE FROM marketplace_skill_detail WHERE skill_key = ?1",
-            [skill_key.as_str()],
-        )
-        .context("Failed to delete stale marketplace detail row")?;
-        // FTS rowid mirrors marketplace_skill.rowid — delete by rowid (the base
-        // row is still present here) to avoid a full FTS-index scan per skill.
-        tx.execute(
-            "DELETE FROM marketplace_skill_fts WHERE rowid = ?1",
-            [rowid],
-        )
-        .context("Failed to delete stale marketplace FTS row")?;
-        tx.execute(
-            "DELETE FROM marketplace_skill WHERE skill_key = ?1",
-            [skill_key.as_str()],
-        )
-        .context("Failed to delete stale marketplace skill row")?;
+        tx.prepare_cached("DELETE FROM marketplace_listing WHERE skill_key = ?1")?
+            .execute([skill_key.as_str()])
+            .context("Failed to delete stale marketplace listing rows")?;
+        tx.prepare_cached("DELETE FROM marketplace_repo_skill WHERE skill_key = ?1")?
+            .execute([skill_key.as_str()])
+            .context("Failed to delete stale marketplace repo-skill rows")?;
+        tx.prepare_cached("DELETE FROM marketplace_skill_detail WHERE skill_key = ?1")?
+            .execute([skill_key.as_str()])
+            .context("Failed to delete stale marketplace detail row")?;
+        tx.prepare_cached("DELETE FROM marketplace_skill_fts WHERE rowid = ?1")?
+            .execute([rowid])
+            .context("Failed to delete stale marketplace FTS row")?;
+        tx.prepare_cached("DELETE FROM marketplace_skill WHERE skill_key = ?1")?
+            .execute([skill_key.as_str()])
+            .context("Failed to delete stale marketplace skill row")?;
     }
 
     Ok(())

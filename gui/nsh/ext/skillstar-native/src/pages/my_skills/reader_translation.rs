@@ -25,12 +25,17 @@ impl MySkillsPage {
         self.reader_notice = None;
         self.reader_blocked = actions.descriptions_blocked();
         match actions.reader_prefs() {
-            Ok((enabled, theme)) => {
-                self.reader_show_translation = enabled;
-                self.reader_style.apply_theme(&theme);
+            Ok(prefs) => {
+                self.reader_show_translation = prefs.enabled;
+                self.reader_display_mode = prefs.display_mode;
+                self.reader_style.apply_theme(&prefs.theme);
+                if prefs.display_mode == ss_core::translation::ReaderDisplayMode::Replace {
+                    self.reader_style.close();
+                }
             }
             Err(error) => {
                 self.reader_show_translation = false;
+                self.reader_display_mode = ss_core::translation::ReaderDisplayMode::default();
                 self.reader_notice = Some(error);
             }
         }
@@ -78,6 +83,33 @@ impl MySkillsPage {
         if batch.is_empty() {
             return;
         }
+        // Absorb entries written to disk cache after `prepare_reader` checked it
+        // (e.g., by a concurrent card/epoch task) so retrying never loops.
+        let mut absorbed = false;
+        let mut to_fetch = Vec::new();
+        for source in batch {
+            if let Some(hit) = actions
+                .description_lookup(&source)
+                .filter(|s| !s.trim().is_empty())
+            {
+                self.reader_failed.remove(&source);
+                self.reader_lookup.insert(source, hit);
+                absorbed = true;
+            } else {
+                to_fetch.push(source);
+            }
+        }
+        if to_fetch.is_empty() {
+            if absorbed {
+                cx.spawn_with(|cx| async move {
+                    next_frame().await;
+                    cx.with(|page, cx| page.translate_reader(cx));
+                });
+                cx.notify();
+            }
+            return;
+        }
+        let batch = to_fetch;
         self.reader_inflight.extend(batch.iter().cloned());
         let epoch = self.reader_epoch;
         let finish = move |page: &mut Self,

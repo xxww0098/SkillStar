@@ -18,6 +18,67 @@ pub struct FileSyncOutcome {
     pub applied_tools_off: BTreeSet<String>,
 }
 
+/// Outcome of batching removals and writes inside a single config file.
+#[derive(Debug, Default)]
+pub struct BatchFileSyncOutcome {
+    pub warnings: Vec<SyncWarning>,
+    pub retained_removals: BTreeSet<String>,
+    pub succeeded_writes: BTreeSet<String>,
+    pub applied_tools_off: BTreeMap<String, BTreeSet<String>>,
+}
+
+pub(crate) fn check_transport_warning(
+    spec: &BuiltInTargetSpec,
+    path: &Path,
+    server: &McpServer,
+) -> Option<SyncWarning> {
+    if !spec.format.supports_remote() && server.transport.is_remote() {
+        return Some(SyncWarning {
+            agent_id: spec.id.clone(),
+            path: path.display().to_string(),
+            code: "unsupported_remote".to_string(),
+            message: format!(
+                "{} only supports stdio MCP servers; skipped '{}'",
+                spec.name, server.name
+            ),
+        });
+    }
+    if !spec.format.supports_sse() && server.transport == crate::model::Transport::Sse {
+        return Some(SyncWarning {
+            agent_id: spec.id.clone(),
+            path: path.display().to_string(),
+            code: "unsupported_sse".to_string(),
+            message: format!(
+                "{} does not support SSE MCP servers; skipped '{}'",
+                spec.name, server.name
+            ),
+        });
+    }
+    None
+}
+
+/// Batch removals and writes against a single non-layered config file so it is
+/// read, parsed, backed up, and atomically written at most once per sync.
+pub fn sync_servers_at_path(
+    spec: &BuiltInTargetSpec,
+    path: &Path,
+    removals: &[String],
+    writes: &[(&McpServer, BTreeSet<String>)],
+) -> McpHubResult<BatchFileSyncOutcome> {
+    match spec.format {
+        McpFormat::Codex | McpFormat::Grok => {
+            toml_yaml_formats::sync_toml_servers_at_path(spec, path, removals, writes)
+        }
+        McpFormat::Goose | McpFormat::Hermes => {
+            toml_yaml_formats::sync_yaml_servers_at_path(spec, path, removals, writes)
+        }
+        McpFormat::Dsh | McpFormat::LiveAgent => Err(crate::error::McpHubError::InvalidServer(
+            "format does not support batched single-file sync".to_string(),
+        )),
+        _ => json_formats::sync_json_servers_at_path(spec, path, removals, writes),
+    }
+}
+
 /// Read all MCP server entries currently defined in an agent's config file (lossless read-only).
 pub fn read_entries_from_target(
     spec: &BuiltInTargetSpec,
@@ -39,31 +100,9 @@ pub fn write_server_to_path(
     server: &McpServer,
     prev_tools_off: &BTreeSet<String>,
 ) -> McpHubResult<FileSyncOutcome> {
-    if !spec.format.supports_remote() && server.transport.is_remote() {
+    if let Some(warning) = check_transport_warning(spec, path, server) {
         return Ok(FileSyncOutcome {
-            warning: Some(SyncWarning {
-                agent_id: spec.id.clone(),
-                path: path.display().to_string(),
-                code: "unsupported_remote".to_string(),
-                message: format!(
-                    "{} only supports stdio MCP servers; skipped '{}'",
-                    spec.name, server.name
-                ),
-            }),
-            applied_tools_off: BTreeSet::new(),
-        });
-    }
-    if !spec.format.supports_sse() && server.transport == crate::model::Transport::Sse {
-        return Ok(FileSyncOutcome {
-            warning: Some(SyncWarning {
-                agent_id: spec.id.clone(),
-                path: path.display().to_string(),
-                code: "unsupported_sse".to_string(),
-                message: format!(
-                    "{} does not support SSE MCP servers; skipped '{}'",
-                    spec.name, server.name
-                ),
-            }),
+            warning: Some(warning),
             applied_tools_off: BTreeSet::new(),
         });
     }

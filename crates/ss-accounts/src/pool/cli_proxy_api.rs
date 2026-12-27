@@ -35,11 +35,7 @@ fn unreadable(detail: impl Into<String>) -> Skip {
 
 pub(super) fn read(roots: &PathRoots, input: &str) -> AccountResult<PoolRead> {
     // 空输入就是 CPA 自己的默认目录；填了的才认填的那一个。
-    let target = if input.trim().is_empty() {
-        paths::cli_proxy_api_auth_dir(roots)
-    } else {
-        expand_tilde(roots, input)
-    };
+    let target = resolve_target(roots, input);
     let mut read = PoolRead::default();
     for (name, path) in credential_files(&target)? {
         match parse_file(&name, &path) {
@@ -48,6 +44,43 @@ pub(super) fn read(roots: &PathRoots, input: &str) -> AccountResult<PoolRead> {
         }
     }
     Ok(read)
+}
+
+/// Read a single CLIProxyAPI credential file by its scan key, avoiding
+/// re-parsing all `M` files in `auth-dir` on every item of a batch import.
+pub(super) fn read_one(roots: &PathRoots, input: &str, key: &str) -> AccountResult<Option<PoolEntry>> {
+    if key.is_empty()
+        || key.contains('/')
+        || key.contains('\\')
+        || key.contains("..")
+        || !key.to_ascii_lowercase().ends_with(".json")
+    {
+        return Ok(None);
+    }
+    let target = resolve_target(roots, input);
+    let metadata = std::fs::metadata(&target).map_err(|error| missing(&target, &error))?;
+    let path = if metadata.is_dir() {
+        target.join(key)
+    } else if metadata.is_file() && file_name(&target) == key {
+        target
+    } else {
+        return Ok(None);
+    };
+    if !path.is_file() {
+        return Ok(None);
+    }
+    match parse_file(key, &path) {
+        Ok(entry) => Ok(Some(entry)),
+        Err((_, _)) => Ok(None),
+    }
+}
+
+fn resolve_target(roots: &PathRoots, input: &str) -> PathBuf {
+    if input.trim().is_empty() {
+        paths::cli_proxy_api_auth_dir(roots)
+    } else {
+        expand_tilde(roots, input)
+    }
 }
 
 /// 指着目录就列第一层的 `*.json`，按文件名排（扫两次得到同一份清单）；指着单个文件的

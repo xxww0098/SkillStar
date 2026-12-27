@@ -92,10 +92,16 @@ pub trait MySkillsResidualActions {
         description: &str,
     ) -> Result<PublishOutcomeInfo, String>;
 
-    fn reader_prefs(&self) -> Result<(bool, String), String> {
-        Ok((false, "quote".into()))
+    fn reader_prefs(&self) -> Result<ReaderPrefs, String> {
+        Ok(ReaderPrefs::default())
     }
     fn save_reader_theme(&self, _id: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn save_reader_display_mode(
+        &self,
+        _mode: ss_core::translation::ReaderDisplayMode,
+    ) -> Result<(), String> {
         Ok(())
     }
     /// 阅读器：`ss_skills::content::read_raw`。
@@ -122,6 +128,24 @@ pub trait MySkillsResidualActions {
 
     /// 按来源重装一仓：`GitSkillFacade::scan_repo`（full depth）+ `install_from_scan`。
     fn repo_reinstall_source(&self, url: &str) -> Result<usize, String>;
+}
+
+/// 阅读器译文偏好。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderPrefs {
+    pub enabled: bool,
+    pub theme: String,
+    pub display_mode: ss_core::translation::ReaderDisplayMode,
+}
+
+impl Default for ReaderPrefs {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            theme: "quote".into(),
+            display_mode: ss_core::translation::ReaderDisplayMode::Replace,
+        }
+    }
 }
 
 /// 切换来源收藏后的列表、锁定状态和保存结果。
@@ -410,14 +434,26 @@ impl MySkillsResidualActions for RealMySkillsResidualActions {
         })
     }
 
-    fn reader_prefs(&self) -> Result<(bool, String), String> {
+    fn reader_prefs(&self) -> Result<ReaderPrefs, String> {
         ss_core::translation::load_config()
-            .map(|cfg| (cfg.translate_skill_md, cfg.reader_theme))
+            .map(|cfg| ReaderPrefs {
+                enabled: cfg.translate_skill_md,
+                theme: cfg.reader_theme,
+                display_mode: cfg.reader_display_mode,
+            })
             .map_err(|error| error.to_string())
     }
     fn save_reader_theme(&self, id: &str) -> Result<(), String> {
         let mut cfg = ss_core::translation::load_config().map_err(|error| error.to_string())?;
         cfg.reader_theme = id.into();
+        ss_core::translation::save_config(&cfg).map_err(|error| error.to_string())
+    }
+    fn save_reader_display_mode(
+        &self,
+        mode: ss_core::translation::ReaderDisplayMode,
+    ) -> Result<(), String> {
+        let mut cfg = ss_core::translation::load_config().map_err(|error| error.to_string())?;
+        cfg.reader_display_mode = mode;
         ss_core::translation::save_config(&cfg).map_err(|error| error.to_string())
     }
     fn read_skill_markdown(&self, name: &str) -> Result<String, String> {

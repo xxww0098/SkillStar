@@ -83,6 +83,17 @@ pub enum Engine {
     Llm,
 }
 
+/// How translated prose appears in the SKILL.md reader when translation is on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReaderDisplayMode {
+    /// Translated line rendered under each original paragraph (styled by `reader_theme`).
+    Bilingual,
+    /// Translated text replaces each translated paragraph in-place using document typography.
+    #[default]
+    Replace,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TranslationConfig {
@@ -93,6 +104,8 @@ pub struct TranslationConfig {
     pub translate_descriptions: bool,
     /// English paragraphs in the SKILL.md reader. On by default.
     pub translate_skill_md: bool,
+    /// How translated prose is displayed in the SKILL.md reader.
+    pub reader_display_mode: ReaderDisplayMode,
     /// Per-skill description-translation choice, keyed by skill name. The
     /// detail column's language button and the selection bar's translate
     /// action both write here. A skill not in the map follows the
@@ -118,6 +131,7 @@ impl Default for TranslationConfig {
             engine: Engine::Machine,
             translate_descriptions: true,
             translate_skill_md: true,
+            reader_display_mode: ReaderDisplayMode::Replace,
             description_choices: std::collections::HashMap::new(),
             reader_theme: DEFAULT_READER.to_string(),
             target_lang: DEFAULT_TARGET.to_string(),
@@ -161,7 +175,7 @@ struct CachedConfig {
     config: TranslationConfig,
 }
 
-static CACHED: std::sync::Mutex<Option<CachedConfig>> = std::sync::Mutex::new(None);
+static CACHED: std::sync::RwLock<Option<CachedConfig>> = std::sync::RwLock::new(None);
 static API_KEY_CACHE: std::sync::Mutex<Option<(std::path::PathBuf, String)>> =
     std::sync::Mutex::new(None);
 
@@ -177,8 +191,21 @@ fn read_config_file() -> Result<TranslationConfig> {
 
 fn with_cached_config<T>(f: impl FnOnce(&TranslationConfig) -> T) -> Result<T> {
     let root = crate::infra::paths::data_root();
+    with_cached_config_at(&root, f)
+}
+
+fn with_cached_config_at<T>(
+    root: &std::path::Path,
+    f: impl FnOnce(&TranslationConfig) -> T,
+) -> Result<T> {
+    if let Ok(guard) = CACHED.read()
+        && let Some(cached) = guard.as_ref()
+        && cached.root == root
+    {
+        return Ok(f(&cached.config));
+    }
     let mut guard = CACHED
-        .lock()
+        .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(cached) = guard.as_ref()
         && cached.root == root
@@ -187,7 +214,10 @@ fn with_cached_config<T>(f: impl FnOnce(&TranslationConfig) -> T) -> Result<T> {
     }
     let config = read_config_file()?;
     let out = f(&config);
-    *guard = Some(CachedConfig { root, config });
+    *guard = Some(CachedConfig {
+        root: root.to_path_buf(),
+        config,
+    });
     Ok(out)
 }
 
@@ -227,7 +257,7 @@ fn persist_config_locked(root: std::path::PathBuf, config: TranslationConfig) ->
     let content = serde_json::to_string_pretty(&config)?;
     let path = crate::infra::paths::translation_config_path();
     let mut guard = CACHED
-        .lock()
+        .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     *guard = Some(CachedConfig { root, config });
     #[cfg(not(test))]
@@ -252,6 +282,11 @@ pub fn load_config() -> Result<TranslationConfig> {
 
 pub(super) fn scope_for_active(target: &str) -> String {
     with_cached_config(|cfg| cfg.scope(target))
+        .unwrap_or_else(|_| TranslationConfig::default().scope(target))
+}
+
+pub(super) fn scope_for_active_at(root: &std::path::Path, target: &str) -> String {
+    with_cached_config_at(root, |cfg| cfg.scope(target))
         .unwrap_or_else(|_| TranslationConfig::default().scope(target))
 }
 
@@ -301,7 +336,7 @@ pub fn set_description_choices<'a>(
     let root = crate::infra::paths::data_root();
     let mut config = {
         let mut guard = CACHED
-            .lock()
+            .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(cached) = guard.as_ref()
             && cached.root == root
@@ -375,8 +410,8 @@ pub fn save_api_key(key: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Engine, TranslationConfig, load_api_key, load_config, save_api_key, save_config,
-        set_description_choice, set_description_choices,
+        Engine, ReaderDisplayMode, TranslationConfig, load_api_key, load_config, save_api_key,
+        save_config, set_description_choice, set_description_choices,
     };
     use tempfile::TempDir;
 
@@ -405,6 +440,7 @@ mod tests {
         let config: TranslationConfig = serde_json::from_str(r#"{"engine":"machine"}"#).unwrap();
         assert!(config.translate_descriptions);
         assert!(config.translate_skill_md);
+        assert_eq!(config.reader_display_mode, ReaderDisplayMode::Replace);
         assert!(config.description_choices.is_empty());
         assert_eq!(config.engine, Engine::Machine);
         assert_eq!(config.target_lang, "zh-CN");
@@ -526,6 +562,7 @@ mod tests {
             engine: Engine::Llm,
             translate_descriptions: true,
             translate_skill_md: true,
+            reader_display_mode: ReaderDisplayMode::Bilingual,
             reader_theme: "not-a-theme".into(),
             llm_base_url: "https://example.test/v1/".into(),
             llm_model: "demo".into(),
@@ -537,6 +574,7 @@ mod tests {
         assert_eq!(loaded.engine, Engine::Llm);
         assert!(loaded.translate_descriptions);
         assert!(loaded.translate_skill_md);
+        assert_eq!(loaded.reader_display_mode, ReaderDisplayMode::Bilingual);
         assert_eq!(loaded.reader_theme, "quote");
         assert_eq!(loaded.llm_model, "demo");
         assert_eq!(load_api_key(), "secret-key");

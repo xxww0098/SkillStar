@@ -1,10 +1,10 @@
 use crate::error::McpHubResult;
 use crate::formats::{
-    read_entries_from_target, remove_server_from_path, sync_external_tools_off,
-    write_server_to_path,
+    check_transport_warning, read_entries_from_target, remove_server_from_path,
+    sync_external_tools_off, sync_servers_at_path, write_server_to_path,
 };
 use crate::model::{
-    AppliedAgentLedger, LibraryFile, McpServer, RemovalScope, SyncWarning, Transport,
+    AppliedAgentLedger, LibraryFile, McpFormat, McpServer, RemovalScope, SyncWarning, Transport,
 };
 use crate::targets::paths::is_app_owned_internal;
 use crate::targets::{BuiltInTargetSpec, McpPathRoots, builtin_targets};
@@ -77,75 +77,149 @@ pub fn sync_library_with_roots(
         let mut retained_mcp: BTreeSet<String> = BTreeSet::new();
         let mut next_tools_off: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
 
-        // 1. Withdraw entries previously written by SkillStar that are no longer desired (deleted, unticked, or paused).
-        for old_name in &prev_ledger.mcp {
-            if desired_names.contains(old_name) {
-                continue;
-            }
-            if released
-                .get(&agent_id)
-                .is_some_and(|names| names.contains(old_name))
-            {
-                // Let go of above: the agent's own entry stays on disk, no longer claimed.
-                continue;
-            }
-            if withdraw_server_from_agent(spec, &agent_paths, old_name, &mut warnings) {
-                retained_mcp.insert(old_name.clone());
-            }
-        }
+        let write_paths = spec.write_paths();
+        let can_batch_primary = write_paths.len() == 1
+            && !matches!(spec.format, McpFormat::LiveAgent | McpFormat::Dsh);
 
-        // 2. Write or update desired servers. A routed server reaches this
-        // agent as the router's endpoint, not as its own command or URL.
-        for srv in &desired_list {
-            let prev_srv_tools = prev_ledger
-                .tools_off
-                .get(&srv.name)
-                .cloned()
-                .unwrap_or_default();
-            let routed = routed_entry(roots, srv, spec, &router);
-            let entry = routed.as_ref().unwrap_or(srv);
-            let mut primary_succeeded = false;
-            let mut incompatible = false;
-            for (p_idx, path) in spec.write_paths().iter().enumerate() {
-                match write_server_to_path(spec, path, entry, &prev_srv_tools) {
-                    Ok(outcome) => {
-                        if let Some(w) = outcome.warning {
-                            let code = w.code.clone();
-                            warnings.push(w);
-                            if p_idx == 0
-                                && (code == "unsupported_remote" || code == "unsupported_sse")
-                            {
-                                incompatible = true;
-                                break;
-                            }
-                        } else if p_idx == 0 {
-                            primary_succeeded = true;
-                            if !outcome.applied_tools_off.is_empty() {
-                                next_tools_off.insert(srv.name.clone(), outcome.applied_tools_off);
+        if can_batch_primary {
+            let primary_path = write_paths[0];
+            let mut removals: Vec<String> = Vec::new();
+            for old_name in &prev_ledger.mcp {
+                if desired_names.contains(old_name) {
+                    continue;
+                }
+                if released
+                    .get(&agent_id)
+                    .is_some_and(|names| names.contains(old_name))
+                {
+                    continue;
+                }
+                removals.push(old_name.clone());
+            }
+
+            let routed_entries: Vec<Option<McpServer>> = desired_list
+                .iter()
+                .map(|srv| routed_entry(roots, srv, spec, &router))
+                .collect();
+            let mut writes: Vec<(&McpServer, BTreeSet<String>)> =
+                Vec::with_capacity(desired_list.len());
+            for (srv, routed) in desired_list.iter().zip(routed_entries.iter()) {
+                let entry = routed.as_ref().unwrap_or(srv);
+                if let Some(w) = check_transport_warning(spec, primary_path, entry) {
+                    let incompatible =
+                        w.code == "unsupported_remote" || w.code == "unsupported_sse";
+                    warnings.push(w);
+                    if incompatible && prev_ledger.mcp.contains(&srv.name) {
+                        removals.push(srv.name.clone());
+                    }
+                    continue;
+                }
+                let prev_srv_tools = prev_ledger
+                    .tools_off
+                    .get(&srv.name)
+                    .cloned()
+                    .unwrap_or_default();
+                writes.push((entry, prev_srv_tools));
+            }
+
+            match sync_servers_at_path(spec, primary_path, &removals, &writes) {
+                Ok(batch) => {
+                    warnings.extend(batch.warnings);
+                    retained_mcp.extend(batch.retained_removals);
+                    retained_mcp.extend(batch.succeeded_writes);
+                    next_tools_off.extend(batch.applied_tools_off);
+                }
+                Err(err) => {
+                    warnings.push(SyncWarning {
+                        agent_id: agent_id.clone(),
+                        path: primary_path.display().to_string(),
+                        code: "write_failed".to_string(),
+                        message: err.to_string(),
+                    });
+                    retained_mcp.extend(removals.iter().cloned());
+                }
+            }
+
+            // Withdraw stale servers from any secondary `also_paths`.
+            if !spec.also_paths.is_empty() {
+                for old_name in &removals {
+                    if withdraw_server_from_agent(spec, &spec.also_paths, old_name, &mut warnings) {
+                        retained_mcp.insert(old_name.clone());
+                    }
+                }
+            }
+        } else {
+            // 1. Withdraw entries previously written by SkillStar that are no longer desired (deleted, unticked, or paused).
+            for old_name in &prev_ledger.mcp {
+                if desired_names.contains(old_name) {
+                    continue;
+                }
+                if released
+                    .get(&agent_id)
+                    .is_some_and(|names| names.contains(old_name))
+                {
+                    // Let go of above: the agent's own entry stays on disk, no longer claimed.
+                    continue;
+                }
+                if withdraw_server_from_agent(spec, &agent_paths, old_name, &mut warnings) {
+                    retained_mcp.insert(old_name.clone());
+                }
+            }
+
+            // 2. Write or update desired servers. A routed server reaches this
+            // agent as the router's endpoint, not as its own command or URL.
+            for srv in &desired_list {
+                let prev_srv_tools = prev_ledger
+                    .tools_off
+                    .get(&srv.name)
+                    .cloned()
+                    .unwrap_or_default();
+                let routed = routed_entry(roots, srv, spec, &router);
+                let entry = routed.as_ref().unwrap_or(srv);
+                let mut primary_succeeded = false;
+                let mut incompatible = false;
+                for (p_idx, path) in write_paths.iter().enumerate() {
+                    match write_server_to_path(spec, path, entry, &prev_srv_tools) {
+                        Ok(outcome) => {
+                            if let Some(w) = outcome.warning {
+                                let code = w.code.clone();
+                                warnings.push(w);
+                                if p_idx == 0
+                                    && (code == "unsupported_remote" || code == "unsupported_sse")
+                                {
+                                    incompatible = true;
+                                    break;
+                                }
+                            } else if p_idx == 0 {
+                                primary_succeeded = true;
+                                if !outcome.applied_tools_off.is_empty() {
+                                    next_tools_off
+                                        .insert(srv.name.clone(), outcome.applied_tools_off);
+                                }
                             }
                         }
-                    }
-                    Err(err) => {
-                        warnings.push(SyncWarning {
-                            agent_id: agent_id.clone(),
-                            path: path.display().to_string(),
-                            code: "write_failed".to_string(),
-                            message: err.to_string(),
-                        });
+                        Err(err) => {
+                            warnings.push(SyncWarning {
+                                agent_id: agent_id.clone(),
+                                path: path.display().to_string(),
+                                code: "write_failed".to_string(),
+                                message: err.to_string(),
+                            });
+                        }
                     }
                 }
-            }
-            if incompatible {
-                // If this server was previously written to this agent (e.g. stdio -> http/sse),
-                // withdraw the stale entry from disk so it never becomes an unmanaged ghost.
-                if prev_ledger.mcp.contains(&srv.name)
-                    && withdraw_server_from_agent(spec, &agent_paths, &srv.name, &mut warnings)
-                {
+                if incompatible {
+                    // If this server was previously written to this agent (e.g. stdio -> http/sse),
+                    // withdraw the stale entry from disk so it never becomes an unmanaged ghost.
+                    if prev_ledger.mcp.contains(&srv.name)
+                        && withdraw_server_from_agent(spec, &agent_paths, &srv.name, &mut warnings)
+                    {
+                        retained_mcp.insert(srv.name.clone());
+                    }
+                } else if primary_succeeded {
+                    take_over_layers_below(spec, &srv.name, &mut warnings);
                     retained_mcp.insert(srv.name.clone());
                 }
-            } else if primary_succeeded {
-                take_over_layers_below(spec, &srv.name, &mut warnings);
-                retained_mcp.insert(srv.name.clone());
             }
         }
 

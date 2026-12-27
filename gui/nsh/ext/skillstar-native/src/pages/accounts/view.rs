@@ -254,13 +254,11 @@ impl AccountsPage {
         if self.state.loading {
             return;
         }
+        let Some(target_id) = self.state.reveal_account_id.as_deref() else {
+            return;
+        };
         let visible = self.visible_rows();
-        if self
-            .state
-            .reveal_account_id
-            .as_deref()
-            .is_some_and(|id| !visible.iter().any(|row| row.id == id))
-        {
+        if !visible.iter().any(|row| row.id == target_id) {
             self.state.reveal_account_id = None;
         }
     }

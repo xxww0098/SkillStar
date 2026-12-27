@@ -33,6 +33,9 @@ pub(crate) fn run(start: Start) -> anyhow::Result<()> {
         ));
     }
     platform::set_ui_sets(vec![nsh_base::registry(), skillstar_native::registry()]);
+    // Queued, not applied here: `run_app` switches the bare process's activation
+    // policy first thing, and the Dock tile that creates ignores an icon set
+    // before it, so the icon lands on the event loop's first turn instead.
     #[cfg(target_os = "macos")]
     skillstar_native::install_app_icon();
 

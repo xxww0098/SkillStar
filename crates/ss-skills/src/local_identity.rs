@@ -53,6 +53,57 @@ pub fn read_local_identity(skill_dir: &Path) -> Result<Option<Uuid>, AppError> {
     Ok(Some(load_existing(&path, skill_dir)?))
 }
 
+/// Read every sibling directory's local identity sidecar under `parent` in a
+/// single O(N) pass, preserving duplicate-UUID detection without the O(N²)
+/// per-skill sibling rescan.
+pub(crate) fn read_local_identities_in_parent(
+    parent: &Path,
+) -> std::collections::HashMap<String, Option<Uuid>> {
+    let mut result = std::collections::HashMap::new();
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return result;
+    };
+    let mut parsed: Vec<(String, PathBuf, Uuid)> = Vec::new();
+    let mut by_uuid: std::collections::HashMap<Uuid, Vec<usize>> = std::collections::HashMap::new();
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() && !file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        let other = sidecar_path(&path);
+        if !other.is_file() {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&other) else {
+            continue;
+        };
+        let Ok(record) = serde_json::from_str::<LocalSkillIdentityRecord>(&raw) else {
+            continue;
+        };
+        if record.schema_version != SCHEMA_VERSION || record.local_skill_id.is_nil() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let idx = parsed.len();
+        by_uuid.entry(record.local_skill_id).or_default().push(idx);
+        parsed.push((name, path, record.local_skill_id));
+    }
+    for (idx, (name, _, id)) in parsed.into_iter().enumerate() {
+        let unique = by_uuid
+            .get(&id)
+            .is_some_and(|owners| owners.len() == 1 && owners[0] == idx);
+        if unique {
+            result.insert(name, Some(id));
+        }
+    }
+    result
+}
+
 /// Return the existing UUID, or atomically mint one if the sidecar is missing.
 pub fn ensure_local_identity(skill_dir: &Path) -> Result<Uuid, AppError> {
     if !skill_dir.is_dir() {

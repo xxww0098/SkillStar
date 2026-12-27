@@ -138,16 +138,31 @@ pub(crate) fn scan(
     entries: &[IndexEntry],
 ) -> AccountResult<PoolScan> {
     let mut read = read_pool(roots, source, input)?;
-    read.entries.sort_by(|left, right| {
-        agent_rank(left.agent)
-            .cmp(&agent_rank(right.agent))
-            .then_with(|| label_of(&left.imported).to_lowercase().cmp(&label_of(&right.imported).to_lowercase()))
-            .then_with(|| left.origin.cmp(&right.origin))
+    read.entries.sort_by_cached_key(|entry| {
+        (
+            agent_rank(entry.agent),
+            label_of(&entry.imported).to_lowercase(),
+            entry.origin.clone(),
+        )
     });
+    let mut by_agent: std::collections::HashMap<&str, Vec<IndexEntry>> =
+        std::collections::HashMap::new();
+    for entry in entries {
+        by_agent
+            .entry(entry.agent.as_str())
+            .or_default()
+            .push(entry.clone());
+    }
     let candidates = read
         .entries
         .into_iter()
-        .map(|entry| candidate_of(entry, source, entries))
+        .map(|entry| {
+            let subset = by_agent
+                .get(entry.agent.id())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            candidate_of(entry, source, subset)
+        })
         .collect();
     Ok(PoolScan {
         source,
@@ -163,17 +178,16 @@ pub(crate) fn import(
     key: &str,
     read_usage: UsageRead,
 ) -> AccountResult<AccountView> {
-    let read = read_pool(roots, source, input)?;
-    let entry = read
-        .entries
-        .into_iter()
-        .find(|entry| entry.key == key)
-        .ok_or_else(|| {
-            AccountError::Client(format!(
-                "{} 里已经没有这一条了，请重新扫描",
-                source.as_str()
-            ))
-        })?;
+    let entry = match source {
+        PoolSource::CliProxyApi => cli_proxy_api::read_one(roots, input, key)?,
+        PoolSource::Sub2Api => sub2api::read_one(roots, input, key)?,
+    }
+    .ok_or_else(|| {
+        AccountError::Client(format!(
+            "{} 里已经没有这一条了，请重新扫描",
+            source.as_str()
+        ))
+    })?;
     service::store_new(entry.agent.id(), entry.imported, read_usage)
 }
 

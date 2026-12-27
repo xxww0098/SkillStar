@@ -184,11 +184,12 @@ fn root(page: &ProjectsPage, cx: &Cx<ProjectsPage>) -> AnyElement {
 | `.tooltip(crate::chrome::tip(x))` | `.tooltip(crate::chrome::tip(x))` | 提示条只有 `chrome::tip` 这一个出口（宽度跟着窗口走；`chrome/mod.rs` 有守卫测试） |
 | `gpui_kit::{px, rgb, rgba, black, white, transparent_black}` | `nsh_core::prelude` 里同名 | `Hsla` / `Rgba` 也在 |
 
-三条在 Kit 里不成立、在 nsh 里会咬人的布局事实（都是对照 Kit 的几何测试才量出来的，见 [`pages/projects/tests/layout.rs`](../../gui/nsh/src/pages/projects/tests/layout.rs)）：
+四条在 Kit 里不成立、在 nsh 里会咬人的布局事实（前三条都是对照 Kit 的几何测试才量出来的，见 [`pages/projects/tests/layout.rs`](../../gui/nsh/src/pages/projects/tests/layout.rs)）：
 
 - **`flex_1()` 是 `flex: 1 1 0`**：_basis_ 是 0，不是 Kit / CSS 里的 `0%`。放在按内容定高的卡片里，它被压成 0 高，内容整块被卡片裁掉。
 - **百分比是对着直接父级算的，父级的大小又跟着它走时结果是错的**：`chrome::modal` 里卡片外面那层「接住按压」的包装按卡片大小定，卡片的 `max_w(relative(0.95))` 于是把 420 算成 399。要「窗口的百分之几」用 `chrome::modal_fit`。只盖工作区面板的弹窗同理，用 `chrome::pane_veil` + `chrome::pane_fit`（§3.4）。
 - **行里放不下时子项不会自己让位**：Kit 里一行里最后那段文字挤了就截断，nsh 里它照原样伸出去、压在旁边的元素上——nsh 的 `flexShrink` 默认是 0（React Native 的语义），GPUI 默认是 1。Kit 里内容定宽、放不下才收缩的子项写 `.flex_shrink(1.0)`；`.flex_1()` 是基准 0 加撑满，会把同一行的兄弟顶到行尾，只给本来就撑满的那一段用（`.flex_1().min_w(px(0.))`）。谁先让位也照 Kit 写：账号卡的读数条在 1100–1204 宽之间是读数胶囊先收、名字不动，两处都得写上 `flex_shrink(1.0)`（`chrome/usage_meter.rs`；Kit `account_display_parity.rs` 的拥挤用例）。 **列里也是同一个默认值，封顶的卡片最容易漏**：卡片只给了 `max_h(..)`（没有定高）、里面是「标题 → 滚动区 → 底栏」这样一列时，滚动区哪怕写了 `.max_h(..).min_h(0)`，Kit 里内容一超出就被卡片压回去（`flex-shrink` 默认 1），nsh 里它按内容高撑开、把底栏挤出卡片，再挤出窗。滚动区本身、连同从封顶的那一层到它的每一层祖先都要 `.flex_shrink(1.0)`，少一层都不让（nsh-core `style.rs` 的默认 `Style` 是 React Native 的那一套：`flex_shrink: 0.0`、`min_size: 0`）。2026-12-22 真机上在托盘速览窗里看出来（反馈条一来，底栏不见了），回头把封顶的卡片都量了一遍：MCP 表单（编辑器、商店安装；卡片原先连窗的 90% 这个上限都没带，960×600 下高 648 pt，按钮在窗外）、技能导入弹窗（各阶段的列表）、频道弹窗是同一个毛病，都改了。钉住的是 `pages/accounts/tests/view.rs` 的 `a_feedback_strip_shrinks_the_full_popover_list_and_keeps_the_footer_in`、`pages/mcp/tests/view.rs` 的 `the_editor_keeps_its_buttons_inside_a_minimum_window`、`pages/my_skills/tests/import_publish.rs` 的 `the_import_select_list_yields_so_its_buttons_stay_in_a_minimum_window`（都在 960×600 的最小窗口下量：按钮在卡片里、卡片在窗里）。搬一个带滚动区的卡片时，在最小窗口下把内容填满，量一次最底下那排按钮的位置。
+- **`top` / `right` / `bottom` / `left` 是往里缩的偏移（CSS 的语义），要伸出容器得写负值**：Kit 的绝对定位是自己拼坐标，`bounds.right() + (inset - width)` 是让图伸出容器右缘、多出来的由裁剪收掉；照字面搬成 `.right(px(inset))` 就成了缩进。账号额度井的毛玻璃层这么错过一回：模糊图缩进井里 11–12 pt，井右侧空出的那一条只剩底色加压暗层，是一条黑边（2026-12-27 托盘额度窗上看到）。钉住的是 `pages/accounts/tests/layout.rs` 的 `frosted_artwork_covers_the_whole_well`（网格卡的额度区和速览窗各量一次：模糊图的上缘、右缘都在井外）。
 
 常用的布局方法名和 Kit 一致：`.flex()`、`.flex_row()`、`.flex_col()`、`.items_center()`、`.justify_center()`、`.justify_between()`、`.gap(px)`、`.p/.px/.py/.pt/.pb/.mt/.ml/…`、`.size/.w/.h/.min_w/.min_h/.w_full/.h_full/.size_full`、`.max_w(px(..))`、`.flex_1()`、`.flex_shrink_0()`、`.flex_shrink(factor)`（没有 `.flex_shrink_1()`）、`.rounded(px)`、`.rounded_full()`、`.border_1()`、`.border_t_1()`、`.border_b_1()`、`.border_color`、`.bg`、`.text_color`、`.font_weight(FontWeight::MEDIUM)`（常量从 `THIN` 到 `BLACK`，400 叫 `NORMAL`，没有 `REGULAR`）、`.text_center()`、`.relative()`、`.absolute()`、`.top/.left/.right/.bottom`、`.overflow_hidden()`、`.opacity(f32)`、`.cursor_pointer()`。
 
@@ -442,7 +443,7 @@ SKILLSTAR_DATA_DIR=/tmp/skillstar-nsh SKILLSTAR_GUI_GALLERY=1 "$APP/Contents/Mac
 6. 拖动手感（抓握、浮起跟手、让位、弹簧落位）——无头驱动只量得出调序的结果。 **2026-12-22 前台**：按在账号卡标题上起拖、拖过几行、松手，顺序提交是对的，跟手也对；看出的是落位那一下的毛病（第 31 条），修了之后的手感还要再拖一次。
 7. 星空：主窗大小下每帧重录几百个圆、每秒 20 帧，看 CPU 占用；浅色主题、主窗不在前台时任务停住。
 8. 托盘：菜单栏图标的模样（模板图跟着菜单栏文字色）、菜单的词条、主键点图标、全局快捷键 `alt+shift+q` 被别的应用占了时的退路。
-9. Dock 图标：开着后台运行关主窗，图标收走、⌘Tab 不列；从托盘带回主窗，图标放回。「Dock 图标」开关关着时从头就不进 Dock。 **2026-12-22 前台查出差错**：关主窗之后该跟着做的那一下没做（图标没收走、应用也没藏），日志里是 `Dock icon: the app can only hide on the main thread` / `the activation policy can only change on the main thread`——藏应用、切激活策略跑在引擎线程上（§2.5 第 8 条）。已经改成挪到主线程；挪过去这一跳无头里验不了，改后还没在真机上再看。
+9. Dock 图标：开着后台运行关主窗，图标收走、⌘Tab 不列；从托盘带回主窗，图标放回。「Dock 图标」开关关着时从头就不进 Dock。 **2026-12-22 前台查出差错**：关主窗之后该跟着做的那一下没做（图标没收走、应用也没藏），日志里是 `Dock icon: the app can only hide on the main thread` / `the activation policy can only change on the main thread`——藏应用、切激活策略跑在引擎线程上（§2.5 第 8 条）。已经改成挪到主线程；挪过去这一跳无头里验不了，改后还没在真机上再看。**启动时图标格就该是品牌图**（裸可执行文件不该是通用 exec 图）：2026-12-27 查出 `./dev.sh` 起来是 exec 图——设图标排在 nsh `run_app` 切激活策略之前，新建的格子不取它（[errors.md](../errors.md) 2026-12-27）；已改成排到主队列，真机上核对过。
 10. 通知带在设置弹窗之上的层叠：位置和工作区里那一份一样，按钮点得动，点弹窗的遮罩照常关弹窗。
 11. 拖动的抓握点：按在卡片头靠右处（标题上）起拖，浮起的瞬间卡片不横跳；按在卡片正文上不起拖（鼠标路径；触摸屏上按正文靠近其顶部的位置会起拖，是已知的近似，§4.3）。
 12. 输入框里的平台编辑快捷键（⌘V、⌘A、⌘C）；⌘F、设置弹窗里的 `/`、导入弹窗一开，键盘就在输入框里。 **2026-12-22 前台**：⌘A、⌘F、设置弹窗里的 `/` 都落到输入框里；键盘在输入框里的时候按 Esc 收弹窗。⌘C / ⌘V 没按——会把真实账号的标识写进用户的剪贴板。

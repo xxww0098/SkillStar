@@ -269,40 +269,43 @@ pub(super) fn toolbar(page: &AccountsPage, theme: ThemeMode, cx: &PageCx) -> Any
     left = left.child(view_switch);
 
     // 筛选：全部带数量，下面按套餐（有账号的套餐才出），最后需重新授权、额度异常。
-    let mut filter_panel = menu_panel("acct-filter-panel", theme);
-    for (option, count) in filter_counts(&rows) {
-        let label = if option == AccountFilter::All {
-            tf(
-                locale,
-                "accountsPage.allCount",
-                &[("count", &count.to_string())],
+    let filter_panel = page.filter_open.then(|| {
+        let mut panel = menu_panel("acct-filter-panel", theme);
+        for (option, count) in filter_counts(&rows) {
+            let label = if option == AccountFilter::All {
+                tf(
+                    locale,
+                    "accountsPage.allCount",
+                    &[("count", &count.to_string())],
+                )
+            } else {
+                account_filter_label(locale, option, rows.len())
+            };
+            let mut row = menu_row(
+                format!("acct-filter-opt-{}", option.as_str()).as_str(),
+                label,
+                page.state.filter == option,
+                theme,
             )
-        } else {
-            account_filter_label(locale, option, rows.len())
-        };
-        let mut row = menu_row(
-            format!("acct-filter-opt-{}", option.as_str()).as_str(),
-            label,
-            page.state.filter == option,
-            theme,
-        )
-        .on_press(cx.listener(move |page, cx, _: &PressEvent| {
-            page.state.filter = option;
-            page.filter_open = false;
-            cx.notify();
-        }));
-        if option != AccountFilter::All {
-            row = row.child(
-                view()
-                    .test_id(format!("acct-filter-count-{}", option.as_str()).as_str())
-                    .text_size(px(BAR_FONT))
-                    .text_color(Token::FgFaint.color(theme))
-                    .label(count.to_string())
-                    .child(count.to_string()),
-            );
+            .on_press(cx.listener(move |page, cx, _: &PressEvent| {
+                page.state.filter = option;
+                page.filter_open = false;
+                cx.notify();
+            }));
+            if option != AccountFilter::All {
+                row = row.child(
+                    view()
+                        .test_id(format!("acct-filter-count-{}", option.as_str()).as_str())
+                        .text_size(px(BAR_FONT))
+                        .text_color(Token::FgFaint.color(theme))
+                        .label(count.to_string())
+                        .child(count.to_string()),
+                );
+            }
+            panel = panel.child(row);
         }
-        filter_panel = filter_panel.child(row);
-    }
+        panel
+    });
     left = left.child(menu_at(
         menu_trigger(
             "acct-filter-trigger",
@@ -317,7 +320,7 @@ pub(super) fn toolbar(page: &AccountsPage, theme: ThemeMode, cx: &PageCx) -> Any
             page.auto_refresh_open = false;
             cx.notify();
         })),
-        page.filter_open.then_some(filter_panel),
+        filter_panel,
         Anchor::BottomLeft,
         menu_gap(Anchor::BottomLeft, BAR_H),
         cx,
@@ -325,27 +328,30 @@ pub(super) fn toolbar(page: &AccountsPage, theme: ThemeMode, cx: &PageCx) -> Any
     ));
 
     // 排序。
-    let mut sort_panel = menu_panel("acct-sort-panel", theme);
-    for sort_by in [
-        AccountSortBy::Default,
-        AccountSortBy::Quota,
-        AccountSortBy::LastUsed,
-        AccountSortBy::CreatedAt,
-    ] {
-        sort_panel = sort_panel.child(
-            menu_row(
-                format!("acct-sort-opt-{}", sort_by.as_str()).as_str(),
-                account_sort_label(locale, sort_by),
-                page.state.sort_by == sort_by,
-                theme,
-            )
-            .on_press(cx.listener(move |page, cx, _: &PressEvent| {
-                page.state.sort_by = sort_by;
-                page.sort_open = false;
-                cx.notify();
-            })),
-        );
-    }
+    let sort_panel = page.sort_open.then(|| {
+        let mut panel = menu_panel("acct-sort-panel", theme);
+        for sort_by in [
+            AccountSortBy::Default,
+            AccountSortBy::Quota,
+            AccountSortBy::LastUsed,
+            AccountSortBy::CreatedAt,
+        ] {
+            panel = panel.child(
+                menu_row(
+                    format!("acct-sort-opt-{}", sort_by.as_str()).as_str(),
+                    account_sort_label(locale, sort_by),
+                    page.state.sort_by == sort_by,
+                    theme,
+                )
+                .on_press(cx.listener(move |page, cx, _: &PressEvent| {
+                    page.state.sort_by = sort_by;
+                    page.sort_open = false;
+                    cx.notify();
+                })),
+            );
+        }
+        panel
+    });
     left = left.child(menu_at(
         menu_trigger(
             "acct-sort-trigger",
@@ -360,7 +366,7 @@ pub(super) fn toolbar(page: &AccountsPage, theme: ThemeMode, cx: &PageCx) -> Any
             page.auto_refresh_open = false;
             cx.notify();
         })),
-        page.sort_open.then_some(sort_panel),
+        sort_panel,
         Anchor::BottomLeft,
         menu_gap(Anchor::BottomLeft, BAR_H),
         cx,
@@ -495,7 +501,7 @@ pub(super) fn toolbar(page: &AccountsPage, theme: ThemeMode, cx: &PageCx) -> Any
     ));
 
     // 勾了账号才出「删除选中」，紧跟刷新。别的动作在跑时按不动（Kit 同款：变淡、不接按压）。
-    if !page.selected_visible_ids().is_empty() {
+    if !page.state.selected_ids.is_empty() && !page.selected_visible_ids().is_empty() {
         let blocked = page.action_locked();
         let deleting = page.state.batch_busy.is_some();
         let ink = Token::DangerFg.color(theme);

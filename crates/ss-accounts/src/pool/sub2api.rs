@@ -43,6 +43,28 @@ fn not_export() -> AccountError {
     )
 }
 
+/// Read one entry from a sub2api export by its scan key (`{index}:...`),
+/// skipping JWT decoding and conversion for all other entries.
+pub(super) fn read_one(roots: &PathRoots, input: &str, key: &str) -> AccountResult<Option<PoolEntry>> {
+    let Some(idx_str) = key.split(':').next() else {
+        return Ok(None);
+    };
+    let Ok(index) = idx_str.parse::<usize>() else {
+        return Ok(None);
+    };
+    let text = load(roots, input)?;
+    let root: Value = serde_json::from_str(&text)
+        .map_err(|_| AccountError::Client("这不是一份 JSON：要 sub2api 导出的账号数据".to_string()))?;
+    let accounts = accounts_of(&root)?;
+    let Some(account) = accounts.get(index) else {
+        return Ok(None);
+    };
+    match parse(index, account) {
+        Ok(entry) if entry.key == key => Ok(Some(entry)),
+        _ => Ok(None),
+    }
+}
+
 pub(super) fn read(roots: &PathRoots, input: &str) -> AccountResult<PoolRead> {
     let text = load(roots, input)?;
     let root: Value = serde_json::from_str(&text)

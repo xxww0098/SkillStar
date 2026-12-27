@@ -146,8 +146,18 @@ async fn open_session(server: &McpServer) -> Result<Session> {
     }
 }
 
+/// Process/connection-only fingerprint so unrelated metadata edits (`agents`,
+/// `disabled_tools`, `updated_at`) never kill and cold-restart a live stdio server.
 fn fingerprint(server: &McpServer) -> String {
-    serde_json::to_string(server).unwrap_or_default()
+    serde_json::to_string(&(
+        &server.transport,
+        &server.command,
+        &server.args,
+        &server.env,
+        &server.url,
+        &server.headers,
+    ))
+    .unwrap_or_default()
 }
 
 fn now_ms() -> u64 {

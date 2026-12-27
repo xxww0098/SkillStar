@@ -167,22 +167,12 @@ impl BrandAssets {
 
     /// Return a colored UI glyph SVG as a `data:image/svg+xml,...` URI.
     pub fn ui_icon_uri(name: String, color_hex: String) -> String {
-        let Some(svg) = icons::svg_markup(&name) else {
-            return String::new();
-        };
-        let recolored = svg.replace("currentColor", &color_hex);
-        embedded_image::svg_uri(recolored.as_bytes()).to_string()
+        icons::painted_hex(&name, &color_hex).to_string()
     }
 
     /// Return a managed agent's icon as a `data:` URI (PNG when filtered, else SVG).
     pub fn agent_icon_uri(agent_id: String, light: bool) -> String {
-        if let Some(png) = agent_icons::agent_icon_png(&agent_id) {
-            return embedded_image::raster_uri(png)
-                .map(|s| s.to_string())
-                .unwrap_or_default();
-        }
-        let bytes = agent_icons::agent_icon_svg_for(&agent_id, light);
-        embedded_image::svg_uri(&bytes).to_string()
+        agent_icons::painted_uri(&agent_id, light).to_string()
     }
 }
 

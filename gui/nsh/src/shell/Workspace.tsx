@@ -1,4 +1,4 @@
-import { View, type JSX } from "nsh";
+import { computed, View, type JSX } from "nsh";
 import {
   CornerCardsSurface,
   NoticeBandSurface,
@@ -22,6 +22,16 @@ export function Workspace(props: {
   /** Optional TSX page override (used in Round 2 for the pure-TSX Projects page). */
   renderTsxPage?: (page: PageId) => JSX.Element | null;
 }) {
+  const seen = new Set<PageId>([currentPage()]);
+  const mountedByPage = Object.fromEntries(
+    ALL_PAGES.map((id) => [
+      id,
+      computed(() => {
+        if (currentPage() === id) seen.add(id);
+        return seen.has(id);
+      }),
+    ]),
+  ) as Record<PageId, () => boolean>;
   return (
     <View
       testID="shell-workspace"
@@ -62,7 +72,10 @@ export function Workspace(props: {
               minHeight: 0,
             }}
           >
-            {props.renderTsxPage?.(pageId) ?? <PageSurface pageId={pageId} />}
+            {() => {
+              if (!mountedByPage[pageId]()) return null;
+              return props.renderTsxPage?.(pageId) ?? <PageSurface pageId={pageId} />;
+            }}
           </View>
         ))}
       </View>

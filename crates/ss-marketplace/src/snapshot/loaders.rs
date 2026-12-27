@@ -83,12 +83,14 @@ pub(crate) fn load_leaderboard_snapshot(conn: &Connection, scope: &str) -> Resul
 }
 
 pub(crate) fn any_skill_rows(conn: &Connection) -> Result<bool> {
-    let count: i64 = conn
-        .query_row("SELECT COUNT(1) FROM marketplace_skill", [], |row| {
-            row.get(0)
-        })
-        .context("Failed to count marketplace skills")?;
-    Ok(count > 0)
+    let exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM marketplace_skill)",
+            [],
+            |row| row.get(0),
+        )
+        .context("Failed to check marketplace skills")?;
+    Ok(exists)
 }
 
 pub(crate) fn load_search_snapshot(
@@ -152,7 +154,7 @@ pub(crate) fn load_search_snapshot(
     let prefix_query = format!("{normalized_query}%");
 
     let mut stmt = conn
-        .prepare(
+        .prepare_cached(
             "SELECT
                 s.source,
                 s.name,
@@ -162,7 +164,7 @@ pub(crate) fn load_search_snapshot(
                 s.installs,
                 s.last_list_sync_at
              FROM marketplace_skill_fts fts
-             JOIN marketplace_skill s ON s.skill_key = fts.skill_key
+             JOIN marketplace_skill s ON s.rowid = fts.rowid
              WHERE marketplace_skill_fts MATCH ?1
              ORDER BY
                 CASE

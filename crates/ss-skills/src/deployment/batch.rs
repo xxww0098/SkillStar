@@ -86,6 +86,10 @@ pub fn batch_link_skills_to_agent_with_report(
     let mut skipped_items: Vec<BatchLinkSkippedItem> = Vec::new();
     let mut failures: Vec<String> = Vec::new();
     let mut created_target_dir = false;
+    let mut recorded_deployments: Vec<(String, bool, bool)> = Vec::new();
+    let lib_snapshot = is_secondary.then(crate::library::load);
+    let roots = ownership::ManagedRoots::current();
+
     for name in skill_names {
         if crate::content::validate_skill_name(name).is_err() {
             failures.push(format!("{name}: invalid skill name"));
@@ -105,54 +109,54 @@ pub fn batch_link_skills_to_agent_with_report(
             continue;
         }
 
-        if is_secondary {
-            let lib = crate::library::load();
-            if shared_coord::shared_agents_entry_is_active(name, &lib, &profiles) {
-                match ownership::owned_deployment(&target, name) {
-                    owned @ (Ownership::Foreign | Ownership::SkillStarModifiedCopy) => {
+        if is_secondary
+            && let Some(ref lib) = lib_snapshot
+            && shared_coord::shared_agents_entry_is_active(name, lib, &profiles)
+        {
+            match ownership::owned_deployment_with_roots(&target, name, &roots) {
+                owned @ (Ownership::Foreign | Ownership::SkillStarModifiedCopy) => {
+                    tracing::warn!(
+                        target: "sync",
+                        skill = %name,
+                        target = %target.display(),
+                        "Entry SkillStar does not own or edited copy exists at target — skipping"
+                    );
+                    skipped_items.push(BatchLinkSkippedItem {
+                        skill_name: name.clone(),
+                        code: if owned == Ownership::SkillStarModifiedCopy {
+                            super::SKIP_MODIFIED_AGENT_COPY.to_string()
+                        } else {
+                            super::foreign_skip_code(&target).to_string()
+                        },
+                        path: target.display().to_string(),
+                    });
+                    continue;
+                }
+                Ownership::Link { .. } | Ownership::Copy => {
+                    // The replacement is written in right after; an owned entry that will
+                    // not go is reported and left for that step to fail on.
+                    if let Err(error) = ownership::remove_owned(&target, name) {
                         tracing::warn!(
                             target: "sync",
+                            path = %target.display(),
                             skill = %name,
-                            target = %target.display(),
-                            "Entry SkillStar does not own or edited copy exists at target — skipping"
+                            "an owned deployment was not removed before its replacement: {error:#}"
                         );
-                        skipped_items.push(BatchLinkSkippedItem {
-                            skill_name: name.clone(),
-                            code: if owned == Ownership::SkillStarModifiedCopy {
-                                super::SKIP_MODIFIED_AGENT_COPY.to_string()
-                            } else {
-                                super::foreign_skip_code(&target).to_string()
-                            },
-                            path: target.display().to_string(),
-                        });
-                        continue;
                     }
-                    Ownership::Link { .. } | Ownership::Copy => {
-                        // The replacement is written in right after; an owned entry that will
-                        // not go is reported and left for that step to fail on.
-                        if let Err(error) = ownership::remove_owned(&target, name) {
-                            tracing::warn!(
-                                target: "sync",
-                                path = %target.display(),
-                                skill = %name,
-                                "an owned deployment was not removed before its replacement: {error:#}"
-                            );
-                        }
-                    }
-                    Ownership::Missing => {}
                 }
-                shared_coord::note_deployment(name, &profile.id, false, true);
-                linked += 1;
-                continue;
+                Ownership::Missing => {}
             }
+            recorded_deployments.push((name.clone(), false, true));
+            linked += 1;
+            continue;
         }
 
-        match ownership::owned_deployment(&target, name) {
+        match ownership::owned_deployment_with_roots(&target, name, &roots) {
             Ownership::Link { .. }
                 if mode == AgentDeployMode::Symlink
                     && link_already_has_hub_payload(&target, &skill_path) =>
             {
-                shared_coord::note_deployment(name, &profile.id, false, false);
+                recorded_deployments.push((name.clone(), false, false));
                 tracing::debug!(target: "sync", skill = %name, target = %target.display(), "· already linked — skipping");
                 continue;
             }
@@ -164,7 +168,7 @@ pub fn batch_link_skills_to_agent_with_report(
                     &profile.id,
                 ) {
                     Ok(was_copy) => {
-                        shared_coord::note_deployment(name, &profile.id, was_copy, false);
+                        recorded_deployments.push((name.clone(), was_copy, false));
                         if is_shared_root {
                             let _ =
                                 shared_coord::suppress_secondary_agents_if_shared(name, &profiles);
@@ -218,7 +222,7 @@ pub fn batch_link_skills_to_agent_with_report(
                     target = %target.display(),
                     "✓ skill linked"
                 );
-                shared_coord::note_deployment(name, &profile.id, was_copy, false);
+                recorded_deployments.push((name.clone(), was_copy, false));
                 if is_shared_root
                     && let Err(error) =
                         shared_coord::suppress_secondary_agents_if_shared(name, &profiles)
@@ -243,6 +247,17 @@ pub fn batch_link_skills_to_agent_with_report(
                 failures.push(format!("{name}: {e:#}"));
             }
         }
+    }
+
+    if !recorded_deployments.is_empty()
+        && let Err(error) =
+            shared_coord::record_deployments_batch(&recorded_deployments, &profile.id)
+    {
+        tracing::warn!(
+            target: "sync",
+            agent = %profile.id,
+            "the batch deployments were not recorded in library.json: {error:#}"
+        );
     }
 
     mirror::sync(&profile.id, target_dir);

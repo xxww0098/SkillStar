@@ -98,10 +98,15 @@ pub(super) fn recover(
 impl MySkillsPage {
     pub(crate) fn inspect_drawer(&mut self, cx: &PageCx) {
         self.drawer_epoch = self.drawer_epoch.wrapping_add(1);
-        self.drawer_extras = DrawerExtrasDto::default();
         let Some(name) = self.state.selected_skill.clone() else {
+            self.drawer_extras = DrawerExtrasDto::default();
+            self.drawer_extras_skill = None;
             return;
         };
+        if self.drawer_extras_skill.as_deref() != Some(name.as_str()) {
+            self.drawer_extras = DrawerExtrasDto::default();
+            self.drawer_extras_skill = None;
+        }
         let Some(actions) = self.actions.clone() else {
             return;
         };
@@ -116,10 +121,19 @@ impl MySkillsPage {
                 return;
             }
             match result {
-                Ok(extras) => page.drawer_extras = extras,
-                Err(error) => toast(error, ToastTone::Error),
+                Ok(extras) => {
+                    let changed = page.drawer_extras != extras;
+                    page.drawer_extras = extras;
+                    page.drawer_extras_skill = Some(target);
+                    if changed {
+                        cx.notify();
+                    }
+                }
+                Err(error) => {
+                    toast(error, ToastTone::Error);
+                    cx.notify();
+                }
             }
-            cx.notify();
         };
         if let Some(worker) = actions.worker() {
             crate::domain_task::run(cx, move || Ok(worker.inspect_drawer(&name)), finish);

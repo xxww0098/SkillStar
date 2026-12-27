@@ -18,10 +18,10 @@ mod themes;
 
 pub use cache::{lookup, remember, remember_many, warm_cache};
 pub use config::{
-    DEFAULT_LLM_URL, DEFAULT_TARGET, Engine, LlmAuth, TRANSLATION_LANGUAGES, TranslationConfig,
-    TranslationLanguage, canonical_target, description_choice, descriptions_blocked,
-    descriptions_enabled, load_api_key, load_config, save_api_key, save_config,
-    set_description_choice, set_description_choices, translation_language,
+    DEFAULT_LLM_URL, DEFAULT_TARGET, Engine, LlmAuth, ReaderDisplayMode, TRANSLATION_LANGUAGES,
+    TranslationConfig, TranslationLanguage, canonical_target, description_choice,
+    descriptions_blocked, descriptions_enabled, load_api_key, load_config, save_api_key,
+    save_config, set_description_choice, set_description_choices, translation_language,
 };
 pub use models::{ModelListError, list_models};
 pub use themes::{DEFAULT_READER, Theme, reader_themes};
@@ -147,17 +147,27 @@ enum Attempt {
 
 /// Translate `sources` that are not already cached. Writes each success before returning.
 ///
-/// The first HTTP 400 stops the rest of this batch. Other failures are logged and left
-/// for a later paint.
+/// The first HTTP 400 stops the rest of this batch. Already-cached items are returned in
+/// [`FillReport::done`] without hitting the network. Two consecutive fully failed chunks stop
+/// the rest of the batch so an offline proxy does not stall remaining items.
 pub async fn fill(sources: Vec<String>, target: &str, auth: LlmAuth) -> FillReport {
+    const MACHINE_CONCURRENCY: usize = 2;
+    const LLM_CONCURRENCY: usize = 4;
+    const MAX_CONSECUTIVE_EMPTY_CHUNKS: usize = 2;
+
     if translation_language(target).is_none() {
         return FillReport::default();
     }
     let config = load_config().unwrap_or_default();
     let mut done = Vec::new();
     let mut pending = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for source in sources {
-        if lookup(&source, target).is_some() {
+        if !seen.insert(source.clone()) {
+            continue;
+        }
+        if let Some(text) = lookup(&source, target) {
+            done.push(Translation { source, text });
             continue;
         }
         if !needs_translation(&source, target) {
@@ -165,8 +175,13 @@ pub async fn fill(sources: Vec<String>, target: &str, auth: LlmAuth) -> FillRepo
         }
         pending.push(source);
     }
+    let concurrency = match config.engine {
+        Engine::Machine => MACHINE_CONCURRENCY,
+        Engine::Llm => LLM_CONCURRENCY,
+    };
     let mut rejection_detail = None;
-    for chunk in pending.chunks(4) {
+    let mut consecutive_empty_chunks = 0usize;
+    for chunk in pending.chunks(concurrency) {
         let mut tasks = Vec::new();
         for source in chunk {
             let source = source.clone();
@@ -179,13 +194,13 @@ pub async fn fill(sources: Vec<String>, target: &str, auth: LlmAuth) -> FillRepo
                     Err(error) => {
                         if let Some(detail) = engine::llm_rejection_detail(&error) {
                             if detail.is_empty() {
-                                tracing::warn!("translation failed: {error}");
+                                tracing::warn!("translation failed: {error:#}");
                             } else {
-                                tracing::warn!("translation failed: {error}: {detail}");
+                                tracing::warn!("translation failed: {error:#}: {detail}");
                             }
                             Attempt::Rejected(detail)
                         } else {
-                            tracing::warn!("translation failed: {error}");
+                            tracing::warn!("translation failed: {error:#}");
                             Attempt::Miss
                         }
                     }
@@ -205,6 +220,7 @@ pub async fn fill(sources: Vec<String>, target: &str, auth: LlmAuth) -> FillRepo
             }
         }
         if !chunk_ready.is_empty() {
+            consecutive_empty_chunks = 0;
             remember_many(
                 chunk_ready
                     .iter()
@@ -212,6 +228,13 @@ pub async fn fill(sources: Vec<String>, target: &str, auth: LlmAuth) -> FillRepo
                 target,
             );
             done.extend(chunk_ready);
+        } else {
+            consecutive_empty_chunks += 1;
+            if rejection_detail.is_none()
+                && consecutive_empty_chunks >= MAX_CONSECUTIVE_EMPTY_CHUNKS
+            {
+                break;
+            }
         }
         if rejection_detail.is_some() {
             break;
@@ -228,7 +251,8 @@ pub async fn fill(sources: Vec<String>, target: &str, auth: LlmAuth) -> FillRepo
 
 #[cfg(test)]
 mod tests {
-    use super::needs_translation;
+    use super::{Engine, LlmAuth, Translation, TranslationConfig, fill, needs_translation, remember, save_config};
+    use tempfile::TempDir;
 
     #[test]
     fn english_needs_chinese_and_chinese_does_not() {
@@ -243,5 +267,48 @@ mod tests {
         assert!(needs_translation("這是一個技能", "zh-CN"));
         assert!(!needs_translation("   ", "zh-CN"));
         assert!(!needs_translation("Build desktop apps.", "klingon"));
+    }
+
+    #[test]
+    fn fill_returns_cached_entries_and_deduplicates_sources() {
+        let _guard = crate::config::test_env_lock()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let temp = TempDir::new().unwrap();
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
+        unsafe {
+            std::env::set_var("SKILLSTAR_DATA_DIR", temp.path());
+        }
+
+        save_config(&TranslationConfig {
+            engine: Engine::Machine,
+            ..TranslationConfig::default()
+        })
+        .unwrap();
+        remember("Hello", "zh-CN", "你好");
+
+        let report = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(fill(
+                vec!["Hello".into(), "Hello".into(), "你好".into()],
+                "zh-CN",
+                LlmAuth::default(),
+            ));
+
+        // SAFETY: test code; the test env lock is held, so environment writes are serialised.
+        unsafe {
+            std::env::remove_var("SKILLSTAR_DATA_DIR");
+        }
+
+        assert_eq!(
+            report.done,
+            vec![Translation {
+                source: "Hello".into(),
+                text: "你好".into(),
+            }]
+        );
+        assert!(report.rejection.is_none());
     }
 }

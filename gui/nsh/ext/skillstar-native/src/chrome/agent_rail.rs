@@ -28,10 +28,24 @@ pub fn rail_max_scroll_x(count: usize) -> f32 {
     (count as f32 * (RAIL_SLOT_SIZE + RAIL_SLOT_GAP) - RAIL_SLOT_GAP - RAIL_VIEWPORT_W).max(0.0)
 }
 
-/// 各轨道当前的横向滚动偏移（内容偏移：0 在左端，向右增大）。键是轨道的 id。
-/// 放在全局信号里：整页重画不会重建它，箭头的可用状态才不闪。
+/// Per-runtime map of per-rail scroll offset signals: scrolling one card's rail
+/// updates only that card's 2 arrows with zero `HashMap` cloning, zero sibling
+/// invalidation, and zero cross-runtime signal leaks.
 #[derive(Clone, Default)]
-struct RailOffsets(HashMap<String, f32>);
+struct RailSignals(std::rc::Rc<std::cell::RefCell<HashMap<String, Signal<f32>>>>);
+
+fn rail_signal(id: &str) -> Signal<f32> {
+    let holder = global::<RailSignals>().get_untracked();
+    let mut map = holder.0.borrow_mut();
+    if let Some(&sig) = map.get(id)
+        && untracked(|| sig.try_get()).is_some()
+    {
+        return sig;
+    }
+    let (_, sig) = nsh_core::element::create_root(|| signal(0.0_f32));
+    map.insert(id.to_owned(), sig);
+    sig
+}
 
 /// The link picker has no checked state. The deployment list also dims unlinked icons.
 pub(crate) fn badge(id: &str, name: &str, active: Option<bool>, mode: ThemeMode) -> View {
@@ -130,11 +144,10 @@ impl Rail {
             return root.child(row).into_element();
         }
         let max = rail_max_scroll_x(count);
-        let offsets = global::<RailOffsets>();
+        let offset = rail_signal(&self.id);
         let handle = element_ref();
         let id = self.id;
         let mode = self.mode;
-        let track_id = id.clone();
         let viewport = crate::chrome::scroller()
             .test_id(&format!("{id}-viewport"))
             .horizontal()
@@ -142,11 +155,10 @@ impl Rail {
             .min_w(px(0.))
             .element_ref(&handle)
             .on_scroll(move |event: &ScrollEvent| {
-                offsets.update(|offsets| {
-                    offsets
-                        .0
-                        .insert(track_id.clone(), event.offset.x.0.max(0.0));
-                });
+                let next = event.offset.x.0.max(0.0);
+                if (offset.get_untracked() - next).abs() > 0.01 {
+                    offset.set(next);
+                }
             })
             .child(row);
         let arrow = |prev: bool| {
@@ -157,8 +169,6 @@ impl Rail {
             } else {
                 ("chevronRight", "next", RAIL_STEP_PX)
             };
-            let read_key = id.clone();
-            let press_key = id.clone();
             view()
                 .test_id(&format!("{id}-{tag}"))
                 .label(if prev { "Previous" } else { "Next" }.to_owned())
@@ -171,14 +181,14 @@ impl Rail {
                 .cursor_pointer()
                 .flex_shrink_0()
                 .opacity(move || {
-                    let x = read_offset(&offsets, &read_key);
+                    let x = offset.get();
                     let active = if prev { x > 1.0 } else { x < max - 1.0 };
                     if active { 1.0_f32 } else { 0.32_f32 }
                 })
                 .hover(move |s| s.bg(Token::PanelHover.color(mode)))
                 .child(crate::icons::icon(glyph, 12., Token::FgMuted.color(mode)))
                 .on_press(move || {
-                    let next = (read_offset(&offsets, &press_key) + step).clamp(0.0, max);
+                    let next = (offset.get_untracked() + step).clamp(0.0, max);
                     handle.scroll_to(point(px(next), px(0.0)), false);
                 })
         };
@@ -187,11 +197,6 @@ impl Rail {
             .child(arrow(false))
             .into_element()
     }
-}
-
-/// 轨道当前的滚动偏移，没滚过按 0 算。
-fn read_offset(offsets: &Signal<RailOffsets>, key: &str) -> f32 {
-    offsets.get().0.get(key).copied().unwrap_or(0.0)
 }
 
 /// 画廊演示件：一条放不下要出箭头的满轨和一条一行摆完的短轨，无状态，

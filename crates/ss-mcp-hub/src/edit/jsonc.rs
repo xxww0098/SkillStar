@@ -167,7 +167,9 @@ fn skip_ws_and_comments(bytes: &[u8], mut i: usize) -> usize {
     i
 }
 
-fn scan_string_end(bytes: &[u8], start_quote: usize) -> McpHubResult<(usize, String)> {
+/// Skip a JSON string literal starting at `start_quote` without allocating
+/// or decoding escape sequences (used when scanning over skipped values).
+fn skip_string(bytes: &[u8], start_quote: usize) -> McpHubResult<usize> {
     let len = bytes.len();
     if start_quote >= len || bytes[start_quote] != b'"' {
         return Err(McpHubError::ConfigParse {
@@ -177,23 +179,63 @@ fn scan_string_end(bytes: &[u8], start_quote: usize) -> McpHubResult<(usize, Str
     }
     let mut i = start_quote + 1;
     while i < len {
-        if bytes[i] == b'\\' {
-            i += 2;
-        } else if bytes[i] == b'"' {
-            let raw = std::str::from_utf8(&bytes[start_quote..=i]).map_err(|err| {
-                McpHubError::ConfigParse {
-                    path: "<jsonc>".to_string(),
-                    detail: err.to_string(),
-                }
-            })?;
-            let decoded: String =
-                serde_json::from_str(raw).map_err(|err| McpHubError::ConfigParse {
-                    path: "<jsonc>".to_string(),
-                    detail: err.to_string(),
-                })?;
-            return Ok((i + 1, decoded));
+        let Some(rel) = bytes[i..].iter().position(|&b| b == b'"' || b == b'\\') else {
+            break;
+        };
+        let pos = i + rel;
+        if bytes[pos] == b'\\' {
+            i = pos + 2;
         } else {
-            i += 1;
+            return Ok(pos + 1);
+        }
+    }
+    Err(McpHubError::ConfigParse {
+        path: "<jsonc>".to_string(),
+        detail: "unterminated JSON string".to_string(),
+    })
+}
+
+fn scan_string_end(bytes: &[u8], start_quote: usize) -> McpHubResult<(usize, String)> {
+    let len = bytes.len();
+    if start_quote >= len || bytes[start_quote] != b'"' {
+        return Err(McpHubError::ConfigParse {
+            path: "<jsonc>".to_string(),
+            detail: format!("expected '\"' at offset {start_quote}"),
+        });
+    }
+    let mut i = start_quote + 1;
+    let mut has_escape = false;
+    while i < len {
+        match bytes[i] {
+            b'\\' => {
+                has_escape = true;
+                i += 2;
+            }
+            b'"' => {
+                if !has_escape {
+                    let inner =
+                        std::str::from_utf8(&bytes[start_quote + 1..i]).map_err(|err| {
+                            McpHubError::ConfigParse {
+                                path: "<jsonc>".to_string(),
+                                detail: err.to_string(),
+                            }
+                        })?;
+                    return Ok((i + 1, inner.to_string()));
+                }
+                let raw = std::str::from_utf8(&bytes[start_quote..=i]).map_err(|err| {
+                    McpHubError::ConfigParse {
+                        path: "<jsonc>".to_string(),
+                        detail: err.to_string(),
+                    }
+                })?;
+                let decoded: String =
+                    serde_json::from_str(raw).map_err(|err| McpHubError::ConfigParse {
+                        path: "<jsonc>".to_string(),
+                        detail: err.to_string(),
+                    })?;
+                return Ok((i + 1, decoded));
+            }
+            _ => i += 1,
         }
     }
     Err(McpHubError::ConfigParse {
@@ -211,14 +253,21 @@ fn scan_value_end(bytes: &[u8], start: usize) -> McpHubResult<usize> {
         });
     }
     match bytes[start] {
-        b'"' => Ok(scan_string_end(bytes, start)?.0),
+        b'"' => skip_string(bytes, start),
         b'{' | b'[' => {
             let mut depth = 0usize;
             let mut i = start;
             while i < len {
+                let Some(rel) = bytes[i..]
+                    .iter()
+                    .position(|&b| matches!(b, b'"' | b'/' | b'{' | b'[' | b'}' | b']'))
+                else {
+                    break;
+                };
+                i += rel;
                 match bytes[i] {
                     b'"' => {
-                        i = scan_string_end(bytes, i)?.0;
+                        i = skip_string(bytes, i)?;
                     }
                     b'/' if i + 1 < len && (bytes[i + 1] == b'/' || bytes[i + 1] == b'*') => {
                         i = skip_ws_and_comments(bytes, i);
@@ -311,6 +360,55 @@ fn scan_object_entries(
     Ok((entries, trailing_comma))
 }
 
+fn find_object_entry(
+    bytes: &[u8],
+    obj_start: usize,
+    obj_end: usize,
+    target_key: &str,
+) -> McpHubResult<Option<ObjectEntry>> {
+    let mut i = skip_ws_and_comments(bytes, obj_start + 1);
+    while i < obj_end {
+        if bytes[i] == b'}' {
+            break;
+        }
+        if bytes[i] != b'"' {
+            return Err(McpHubError::ConfigParse {
+                path: "<jsonc>".to_string(),
+                detail: format!("expected object key at offset {i}"),
+            });
+        }
+        let key_start = i;
+        let (after_key, key) = scan_string_end(bytes, key_start)?;
+        let colon = skip_ws_and_comments(bytes, after_key);
+        if colon >= obj_end || bytes[colon] != b':' {
+            return Err(McpHubError::ConfigParse {
+                path: "<jsonc>".to_string(),
+                detail: format!("expected ':' after key '{key}'"),
+            });
+        }
+        let val_start = skip_ws_and_comments(bytes, colon + 1);
+        let val_end = scan_value_end(bytes, val_start)?;
+        let after_val = skip_ws_and_comments(bytes, val_end);
+        let comma_pos = if after_val < obj_end && bytes[after_val] == b',' {
+            i = skip_ws_and_comments(bytes, after_val + 1);
+            Some(after_val)
+        } else {
+            i = after_val;
+            None
+        };
+        if key == target_key {
+            return Ok(Some(ObjectEntry {
+                key,
+                key_start,
+                val_start,
+                val_end,
+                comma_pos,
+            }));
+        }
+    }
+    Ok(None)
+}
+
 fn find_root_object_span(bytes: &[u8]) -> McpHubResult<(usize, usize)> {
     let start = skip_ws_and_comments(bytes, 0);
     if start >= bytes.len() || bytes[start] != b'{' {
@@ -318,6 +416,16 @@ fn find_root_object_span(bytes: &[u8]) -> McpHubResult<(usize, usize)> {
             path: "<jsonc>".to_string(),
             detail: "root JSON value is not an object".to_string(),
         });
+    }
+    // Fast path for plain JSON objects: locate the trailing `}` from the end
+    // when there are no trailing comments, avoiding a full-file pre-scan over
+    // multi-MB `~/.claude.json` files.
+    let mut end = bytes.len();
+    while end > start && bytes[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    if end > start && bytes[end - 1] == b'}' {
+        return Ok((start, end - 1));
     }
     let end_plus_one = scan_value_end(bytes, start)?;
     Ok((start, end_plus_one - 1))
@@ -389,8 +497,7 @@ pub fn patch_json_path(
     let (mut obj_start, mut obj_end) = find_root_object_span(bytes)?;
 
     for (depth, seg) in path.iter().enumerate() {
-        let (entries, _) = scan_object_entries(bytes, obj_start, obj_end)?;
-        if let Some(found) = entries.into_iter().find(|e| e.key == *seg) {
+        if let Some(found) = find_object_entry(bytes, obj_start, obj_end, seg)? {
             if bytes.get(found.val_start) != Some(&b'{') {
                 let Some(val) = new_val else {
                     return Ok(src.to_string());
@@ -410,8 +517,18 @@ pub fn patch_json_path(
             let Some(val) = new_val else {
                 return Ok(src.to_string());
             };
+            let (entries, trailing_comma) = scan_object_entries(bytes, obj_start, obj_end)?;
             let wrapped = wrap_nested_value(&path[depth + 1..], entry_key, val);
-            return insert_object_entry(src, obj_start, obj_end, seg, &wrapped, &indent_unit);
+            return insert_object_entry(
+                src,
+                obj_start,
+                obj_end,
+                &entries,
+                trailing_comma,
+                seg,
+                &wrapped,
+                &indent_unit,
+            );
         }
     }
 
@@ -429,22 +546,33 @@ pub fn patch_json_path(
             delete_object_entry(src, obj_start, obj_end, &entries, idx, trailing_comma)
         }
     } else if let Some(val) = new_val {
-        insert_object_entry(src, obj_start, obj_end, entry_key, val, &indent_unit)
+        insert_object_entry(
+            src,
+            obj_start,
+            obj_end,
+            &entries,
+            trailing_comma,
+            entry_key,
+            val,
+            &indent_unit,
+        )
     } else {
         Ok(src.to_string())
     }
 }
 
+#[allow(clippy::too_many_arguments, reason = "internal JSONC insertion reusing pre-scanned entries to avoid a redundant full-file scan")]
 fn insert_object_entry(
     src: &str,
     obj_start: usize,
     obj_end: usize,
+    entries: &[ObjectEntry],
+    trailing_comma: bool,
     key: &str,
     val: &Value,
     indent_unit: &str,
 ) -> McpHubResult<String> {
     let bytes = src.as_bytes();
-    let (entries, trailing_comma) = scan_object_entries(bytes, obj_start, obj_end)?;
     let encoded_key = serde_json::to_string(key).map_err(|err| McpHubError::ConfigEdit {
         path: "<jsonc>".to_string(),
         detail: err.to_string(),

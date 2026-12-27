@@ -59,10 +59,15 @@ pub(crate) fn advance() {
 /// 星空现在该不该动：深色主题，系统没开「减少动态效果」，主窗在前台、在屏上。没有主窗
 /// （无头测试）就不动。
 pub(crate) fn running() -> bool {
+    running_in(super::main_handle().as_ref())
+}
+
+/// 星空在 `window` 里现在该不该动：深色主题，系统没开「减少动态效果」，窗口在前台、在屏上。
+pub(crate) fn running_in(window: Option<&nsh_core::element::desktop::WindowRef>) -> bool {
     if theme::mode().get().is_light() || !crate::motion::motion_enabled() {
         return false;
     }
-    super::main_handle()
+    window
         .and_then(|main| main.state())
         .is_some_and(|state| state.visible && state.focused)
 }
@@ -168,30 +173,87 @@ fn veil(base: u32, horizon: f32, vignette: f32) -> u32 {
     channel(16, 0.005, 0.022) | channel(8, 0.007, 0.038) | channel(0, 0.014, 0.075)
 }
 
+#[derive(Clone, Copy)]
+struct StarSeed {
+    layer_idx: usize,
+    dust: bool,
+    a: f32,
+    b: f32,
+    dx_base: f32,
+    dy_base: f32,
+    mag: f32,
+    warm: bool,
+}
+
+fn star_catalog(_reach: i32) -> &'static [StarSeed] {
+    static DEFAULT_CAT: std::sync::OnceLock<Vec<StarSeed>> = std::sync::OnceLock::new();
+    DEFAULT_CAT.get_or_init(|| {
+        let mut out = Vec::with_capacity(2_000);
+        for i in 0..6 {
+            let dust = i >= 4;
+            let layer = if dust { (i - 4) as f32 } else { i as f32 };
+            let (offset, seed, max_depth) = if dust {
+                (
+                    (layer * 43.3, layer * 23.9),
+                    (layer * 19.7 + 5.0, layer * 37.3 + 2.0),
+                    9.5_f32,
+                )
+            } else {
+                (
+                    (layer * 31.7, layer * 17.3),
+                    (layer * 13.1, layer * 29.7),
+                    15.5_f32,
+                )
+            };
+            let threshold = if dust { 0.78 } else { 0.74 };
+            let max_reach = (2.0 * max_depth * 0.64).ceil() as i32;
+            for xi in -max_reach..=max_reach {
+                let x = xi as f32 + offset.0.floor();
+                for yi in -max_reach..=max_reach {
+                    let y = yi as f32 + offset.1.floor();
+                    let (a, b) = hash(x + seed.0, y + seed.1);
+                    if a < threshold {
+                        continue;
+                    }
+                    let dx_base = x + 0.5 - offset.0 + (a - 0.5) * 0.34;
+                    let dy_base = y + 0.5 - offset.1 + (b - 0.5) * 0.34;
+                    let mag = if dust {
+                        0.04 + 0.05 * b
+                    } else {
+                        0.14 + 0.71 * ((a - 0.74) / 0.26).powf(2.6)
+                    };
+                    out.push(StarSeed {
+                        layer_idx: i,
+                        dust,
+                        a,
+                        b,
+                        dx_base,
+                        dy_base,
+                        mag,
+                        warm: b > 0.73,
+                    });
+                }
+            }
+        }
+        out
+    })
+}
+
 fn stars(w: f32, h: f32, time: f32, pane: Option<(f32, f32)>) -> Painter {
     let unit = w.min(h).max(1.0);
     let center = point(
         px(w * (0.56 + (time * 0.055).sin() * 0.018)),
         px(h * (0.45 + (time * 0.045).cos() * 0.012)),
     );
-    let mut painter = Painter::new();
-    for i in 0..6 {
+    let mut layer_state = [(0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32); 6];
+    let mut any_visible = false;
+    for (i, slot) in layer_state.iter_mut().enumerate() {
         let dust = i >= 4;
         let layer = if dust { (i - 4) as f32 } else { i as f32 };
-        let (z, angle, offset, seed) = if dust {
-            (
-                (time * 0.046 + layer * 0.5).fract(),
-                layer * 1.05 + 0.4,
-                (layer * 43.3, layer * 23.9),
-                (layer * 19.7 + 5.0, layer * 37.3 + 2.0),
-            )
+        let (z, angle) = if dust {
+            ((time * 0.046 + layer * 0.5).fract(), layer * 1.05 + 0.4)
         } else {
-            (
-                (time * 0.030 + layer * 0.25).fract(),
-                layer * 0.618 + 0.15,
-                (layer * 31.7, layer * 17.3),
-                (layer * 13.1, layer * 29.7),
-            )
+            ((time * 0.030 + layer * 0.25).fract(), layer * 0.618 + 0.15)
         };
         let depth = if dust {
             9.5 - 8.95 * z
@@ -199,71 +261,68 @@ fn stars(w: f32, h: f32, time: f32, pane: Option<(f32, f32)>) -> Painter {
             15.5 - 14.85 * z
         };
         let env = smooth(0.0, 0.24, z) * (1.0 - smooth(0.85, 1.0, z));
+        let (sin, cos) = angle.sin_cos();
+        *slot = (z, depth, env, sin, cos);
+        if env >= 0.01 {
+            any_visible = true;
+        }
+    }
+    let mut painter = Painter::new();
+    if !any_visible {
+        return painter;
+    }
+    let reach = ((w.hypot(h) / unit) * 15.5 * 0.64).ceil() as i32;
+    for star in star_catalog(reach) {
+        let (z, depth, env, sin, cos) = layer_state[star.layer_idx];
         if env < 0.01 {
             continue;
         }
-        let (sin, cos) = angle.sin_cos();
-        let reach = ((w.hypot(h) / unit) * depth * 0.64).ceil() as i32;
-        for x in -reach..=reach {
-            for y in -reach..=reach {
-                let x = x as f32 + offset.0.floor();
-                let y = y as f32 + offset.1.floor();
-                let (a, b) = hash(x + seed.0, y + seed.1);
-                if a < if dust { 0.78 } else { 0.74 } {
-                    continue;
-                }
-                let dx = (x + 0.5 - offset.0 + (a - 0.5) * 0.34) / depth;
-                let dy = (y + 0.5 - offset.1 + (b - 0.5) * 0.34) / depth;
-                let px_ = center.x.0 + (cos * dx + sin * dy) * unit;
-                let py_ = center.y.0 + (cos * dy - sin * dx) * unit;
-                if px_ < 0.0 || py_ < 0.0 || px_ > w || py_ > h {
-                    continue;
-                }
-                let edge = env * smooth(0.015, 0.095, dx.hypot(dy));
-                let (diameter, brightness) = if dust {
-                    (
-                        (unit / depth * 0.064).clamp(1.0, 7.0),
-                        edge * (0.04 + 0.05 * b),
-                    )
-                } else {
-                    let twinkle = 0.88 + 0.12 * (time * (1.1 + a * 1.8) + b * 40.0).sin();
-                    let mag = 0.14 + 0.71 * ((a - 0.74) / 0.26).powf(2.6);
-                    (
-                        (unit / depth * (0.48 + 0.57 * b) * (0.55 + 0.53 * z) * 0.047)
-                            .clamp(0.85, 6.0),
-                        edge * twinkle * mag * 0.78,
-                    )
-                };
-                // 连最外层光晕都落在圆角面板内才跳过。保留边缘与圆角处的星光。
-                let inset = crate::layout::PANEL_RADIUS + diameter * 3.1;
-                if let Some((left, top)) = pane
-                    && px_ > left + inset
-                    && py_ > top + inset
-                    && px_ < w - crate::layout::SHELL_GAP - inset
-                    && py_ < h - crate::layout::SHELL_GAP - inset
-                {
-                    continue;
-                }
-                let warm = b > 0.73;
-                let tone = |alpha: f32| {
-                    if warm {
-                        hsla(0.12, 0.6, 0.9, alpha)
-                    } else {
-                        hsla(0.61, 0.66, 0.82, alpha)
-                    }
-                };
-                for halo in 1..=4 {
-                    painter = disc(
-                        painter,
-                        px_,
-                        py_,
-                        diameter * halo as f32 * 1.55 * 0.5,
-                        tone(brightness * 0.068),
-                    );
-                }
-                painter = disc(painter, px_, py_, diameter * 0.5, tone(brightness));
-            }
+        let dx = star.dx_base / depth;
+        let dy = star.dy_base / depth;
+        let px_ = center.x.0 + (cos * dx + sin * dy) * unit;
+        let py_ = center.y.0 + (cos * dy - sin * dx) * unit;
+        if px_ < 0.0 || py_ < 0.0 || px_ > w || py_ > h {
+            continue;
         }
+        let diameter = if star.dust {
+            (unit / depth * 0.064).clamp(1.0, 7.0)
+        } else {
+            (unit / depth * (0.48 + 0.57 * star.b) * (0.55 + 0.53 * z) * 0.047).clamp(0.85, 6.0)
+        };
+        // 连最外层光晕都落在圆角面板内才跳过。保留边缘与圆角处的星光。
+        let inset = crate::layout::PANEL_RADIUS + diameter * 3.1;
+        if let Some((left, top)) = pane
+            && px_ > left + inset
+            && py_ > top + inset
+            && px_ < w - crate::layout::SHELL_GAP - inset
+            && py_ < h - crate::layout::SHELL_GAP - inset
+        {
+            continue;
+        }
+        let edge = env * smooth(0.015, 0.095, dx.hypot(dy));
+        let brightness = if star.dust {
+            edge * star.mag
+        } else {
+            let twinkle = 0.88 + 0.12 * (time * (1.1 + star.a * 1.8) + star.b * 40.0).sin();
+            edge * twinkle * star.mag * 0.78
+        };
+        let tone = |alpha: f32| {
+            if star.warm {
+                hsla(0.12, 0.6, 0.9, alpha)
+            } else {
+                hsla(0.61, 0.66, 0.82, alpha)
+            }
+        };
+        for halo in 1..=4 {
+            painter = disc(
+                painter,
+                px_,
+                py_,
+                diameter * halo as f32 * 1.55 * 0.5,
+                tone(brightness * 0.068),
+            );
+        }
+        painter = disc(painter, px_, py_, diameter * 0.5, tone(brightness));
     }
     painter
 }

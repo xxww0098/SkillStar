@@ -200,19 +200,25 @@ impl MarketplacePage {
             .child(page.tabs(cx));
         if page.state.tab != MarketTabId::Official || !page.state.query.trim().is_empty() {
             bar = bar.child(
-                text(count_text)
+                view()
                     .test_id("mk-count-chip")
                     .flex()
                     .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
                     .h(px(32.0))
                     .px(px(10.0))
                     .rounded(px(10.0))
                     .border_1()
                     .border_color(Token::Border.color(theme))
                     .bg(Token::Well.color(theme))
-                    .text_size(px(11.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(Token::Fg.color(theme)),
+                    .child(
+                        text(count_text)
+                            .test_id("mk-count-chip-label")
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(Token::Fg.color(theme)),
+                    ),
             );
         }
         // Kit 的 drag_space：把右侧的状态与动作推到条带右缘。

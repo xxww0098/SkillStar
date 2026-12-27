@@ -466,6 +466,9 @@ impl AccountsPage {
                 if let Some(clock) = panel.notice_clock.take() {
                     clock.cancel();
                 }
+                if let Some(clock) = panel.minute_clock.take() {
+                    clock.cancel();
+                }
                 panel.notice = None;
             });
             let masked = panel.read(|panel| panel.state.privacy_mode);

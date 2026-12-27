@@ -17,6 +17,11 @@ pub(crate) trait SkillMutationPolicy: Send + Sync + 'static {
     /// Repository id of the channel managing `skill_id`, if any.
     fn managed_repository_for_skill(&self, skill_id: &str) -> anyhow::Result<Option<u64>>;
 
+    /// Lowercased `skill_id -> repository_id` map of every skill managed by a
+    /// shared channel. Callers checking a batch use this once instead of
+    /// re-reading the subscription registry per skill.
+    fn managed_skill_repositories(&self) -> anyhow::Result<std::collections::HashMap<String, u64>>;
+
     /// Reconcile ownership bookkeeping after a bulk removal of `skill_ids`.
     ///
     /// Global maintenance (storage resets) wipes whole directories instead of

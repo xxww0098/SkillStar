@@ -5,7 +5,7 @@ use crate::error::{McpHubError, McpHubResult};
 use crate::formats::json_extra::{
     read_liveagent_servers, remove_liveagent_server, write_liveagent_server,
 };
-use crate::formats::FileSyncOutcome;
+use crate::formats::{BatchFileSyncOutcome, FileSyncOutcome};
 use crate::model::{McpFormat, McpServer, SyncWarning, Transport};
 use crate::targets::BuiltInTargetSpec;
 use serde_json::{Map, Value};
@@ -561,6 +561,109 @@ fn extract_str_list(val: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+pub(super) fn sync_json_servers_at_path(
+    spec: &BuiltInTargetSpec,
+    path: &Path,
+    removals: &[String],
+    writes: &[(&McpServer, BTreeSet<String>)],
+) -> McpHubResult<BatchFileSyncOutcome> {
+    let mut outcome = BatchFileSyncOutcome::default();
+    let existing = read_lossless(path)?;
+    if existing.is_none() && writes.is_empty() {
+        return Ok(outcome);
+    }
+    let (raw_opt, mut text, pres) = match &existing {
+        Some((raw, txt, pr, _)) => (Some(raw.as_slice()), txt.clone(), *pr),
+        None => (None, String::new(), TextPreservation::default()),
+    };
+
+    let root = parse_jsonc(&text)?;
+    let cpath = container_path(spec.format, &root, path)?;
+    let container = get_json_path(&root, cpath).and_then(|v| v.as_object());
+    let mut changed = false;
+    let mut muse_schema_added = false;
+
+    for server_name in removals {
+        let Some(old_obj) = container
+            .and_then(|m| m.get(server_name))
+            .and_then(|v| v.as_object())
+        else {
+            continue;
+        };
+        if is_foreign_zed_entry(spec.format, old_obj) {
+            outcome.retained_removals.insert(server_name.clone());
+            outcome.warnings.push(SyncWarning {
+                agent_id: spec.id.clone(),
+                path: path.display().to_string(),
+                code: "foreign_zed_extension".to_string(),
+                message: format!(
+                    "Refused to remove Zed extension context_servers.{server_name}"
+                ),
+            });
+            continue;
+        }
+        text = patch_json_path(&text, cpath, server_name, None)?;
+        changed = true;
+    }
+
+    for (server, prev_tools_off) in writes {
+        let old_entry = container
+            .and_then(|m| m.get(&server.name))
+            .and_then(|v| v.as_object());
+        if let Some(old_obj) = old_entry
+            && is_foreign_zed_entry(spec.format, old_obj)
+        {
+            outcome.warnings.push(SyncWarning {
+                agent_id: spec.id.clone(),
+                path: path.display().to_string(),
+                code: "foreign_zed_extension".to_string(),
+                message: format!(
+                    "Preserved Zed extension context_servers.{} without overwriting",
+                    server.name
+                ),
+            });
+            continue;
+        }
+
+        let (mut merged_obj, applied_tools) =
+            build_json_entry(spec, server, old_entry, prev_tools_off)?;
+        let mut needs_muse_schema = false;
+        if spec.format == McpFormat::Muse {
+            if !muse_schema_added && root.get("schema_version").is_none() {
+                needs_muse_schema = true;
+            }
+            if cpath == ["mcp_servers"] {
+                merged_obj.remove("type");
+                let transport = if server.transport == Transport::Stdio {
+                    "stdio"
+                } else {
+                    "streamable_http"
+                };
+                merged_obj.insert("transport".into(), Value::from(transport));
+            }
+        }
+        if needs_muse_schema || old_entry != Some(&merged_obj) {
+            if needs_muse_schema {
+                text = patch_json_path(&text, &[], "schema_version", Some(&Value::from(1)))?;
+                muse_schema_added = true;
+            }
+            text = patch_json_path(&text, cpath, &server.name, Some(&Value::Object(merged_obj)))?;
+            changed = true;
+        }
+        outcome.succeeded_writes.insert(server.name.clone());
+        if !applied_tools.is_empty() {
+            outcome
+                .applied_tools_off
+                .insert(server.name.clone(), applied_tools);
+        }
+    }
+
+    if changed {
+        let _ = write_lossless_with_backup(path, raw_opt, &text, &pres)?;
+    }
+    Ok(outcome)
 }
 
 pub fn write_json_server(

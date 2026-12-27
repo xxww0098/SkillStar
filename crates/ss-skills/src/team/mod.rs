@@ -22,7 +22,7 @@ pub use improve::{
     record_usage, score_friction, share_learning,
 };
 pub use recall::{
-    InstalledSkillHit, RecallHit, RecallKind, installed_skill_names, recall,
+    InstalledSkillHit, RecallHit, RecallKind, installed_skill_names, is_skill_installed, recall,
     search_installed_skills,
 };
 

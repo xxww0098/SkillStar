@@ -370,6 +370,9 @@ impl SkillLock {
     /// The entry describing canonical folder `folder`, under whichever key it
     /// was recorded.
     pub fn entry_for_folder(&self, folder: &str) -> Option<(&str, &SkillLockEntry)> {
+        if let Some((key, entry)) = self.skills.get_key_value(folder) {
+            return Some((key.as_str(), entry));
+        }
         self.keys_for_folder(folder)
             .into_iter()
             .find_map(|key| self.skills.get_key_value(key.as_str()))

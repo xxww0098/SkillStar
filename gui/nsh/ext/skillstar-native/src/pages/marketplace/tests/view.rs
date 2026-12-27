@@ -146,6 +146,40 @@ fn tabs_sort_skills_and_click_selects() {
     });
 }
 
+/// 数量胶囊用外层容器居中包住文字，避免 `text()` 直接设固定高度时贴顶显示。
+#[test]
+fn count_chip_centers_its_label_vertically_and_horizontally() {
+    let (_steps, mut app) = market_with_a_card();
+    app.wait_for("id:mk-count-chip").unwrap();
+    app.wait_for("id:mk-count-chip-label").unwrap();
+
+    let chip = settled_bounds(&app, "id:mk-count-chip");
+    let label = settled_bounds(&app, "id:mk-count-chip-label");
+
+    assert!(
+        (chip.size.height.0 - crate::toolbar::BAR_H).abs() <= 0.6,
+        "count chip height should match BAR_H: {chip:?}"
+    );
+    assert!(
+        label.size.height.0 < chip.size.height.0 - 4.0,
+        "label should keep its natural line height inside the chip: label={label:?}, chip={chip:?}"
+    );
+
+    let chip_cy = chip.origin.y.0 + chip.size.height.0 / 2.0;
+    let label_cy = label.origin.y.0 + label.size.height.0 / 2.0;
+    assert!(
+        (label_cy - chip_cy).abs() <= 1.0,
+        "label should be vertically centered inside the chip: label={label:?}, chip={chip:?}"
+    );
+
+    let chip_cx = chip.origin.x.0 + chip.size.width.0 / 2.0;
+    let label_cx = label.origin.x.0 + label.size.width.0 / 2.0;
+    assert!(
+        (label_cx - chip_cx).abs() <= 1.0,
+        "label should be horizontally centered inside the chip: label={label:?}, chip={chip:?}"
+    );
+}
+
 /// 骨架、空态、搜索空态和官方表四种板面各画各的。
 #[test]
 fn skeleton_empty_and_official_states() {

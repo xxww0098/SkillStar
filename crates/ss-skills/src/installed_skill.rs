@@ -68,32 +68,28 @@ pub fn installed_snapshot_markers() -> HashSet<String> {
 fn apply_cached_update_states(mut skills: Vec<Skill>) -> Vec<Skill> {
     update_state::apply_to(&mut skills);
     let policy = crate::skill_mutation::policy();
-    let mut lookup_failures = 0usize;
-    let mut first_failure: Option<String> = None;
-    for skill in &mut skills {
-        match policy.managed_repository_for_skill(&skill.name) {
-            // A shared channel owns it: its updates come from the channel flow,
-            // never from the generic update badge.
-            Ok(Some(_)) => {
-                skill.update_available = false;
-                skill.upstream_change = None;
-            }
-            Ok(None) => {}
-            // Ownership unknown (corrupt or future-versioned registry). The
-            // badge is display-only and write paths re-check the gate, so the
-            // computed value stays; zeroing every badge silently did real harm.
-            Err(error) => {
-                lookup_failures += 1;
-                first_failure.get_or_insert_with(|| format!("{error:#}"));
+    match policy.managed_skill_repositories() {
+        Ok(managed) => {
+            if !managed.is_empty() {
+                for skill in &mut skills {
+                    if managed.contains_key(&skill.name.to_ascii_lowercase()) {
+                        // A shared channel owns it: its updates come from the
+                        // channel flow, never from the generic update badge.
+                        skill.update_available = false;
+                        skill.upstream_change = None;
+                    }
+                }
             }
         }
-    }
-    if let Some(error) = first_failure {
-        warn!(
-            target: "skills",
-            failures = lookup_failures,
-            "Could not read shared-channel ownership while listing Skills; update badges are left as computed: {error}"
-        );
+        // Ownership unknown (corrupt or future-versioned registry). The badge
+        // is display-only and write paths re-check the gate, so the computed
+        // value stays; zeroing every badge silently did real harm.
+        Err(error) => {
+            warn!(
+                target: "skills",
+                "Could not read shared-channel ownership while listing Skills; update badges are left as computed: {error:#}"
+            );
+        }
     }
     skills
 }
@@ -113,10 +109,29 @@ pub async fn list_installed_skills() -> Result<Vec<Skill>> {
     let profiles = agent_profile::list_profile_specs();
     let links = AgentLinkReader::new(&profiles);
     let names = crate::installer::installed_names();
+    let hub_dir = ss_core::infra::paths::hub_skills_dir();
+    let legacy_local_canonical = ss_core::infra::fs_ops::canonicalize_existing_prefix(
+        &ss_core::infra::paths::legacy_local_skills_dir(),
+    );
+    let local_identities = crate::local_identity::read_local_identities_in_parent(&hub_dir);
+    let channel_managed: HashSet<String> = crate::skill_mutation::policy()
+        .managed_skill_repositories()
+        .map(|map| map.into_keys().collect())
+        .unwrap_or_default();
 
     let built: Vec<Skill> = names
         .iter()
-        .map(|name| build_installed_skill(name, lock.skills.get(name), &links))
+        .map(|name| {
+            build_installed_skill(
+                name,
+                lock.skills.get(name),
+                &links,
+                &lock,
+                &channel_managed,
+                &local_identities,
+                &legacy_local_canonical,
+            )
+        })
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut skills = apply_cached_update_states(built);
@@ -142,22 +157,24 @@ pub async fn refresh_skill_updates_in_session(
 ) -> Result<Vec<SkillUpdateState>> {
     let since = update_state::stamp();
     let policy = crate::skill_mutation::policy();
+    let managed = match policy.managed_skill_repositories() {
+        Ok(map) => map,
+        Err(error) => {
+            warn!(
+                target: "skills",
+                "Could not read shared-channel ownership; skipped update check: {error:#}"
+            );
+            return Ok(Vec::new());
+        }
+    };
     let lock = skill_lock::load();
     let mut entries: Vec<(String, skill_lock::SkillLockEntry)> = Vec::new();
     for (name, entry) in lock.skills {
         if !entry.source_type.is_updatable() {
             continue;
         }
-        match policy.managed_repository_for_skill(&name) {
-            Ok(Some(_)) => continue, // channel flow owns it
-            Ok(None) => {}
-            Err(error) => {
-                warn!(
-                    target: "skills",
-                    "Could not read shared-channel ownership for '{name}'; skipped its update check: {error:#}"
-                );
-                continue;
-            }
+        if managed.contains_key(&name.to_ascii_lowercase()) {
+            continue; // channel flow owns it
         }
         entries.push((name, entry));
     }
@@ -233,12 +250,23 @@ fn build_installed_skill(
     name: &str,
     entry: Option<&skill_lock::SkillLockEntry>,
     links: &AgentLinkReader<'_>,
+    lock: &skill_lock::SkillLock,
+    channel_managed: &HashSet<String>,
+    local_identities: &std::collections::HashMap<String, Option<uuid::Uuid>>,
+    legacy_local_canonical: &std::path::Path,
 ) -> Result<Skill> {
     let dir = ss_core::infra::paths::agents_skill_dir(name);
     let description = extract_skill_description(&dir);
     let agent_links = links.for_skill(name);
-    let is_local = local_skill::is_local_skill(name)
-        || entry.is_some_and(|entry| matches!(entry.source_type, skill_lock::SourceType::Local));
+    let is_local = local_skill::is_local_skill_with(
+        name,
+        &dir,
+        legacy_local_canonical,
+        channel_managed,
+        &links.library,
+        lock,
+        local_identities,
+    ) || entry.is_some_and(|entry| matches!(entry.source_type, skill_lock::SourceType::Local));
     Ok(Skill {
         name: name.to_string(),
         description,
@@ -271,14 +299,19 @@ fn build_installed_skill(
                 .map(|entry| entry.source.clone())
                 .unwrap_or_else(|| name.to_string()),
         ),
-        called: crate::library::called_name(name).or_else(|| {
-            entry.and_then(|e| {
-                e.extra
-                    .get("called")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string)
-            })
-        }),
+        called: links
+            .library
+            .skills
+            .get(name)
+            .and_then(|e| e.called.clone())
+            .or_else(|| {
+                entry.and_then(|e| {
+                    e.extra
+                        .get("called")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                })
+            }),
     })
 }
 
@@ -290,44 +323,204 @@ pub fn agent_links_for(skill_name: &str) -> Vec<String> {
     AgentLinkReader::new(&agent_profile::list_profile_specs()).for_skill(skill_name)
 }
 
-/// One consistent set of deployment records per list or deck refresh.
-pub struct AgentLinkReader<'a> {
-    profiles: &'a [AgentProfile],
-    library: crate::library::SkillLibrary,
+struct CachedDir {
+    path: std::path::PathBuf,
+    entries: HashSet<String>,
 }
+
+struct ProfileMeta<'a> {
+    profile: &'a AgentProfile,
+    is_canonical_root: bool,
+    is_shared_agents_root: bool,
+    reads_shared_agents_skills: bool,
+    dir_idx: Option<usize>,
+}
+
+/// One consistent set of deployment records per list or deck refresh.
+/// Pre-canonicalizes all managed roots and reads each existing agent directory
+/// once instead of issuing tens of thousands of `realpath`/`lstat` syscalls.
+pub struct AgentLinkReader<'a> {
+    library: crate::library::SkillLibrary,
+    roots: crate::deployment::ownership::ManagedRoots,
+    profiles_meta: Vec<ProfileMeta<'a>>,
+    dirs: Vec<CachedDir>,
+    shared_dir_idx: Option<usize>,
+    ownership_cache:
+        std::cell::RefCell<std::collections::HashMap<(usize, String), bool>>,
+}
+
 impl<'a> AgentLinkReader<'a> {
     pub fn new(profiles: &'a [AgentProfile]) -> Self {
+        let library = crate::library::load();
+        let roots = crate::deployment::ownership::ManagedRoots::current();
+        let shared_root_raw = agent_profile::shared_agents_skills_dir();
+        let shared_root_canonical =
+            ss_core::infra::fs_ops::canonicalize_existing_prefix(&shared_root_raw);
+
+        let mut dirs: Vec<CachedDir> = Vec::new();
+        let mut dir_map: std::collections::HashMap<std::path::PathBuf, usize> =
+            std::collections::HashMap::new();
+
+        let register_dir = |dirs: &mut Vec<CachedDir>,
+                            dir_map: &mut std::collections::HashMap<std::path::PathBuf, usize>,
+                            raw: &std::path::Path,
+                            canonical: &std::path::Path|
+         -> Option<usize> {
+            if let Some(&idx) = dir_map.get(canonical) {
+                return Some(idx);
+            }
+            let Ok(read_dir) = std::fs::read_dir(raw) else {
+                return None;
+            };
+            let mut entries = HashSet::new();
+            for entry in read_dir.flatten() {
+                if let Some(name) = entry.file_name().to_str()
+                    && !name.starts_with('.')
+                {
+                    entries.insert(name.to_string());
+                }
+            }
+            let idx = dirs.len();
+            dirs.push(CachedDir {
+                path: raw.to_path_buf(),
+                entries,
+            });
+            dir_map.insert(canonical.to_path_buf(), idx);
+            Some(idx)
+        };
+
+        let shared_dir_idx =
+            register_dir(&mut dirs, &mut dir_map, &shared_root_raw, &shared_root_canonical);
+
+        let mut profiles_meta = Vec::with_capacity(profiles.len());
+        for profile in profiles {
+            if !profile.has_global_skills() {
+                continue;
+            }
+            let resolved =
+                ss_core::infra::fs_ops::canonicalize_existing_prefix(&profile.global_skills_dir);
+            let is_canonical_root =
+                resolved == roots.canonical_root || resolved.starts_with(&roots.canonical_root);
+            let is_shared_agents_root = resolved == shared_root_canonical;
+            let dir_idx = if is_canonical_root {
+                None
+            } else {
+                register_dir(&mut dirs, &mut dir_map, &profile.global_skills_dir, &resolved)
+            };
+            profiles_meta.push(ProfileMeta {
+                profile,
+                is_canonical_root,
+                is_shared_agents_root,
+                reads_shared_agents_skills: agent_profile::agent_reads_shared_agents_skills(
+                    &profile.id,
+                ),
+                dir_idx,
+            });
+        }
+
         Self {
-            profiles,
-            library: crate::library::load(),
+            library,
+            roots,
+            profiles_meta,
+            dirs,
+            shared_dir_idx,
+            ownership_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
         }
     }
+
+    fn is_dir_entry_active(&self, dir_idx: Option<usize>, skill_name: &str) -> bool {
+        let Some(idx) = dir_idx else {
+            return false;
+        };
+        let dir = &self.dirs[idx];
+        if !dir.entries.contains(skill_name) {
+            return false;
+        }
+        if let Some(&cached) = self
+            .ownership_cache
+            .borrow()
+            .get(&(idx, skill_name.to_string()))
+        {
+            return cached;
+        }
+        let target = dir.path.join(skill_name);
+        let owned = crate::deployment::ownership::owned_deployment_with_roots(
+            &target,
+            skill_name,
+            &self.roots,
+        );
+        let active = crate::deployment::shared_coord::is_active_shared_disk_state(owned);
+        self.ownership_cache
+            .borrow_mut()
+            .insert((idx, skill_name.to_string()), active);
+        active
+    }
+
+    fn any_shared_root_desirer(
+        &self,
+        skill_name: &str,
+        require_enabled_or_non_shared: bool,
+    ) -> bool {
+        let Some(entry) = self.library.skills.get(skill_name) else {
+            return false;
+        };
+        entry.desired_agents.iter().any(|id| {
+            let Some(meta) = self
+                .profiles_meta
+                .iter()
+                .find(|m| m.is_shared_agents_root && m.profile.id == *id)
+            else {
+                return false;
+            };
+            if !require_enabled_or_non_shared {
+                return true;
+            }
+            meta.profile.enabled
+                || entry
+                    .applied
+                    .get(id)
+                    .is_some_and(|rec| rec.mode != "shared")
+        })
+    }
+
     /// Display names of the Agents that see `skill_name`: those holding a
     /// SkillStar deployment of it, plus Agents that read the canonical root
     /// directly while the canonical folder exists (served by the root itself; their
     /// toggle reports `canonical_root_agent` instead of unlinking).
     pub fn for_skill(&self, skill_name: &str) -> Vec<String> {
-        let mut links = Vec::with_capacity(2); // most skills link to 1-2 agents
-        let canonical_present = ss_core::infra::paths::agents_skills_root()
-            .join(skill_name)
-            .exists();
-        let profiles = self.profiles;
-        for profile in profiles {
-            if !profile.has_global_skills() {
-                continue;
-            }
-            let visible = if crate::deployment::targets_canonical_root(&profile.global_skills_dir) {
+        let mut links = Vec::with_capacity(2);
+        let canonical_present = self.roots.canonical_root.join(skill_name).exists();
+        let entry = self.library.skills.get(skill_name);
+        let shared_tracked = self.any_shared_root_desirer(skill_name, false);
+        let shared_active = self.is_dir_entry_active(self.shared_dir_idx, skill_name)
+            && self.any_shared_root_desirer(skill_name, true);
+
+        for meta in &self.profiles_meta {
+            let visible = if meta.is_canonical_root {
                 canonical_present
             } else {
-                crate::deployment::shared_coord::is_skill_visible_for_profile(
-                    profile,
-                    skill_name,
-                    &self.library,
-                    profiles,
-                )
+                let physical_active = self.is_dir_entry_active(meta.dir_idx, skill_name);
+                if meta.is_shared_agents_root {
+                    if shared_tracked {
+                        physical_active
+                            && entry.is_some_and(|e| {
+                                e.desired_agents.iter().any(|id| id == &meta.profile.id)
+                            })
+                    } else {
+                        physical_active
+                    }
+                } else {
+                    physical_active
+                        || (meta.profile.enabled
+                            && meta.reads_shared_agents_skills
+                            && shared_active
+                            && entry.is_some_and(|e| {
+                                e.desired_agents.iter().any(|id| id == &meta.profile.id)
+                            }))
+                }
             };
             if visible {
-                links.push(profile.display_name.clone());
+                links.push(meta.profile.display_name.clone());
             }
         }
         links

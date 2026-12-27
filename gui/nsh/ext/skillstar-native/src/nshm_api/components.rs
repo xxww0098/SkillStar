@@ -4,9 +4,9 @@
 //! - [`MarkdownView`]: syntax-highlighted Markdown view backed by `nsh-base`.
 //! - [`GallerySurface`]: debug-only visual verification gallery (`SKILLSTAR_GUI_GALLERY=1`).
 
-use std::cell::Cell;
+use std::{cell::Cell, rc::Rc};
 
-use nsh_core::prelude::*;
+use nsh_core::{element::desktop::current_window, prelude::*};
 
 use crate::{
     chrome::{markdown, usage_meter},
@@ -14,11 +14,6 @@ use crate::{
     shell,
     theme::{self, ThemeMode},
 };
-
-thread_local! {
-    static SKY_TICK_STARTED: Cell<bool> = const { Cell::new(false) };
-    static SKY_ACTIVE: Cell<bool> = const { Cell::new(false) };
-}
 
 /// Register reusable native visual components in `"skillstar-native"`.
 pub fn register(registry: &mut Registry) {
@@ -51,34 +46,25 @@ pub struct SkyBackdropProps {
 pub fn SkyBackdrop(props: SkyBackdropProps) -> impl IntoElement {
     let active = props.active;
     let mode = props.mode;
-    let start_loop = SKY_TICK_STARTED.with(|started| {
-        if started.get() {
-            false
-        } else {
-            started.set(true);
-            true
+    let window = current_window();
+    let active_flag = Rc::new(Cell::new(active.get_untracked()));
+    let loop_active = Rc::clone(&active_flag);
+    spawn(async move {
+        loop {
+            let run = loop_active.get() && shell::sky::running_in(Some(&window));
+            if run {
+                shell::sky::advance();
+            }
+            timer(if run {
+                shell::sky::frame_delay()
+            } else {
+                shell::sky::idle_delay()
+            })
+            .await;
         }
     });
-    if start_loop {
-        spawn(async move {
-            loop {
-                let run = SKY_ACTIVE.with(Cell::get)
-                    && !theme::mode().get().is_light()
-                    && crate::motion::motion_enabled();
-                if run {
-                    shell::sky::advance();
-                }
-                timer(if run {
-                    shell::sky::frame_delay()
-                } else {
-                    shell::sky::idle_delay()
-                })
-                .await;
-            }
-        });
-    }
     effect(move || {
-        SKY_ACTIVE.with(|flag| flag.set(active.get()));
+        active_flag.set(active.get());
         let parsed = parse_mode(mode.get().as_ref());
         let current = untracked(|| theme::mode().get_untracked());
         if current != parsed {
@@ -111,8 +97,20 @@ pub fn UsageMeter(props: UsageMeterProps) -> impl IntoElement {
     let mode = props.mode;
     let now_secs = props.now_secs;
     let host = props.host;
+    let last_parsed = std::rc::Rc::new(std::cell::RefCell::new((
+        SharedString::default(),
+        parse_usage_window_json(""),
+    )));
     dynamic(move || {
-        let parsed = parse_usage_window_json(window_json.get().as_ref());
+        let raw = window_json.get();
+        let parsed = {
+            let mut slot = last_parsed.borrow_mut();
+            if slot.0 != raw {
+                slot.1 = parse_usage_window_json(raw.as_ref());
+                slot.0 = raw;
+            }
+            slot.1.clone()
+        };
         let loc = i18n::normalize_locale(locale.get().as_ref());
         let th = parse_mode(mode.get().as_ref());
         let now = now_secs.get() as i64;
@@ -207,5 +205,119 @@ pub fn GallerySurface() -> impl IntoElement {
     #[cfg(not(debug_assertions))]
     {
         view().into_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        sync::atomic::{AtomicBool, AtomicU32, Ordering},
+        time::Duration,
+    };
+
+    use nsh_core::{
+        element::desktop::{current_window, window},
+        platform::{ColorScheme, Idiom, Os},
+        prelude::*,
+    };
+    use nsh_engine::{EngineConfig, Environment, Root};
+    use nsh_testing::Headless;
+
+    use super::sky_backdrop;
+    use crate::{shell, test_support::WINDOW, theme};
+
+    static SEEN_FRAME: AtomicU32 = AtomicU32::new(0);
+    static MAIN_HANDLE_WAS_NONE: AtomicBool = AtomicBool::new(false);
+
+    #[component]
+    fn Harness() -> impl IntoElement {
+        let active = signal(true);
+        window().id("main").content(move || {
+            crate::motion::refresh();
+            theme::set_mode(theme::ThemeMode::Current);
+            MAIN_HANDLE_WAS_NONE.store(shell::main_handle().is_none(), Ordering::SeqCst);
+            let win = current_window();
+            let hide_win = win.clone();
+            effect(move || {
+                SEEN_FRAME.store(shell::sky::frame().get().0, Ordering::SeqCst);
+            });
+            view()
+                .size_full()
+                .relative()
+                .flex()
+                .flex_col()
+                .child(sky_backdrop().mode("current").active(active))
+                .child(text(move || format!("frame:{}", shell::sky::frame().get().0)))
+                .child(
+                    view()
+                        .test_id("pause")
+                        .w(px(80.0))
+                        .h(px(28.0))
+                        .child(text("pause"))
+                        .on_press(move |_: &PressEvent| active.set(false)),
+                )
+                .child(
+                    view()
+                        .test_id("resume-hidden")
+                        .w(px(120.0))
+                        .h(px(28.0))
+                        .child(text("resume-hidden"))
+                        .on_press(move |_: &PressEvent| {
+                            active.set(true);
+                            hide_win.hide();
+                        }),
+                )
+                .into_element()
+        })
+    }
+
+    #[test]
+    fn sky_backdrop_advances_frames_in_focused_window_and_pauses_when_inactive()
+    -> Result<(), String> {
+        SEEN_FRAME.store(0, Ordering::SeqCst);
+        MAIN_HANDLE_WAS_NONE.store(false, Ordering::SeqCst);
+        let mut app = Headless::start(EngineConfig {
+            viewport: WINDOW,
+            environment: Environment {
+                os: Os::MacOs,
+                idiom: Idiom::Desktop,
+                color_scheme: ColorScheme::Dark,
+                reduce_motion: false,
+                ..Environment::default()
+            },
+            ..EngineConfig::new(Root::of::<Harness>())
+        })
+        .map_err(|error| error.to_string())?;
+
+        app.wait_for("id:shell-sky")?;
+        // 模拟 TSX `<Window id="main">`：没有走 `shell::windows::main_window()`，
+        // 引擎线程上的 `shell::main_handle()` 为 None，星空仍须通过 `current_window()` 推进。
+        assert!(MAIN_HANDLE_WAS_NONE.load(Ordering::SeqCst));
+        app.wait_until(
+            "sky frames advance",
+            Duration::from_secs(2),
+            |_screen| SEEN_FRAME.load(Ordering::SeqCst) >= 2,
+        )?;
+
+        app.press("id:pause")?;
+        app.wait(shell::sky::frame_delay() + Duration::from_millis(20))?;
+        let paused_at = SEEN_FRAME.load(Ordering::SeqCst);
+        app.wait(Duration::from_millis(180))?;
+        assert_eq!(
+            SEEN_FRAME.load(Ordering::SeqCst),
+            paused_at,
+            "sky must pause when active is false"
+        );
+
+        app.press("id:resume-hidden")?;
+        app.wait(shell::sky::frame_delay() + Duration::from_millis(20))?;
+        let hidden_at = SEEN_FRAME.load(Ordering::SeqCst);
+        app.wait(Duration::from_millis(180))?;
+        assert_eq!(
+            SEEN_FRAME.load(Ordering::SeqCst),
+            hidden_at,
+            "sky must pause when the window is hidden"
+        );
+        Ok(())
     }
 }

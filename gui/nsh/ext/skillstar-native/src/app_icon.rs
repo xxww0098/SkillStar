@@ -1,9 +1,15 @@
 //! 不在应用包里运行时的 Dock 图标。
 //!
 //! macOS 只给 `.app` 包里的程序读 `CFBundleIconFile`，`./dev.sh`、`cargo run`
-//! 起的裸可执行文件在 Dock 里是通用的 exec 图标。[`platform::run`](crate::platform)
-//! 把界面交给 nsh 之前（主线程上）把品牌图设为应用图标；在应用包里（安装包里的
-//! `SkillStar.app`）就不动，沿用包里的 ICNS。
+//! 起的裸可执行文件在 Dock 里是通用的 exec 图标。不在包里时把品牌图设为应用图标；
+//! 在应用包里（安装包里的 `SkillStar.app`）就不动，沿用包里的 ICNS。
+//!
+//! 设的时机在激活策略之后。裸进程一上来是 `Prohibited`，Dock 是在策略切到 `Regular`
+//! 那一刻才给它建图标格的，新建的格子不取之前设的图（进程里读回来是品牌图，Dock
+//! 画的仍是通用 exec 图）。启动时这一刀是 nsh 的 `run_app` 进去后做的第一件事，外面
+//! 插不进去，所以 [`install_when_launched`] 排到主队列上，等它定下策略、事件循环
+//! 转起第一圈再设；运行时切回 `Regular` 的几处（[`crate::shell::background`]）是
+//! 切完当场再 [`install`] 一次。
 
 use std::path::Path;
 
@@ -16,6 +22,14 @@ pub(crate) fn install() {
     if let Err(error) = supply() {
         eprintln!("Dock icon: {error}");
     }
+}
+
+/// 把 [`install`] 排到主线程上，等 nsh 的 `run_app` 定下激活策略之后再跑。
+///
+/// 主队列由主线程的事件循环排空，而 `run_app` 切策略在进循环之前，所以排上的这一下
+/// 一定落在它后面。哪个线程调都行。
+pub(crate) fn install_when_launched() {
+    dispatch2::DispatchQueue::main().exec_async(install);
 }
 
 fn supply() -> anyhow::Result<()> {

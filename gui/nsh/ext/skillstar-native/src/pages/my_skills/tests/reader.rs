@@ -81,6 +81,7 @@ fn reader_translation_column() -> Result<(), String> {
     let mut app = open_with_state(&steps, reader_state());
     open_reader(&steps, &mut app, "hello world", |page| {
         page.reader_show_translation = true;
+        page.reader_display_mode = ss_core::translation::ReaderDisplayMode::Bilingual;
         page.reader_lookup = BTreeMap::from([("hello world".into(), "你好".into())]);
         page.reader_needs = vec![true];
     });
@@ -91,7 +92,12 @@ fn reader_translation_column() -> Result<(), String> {
     // 不在翻译中：没有转圈的扫把。
     let screen = app.screen();
     assert_eq!(screen.count("id:skill-md-translate-sweep"), Ok(0));
-    for id in ["skill-md-style", "skill-md-translate", "skill-md-close"] {
+    for id in [
+        "skill-md-style",
+        "skill-md-replace",
+        "skill-md-translate",
+        "skill-md-close",
+    ] {
         let bounds = screen
             .layout(&format!("id:{id}"))
             .map_err(|error| error.to_string())?
@@ -192,6 +198,81 @@ fn reader_translation_column() -> Result<(), String> {
     app.press("id:skill-md-translate")?;
     let showing = steps.step(&mut app, |page, _cx| page.reader_show_translation);
     assert!(!showing, "the translate button flips back to the original");
+    Ok(())
+}
+
+/// 替代原文模式：默认替代原文并隐藏样式按钮，已译段落原地替换为正文排版（标题层级补回），
+/// 未译 / 在途段落保留原文；点击切回双语；再点回替代原文；看原文时点击直接进入替代原文；禁译时报配置错。
+#[test]
+fn reader_replace_original_toggles_and_replaces_only_translated_prose() -> Result<(), String> {
+    let steps = Arc::new(Steps::new("step"));
+    let mut app = open_with_state(&steps, reader_state());
+    open_reader(
+        &steps,
+        &mut app,
+        "# Title\n\nhello world\n\n中文段落\n\nPending",
+        |page| {
+            page.reader_show_translation = true;
+            page.reader_lookup = BTreeMap::from([
+                ("# Title".into(), "标题".into()),
+                ("hello world".into(), "你好".into()),
+            ]);
+            page.reader_inflight = ["Pending".to_string()].into_iter().collect();
+            page.reader_needs = vec![true, true, false, true];
+        },
+    );
+    app.wait_for("id:skill-md-column")?;
+    // 默认即处于替代原文模式，样式按钮隐藏。
+    let mode = steps.step(&mut app, |page, _cx| page.reader_display_mode);
+    assert_eq!(mode, ss_core::translation::ReaderDisplayMode::Replace);
+    assert_eq!(app.screen().count("id:skill-md-style"), Ok(0));
+    app.wait_for("text:标题")?;
+    app.wait_for("text:你好")?;
+    app.wait_for("text:中文段落")?;
+    app.wait_for("id:skill-md-pending-3")?;
+    let screen = app.screen();
+    assert_eq!(screen.count("id:skill-md-prose-0 >> id:skill-md-original"), Ok(0));
+    assert_eq!(screen.count("id:skill-md-prose-0 >> id:skill-md-translation"), Ok(1));
+    assert_eq!(screen.count("id:skill-md-prose-1 >> id:skill-md-original"), Ok(0));
+    assert_eq!(screen.count("id:skill-md-prose-1 >> id:skill-md-translation"), Ok(1));
+    assert_eq!(screen.count("text:hello world"), Ok(0));
+    assert_eq!(screen.count("id:skill-md-prose-2 >> id:skill-md-original"), Ok(1));
+    assert_eq!(screen.count("id:skill-md-prose-3 >> id:skill-md-original"), Ok(1));
+
+    // 点击切到双语对照，样式按钮恢复。
+    app.press("id:skill-md-replace")?;
+    let mode = steps.step(&mut app, |page, _cx| page.reader_display_mode);
+    assert_eq!(mode, ss_core::translation::ReaderDisplayMode::Bilingual);
+    app.wait_for("id:skill-md-style")?;
+    assert_eq!(app.screen().count("id:skill-md-original"), Ok(4));
+
+    // 再次点击切回替代原文，样式按钮隐藏。
+    app.press("id:skill-md-replace")?;
+    let mode = steps.step(&mut app, |page, _cx| page.reader_display_mode);
+    assert_eq!(mode, ss_core::translation::ReaderDisplayMode::Replace);
+    app.wait_for_gone("id:skill-md-style", std::time::Duration::from_secs(2))?;
+
+    // 切到原文后再点替代原文，直接开启替代原文译文。
+    app.press("id:skill-md-translate")?;
+    assert!(!steps.step(&mut app, |page, _cx| page.reader_show_translation));
+    app.press("id:skill-md-replace")?;
+    let state = steps.step(&mut app, |page, _cx| {
+        (page.reader_show_translation, page.reader_display_mode)
+    });
+    assert_eq!(
+        state,
+        (true, ss_core::translation::ReaderDisplayMode::Replace)
+    );
+
+    // 上游禁译时点替代原文只升配置错误横幅。
+    steps.step(&mut app, |page, cx| {
+        page.reader_blocked = true;
+        page.reader_config_error = false;
+        cx.notify();
+    });
+    app.press("id:skill-md-replace")?;
+    assert!(steps.step(&mut app, |page, _cx| page.reader_config_error));
+    app.wait_for("id:skill-md-config-error")?;
     Ok(())
 }
 

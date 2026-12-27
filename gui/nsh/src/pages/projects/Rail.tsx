@@ -63,6 +63,7 @@ export function ProjectsRail(props: { store: ProjectsStore }) {
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 8,
+                    cursor: "pointer",
                   }}
                 >
                   <Image

@@ -142,6 +142,12 @@ pub(super) fn external_button(
         .into_element()
 }
 
+/// 纯图标按钮里图标的大小（pt）。
+const ICON_GLYPH: f32 = 14.0;
+
+/// 关于页的纯图标按钮（看发布页、打开数据目录）。裸 `view()` 竖着排子元素，
+/// `justify_center()` 管的只是上下：定尺寸的按钮要写齐 `.flex().items_center()`，
+/// 图标才落在正中。
 pub(super) fn about_icon_button(
     id: &'static str,
     name: &str,
@@ -153,6 +159,8 @@ pub(super) fn about_icon_button(
         .label(label.clone())
         .size(px(30.0))
         .rounded(px(9.0))
+        .flex()
+        .items_center()
         .justify_center()
         .border_1()
         .border_color(Token::Border.color(m))
@@ -160,7 +168,14 @@ pub(super) fn about_icon_button(
         .cursor_pointer()
         .hover(move |s| s.bg(Token::PanelHover.color(m)))
         .tooltip(crate::chrome::tip(label))
-        .child(crate::icons::icon(name, 14.0, Token::FgMuted.color(m)))
+        .child(
+            // 图标自己的框，测试按它量居不居中。尺寸写死：按钮要是竖向列，auto 宽的层
+            // 会被拉满、跟着居中，里面的图标却还在左边。
+            view()
+                .test_id(&format!("{id}-glyph"))
+                .size(px(ICON_GLYPH))
+                .child(crate::icons::icon(name, ICON_GLYPH, Token::FgMuted.color(m))),
+        )
 }
 
 fn brand(page: &SettingsPage, cx: &PageCx) -> AnyElement {

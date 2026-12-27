@@ -110,6 +110,7 @@ fn brand(shell: &Shell) -> AnyElement {
         .role(AccessibilityRole::Button)
         .label(brand_tip.clone())
         .tooltip(chrome::tip(brand_tip))
+        .cursor_pointer()
         .on_press(|_event: &PressEvent| {
             // 打开浏览器是平台的事，结果不用等。
             let _opened = open_url(REPOSITORY_URL);

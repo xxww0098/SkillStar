@@ -36,6 +36,24 @@ thread_local! {
     /// 画好的 `data:` URI。键是 SVG 源的地址和颜色。
     static PAINTED: RefCell<HashMap<(*const str, Hsla), SharedString>> =
         RefCell::new(HashMap::new());
+    /// 按十六进制色值缓存的 `data:` URI（供 TSX `BrandAssets.uiIconUri` 复用）。
+    static PAINTED_HEX: RefCell<HashMap<(*const str, String), SharedString>> =
+        RefCell::new(HashMap::new());
+}
+
+/// 图标按十六进制色值画好后的 URI（缓存的，供 `BrandAssets` 调用）。
+pub(crate) fn painted_hex(name: &str, color_hex: &str) -> SharedString {
+    let Some(svg) = source(name) else {
+        return SharedString::default();
+    };
+    let key = (svg as *const str, color_hex.to_owned());
+    PAINTED_HEX.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| svg_uri(svg.replace("currentColor", color_hex).as_bytes()))
+            .clone()
+    })
 }
 
 /// `svg` 的描边换成 `color`。
@@ -486,6 +504,15 @@ glyphs! {
         "M7 2h1",
         "M22 22l-5-10-5 10",
         "M14 18h6",
+    ],
+    "replaceText" => [
+        "M3 4h7",
+        "M3 8h5",
+        "M14 4h2a3 3 0 0 1 3 3v2.5",
+        "M16.5 7L19 9.5L21.5 7",
+        "M14 13.5h5a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z",
+        "M9 19.5H8a3 3 0 0 1-3-3v-3.5",
+        "M2.5 15.5L5 13L7.5 15.5",
     ],
     "fileText" => [
         "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z",

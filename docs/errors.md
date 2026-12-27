@@ -4,6 +4,34 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。每条只留现象、根因、规则和自检；改动清单、变异验证与真机复核的逐轮过程不写进来（git 与测试是它们的出处），被后来的代码推翻的说法就地改掉或连条删掉。
 
+## 2026-12-27 - 关于页两个纯图标按钮（看发布页、打开数据目录）的图标贴在左边：裸 `view()` 是竖向列，`justify_center()` 管的只是上下
+
+- Symptom: 设置 → 关于里，版本卡右上的「查看发布页」和环境卡末尾的「打开数据目录」这两个 30×30 的纯图标按钮（[`about.rs`](../gui/nsh/ext/skillstar-native/src/pages/settings/view/about.rs) 的 `about_icon_button`），图标上下居中、整体偏左 7 pt。全库定尺寸的图标按钮只有这一处写错，别处都是 `.flex().items_center().justify_center()`。
+- Root cause: nsh 的 `Style::default()` 取 React Native 默认值：`display: flex` 加 `flexDirection: column`，不写 `.flex()` 的 `view()` 把子元素**竖着**排。`justify_center()` 是主轴居中，在竖向列上管的是上下；交叉轴（左右）没写 `items_center()` 就按起点排，图标贴左。代码读起来像居中了，也没有用例量过这两个按钮。TSX 的 `<View>` 同理。
+- Fix: `about_icon_button` 写齐 `.flex().items_center().justify_center()`；图标套一层尺寸写死的框挂 `<id>-glyph`，用例量它和按钮的中心重合。
+- Self-check: `cargo test -p ss-gui-nshm --locked -- about_icon_buttons_center_their_glyphs`（拿掉 `items_center()` 即红：图标中心比按钮中心偏左 7 pt）。新写定尺寸的图标按钮，三个一起写。量图标居不居中别拿 auto 宽的包装层量：按钮若是竖向列，它会被 `align-items: stretch` 拉满、跟着居中，里面的图标却还在左边，是用例的假绿（2026-12-27 实测：30×30 的按钮里，auto 宽的层被量成 28×14、中心与按钮重合，断言照过）。
+
+## 2026-12-27 - `./dev.sh` 起的 SkillStar 在 Dock 里是通用 exec 图：启动时设的应用图标不跟 nsh `run_app` 切激活策略时新建的图标格走
+
+- Symptom: `./dev.sh`（`cargo run`）起的裸可执行文件，Dock 里名字是 `skillstar`、图是通用的 exec 图；安装包里的 `SkillStar.app` 正常。[`app_icon.rs`](../gui/nsh/ext/skillstar-native/src/app_icon.rs) 启动时那一刀明明调了，没有 `Dock icon:` 报错，进程里读 `applicationIconImage` 也是品牌图。
+- Root cause: 下面 2026-12-18 那条的坑二在启动时同样成立，只是那一刀换了人落。裸进程一上来是 `Prohibited`，Dock 在激活策略切到 `Regular` 的那一刻才给它建图标格，新建的格子不取之前设的图；nsh 的 `run_app` 进去第一件事就是切策略，而入口把设图标放在调 `run_app` 之前。Kit 时代启动有图标是那一刀的顺序不同，搬进 nsh 时调用点照搬、顺序反了。无头用例和读属性都看不出：读回来一直是品牌图，只有 Dock 画的是另一张。nsh 自己的 `AppOptions::icon` 就是切完策略才设的。
+- Fix: 启动那一刀改成排到主队列上（`app_icon::install_when_launched`），等 `run_app` 切完策略、事件循环转起第一圈再设；运行时切回 `Regular` 的（[`background.rs`](../gui/nsh/ext/skillstar-native/src/shell/background.rs) 的 `set_policy`）照旧切完当场再设。在应用包里两处都是空操作。
+- Self-check: 裸可执行文件的 Dock 图标只能上真机看 Dock，别读 `applicationIconImage`。怀疑顺序又反了，先找「最后一次切激活策略」和「设图标」的先后，设图标必须在它之后：启动时那一次切在 `run_app` 里面，外面只能排队到它后面，nsh 升级后 `run_app` 头部要是多切一刀，这里会悄悄失效。要单独验机制，拿一个几十行的 AppKit 裸程序两种顺序各跑一次：先 `setApplicationIconImage` 再 `setActivationPolicy(.regular)`，Dock 是 exec 图；反过来是品牌图（macOS 27.2，2026-12-27 实测）。
+
+## 2026-12-26 - 技能详情栏反复按智能体开关时画面闪动、偶发突然滚回顶部：同技能异步重查前清空 `drawer_extras`
+
+- Symptom: 「我的技能」右侧详情栏里反复点击智能体部署开关（总开关「全部」或单个开关）时，画面会闪动一下，偶发整个滚动区突然跳回顶部。
+- Root cause: 开关落盘后经 `after_link_change` → `reload_after_import` → `load_skills()` 回调触发 `inspect_drawer`。`actions/recovery.rs` 的 `MySkillsPage::inspect_drawer` 在派发后台 `worker.inspect_drawer` 之前无条件把 `self.drawer_extras` 清成 `DrawerExtrasDto::default()`；在 worker 返回前的空窗期（十余至数十毫秒），`drawer-beside-skills-card` 等区块短暂消失导致下方「智能体部署」向上闪跳、`skill-detail-scroll` 内容高度骤减，若 `nsh-platform-macos` 的 `Phase::Idle` tick 恰好命中空窗期，`rest_at` 会把滚动偏移永久夹回缩小后的上限。
+- Fix: 在 `MySkillsPage` 增加 `drawer_extras_skill` 记录当前 `drawer_extras` 的归属技能名；`inspect_drawer` 刷新同一技能时保留旧内容直到新结果落盘，仅在切换技能或收起抽屉时立即清空，且同步假桥分支只在内容变化或出错时 `cx.notify()`。关闭按钮（`detail_track_view.rs`）与卸载收起（`actions.rs`）同步调用 `inspect_drawer` 以取消在途重查并清空；`skill-detail-scroll` 按技能名加 `.key(...)` 以固定同技能对位、切技能自然回到顶部。
+- Self-check: `cargo test -p ss-gui-nshm --locked -- my_skills::tests::drawer`（含异步阻塞闸门回归 `master_toggle_keeps_drawer_extras_and_scroll_while_reinspect_is_in_flight`）。
+
+## 2026-12-26 - 翻译出现部分段落「重试」或点重试仍失败：机翻无重试且不失效连接池、fill 跳过缓存命中
+
+- Symptom: SKILL.md 双语阅读器里部分英文段落正常译出，另一些停在「重试」；即使上游接口本身正常，再次点击「重试」也可能继续失败或反复出现。
+- Root cause: ① `crates/ss-core/src/translation/engine.rs` 的机翻与大模型请求都是单次请求，遇到连接池旧连接断开、代理抖动、HTTP `429`/`408`/`5xx` 或空响应都不重试，也不调用 `invalidate_probe_http_client()` 清理连接池；机翻走 `GET` query 传原文，长段 UTF-8/Markdown 有 URL 长度风险；大模型路径未用 `probe_http_client_for_url`，回环地址也会被送进代理。② `fill()` 对机翻并发 4 路且不去重，放大限流与连接丢弃；日志只打 `{error}` 丢了底层原因链。③ `parse_gtx` 遇到 `value[0]` 里非字符串的元信息段会直接返回 `None` 报空响应。④ `fill()` 把已命中缓存的条目直接跳过、不放进 `FillReport.done`，并发任务或上一轮落盘后，阅读器会把这些条目当成缺失写入 `reader_failed`，点重试再次命中缓存并再次被跳过。
+- Fix: 机翻改 `POST`（query 参数 + form `q`）并启用 `ss-core` 的 `reqwest` `form` feature；机翻与大模型统一经 `probe_http_client_for_url` 与最多 3 次重试（传输/空响应失效连接池，`429` 认 `Retry-After` 限幅退避，`400`/`401`/`403`/`404` 立即失败）；`parse_gtx` 跳过非字符串段；`chunks` 对无空格长中文补标点与硬上限切分；`fill()` 去重、机翻降为 2 路、缓存命中直接带回 `done`、日志用 `{error:#}`、连续 2 批全空熔断；阅读器 `translate_reader` 在发请求前先吸收磁盘缓存命中。
+- Self-check: `cargo test -p ss-core --locked -- translation` 与 `cargo test -p ss-gui-nsh --locked reader`（含回环 mock 丢连接 / 429 / 503 / 400 / 401、非字符串 GTX 段、缓存命中不漏报、并发缓存命中免重试回归）。
+
 ## 2026-12-24 - TSX 折叠侧栏的按钮重叠，深色工作区的文字变黑
 
 - 侧栏从横排切到纵排后，数字 `flex: 0` 把主轴基准长度设成零，图标仍然绘制。固定高度的纵排按钮用 `flex: "none"`，测试同时量三个点击区的高度和间距。
@@ -60,9 +88,9 @@
 
 - Symptom: 0.3.1 里打开「后台运行」、点红色关闭按钮，主窗不见了、`⌘Tab` 也不列，Dock 里的图标却一直留着。文档当时写的是「Dock 图标变暗」，macOS 27 上量像素是隐与不隐完全一样。
 - Root cause: 后台运行的「藏」是应用级隐藏（`NSApp.hide`），它只管焦点和 `⌘Tab`。Dock 图标由激活策略决定，与隐藏无关；「Dock 图标」开关切的是策略，0.3.1 里只在启动和改开关时动它。
-- Fix: 关主窗藏起应用之后另切到 `Accessory`，记在 [`background.rs`](../gui/kit/src/background.rs) 的 `StowedDockIcon` 全局里；把主窗带回屏上的入口（再次启动与 Dock 点击汇合的 `focus_main`、带任务的退出确认、主窗被激活）先放回图标再激活。菜单栏图标留不留按「此刻有没有 Dock 图标」算（`ShellView::dock_icon_shown`）：额度入口关着、图标又被摘掉时，菜单栏图标顶上来当入口，图标放回时再撤。
+- Fix: 关主窗藏起应用之后另切到 `Accessory`，记在 [`background.rs`](../gui/nsh/ext/skillstar-native/src/shell/background.rs) 的收起状态里（Kit 时是全局 `StowedDockIcon`，nsh 版是 `desktopWiring.ts` 的 `dockStowed`）；把主窗带回屏上的入口（再次启动与 Dock 点击汇合的 `focus_main`、带任务的退出确认、主窗被激活）先放回图标再激活。菜单栏图标留不留按「此刻有没有 Dock 图标」算（`ShellView::dock_icon_shown`）：额度入口关着、图标又被摘掉时，菜单栏图标顶上来当入口，图标放回时再撤。
 - 坑一：生产里 `window.root::<ShellView>()` 是空的。GPUI Kit 的 `open_window` 把内容再包一层 `base::Root`，窗口的根是 `Root`，壳在它里面。无头测试的 `mount` 自己写 `Root::new(shell)`，只看得出这一层，按壳找根视图在真机上会静默跳过托盘重算。要 `window.root::<base::Root>()` 再 downcast。
-- 坑二：裸可执行文件（`./dev.sh`、`cargo run`）的图标格回来时是通用的 exec 图。启动时 `setApplicationIconImage` 设的图（[app_icon.rs](../gui/kit/src/app_icon.rs)）不跟 Dock 重建的图标格走，切回 `Regular` 之后要再设一次；在应用包里那一步是空操作，包里的 ICNS 本来就在。
+- 坑二：裸可执行文件（`./dev.sh`、`cargo run`）的图标格回来时是通用的 exec 图。启动时 `setApplicationIconImage` 设的图（[app_icon.rs](../gui/nsh/ext/skillstar-native/src/app_icon.rs)）不跟 Dock 重建的图标格走，切回 `Regular` 之后要再设一次；在应用包里那一步是空操作，包里的 ICNS 本来就在。启动时那一次切策略（nsh 的 `run_app`）同样会甩掉它，见 2026-12-27 那条。
 - 已知边界: 系统取消隐藏而不激活（「显示全部」）时主窗回到屏上、图标仍摘着，相当于「Dock 图标」开关关着的样子，菜单栏图标留着当入口；点进主窗才放回。
 - Self-check: 真机上开后台运行 → 关主窗：Dock 里没有图标；再次启动、托盘菜单「显示 SkillStar」、额度窗里跳进工作台：图标回来且是品牌图；额度入口关着时再做一遍，关窗后菜单栏图标出现、主窗回来后消失。无头测试只钉得住标记的进出与托盘的去留规则（`Tray` 在测试里是 `None`），托盘重算对不对只能上真机。探针里「取消隐藏」「激活」之后隔半秒再读状态，与上一条同理。
 

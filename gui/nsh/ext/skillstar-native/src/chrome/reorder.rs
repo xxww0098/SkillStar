@@ -56,7 +56,7 @@ mod demo;
 
 use handle::grip;
 use motion::{Motion, Phase};
-use registry::{area_laid_out, area_of, clear_hover, hovered, set_hovered, settle_hover};
+use registry::{area_laid_out, area_of, clear_hover, hover_signal, set_hovered, settle_hover};
 
 #[cfg(test)]
 pub(crate) use pose_log::{LoggedPose, POSE_LOG, page_owner};
@@ -132,12 +132,6 @@ thread_local! {
         RefCell::new(std::collections::HashMap::new());
     /// 帧泵任务是否在跑（拖动与落位的逐帧重画）。
     static PUMPING: Cell<bool> = const { Cell::new(false) };
-    /// 悬停着的手柄，按（页面、列表、行）键控。整页重画把行整个重来，
-    /// 悬停状态不能跟着某一轮渲染走——不然每次重画都把手柄暗下去
-    /// （Kit 里这是 keyed window state）。行删掉后的条目留着：行 id 集合
-    /// 有限，一条几十字节，不值得为清理多养一套登记。
-    static HOVER: RefCell<std::collections::HashMap<(usize, List, String), bool>> =
-        RefCell::new(std::collections::HashMap::new());
     /// 各行最近一次布局报来的框（行框坐标系），按（页面、列表、行）记。渲染问 pose 要用行此刻的框，
     /// 而每次渲染新建的行元素要等这一帧布局时才报自己的框——渲染时读它只会读到空的（2026-12-22
     /// 真机上被拖的行因此多平移了一个行框中心，宽行整行飞出窗口）。
@@ -586,16 +580,12 @@ pub(crate) fn draggable<P: 'static>(
             slot_for_layout.area.set(*bounds);
             area_laid_out(&item_for_layout, *bounds);
         })
-        .on_mouse_enter(cx.listener(move |_page, cx, _event: &MouseEvent| {
-            if set_hovered(&item_for_enter, true) {
-                cx.notify();
-            }
-        }))
-        .on_mouse_leave(cx.listener(move |_page, cx, _event: &MouseEvent| {
-            if set_hovered(&item_for_leave, false) {
-                cx.notify();
-            }
-        }))
+        .on_mouse_enter(move |_event: &MouseEvent| {
+            set_hovered(&item_for_enter, true);
+        })
+        .on_mouse_leave(move |_event: &MouseEvent| {
+            set_hovered(&item_for_leave, false);
+        })
         .claim_touches(
             TouchClaim::on_move().capture().ask(cx.listener(
                 move |_page, cx, request: &ClaimRequest| {

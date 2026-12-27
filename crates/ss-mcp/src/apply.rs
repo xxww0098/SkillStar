@@ -253,6 +253,21 @@ fn write_receipt(receipt: &Receipt) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(receipt)?)?;
     std::fs::rename(&tmp, &path)?;
+    if receipt.deployment_status == DeploymentStatus::Applied
+        && let Some(parent) = path.parent()
+    {
+        let by_plan = parent.join(".by-plan");
+        if std::fs::create_dir_all(&by_plan).is_ok() {
+            let marker = by_plan.join(format!("{}.json", receipt.plan_id));
+            let body = serde_json::json!({
+                "plan_hash": receipt.plan_hash,
+                "applied": true
+            });
+            if let Ok(bytes) = serde_json::to_vec(&body) {
+                std::fs::write(&marker, bytes).ok();
+            }
+        }
+    }
     Ok(())
 }
 

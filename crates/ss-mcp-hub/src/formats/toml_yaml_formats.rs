@@ -6,7 +6,7 @@ use crate::edit::toml_lossless::{parse_toml, patch_toml_entry};
 use crate::edit::yaml_lossless::{parse_yaml, patch_yaml_section_entry};
 use crate::env_refs::{normalize_imported_env_syntax, single_env_var_ref};
 use crate::error::{McpHubError, McpHubResult};
-use crate::formats::FileSyncOutcome;
+use crate::formats::{BatchFileSyncOutcome, FileSyncOutcome};
 use crate::model::{McpFormat, McpServer, RemovalScope, Transport};
 use crate::targets::BuiltInTargetSpec;
 use regex::Regex;
@@ -282,6 +282,56 @@ fn build_toml_table(
     (out, BTreeSet::new())
 }
 
+pub(super) fn sync_toml_servers_at_path(
+    spec: &BuiltInTargetSpec,
+    path: &Path,
+    removals: &[String],
+    writes: &[(&McpServer, BTreeSet<String>)],
+) -> McpHubResult<BatchFileSyncOutcome> {
+    let mut outcome = BatchFileSyncOutcome::default();
+    let existing = read_lossless(path)?;
+    if existing.is_none() && writes.is_empty() {
+        return Ok(outcome);
+    }
+    let (raw_opt, mut text, pres) = match &existing {
+        Some((raw, txt, pr, _)) => (Some(raw.as_slice()), txt.clone(), *pr),
+        None => (None, String::new(), TextPreservation::default()),
+    };
+    let doc = parse_toml(&text)?;
+    let section = doc.get("mcp_servers").and_then(|v| v.as_table());
+    let mut changed = false;
+
+    for server_name in removals {
+        if section.is_some_and(|m| m.contains_key(server_name)) {
+            text = patch_toml_entry(&text, "mcp_servers", server_name, None)?;
+            changed = true;
+        }
+    }
+
+    for (server, prev_tools_off) in writes {
+        let old_tbl = section
+            .and_then(|m| m.get(&server.name))
+            .and_then(|v| v.as_table());
+        let (new_tbl, applied_tools) =
+            build_toml_table(spec.format, server, old_tbl, prev_tools_off);
+        if old_tbl != Some(&new_tbl) {
+            text = patch_toml_entry(&text, "mcp_servers", &server.name, Some(&new_tbl))?;
+            changed = true;
+        }
+        outcome.succeeded_writes.insert(server.name.clone());
+        if !applied_tools.is_empty() {
+            outcome
+                .applied_tools_off
+                .insert(server.name.clone(), applied_tools);
+        }
+    }
+
+    if changed {
+        let _ = write_lossless_with_backup(path, raw_opt, &text, &pres)?;
+    }
+    Ok(outcome)
+}
+
 pub fn write_toml_server(
     spec: &BuiltInTargetSpec,
     path: &Path,
@@ -503,6 +553,66 @@ fn yaml_str_map(val: Option<&serde_yaml::Value>) -> BTreeMap<String, String> {
         }
     }
     out
+}
+
+pub(super) fn sync_yaml_servers_at_path(
+    spec: &BuiltInTargetSpec,
+    path: &Path,
+    removals: &[String],
+    writes: &[(&McpServer, BTreeSet<String>)],
+) -> McpHubResult<BatchFileSyncOutcome> {
+    let mut outcome = BatchFileSyncOutcome::default();
+    let existing = read_lossless(path)?;
+    if existing.is_none() && writes.is_empty() {
+        return Ok(outcome);
+    }
+    let (raw_opt, mut text, pres) = match &existing {
+        Some((raw, txt, pr, _)) => (Some(raw.as_slice()), txt.clone(), *pr),
+        None => (None, String::new(), TextPreservation::default()),
+    };
+    let doc = parse_yaml(&text)?;
+    let section_key = if spec.format == McpFormat::Goose {
+        "extensions"
+    } else {
+        "mcp_servers"
+    };
+    let section = doc
+        .get(serde_yaml::Value::String(section_key.into()))
+        .and_then(|v| v.as_mapping());
+    let mut changed = false;
+
+    for server_name in removals {
+        if section.is_some_and(|m| m.contains_key(serde_yaml::Value::String(server_name.clone()))) {
+            text = patch_yaml_section_entry(&text, section_key, server_name, None)?;
+            changed = true;
+        }
+    }
+
+    for (server, prev_tools_off) in writes {
+        let old_map = section
+            .and_then(|m| m.get(serde_yaml::Value::String(server.name.clone())))
+            .and_then(|v| v.as_mapping());
+        let (new_val, applied_tools) = if spec.format == McpFormat::Goose {
+            (build_goose_yaml_entry(server, old_map)?, BTreeSet::new())
+        } else {
+            build_hermes_yaml_entry(server, old_map, prev_tools_off)
+        };
+        if old_map != new_val.as_mapping() {
+            text = patch_yaml_section_entry(&text, section_key, &server.name, Some(&new_val))?;
+            changed = true;
+        }
+        outcome.succeeded_writes.insert(server.name.clone());
+        if !applied_tools.is_empty() {
+            outcome
+                .applied_tools_off
+                .insert(server.name.clone(), applied_tools);
+        }
+    }
+
+    if changed {
+        let _ = write_lossless_with_backup(path, raw_opt, &text, &pres)?;
+    }
+    Ok(outcome)
 }
 
 pub fn write_yaml_server(

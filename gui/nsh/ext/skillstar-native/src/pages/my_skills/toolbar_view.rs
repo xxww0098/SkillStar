@@ -226,6 +226,7 @@ fn agent_filter_strip(
                 .h(px(26.0))
                 .px(px(8.0))
                 .rounded(px(7.0))
+                .cursor_pointer()
                 .text_size(px(11.0))
                 .text_color(if page.state.agent_filter.is_none() {
                     Token::Accent.color(theme)
@@ -256,6 +257,7 @@ fn agent_filter_strip(
             .justify_center()
             .size(px(28.0))
             .rounded(px(7.0))
+            .cursor_pointer()
             .text_size(px(11.0))
             .text_color(if active {
                 Token::Accent.color(theme)
@@ -357,6 +359,7 @@ fn origin_or_count(
         .px(px(10.0))
         .rounded(px(10.0))
         .border_1()
+        .cursor_pointer()
         .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(Token::Fg.color(theme));

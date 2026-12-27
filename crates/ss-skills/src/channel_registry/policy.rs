@@ -26,6 +26,10 @@ impl SkillMutationPolicy for ChannelAwarePolicy {
         super::managed_repository_for_skill(skill_id).map_err(anyhow::Error::from)
     }
 
+    fn managed_skill_repositories(&self) -> anyhow::Result<std::collections::HashMap<String, u64>> {
+        super::subscription_store::managed_skill_repositories().map_err(anyhow::Error::from)
+    }
+
     fn on_bulk_skill_removal(&self, skill_ids: &[String]) -> anyhow::Result<()> {
         super::prune_removed_skills(skill_ids)
             .map(|_| ())

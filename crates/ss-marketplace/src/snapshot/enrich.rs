@@ -99,6 +99,7 @@ async fn write_round(
         });
     }
 
+    let mut batched: Vec<(String, Option<String>)> = Vec::new();
     while let Some(joined) = set.join_next().await {
         let (skill_key, source, description) = match joined {
             Ok(result) => result,
@@ -107,15 +108,23 @@ async fn write_round(
                 continue;
             }
         };
-        // One write per page. The repo list reads between fetches; holding
-        // every row for the slowest page is what made the grid wait.
-        if let Err(err) = with_conn(|conn| write_descriptions(conn, &[(skill_key, description)])) {
-            warn!(target: "marketplace_snapshot", error = %err, "description backfill write failed");
-            continue;
-        }
         if report_repo {
+            // One write per page so the open repo list repaints progressively.
+            if let Err(err) =
+                with_conn(|conn| write_descriptions(conn, &[(skill_key, description)]))
+            {
+                warn!(target: "marketplace_snapshot", error = %err, "description backfill write failed");
+                continue;
+            }
             note_repo_description_write(&source);
+        } else {
+            batched.push((skill_key, description));
         }
+    }
+    if !batched.is_empty()
+        && let Err(err) = with_conn(|conn| write_descriptions(conn, &batched))
+    {
+        warn!(target: "marketplace_snapshot", error = %err, "batched description backfill write failed");
     }
 }
 
@@ -184,15 +193,15 @@ pub(crate) fn round_running(source: &str) -> bool {
 fn pending_description_candidates(conn: &Connection) -> Result<Vec<(String, String, String)>> {
     let retry_cutoff = (Utc::now() - Duration::days(ENRICH_RETRY_DAYS)).to_rfc3339();
     let mut stmt = conn
-        .prepare(
+        .prepare_cached(
             "SELECT s.skill_key, s.source, s.name,
-                    COALESCE(MIN(l.rank), 1000000) AS best_rank
-             FROM marketplace_skill s
-             LEFT JOIN marketplace_listing l ON l.skill_key = s.skill_key
-             WHERE s.description = ''
+                    MIN(l.rank) AS best_rank
+             FROM marketplace_listing l
+             INNER JOIN marketplace_skill s ON s.skill_key = l.skill_key
+             WHERE l.rank <= ?2
+               AND s.description = ''
                AND (s.description_sync_at IS NULL OR s.description_sync_at < ?1)
              GROUP BY s.skill_key
-             HAVING best_rank <= ?2
              ORDER BY best_rank ASC, s.installs DESC
              LIMIT ?3",
         )

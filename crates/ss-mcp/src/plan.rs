@@ -74,7 +74,7 @@ pub fn create_plan(draft: PlanDraft, now: DateTime<Utc>) -> Result<Option<Deploy
         anyhow::bail!("a plan has at most 8 skills");
     }
     let agent_id = draft.agent_ids[0].clone();
-    let profile_ok = ss_skills::agents::list_profiles()
+    let profile_ok = ss_skills::agents::list_profile_specs()
         .iter()
         .any(|profile| profile.id == agent_id && profile.has_project_skills());
     if !profile_ok {
@@ -156,6 +156,36 @@ pub fn pending_project_skill_plan(project_root: &Path) -> Result<Option<PendingP
     pending_project_skill_plan_at(project_root, Utc::now())
 }
 
+type PlanCacheMap = std::collections::HashMap<PathBuf, (u64, u128, DeploymentPlan)>;
+
+static PLAN_CACHE: std::sync::LazyLock<std::sync::RwLock<PlanCacheMap>> =
+    std::sync::LazyLock::new(|| std::sync::RwLock::new(std::collections::HashMap::new()));
+
+fn inspect_plan_cached<R>(path: &Path, f: impl FnOnce(&DeploymentPlan) -> R) -> Option<R> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime_nanos = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    let len = meta.len();
+    if let Ok(guard) = PLAN_CACHE.read()
+        && let Some((c_len, c_mtime, plan)) = guard.get(path)
+        && *c_len == len
+        && *c_mtime == mtime_nanos
+    {
+        return Some(f(plan));
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let plan: DeploymentPlan = serde_json::from_slice(&bytes).ok()?;
+    let out = f(&plan);
+    if let Ok(mut guard) = PLAN_CACHE.write() {
+        guard.insert(path.to_path_buf(), (len, mtime_nanos, plan));
+    }
+    Some(out)
+}
+
 pub(crate) fn pending_project_skill_plan_at(
     project_root: &Path,
     now: DateTime<Utc>,
@@ -181,7 +211,8 @@ pub(crate) fn pending_project_skill_plan_at(
         Err(err) => return Err(err).with_context(|| format!("read {}", plans_dir.display())),
     };
 
-    let mut matching: Vec<DeploymentPlan> = Vec::new();
+    let mut seen_paths = std::collections::HashSet::new();
+    let mut matching: Vec<(String, DeploymentPlan)> = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|s| s.to_str()) != Some("json") {
@@ -190,29 +221,45 @@ pub(crate) fn pending_project_skill_plan_at(
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        let Ok(bytes) = std::fs::read(&path) else {
+        let Some(matched) = inspect_plan_cached(&path, |plan| {
+            if plan.plan_id != stem || now > plan.expires_at {
+                return None;
+            }
+            let matches_root = if plan.root == canonical_root {
+                true
+            } else {
+                std::fs::canonicalize(&plan.root).unwrap_or_else(|_| PathBuf::from(&plan.root))
+                    == observed.root
+            };
+            matches_root.then(|| (stem.to_string(), plan.clone()))
+        }) else {
             continue;
         };
-        let Ok(plan) = serde_json::from_slice::<DeploymentPlan>(&bytes) else {
-            continue;
-        };
-        if verify_plan(&plan, stem, now).is_err() {
-            continue;
+        seen_paths.insert(path);
+        if let Some(pair) = matched {
+            matching.push(pair);
         }
-        let plan_canonical = std::fs::canonicalize(&plan.root)
-            .unwrap_or_else(|_| PathBuf::from(&plan.root));
-        if plan_canonical == observed.root {
-            matching.push(plan);
-        }
+    }
+    let has_stale = PLAN_CACHE.read().is_ok_and(|guard| {
+        guard
+            .keys()
+            .any(|p| p.starts_with(&plans_dir) && !seen_paths.contains(p))
+    });
+    if has_stale && let Ok(mut guard) = PLAN_CACHE.write() {
+        guard.retain(|p, _| !p.starts_with(&plans_dir) || seen_paths.contains(p));
     }
 
     matching.sort_by(|left, right| {
         right
+            .1
             .created_at
-            .cmp(&left.created_at)
-            .then_with(|| right.plan_id.cmp(&left.plan_id))
+            .cmp(&left.1.created_at)
+            .then_with(|| right.1.plan_id.cmp(&left.1.plan_id))
     });
-    let Some(latest) = matching.into_iter().next() else {
+    let Some(latest) = matching
+        .into_iter()
+        .find_map(|(stem, plan)| verify_plan(&plan, &stem, now).ok().map(|()| plan))
+    else {
         return Ok(None);
     };
     if is_plan_applied(&latest.plan_id, &latest.plan_hash) {
@@ -292,6 +339,17 @@ fn verify_plan(plan: &DeploymentPlan, expected_id: &str, now: DateTime<Utc>) -> 
 
 fn is_plan_applied(plan_id: &str, plan_hash: &str) -> bool {
     let receipts_dir = ss_core::infra::paths::state_dir().join("project-skill-receipts");
+    let by_plan_dir = receipts_dir.join(".by-plan");
+    if by_plan_dir.is_dir() {
+        let marker = by_plan_dir.join(format!("{plan_id}.json"));
+        if let Ok(bytes) = std::fs::read(&marker)
+            && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        {
+            return val.get("plan_hash").and_then(|v| v.as_str()) == Some(plan_hash)
+                && val.get("applied").and_then(|v| v.as_bool()) == Some(true);
+        }
+        return false;
+    }
     let Ok(entries) = std::fs::read_dir(&receipts_dir) else {
         return false;
     };

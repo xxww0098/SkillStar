@@ -10,12 +10,31 @@
 //! than the comparison window or stamped later than `now` (another clock),
 //! so the view never claims history it cannot draw.
 
-use super::McpCallRecord;
 use super::store;
 use chrono::{DateTime, Duration, Local, LocalResult, NaiveDateTime, NaiveTime, Timelike};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
+
+/// Zero-copy JSONL call record used while streaming the activity log so
+/// `activity()` allocates strings only for the handful of distinct server,
+/// tool, agent, and failure keys rather than once per call line.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BorrowedCall<'a> {
+    at_ms: i64,
+    #[serde(borrow)]
+    agent: Cow<'a, str>,
+    #[serde(borrow)]
+    server: Cow<'a, str>,
+    #[serde(borrow)]
+    tool: Cow<'a, str>,
+    duration_ms: u64,
+    ok: bool,
+    #[serde(default, borrow)]
+    error: Option<Cow<'a, str>>,
+}
 
 /// How many failure groups the activity lists.
 const FAILURES_KEPT: usize = 20;
@@ -130,187 +149,274 @@ pub struct McpCallPoint {
     pub duration_ms: u64,
 }
 
+/// Fast integer extraction for `"atMs":<digits>` so out-of-window lines skip
+/// full JSON parsing and heap allocations.
+fn fast_at_ms(line: &str) -> Option<i64> {
+    let idx = line.find("\"atMs\"")?;
+    let rest = line[idx + 6..].trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    let end = rest
+        .bytes()
+        .position(|b| !b.is_ascii_digit() && b != b'-')
+        .unwrap_or(rest.len());
+    rest[..end].parse::<i64>().ok()
+}
+
 /// The activity of `period` read from the log in `dir` up to `now`.
 pub(crate) fn activity(dir: &Path, period: &str, now: DateTime<Local>) -> McpActivity {
     let (current, previous) = store::paths_in(dir);
-    aggregate(&store::read_all(&current, &previous), period, now)
+    let mut fold = ActivityFold::new(period, now);
+    store::for_each_line(&current, &previous, |line| {
+        if let Some(at_ms) = fast_at_ms(line)
+            && (at_ms > fold.now_ms || at_ms < fold.prev_since_ms)
+        {
+            return;
+        }
+        if let Ok(record) = serde_json::from_str::<BorrowedCall<'_>>(line) {
+            fold.push(
+                record.at_ms,
+                record.ok,
+                record.duration_ms,
+                record.agent.as_ref(),
+                record.server.as_ref(),
+                record.tool.as_ref(),
+                record.error.as_deref(),
+            );
+        }
+    });
+    fold.finish()
 }
 
-/// Fold `records` into the activity of `period` up to `now`.
-pub(crate) fn aggregate(
-    records: &[McpCallRecord],
-    period: &str,
-    now: DateTime<Local>,
-) -> McpActivity {
-    let layout = layout(period, now);
-    let buckets = layout.starts_ms.len();
-    let since_ms = layout.starts_ms.first().copied().unwrap_or_default();
-    let now_ms = now.timestamp_millis();
-    // The comparison window is as long as this one, just before it.
-    let span_ms = (now_ms - since_ms).max(0);
-    let prev_since_ms = since_ms - span_ms;
+struct ActivityFold {
+    layout: Layout,
+    since_ms: i64,
+    now_ms: i64,
+    prev_since_ms: i64,
+    total: Acc,
+    prev_calls: u64,
+    prev_failed: u64,
+    servers: HashMap<String, ServerAcc>,
+    agents: HashMap<String, AgentAcc>,
+}
 
-    let mut total = Acc::new(buckets);
-    let mut prev_calls = 0u64;
-    let mut prev_failed = 0u64;
-    let mut servers: HashMap<&str, ServerAcc<'_>> = HashMap::new();
-    let mut agents: HashMap<&str, AgentAcc> = HashMap::new();
-    let mut failures: HashMap<(&str, &str, &str), FailureAcc> = HashMap::new();
-
-    for record in records {
-        if record.at_ms > now_ms || record.at_ms < prev_since_ms {
-            continue;
+impl ActivityFold {
+    fn new(period: &str, now: DateTime<Local>) -> Self {
+        let layout = layout(period, now);
+        let buckets = layout.starts_ms.len();
+        let since_ms = layout.starts_ms.first().copied().unwrap_or_default();
+        let now_ms = now.timestamp_millis();
+        // The comparison window is as long as this one, just before it.
+        let span_ms = (now_ms - since_ms).max(0);
+        let prev_since_ms = since_ms - span_ms;
+        Self {
+            layout,
+            since_ms,
+            now_ms,
+            prev_since_ms,
+            total: Acc::new(buckets),
+            prev_calls: 0,
+            prev_failed: 0,
+            servers: HashMap::new(),
+            agents: HashMap::new(),
         }
-        if record.at_ms < since_ms {
-            prev_calls += 1;
-            if !record.ok {
-                prev_failed += 1;
-            }
-            continue;
-        }
-        let bucket = bucket_of(&layout.starts_ms, record.at_ms);
-        total.add(record, bucket);
-
-        let server = servers
-            .entry(record.server.as_str())
-            .or_insert_with(|| ServerAcc::new(buckets));
-        server.acc.add(record, bucket);
-        let tool = server
-            .tools
-            .entry(record.tool.as_str())
-            .or_insert_with(|| ToolAcc::new(buckets));
-        tool.acc.add(record, bucket);
-
-        let agent = agents.entry(record.agent.as_str()).or_default();
-        agent.calls += 1;
-        if record.ok {
-            continue;
-        }
-        agent.failed += 1;
-        if record.at_ms >= tool.last_error_ms {
-            tool.last_error = record.error.clone();
-            tool.last_error_ms = record.at_ms;
-        }
-        failures
-            .entry((
-                record.server.as_str(),
-                record.tool.as_str(),
-                record.error.as_deref().unwrap_or(""),
-            ))
-            .or_default()
-            .add(record);
     }
 
-    let mut server_rows: Vec<McpServerActivity> = servers
-        .into_iter()
-        .map(|(name, server)| {
-            let ServerAcc { mut acc, tools } = server;
-            let (p50_ms, p95_ms) = acc.percentiles();
-            let mut tool_rows: Vec<McpToolActivity> = tools
-                .into_iter()
-                .map(|(tool_name, tool)| {
-                    let ToolAcc {
-                        mut acc,
-                        last_error,
-                        last_error_ms,
-                    } = tool;
-                    let (tool_p50_ms, tool_p95_ms) = acc.percentiles();
-                    McpToolActivity {
-                        name: tool_name.to_string(),
-                        calls: acc.calls,
-                        failed: acc.failed,
-                        p50_ms: tool_p50_ms,
-                        p95_ms: tool_p95_ms,
-                        last_ms: acc.last_ms,
-                        last_error,
-                        last_error_ms,
-                    }
-                })
-                .collect();
-            let Acc {
-                calls,
-                failed,
-                last_ms,
-                series,
-                failed_series,
-                ..
-            } = acc;
-            tool_rows.sort_by(|a, b| by_calls_then_name(a.calls, &a.name, b.calls, &b.name));
-            McpServerActivity {
-                name: name.to_string(),
-                calls,
-                failed,
-                p50_ms,
-                p95_ms,
-                last_ms,
-                series,
-                failed_series,
-                tools: tool_rows,
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "streaming accumulator avoids allocating McpCallRecord per JSONL line"
+    )]
+    fn push(
+        &mut self,
+        at_ms: i64,
+        ok: bool,
+        duration_ms: u64,
+        agent_name: &str,
+        server_name: &str,
+        tool_name: &str,
+        error: Option<&str>,
+    ) {
+        if at_ms > self.now_ms || at_ms < self.prev_since_ms {
+            return;
+        }
+        if at_ms < self.since_ms {
+            self.prev_calls += 1;
+            if !ok {
+                self.prev_failed += 1;
             }
-        })
-        .collect();
-    server_rows.sort_by(|a, b| by_calls_then_name(a.calls, &a.name, b.calls, &b.name));
+            return;
+        }
+        let buckets = self.layout.starts_ms.len();
+        let bucket = bucket_of(&self.layout.starts_ms, at_ms);
+        self.total.add(at_ms, ok, duration_ms, bucket);
 
-    let mut agent_rows: Vec<McpAgentCalls> = agents
-        .into_iter()
-        .map(|(agent, acc)| McpAgentCalls {
-            agent: agent.to_string(),
-            calls: acc.calls,
-            failed: acc.failed,
-        })
-        .collect();
-    agent_rows.sort_by(|a, b| b.calls.cmp(&a.calls).then_with(|| a.agent.cmp(&b.agent)));
+        let server = match self.servers.get_mut(server_name) {
+            Some(existing) => existing,
+            None => self
+                .servers
+                .entry(server_name.to_owned())
+                .or_insert_with(|| ServerAcc::new(buckets)),
+        };
+        server.acc.add(at_ms, ok, duration_ms, bucket);
 
-    let mut failure_rows: Vec<McpFailure> = failures
-        .into_iter()
-        .map(|((server, tool, error), mut acc)| {
-            acc.calls
-                .sort_by_key(|point| std::cmp::Reverse(point.at_ms));
-            acc.calls.truncate(FAILURE_CALLS_KEPT);
-            McpFailure {
-                server: server.to_string(),
-                tool: tool.to_string(),
-                error: error.to_string(),
-                count: acc.count,
-                last_ms: acc.last_ms,
+        let tool = match server.tools.get_mut(tool_name) {
+            Some(existing) => existing,
+            None => server
+                .tools
+                .entry(tool_name.to_owned())
+                .or_insert_with(ToolAcc::new),
+        };
+        tool.add(at_ms, ok, duration_ms);
+
+        let agent = match self.agents.get_mut(agent_name) {
+            Some(existing) => existing,
+            None => self.agents.entry(agent_name.to_owned()).or_default(),
+        };
+        agent.calls += 1;
+        if ok {
+            return;
+        }
+        agent.failed += 1;
+        if at_ms >= tool.last_error_ms {
+            tool.last_error = error.map(str::to_owned);
+            tool.last_error_ms = at_ms;
+        }
+        let err_key = error.unwrap_or("");
+        match tool.failures.get_mut(err_key) {
+            Some(acc) => acc.add(at_ms, duration_ms, agent_name),
+            None => {
+                let mut acc = FailureAcc::default();
+                acc.add(at_ms, duration_ms, agent_name);
+                tool.failures.insert(err_key.to_owned(), acc);
+            }
+        }
+    }
+
+    fn finish(self) -> McpActivity {
+        let Self {
+            layout,
+            now_ms,
+            mut total,
+            prev_calls,
+            prev_failed,
+            servers,
+            agents,
+            ..
+        } = self;
+
+        let mut failure_rows: Vec<McpFailure> = Vec::new();
+        let mut server_rows: Vec<McpServerActivity> = servers
+            .into_iter()
+            .map(|(name, server)| {
+                let ServerAcc { mut acc, tools } = server;
+                let (p50_ms, p95_ms) = acc.percentiles();
+                let mut tool_rows: Vec<McpToolActivity> = tools
+                    .into_iter()
+                    .map(|(tool_name, tool)| {
+                        let ToolAcc {
+                            calls,
+                            failed,
+                            last_ms,
+                            mut durations,
+                            last_error,
+                            last_error_ms,
+                            failures,
+                        } = tool;
+                        for (error, mut f_acc) in failures {
+                            f_acc
+                                .calls
+                                .sort_by_key(|point| std::cmp::Reverse(point.at_ms));
+                            f_acc.calls.truncate(FAILURE_CALLS_KEPT);
+                            failure_rows.push(McpFailure {
+                                server: name.clone(),
+                                tool: tool_name.clone(),
+                                error,
+                                count: f_acc.count,
+                                last_ms: f_acc.last_ms,
+                                calls: f_acc.calls,
+                            });
+                        }
+                        let (tool_p50_ms, tool_p95_ms) = percentiles_of(&mut durations);
+                        McpToolActivity {
+                            name: tool_name,
+                            calls,
+                            failed,
+                            p50_ms: tool_p50_ms,
+                            p95_ms: tool_p95_ms,
+                            last_ms,
+                            last_error,
+                            last_error_ms,
+                        }
+                    })
+                    .collect();
+                let Acc {
+                    calls,
+                    failed,
+                    last_ms,
+                    series,
+                    failed_series,
+                    ..
+                } = acc;
+                tool_rows.sort_by(|a, b| by_calls_then_name(a.calls, &a.name, b.calls, &b.name));
+                McpServerActivity {
+                    name,
+                    calls,
+                    failed,
+                    p50_ms,
+                    p95_ms,
+                    last_ms,
+                    series,
+                    failed_series,
+                    tools: tool_rows,
+                }
+            })
+            .collect();
+        server_rows.sort_by(|a, b| by_calls_then_name(a.calls, &a.name, b.calls, &b.name));
+
+        let mut agent_rows: Vec<McpAgentCalls> = agents
+            .into_iter()
+            .map(|(agent, acc)| McpAgentCalls {
+                agent,
                 calls: acc.calls,
-            }
-        })
-        .collect();
-    failure_rows.sort_by(|a, b| {
-        b.last_ms
-            .cmp(&a.last_ms)
-            .then_with(|| b.count.cmp(&a.count))
-            .then_with(|| a.server.cmp(&b.server))
-            .then_with(|| a.tool.cmp(&b.tool))
-            .then_with(|| a.error.cmp(&b.error))
-    });
-    failure_rows.truncate(FAILURES_KEPT);
+                failed: acc.failed,
+            })
+            .collect();
+        agent_rows.sort_by(|a, b| b.calls.cmp(&a.calls).then_with(|| a.agent.cmp(&b.agent)));
 
-    let (p50_ms, p95_ms) = total.percentiles();
-    let Acc {
-        calls,
-        failed,
-        series,
-        failed_series,
-        ..
-    } = total;
-    McpActivity {
-        period: layout.period.to_string(),
-        bucket: layout.bucket.to_string(),
-        starts_ms: layout.starts_ms,
-        until_ms: now_ms,
-        calls,
-        failed,
-        p50_ms,
-        p95_ms,
-        prev_calls,
-        prev_failed,
-        series,
-        failed_series,
-        servers: server_rows,
-        agents: agent_rows,
-        failures: failure_rows,
+        failure_rows.sort_by(|a, b| {
+            b.last_ms
+                .cmp(&a.last_ms)
+                .then_with(|| b.count.cmp(&a.count))
+                .then_with(|| a.server.cmp(&b.server))
+                .then_with(|| a.tool.cmp(&b.tool))
+                .then_with(|| a.error.cmp(&b.error))
+        });
+        failure_rows.truncate(FAILURES_KEPT);
+
+        let (p50_ms, p95_ms) = total.percentiles();
+        let Acc {
+            calls,
+            failed,
+            series,
+            failed_series,
+            ..
+        } = total;
+        McpActivity {
+            period: layout.period.to_string(),
+            bucket: layout.bucket.to_string(),
+            starts_ms: layout.starts_ms,
+            until_ms: now_ms,
+            calls,
+            failed,
+            p50_ms,
+            p95_ms,
+            prev_calls,
+            prev_failed,
+            series,
+            failed_series,
+            servers: server_rows,
+            agents: agent_rows,
+            failures: failure_rows,
+        }
     }
 }
 
@@ -399,14 +505,23 @@ fn by_calls_then_name(
     b_calls.cmp(&a_calls).then_with(|| a_name.cmp(b_name))
 }
 
-/// Nearest-rank percentile: the value at index `ceil(p / 100 * n) - 1`.
-fn nearest_rank(sorted: &[u64], p: usize) -> u64 {
-    if sorted.is_empty() {
-        return 0;
+/// Nearest-rank percentiles `(p50, p95)` computed in O(N) via `select_nth_unstable`.
+fn percentiles_of(durations: &mut [u64]) -> (u64, u64) {
+    let n = durations.len();
+    if n == 0 {
+        return (0, 0);
     }
-    let n = sorted.len();
-    let rank = (p * n).div_ceil(100);
-    sorted[rank.saturating_sub(1).min(n - 1)]
+    let idx95 = (95 * n).div_ceil(100).saturating_sub(1).min(n - 1);
+    let idx50 = (50 * n).div_ceil(100).saturating_sub(1).min(n - 1);
+    let (_, p95, _) = durations.select_nth_unstable(idx95);
+    let p95_val = *p95;
+    let p50_val = if idx50 == idx95 {
+        p95_val
+    } else {
+        let (_, p50, _) = durations[..idx95].select_nth_unstable(idx50);
+        *p50
+    };
+    (p50_val, p95_val)
 }
 
 /// One row's running totals while records are folded in.
@@ -431,34 +546,30 @@ impl Acc {
         }
     }
 
-    fn add(&mut self, record: &McpCallRecord, bucket: usize) {
+    fn add(&mut self, at_ms: i64, ok: bool, duration_ms: u64, bucket: usize) {
         self.calls += 1;
         self.series[bucket] += 1;
-        if !record.ok {
+        if !ok {
             self.failed += 1;
             self.failed_series[bucket] += 1;
         }
-        self.durations.push(record.duration_ms);
-        self.last_ms = self.last_ms.max(record.at_ms);
+        self.durations.push(duration_ms);
+        self.last_ms = self.last_ms.max(at_ms);
     }
 
     /// The median and 95th percentile latency by nearest rank; 0 with no calls.
     fn percentiles(&mut self) -> (u64, u64) {
-        self.durations.sort_unstable();
-        (
-            nearest_rank(&self.durations, 50),
-            nearest_rank(&self.durations, 95),
-        )
+        percentiles_of(&mut self.durations)
     }
 }
 
 /// One server's totals and its tools'.
-struct ServerAcc<'a> {
+struct ServerAcc {
     acc: Acc,
-    tools: HashMap<&'a str, ToolAcc>,
+    tools: HashMap<String, ToolAcc>,
 }
 
-impl<'a> ServerAcc<'a> {
+impl ServerAcc {
     fn new(buckets: usize) -> Self {
         Self {
             acc: Acc::new(buckets),
@@ -467,20 +578,37 @@ impl<'a> ServerAcc<'a> {
     }
 }
 
-/// One tool's totals and its most recent failure.
+/// One tool's totals and its most recent failure (no dead bucket series).
 struct ToolAcc {
-    acc: Acc,
+    calls: u64,
+    failed: u64,
+    last_ms: i64,
+    durations: Vec<u64>,
     last_error: Option<String>,
     last_error_ms: i64,
+    failures: HashMap<String, FailureAcc>,
 }
 
 impl ToolAcc {
-    fn new(buckets: usize) -> Self {
+    fn new() -> Self {
         Self {
-            acc: Acc::new(buckets),
+            calls: 0,
+            failed: 0,
+            last_ms: 0,
+            durations: Vec::new(),
             last_error: None,
             last_error_ms: 0,
+            failures: HashMap::new(),
         }
+    }
+
+    fn add(&mut self, at_ms: i64, ok: bool, duration_ms: u64) {
+        self.calls += 1;
+        if !ok {
+            self.failed += 1;
+        }
+        self.durations.push(duration_ms);
+        self.last_ms = self.last_ms.max(at_ms);
     }
 }
 
@@ -500,13 +628,27 @@ struct FailureAcc {
 }
 
 impl FailureAcc {
-    fn add(&mut self, record: &McpCallRecord) {
+    fn add(&mut self, at_ms: i64, duration_ms: u64, agent: &str) {
         self.count += 1;
-        self.last_ms = self.last_ms.max(record.at_ms);
-        self.calls.push(McpCallPoint {
-            at_ms: record.at_ms,
-            agent: record.agent.clone(),
-            duration_ms: record.duration_ms,
-        });
+        self.last_ms = self.last_ms.max(at_ms);
+        if self.calls.len() < FAILURE_CALLS_KEPT {
+            self.calls.push(McpCallPoint {
+                at_ms,
+                agent: agent.to_owned(),
+                duration_ms,
+            });
+        } else if let Some((min_idx, min_point)) = self
+            .calls
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, p)| p.at_ms)
+            && at_ms >= min_point.at_ms
+        {
+            self.calls[min_idx] = McpCallPoint {
+                at_ms,
+                agent: agent.to_owned(),
+                duration_ms,
+            };
+        }
     }
 }

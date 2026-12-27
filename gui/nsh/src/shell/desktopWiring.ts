@@ -33,7 +33,7 @@ import { locale, t } from "../services/i18n";
 import { isLightMode, themeMode, toggleThemeMode } from "../services/theme";
 
 const GLOBAL_QUOTA_SHORTCUT = "alt+shift+q";
-const TRAY_ICON_SVG = BrandAssets.trayIconSvg();
+const TRAY_ICON_URI = `data:image/svg+xml,${encodeURIComponent(BrandAssets.trayIconSvg())}`;
 
 const dockStowed = signal(false);
 
@@ -451,7 +451,7 @@ export function installDesktopWiring(): void {
     ];
 
     Tray.set({
-      icon: `data:image/svg+xml,${encodeURIComponent(TRAY_ICON_SVG)}`,
+      icon: TRAY_ICON_URI,
       tooltip: "SkillStar",
       menu,
       onClick: (event) => {
