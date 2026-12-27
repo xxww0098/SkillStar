@@ -94,6 +94,7 @@ fn snapshot_published_tree(
 ) -> Result<ChannelDraftSnapshot, SharedChannelError> {
     const MAX_TRACKED_ENTRIES: usize = 16_384;
     const MAX_TRACKED_BYTES: u64 = 256 * 1024 * 1024;
+    const MAX_ARCHIVE_PADDING_BYTES: u64 = 1024 * 1024;
 
     let entries = ss_git::ops::list_tree_entries_at(repository_dir, commit_sha)
         .map_err(|_| scanner_error(session))?;
@@ -205,8 +206,8 @@ fn snapshot_published_tree(
     let unpack_session = session.clone();
     let (unpack_sender, unpack_receiver) = std::sync::mpsc::channel();
     let unpack_reader = std::thread::spawn(move || {
+        let mut archive = tar::Archive::new(stdout);
         let result = (|| -> Result<(), SharedChannelError> {
-            let mut archive = tar::Archive::new(stdout);
             let entries = archive.entries().map_err(|_| archive_error())?;
             let mut entry_count = 0usize;
             let mut total_bytes = 0u64;
@@ -245,6 +246,17 @@ fn snapshot_published_tree(
             }
             Ok(())
         })();
+        if result.is_ok() {
+            // `git archive` pads the stream up to its record size after the
+            // end-of-archive marker, and Apple Git-157 writes that padding in a
+            // second `write`. Dropping the pipe at the marker kills git with
+            // SIGPIPE and the scan fails, so read the padding to EOF first; past
+            // the bound git is left to fail on the closed pipe.
+            let mut padding = archive.into_inner().take(MAX_ARCHIVE_PADDING_BYTES);
+            if let Err(error) = std::io::copy(&mut padding, &mut std::io::sink()) {
+                tracing::debug!(target: "shared_channels", error = %error, "git archive padding could not be drained to the end");
+            }
+        }
         // The receiver is the loop this scope returns into and waits on, so
         // the channel cannot be closed here.
         unpack_sender.send(result).ok();

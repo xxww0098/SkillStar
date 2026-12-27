@@ -4,6 +4,13 @@
 
 记录根因不直观、容易在后续修改或重构时复发的故障模式与自检方式。每条只留现象、根因、规则和自检；改动清单、变异验证与真机复核的逐轮过程不写进来（git 与测试是它们的出处），被后来的代码推翻的说法就地改掉或连条删掉。
 
+## 2026-12-27 - 扫描频道草稿报「Unable to scan the channel draft with the secure Git session」：`git archive` 把归档结束标记之后的填充放在第二次 `write` 里，读到标记就关管道会把它打死
+
+- Symptom: 扫描共享频道草稿失败，报的是 [`release_scanner.rs`](../crates/ss-channels/src/release_scanner.rs) 的 `scanner_error`，git 的 stderr 是空的、退出状态是信号 13（SIGPIPE）。本机 2026-12-25 22:39 装了 Command Line Tools for Xcode 27.3（Apple Git-157，git 2.54.0）之后出现；`cargo test -p ss-channels --locked --lib release_scanner` 五条全红，同一份代码（v0.4.0）当晚发版前门禁和三端 CI 都是绿的。
+- Root cause: `git archive --format=tar` 在归档结束标记（两个 512 字节的零块）之后还要补零到记录大小（10240 字节），这个版本的 git 把填充放在另一次 `write` 里。读端用 `tar::Archive` 逐块读，读到结束标记就把管道丢了：git 的第二次 `write` 落在已关闭的管道上，被 SIGPIPE 杀死；扫描器只看退出状态，于是判扫描失败。看着像时好时坏，其实是确定的：读端按整块读、读到 EOF 才关（Python 的 `tarfile`）就碰不上，每次 512 字节、读到标记就关就必红（2026-12-27 各量了 30 次和 40 次）。
+- Fix: 条目读完、结果无误之后，先把 `stdout` 里剩下的填充读到 EOF（上限 `MAX_ARCHIVE_PADDING_BYTES`，超出的留给 git 自己撞在关掉的管道上、照旧按退出状态报错），再放开管道；出错和取消的路径照旧直接终止进程树。别的把子进程的 stdout 接进流式解析的地方同理：收尾前读到 EOF 再关。
+- Self-check: `cargo test -p ss-channels --locked --lib release_scanner`。怀疑又是这一条，拿一个每次读 512 字节、读到两个零块就关管道的读端去接 `git archive --format=tar HEAD -- <目录>`，子进程退出状态是 -13（SIGPIPE）就是它。
+
 ## 2026-12-27 - 关于页两个纯图标按钮（看发布页、打开数据目录）的图标贴在左边：裸 `view()` 是竖向列，`justify_center()` 管的只是上下
 
 - Symptom: 设置 → 关于里，版本卡右上的「查看发布页」和环境卡末尾的「打开数据目录」这两个 30×30 的纯图标按钮（[`about.rs`](../gui/nsh/ext/skillstar-native/src/pages/settings/view/about.rs) 的 `about_icon_button`），图标上下居中、整体偏左 7 pt。全库定尺寸的图标按钮只有这一处写错，别处都是 `.flex().items_center().justify_center()`。
